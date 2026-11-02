@@ -1,6 +1,5 @@
 <Project>
-  <!-- Shared settings for every Stream Studio project. This folder is independent of the website at the
-       repo root: the website's csproj excludes desktop/**, and nothing here is imported by it. -->
+  <!-- Shared settings for every Stream Studio project. -->
   <PropertyGroup>
     <!-- Windows 10 2004+. BlazorWebView for WPF (.NET 10) hosts WebView2CompositionControl, which needs the
          Windows SDK projection that only a versioned Windows TFM brings in. -->

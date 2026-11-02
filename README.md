@@ -12,8 +12,8 @@ timers, text and banners, Starting soon/BRB/Ending screens, a chat overlay and s
 follows, subs, cheers and raids. When you need a new sound, you can record it in the app, from your
 microphone, your speakers or both.
 
-It's completely separate from the website at the repo root. The website build ignores `desktop/`, and
-the production deploy never builds or ships it.
+This repository holds only Stream Studio. Its history up to 0.12.0 is in the `desktop/` folder of the
+`onlyfriendspassthru` repository, which also has the website, the blog and the Docker relay.
 
 - [What's new in 0.13.0](#whats-new-in-0130)
 - [What's new in 0.12.0](#whats-new-in-0120)
@@ -345,8 +345,8 @@ now:
 Streamlabs: Stream Studio downloads OBS's video engine for you. (If you choose
 [My own OBS](#my-own-obs-advanced) instead, you need OBS Studio 28 or newer.)
 
-1. Get `StreamStudio-win-Setup.exe`. Either download it from a **Stream Studio (desktop app)**
-   workflow run (see [Packaging](#packaging)) or build it yourself with `desktop/build/package.ps1`.
+1. Get `StreamStudio-win-Setup.exe`. Either download it from a **Build and test**
+   workflow run (see [Packaging](#packaging)) or build it yourself with `build/package.ps1`.
 2. Run it. It installs just for you, so you don't need admin rights. It adds Start menu and desktop
    shortcuts and installs the Microsoft Edge WebView2 runtime if it's missing.
 3. The installer isn't code-signed yet, so the first time Windows shows **"Windows protected your PC"**.
@@ -1812,7 +1812,7 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
 
 | Problem | What to do |
 |---|---|
-| "Port 1935 is already used by another program" | Another RTMP server is running, often the Docker relay from `streaming/`. Stop it, or choose port 1936 in Settings (with your own OBS, set up OBS again afterwards). |
+| "Port 1935 is already used by another program" | Another RTMP server is running, often the Docker relay from the `streaming/` folder of the `onlyfriendspassthru` repository. Stop it, or choose port 1936 in Settings (with your own OBS, set up OBS again afterwards). |
 | TikTok says the key was rejected | TikTok keys change every session. Paste the new key, then click **Apply now** (or it's used next time you go live). |
 | A platform keeps retrying | Open its card to see the reason. Check the key and server URL. Only one program can use a stream key at a time. |
 | "Couldn't make a secure connection to Twitch" (or another platform) | Stream Studio couldn't check that it was really talking to the platform, so it sent nothing, not even your key. Check that your PC's date, time and time zone are right (Windows Settings → Time & language → Date & time → **Sync now**). Some networks (often in hotels, cafés or schools) block secure connections: try another network. If you changed the platform's server, check it under **Advanced** on its card on Go Live (Twitch and YouTube have **Reset to default**). If the card says to close Stream Studio and open it again, Stream Studio couldn't get ready to check the platform (it saves a small file in its own folder for that): reopen it, and if it keeps happening, check that your disk isn't full. Stream Studio keeps trying by itself, and never sends your key without a secure connection. |
@@ -1865,7 +1865,8 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
 | Anything else | Settings → **Copy diagnostics** copies a report with every key masked. Logs are in `%LOCALAPPDATA%\StreamStudioData\logs`. |
 
 **Stream from a server instead** (My own OBS): if your home upload can't handle several platforms, run
-the Docker relay in [`streaming/`](../streaming) on a hosted server and point OBS at it. It forwards to
+the Docker relay in [`streaming/`](https://github.com/monicarivera-work/onlyfriendspassthru/tree/main/streaming)
+(in the `onlyfriendspassthru` repository) on a hosted server and point OBS at it. It forwards to
 the same platforms with the same copy and vertical modes. The built-in video engine only sends to
 Stream Studio on this PC.
 
@@ -1889,9 +1890,9 @@ serves the overlay on `127.0.0.1` and shares one set of services with the UI.
 It needs Windows and the .NET 10 SDK. Run these from the repo root:
 
 ```powershell
-dotnet build desktop/StreamStudio.slnx
-dotnet test --solution desktop/StreamStudio.slnx
-dotnet run --project desktop/src/StreamStudio.App
+dotnet build StreamStudio.slnx
+dotnet test --solution StreamStudio.slnx
+dotnet run --project src/StreamStudio.App
 ```
 
 - Set `STREAMSTUDIO_DATA_ROOT` to a scratch folder to run with separate settings and media (it also
@@ -2439,21 +2440,20 @@ dotnet run --project desktop/src/StreamStudio.App
   in `ChatPanel/chat-panel.test.mjs` and the overlay's chat in `Overlay/overlay-chat.test.mjs`).
   `Overlay/overlay-interop.test.mjs` and the first test in `StageEditor/stage-editor-math.test.mjs` check
   that a preview or editor whose page was left before it started is skipped quietly. CI runs them all;
-  locally, run `node --test` with their paths from `desktop`.
+  locally, run `node --test` with their paths from the repo root.
 - `Core.Tests/BuiltInObsWordingGuardTests` fails if text shown with the built-in engine says "OBS",
   except on an allowlist: copying from OBS, bringing changes over from OBS, **My own OBS (advanced)** and
   the Go Live warning that names OBS Studio when it's open.
-- Don't add a project or solution file at the repo root: the website's CI runs `dotnet build` there.
 
 ### Packaging
 
 ```powershell
-pwsh desktop/build/package.ps1
+pwsh build/package.ps1
 ```
 
 This publishes a self-contained win-x64 build and packs it with [Velopack](https://velopack.io)
-(`vpk`, pinned in `desktop/.config/dotnet-tools.json`). The installer, portable zip and SHA-256 hashes
-end up in `desktop/artifacts/releases`. Pass `-SignParams` to code-sign with signtool.
+(`vpk`, pinned in `.config/dotnet-tools.json`). The installer, portable zip and SHA-256 hashes
+end up in `artifacts/releases`. Pass `-SignParams` to code-sign with signtool.
 
 The installer puts the app in `%LOCALAPPDATA%\StreamStudio\current`, and the app keeps its downloaded
 tools, logs and browser data in `%LOCALAPPDATA%\StreamStudioData`, which updates leave alone. Next to
@@ -2463,10 +2463,10 @@ starts the newest installed version. "Start with Windows" points at that launche
 (for example after a title change), it tries `StreamStudio.exe` in the same folder, then the app
 itself.
 
-The **Stream Studio (desktop app)** workflow (`.github/workflows/desktop.yml`) builds and tests pull
-requests that touch `desktop/`. Run it by hand (Actions → Stream Studio (desktop app) → Run workflow)
-to also build the installer; download it from the run's **StreamStudio-installer** artifact. The
-artifact is kept for 7 days, so download it within a week.
+The **Build and test** workflow (`.github/workflows/ci.yml`) builds and tests every push to `main` and
+every pull request. Run it by hand (Actions → Build and test → Run workflow) to also build the
+installer; download it from the run's **StreamStudio-installer** artifact. The artifact is kept for 7
+days, so download it within a week.
 
 ### Licences
 

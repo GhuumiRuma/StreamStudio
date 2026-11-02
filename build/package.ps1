@@ -6,7 +6,7 @@
     1. Publishes StreamStudio.App self-contained for win-x64, so the PC it's installed on doesn't need .NET.
        The built-in video engine host (StreamStudio.Engine.exe) is published as one self-contained file into its
        engine\ folder. The OBS runtime it drives isn't bundled: the setup wizard downloads it (pinned SHA-256).
-    2. Packs the output with Velopack (vpk, pinned in desktop/.config/dotnet-tools.json):
+    2. Packs the output with Velopack (vpk, pinned in .config/dotnet-tools.json):
          - StreamStudio-win-Setup.exe   per-user install (no admin), Start menu + desktop shortcuts,
                                         installs the Microsoft Edge WebView2 runtime if it's missing
          - StreamStudio-win-Portable.zip  unzip-and-run copy
@@ -17,16 +17,16 @@
     click "More info" > "Run anyway". Pass -SignParams to sign with signtool (see `dotnet vpk pack -h`).
 
 .PARAMETER Version
-    SemVer version for the package. Defaults to <Version> in desktop/Directory.Build.props.
+    SemVer version for the package. Defaults to <Version> in Directory.Build.props.
 
 .PARAMETER OutputDir
-    Where the installer and zip go. Defaults to desktop/artifacts/releases (git-ignored).
+    Where the installer and zip go. Defaults to artifacts/releases (git-ignored).
 
 .EXAMPLE
-    pwsh desktop/build/package.ps1
+    pwsh build/package.ps1
 
 .EXAMPLE
-    pwsh desktop/build/package.ps1 -Version 0.9.0 -OutputDir C:\temp\ss
+    pwsh build/package.ps1 -Version 0.9.0 -OutputDir C:\temp\ss
 #>
 [CmdletBinding()]
 param(
@@ -58,7 +58,7 @@ $OutputDir = [System.IO.Path]::GetFullPath($OutputDir)
 if (-not $Version) {
     [xml]$props = Get-Content -Raw (Join-Path $desktop 'Directory.Build.props')
     $Version = @($props.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
-    if (-not $Version) { throw 'No <Version> in desktop/Directory.Build.props; pass -Version.' }
+    if (-not $Version) { throw 'No <Version> in Directory.Build.props; pass -Version.' }
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
     throw "Version '$Version' isn't SemVer (e.g. 1.2.3 or 1.2.3-beta.1)."

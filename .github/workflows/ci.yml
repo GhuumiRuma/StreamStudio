@@ -1,0 +1,54 @@
+# Builds and tests Stream Studio on every push to main and every pull request. Run it by hand
+# (Actions -> Build and test -> Run workflow) to also build the installer (Setup.exe) and portable zip.
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: 'Also build the installer (Setup.exe) and portable zip'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build StreamStudio.slnx -c Release
+      - name: Test
+        run: dotnet test --solution StreamStudio.slnx -c Release --no-build
+      - name: Test page scripts
+        run: node --test (Get-ChildItem tests -Recurse -Filter *.test.mjs | Where-Object FullName -notmatch '\\(bin|obj)\\' | ForEach-Object FullName)
+      - name: Build the installer
+        if: github.event_name == 'workflow_dispatch' && inputs.package
+        run: ./build/package.ps1
+      - name: Upload the installer
+        if: github.event_name == 'workflow_dispatch' && inputs.package
+        uses: actions/upload-artifact@v7
+        with:
+          name: StreamStudio-installer
+          path: artifacts/releases
+          if-no-files-found: error
+          retention-days: 7

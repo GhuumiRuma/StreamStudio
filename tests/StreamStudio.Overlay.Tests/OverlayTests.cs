@@ -496,9 +496,9 @@ public sealed class OverlayEndpointTests
     public void RendererAvoidsChromium103BannedFeatures()
     {
         var root = FindRepoRoot();
-        var renderer = File.ReadAllText(Path.Combine(root, "desktop", "src", "StreamStudio.Overlay", "wwwroot", "overlay-renderer.js"));
-        var boot = File.ReadAllText(Path.Combine(root, "desktop", "src", "StreamStudio.Overlay", "wwwroot", "overlay-boot.js"));
-        var css = File.ReadAllText(Path.Combine(root, "desktop", "src", "StreamStudio.Overlay", "wwwroot", "overlay.css"));
+        var renderer = File.ReadAllText(Path.Combine(root, "src", "StreamStudio.Overlay", "wwwroot", "overlay-renderer.js"));
+        var boot = File.ReadAllText(Path.Combine(root, "src", "StreamStudio.Overlay", "wwwroot", "overlay-boot.js"));
+        var css = File.ReadAllText(Path.Combine(root, "src", "StreamStudio.Overlay", "wwwroot", "overlay.css"));
         string[] bannedJs = ["toSorted(", "toReversed(", ".with(", "Object.groupBy", "Promise.withResolvers", "import "];
         foreach (var banned in bannedJs)
         {
@@ -530,7 +530,7 @@ public sealed class OverlayEndpointTests
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "desktop")))
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "StreamStudio.slnx")))
         {
             dir = dir.Parent;
         }

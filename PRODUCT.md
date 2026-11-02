@@ -2,8 +2,8 @@
 
 <!-- impeccable:product-schema 1 -->
 
-This record covers Stream Studio, the Windows app in `desktop/`. It is not about the website at the repo
-root, which has its own PRODUCT.md on `main`.
+This record covers Stream Studio, the Windows app in this repository. It is not about the owner's website,
+which stays in the `onlyfriendspassthru` repository and has its own PRODUCT.md.
 
 Facts marked *(inferred)* come from the repository or from the owner's earlier requests rather than from
 a direct answer. Everything else was confirmed through the project coordinator, who speaks with the owner.
@@ -87,7 +87,7 @@ still drive her own OBS instead of the built-in engine.
 
 - No testimonials, customer quotes, benchmarks or press exist. Do not invent them.
 - Screenshots and test fixtures use synthetic data only, never her real scenes, keys or widget links.
-- The README in `desktop/README.md` is the user guide and must match what the app does.
+- `README.md` is the user guide and must match what the app does.
 
 ## Product Principles
 

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Opt-in end-to-end tests: real MediaMTX/FFmpeg relay runs, Playwright against the overlay and the app.
-       They skip themselves unless STREAMSTUDIO_INTEGRATION=1 (see desktop/README.md). -->
+       They skip themselves unless STREAMSTUDIO_INTEGRATION=1 (see README.md). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
