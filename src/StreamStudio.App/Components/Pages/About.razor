@@ -1,0 +1,83 @@
+@page "/about"
+@using System.Reflection
+@using StreamStudio.Core.Presentation.Settings
+@inject IToolsManager Tools
+@inject IShellService Shell
+@inject ISettingsService Settings
+
+<PageTitle>About</PageTitle>
+
+<PageHeader Title="About Stream Studio">
+    <Description>A friendly Windows app for multistreaming and stream overlays.</Description>
+</PageHeader>
+
+<div class="about-page">
+<section class="ss-card about-hero">
+    <div>
+        <h2>Stream Studio</h2>
+        <p class="ss-muted">Version @Version</p>
+        @if (BuiltIn)
+        {
+            <p>Build your stream with Stream Studio's video engine and send it to Twitch, TikTok, YouTube, Kick and more, with overlays built in.</p>
+            <p><strong>Not affiliated with Twitch, TikTok, YouTube or Kick.</strong></p>
+        }
+        else
+        {
+            <p>Build your stream with the built-in video engine (or your own OBS) and send it to Twitch, TikTok, YouTube, Kick and more, with overlays built in.</p>
+            <p><strong>Not affiliated with Twitch, TikTok, YouTube, Kick or OBS.</strong></p>
+        }
+    </div>
+</section>
+
+<section class="ss-card ss-stack">
+    <h2 class="ss-card-title">Streaming tool licences</h2>
+    @if (Tools.Licenses.Count == 0)
+    {
+        <EmptyState Title="Licences appear after the tools are installed" Emoji="📄">
+            <p>Install MediaMTX and FFmpeg from Settings to see exact versions and licence files.</p>
+        </EmptyState>
+    }
+    else
+    {
+        <div class="license-list">
+            @foreach (var item in Tools.Licenses)
+            {
+                <article class="license-row">
+                    <div><strong>@item.Name</strong> <span class="ss-muted">@item.Version</span><br /><span>@item.LicenseName</span></div>
+                    <div class="ss-row">
+                        @if (!string.IsNullOrWhiteSpace(item.LicenseFilePath))
+                        {
+                            <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenExternal(item.LicenseFilePath!)">View licence</FluentButton>
+                        }
+                        <FluentButton Appearance="Appearance.Stealth" OnClick="() => Shell.OpenExternal(item.SourceUrl)">Source code</FluentButton>
+                        <FluentButton Appearance="Appearance.Stealth" OnClick="() => Shell.OpenExternal(item.HomepageUrl)">Website</FluentButton>
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</section>
+
+<section class="ss-card ss-stack">
+    <h2 class="ss-card-title">Main components</h2>
+    <div class="component-grid">
+        @Component(".NET", "MIT", "https://dotnet.microsoft.com/")
+        @Component(BuiltIn ? "libobs video engine" : "OBS Studio (libobs)", "GPL-2.0-or-later", "https://obsproject.com/")
+        @Component("Fluent UI Blazor", "MIT", "https://www.fluentui-blazor.net/")
+        @Component("Velopack", "MIT", "https://velopack.io/")
+        @Component("WebView2", "Microsoft licence", "https://developer.microsoft.com/microsoft-edge/webview2/")
+    </div>
+</section>
+</div>
+
+@code {
+    private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
+
+    private static string Version => AppVersionText.Short(Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+
+    private RenderFragment Component(string name, string license, string url) => @<article class="component-card">
+        <strong>@name</strong>
+        <span>@license</span>
+        <FluentButton Appearance="Appearance.Stealth" OnClick="() => Shell.OpenExternal(url)">Website</FluentButton>
+    </article>;
+}

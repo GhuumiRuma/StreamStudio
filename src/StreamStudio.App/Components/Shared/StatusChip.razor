@@ -1,0 +1,31 @@
+@* A small coloured status label ("Live", "Retrying", "Ready", ...). Colour is never the only signal:
+   the text always says the state too. *@
+<span class="ss-chip ss-chip-@Kind.ToString().ToLowerInvariant() @Class" title="@Title">
+    @if (Dot)
+    {
+        <span class="ss-chip-dot" aria-hidden="true"></span>
+    }
+    @if (ChildContent is not null)
+    {
+        @ChildContent
+    }
+    else
+    {
+        @Text
+    }
+</span>
+
+@code {
+    [Parameter] public ChipKind Kind { get; set; } = ChipKind.Neutral;
+
+    [Parameter] public string? Text { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Shows a dot before the text (it pulses for <see cref="ChipKind.Live"/> and <see cref="ChipKind.Busy"/>).</summary>
+    [Parameter] public bool Dot { get; set; } = true;
+
+    [Parameter] public string? Title { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+}

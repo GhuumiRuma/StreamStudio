@@ -1,0 +1,91 @@
+@* Messages from the built-in video engine at the top of every page: it stopped and was restarted (and whether she's
+   live again), a scenes backup was loaded, a source couldn't load. Notices stay until she dismisses them. With the
+   built-in engine the live regions are always on the page, so screen readers read new messages out. *@
+@implements IDisposable
+@inject IEngineSupervisor Engine
+@inject ISettingsService Settings
+@inject IJSRuntime JS
+@inject ILogger<EngineNoticeBanner> Logger
+
+@if (Settings.Current.UsesBuiltInEngine())
+{
+    var banner = VideoEnginePresenter.Banner(Engine.Status, Engine.RecentNotices, _dismissedAt);
+    <section class="engine-notices" aria-label="Video engine messages">
+        <div role="alert">
+            @if (banner.Failed is not null)
+            {
+                <div class="ss-problem engine-notice"><span aria-hidden="true">⚠</span><span>@banner.Failed</span></div>
+            }
+            @foreach (var notice in banner.Notices)
+            {
+                if (notice.Role != "alert") continue;
+                <div class="@notice.CssClass engine-notice" @key="notice"><span aria-hidden="true">@notice.Icon</span><span>@notice.Text</span></div>
+            }
+        </div>
+        <div role="status">
+            @if (banner.Restarting is not null)
+            {
+                <div class="ss-warning engine-notice"><span aria-hidden="true">⟳</span><span>@banner.Restarting</span></div>
+            }
+            @foreach (var notice in banner.Notices)
+            {
+                if (notice.Role == "alert") continue;
+                <div class="@notice.CssClass engine-notice" @key="notice"><span aria-hidden="true">@notice.Icon</span><span>@notice.Text</span></div>
+            }
+        </div>
+        @if (banner.Failed is not null || banner.Notices.Count > 0)
+        {
+            <div class="ss-row engine-notices-actions">
+                @if (banner.Failed is not null)
+                {
+                    <FluentButton Appearance="Appearance.Accent" OnClick="Engine.Retry">Try again</FluentButton>
+                }
+                @if (banner.Notices.Count > 0)
+                {
+                    <FluentButton Appearance="Appearance.Outline" OnClick="DismissAsync" aria-label="Dismiss the video engine messages">Dismiss</FluentButton>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private DateTimeOffset? _dismissedAt;
+
+    protected override void OnInitialized()
+    {
+        Engine.StatusChanged += OnChanged;
+        Engine.Notice += OnNotice;
+        Settings.Changed += OnChanged;
+    }
+
+    private async Task DismissAsync()
+    {
+        _dismissedAt = Engine.RecentNotices.Select(n => (DateTimeOffset?)n.At).DefaultIfEmpty(null).Max();
+
+        // The button goes away with the messages, so keep her place on the page.
+        try
+        {
+            await using var ui = await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
+            await ui.InvokeVoidAsync("focusElement", "#main-content");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException ex)
+        {
+            Logger.LogDebug(ex, "Couldn't move focus after dismissing the video engine messages.");
+        }
+    }
+
+    private void OnNotice(object? sender, EngineNotice notice) => _ = InvokeAsync(StateHasChanged);
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Engine.StatusChanged -= OnChanged;
+        Engine.Notice -= OnNotice;
+        Settings.Changed -= OnChanged;
+    }
+}

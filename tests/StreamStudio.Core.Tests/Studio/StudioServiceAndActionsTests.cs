@@ -1,0 +1,111 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using StreamStudio.Core.Storage;
+using StreamStudio.Core.Studio;
+
+namespace StreamStudio.Core.Tests.Studio;
+
+public sealed class StudioServiceTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "ss-studio-" + Guid.NewGuid().ToString("N"));
+    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+
+    [Fact]
+    public async Task DebouncesAndFlushesStudioFile()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        var time = new FakeTimeProvider();
+        var service = new StudioService(paths, time, NullLogger<StudioService>.Instance);
+        service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 75);
+        Assert.False(File.Exists(paths.StudioFile));
+        time.Advance(TimeSpan.FromMilliseconds(501));
+        await Task.Delay(50);
+        Assert.True(File.Exists(paths.StudioFile));
+        Assert.Equal(50, service.Current.Chat.MaxMessages);
+        service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 2);
+        await service.FlushAsync();
+        Assert.Contains("\"maxMessages\": 2", File.ReadAllText(paths.StudioFile));
+    }
+
+    [Fact]
+    public void NormalizationPreservesContentButFixesReferencesAndValues()
+    {
+        var state = StudioState.CreateDefault();
+        state.Soundboards.Clear();
+        state.Stickers.Add(new Sticker { Id = "same", Opacity = 9, Box = new LayoutBox { Width = 0, Height = -1 }, AutoHideSeconds = 0 });
+        state.Stickers.Add(new Sticker { Id = "same" });
+        state.StickerGroups.Add(new StickerGroup { StickerIds = ["same", "missing", "same"] });
+        state.ActiveScreenId = "missing";
+        state.Chat.MaxMessages = 99;
+        var normalized = StudioService.Normalize(state);
+        Assert.Single(normalized.Soundboards);
+        Assert.NotEqual(normalized.Stickers[0].Id, normalized.Stickers[1].Id);
+        Assert.Equal(1, normalized.Stickers[0].Opacity);
+        Assert.Equal(1, normalized.Stickers[0].Box.Width);
+        Assert.Null(normalized.ActiveScreenId);
+        Assert.Equal(50, normalized.Chat.MaxMessages);
+        Assert.DoesNotContain("missing", normalized.StickerGroups[0].StickerIds);
+    }
+}
+
+public sealed class StudioActionsTests
+{
+    [Fact]
+    public void StickerGroupsAndScreensWork()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var state = new StudioState
+        {
+            Stickers = [new Sticker { Id = "a" }, new Sticker { Id = "b", Visible = true }],
+            StickerGroups = [new StickerGroup { Id = "g", StickerIds = ["a"], Exclusive = true }],
+            Screens = [new Screen { Id = "s" }]
+        };
+        StudioActions.ShowStickerGroup(state, "g", now);
+        Assert.True(state.Stickers[0].Visible);
+        Assert.False(state.Stickers[1].Visible);
+        Assert.Equal(now, state.Stickers[0].ShownAt);
+        StudioActions.ToggleStickerGroup(state, "g", now);
+        Assert.False(state.Stickers[0].Visible);
+        StudioActions.ToggleScreen(state, "s");
+        Assert.Equal("s", state.ActiveScreenId);
+        StudioActions.ToggleScreen(state, "s");
+        Assert.Null(state.ActiveScreenId);
+    }
+
+    [Theory]
+    [InlineData(0, true, "00:00")]
+    [InlineData(999, true, "00:01")]
+    [InlineData(1000, false, "00:01")]
+    [InlineData(1001, false, "00:01")]
+    [InlineData(3599999, true, "1:00:00")]
+    [InlineData(3600000, false, "1:00:00")]
+    [InlineData(90061000, false, "25:01:01")]
+    public void FormatsTimerEdges(long ms, bool roundUp, string expected) => Assert.Equal(expected, TimerMath.Format(ms, roundUp));
+
+    [Fact]
+    public void TimerMathAndActionsFollowContracts()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var timer = new StreamTimer { Id = "t", Kind = TimerKind.Countdown, DurationMs = 10_000 };
+        var state = new StudioState { Timers = [timer] };
+        StudioActions.StartTimer(state, "t", now);
+        Assert.Equal(TimerRunState.Running, timer.State);
+        Assert.Equal(5_000, TimerMath.RemainingMs(timer, now.AddSeconds(5)));
+        StudioActions.PauseTimer(state, "t", now.AddSeconds(6));
+        Assert.Equal(6_000, timer.ElapsedMsBeforeRun);
+        StudioActions.AddTimerTime(state, "t", -10_000, now.AddSeconds(6));
+        Assert.Equal(0, TimerMath.RemainingMs(timer, now.AddSeconds(6)));
+        StudioActions.AddTimerTime(state, "t", 60_000, now.AddSeconds(6));
+        Assert.Equal(60_000, TimerMath.RemainingMs(timer, now.AddSeconds(6)));
+    }
+
+    [Fact]
+    public void GoalActionsClampAndResetCelebration()
+    {
+        var state = new StudioState { Goals = [new Goal { Id = "g", Target = 10, Current = 11, Celebrated = true }] };
+        StudioActions.SetGoal(state, "g", 5);
+        Assert.False(state.Goals[0].Celebrated);
+        StudioActions.AddToGoal(state, "g", -99);
+        Assert.Equal(0, state.Goals[0].Current);
+    }
+}

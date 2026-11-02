@@ -1,0 +1,199 @@
+@* "OBS in the background": whether OBS is open, with Start, Show and Restart buttons. OBS is never forced to close:
+   Restart asks it to close the normal way, and refuses while it streams or records. *@
+@implements IDisposable
+@inject IObsProcess Process
+@inject ISettingsService Settings
+@inject IFilePickerService Picker
+@inject IDialogService Dialogs
+
+<article class="ss-card ss-stack obs-background" aria-labelledby="@_titleId">
+    <div class="ss-row">
+        <h2 class="ss-card-title" id="@_titleId">OBS in the background</h2>
+        <HelpTip Topic="OBS in the background">OBS is the engine behind your stream: it captures your camera, screen and sound and turns them into video. Stream Studio controls it for you, so OBS can stay hidden in the tray (the small icons next to the clock).</HelpTip>
+        <span class="ss-spacer"></span>
+        <StatusChip Kind="@StudioUi.Chip(_view.Tone)" Text="@ChipText" />
+    </div>
+
+    <p class="obs-background-status" role="status">@_view.Status</p>
+
+    @if (_view.Problem is { } problem)
+    {
+        <div class="ss-warning">@problem</div>
+    }
+
+    @if (_message is not null)
+    {
+        <div class="@(_messageOk ? "ss-note" : "ss-problem")" role="alert">@_message</div>
+    }
+
+    @if (_local)
+    {
+        <div class="ss-row">
+            @if (_view.CanStart)
+            {
+                <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size20.Play())" OnClick="StartAsync" Disabled="@_working">Start OBS</FluentButton>
+            }
+            @if (_view.CanShow)
+            {
+                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.WindowNew())" OnClick="ShowAsync" Disabled="@_working">Show OBS</FluentButton>
+            }
+            @if (_view.CanRestart)
+            {
+                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.ArrowClockwise())" OnClick="RestartAsync" Disabled="@_working">Restart OBS</FluentButton>
+            }
+            @if (_status.State == ObsProcessState.NotFound || !string.IsNullOrWhiteSpace(Settings.Current.Obs.ObsPath))
+            {
+                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.FolderOpen())" OnClick="FindAsync" Disabled="@_working">@(_status.State == ObsProcessState.NotFound ? "Find OBS…" : "Use a different OBS…")</FluentButton>
+            }
+        </div>
+
+        <label class="ss-check">
+            <input type="checkbox" checked="@Settings.Current.Obs.LaunchObsOnStart" @onchange="SetLaunchOnStart" />
+            Open OBS automatically, minimized to the tray, when Stream Studio starts
+        </label>
+
+        @if (_view.Folder is { } folder)
+        {
+            <p class="ss-field-hint">Using OBS from @folder</p>
+        }
+    }
+</article>
+
+@code {
+    private readonly string _titleId = "obs-background-" + Guid.NewGuid().ToString("N")[..8];
+    private ObsProcessStatus _status = ObsProcessStatus.Unknown;
+    private ObsBackgroundView _view = StudioPresenter.Background(ObsProcessStatus.Unknown, true, "127.0.0.1");
+    private IDisposable? _watch;
+    private bool _local = true;
+    private bool _working;
+    private string? _message;
+    private bool _messageOk;
+
+    private string ChipText => _status.Busy || _working
+        ? "Working…"
+        : !_local ? "On another PC"
+        : _status.State switch
+        {
+            ObsProcessState.NotFound => "Not found",
+            ObsProcessState.NotRunning => "Closed",
+            _ when _status.WindowVisible => "Open",
+            _ => "In the tray",
+        };
+
+    protected override void OnInitialized()
+    {
+        Process.StatusChanged += OnChanged;
+        Settings.Changed += OnChanged;
+        _watch = Process.Watch();
+        Process.Refresh();
+        Recalculate();
+    }
+
+    private void Recalculate()
+    {
+        var host = Settings.Current.Obs.Host;
+        _local = StudioPresenter.IsLocalObs(host);
+        _status = Process.Status;
+        _view = StudioPresenter.Background(_status, _local, string.IsNullOrWhiteSpace(host) ? "127.0.0.1" : host);
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        Recalculate();
+        StateHasChanged();
+    });
+
+    private Task StartAsync() => RunAsync(() => Process.StartAndConnectAsync());
+
+    private Task ShowAsync() => RunAsync(() => Process.ShowAsync());
+
+    private async Task RestartAsync()
+    {
+        string? reason;
+        try
+        {
+            reason = await Process.WhyNotSafeToCloseAsync();
+        }
+        catch (Exception ex)
+        {
+            Show(false, StudioUi.Describe(ex));
+            return;
+        }
+
+        var view = reason is null
+            ? new ConfirmView("Restart OBS?", "OBS closes the normal way and opens again in the background. Your scenes and settings are kept. If OBS asks you something while it closes, answer it in OBS.", "Restart OBS")
+            : new ConfirmView("OBS can't restart right now", reason, "OK", CanConfirm: false);
+        if (await StudioUi.ConfirmAsync(Dialogs, view))
+        {
+            await RunAsync(() => Process.RestartAsync());
+        }
+    }
+
+    private async Task FindAsync()
+    {
+        IReadOnlyList<string> files;
+        try
+        {
+            files = await Picker.PickFilesAsync("Find OBS (obs64.exe, in OBS's bin\\64bit folder)", "OBS Studio (obs64.exe)|obs64.exe", false);
+        }
+        catch (Exception ex)
+        {
+            Show(false, "Couldn't open the file picker. " + StudioUi.Describe(ex));
+            return;
+        }
+
+        if (files.Count == 0) return;
+        var previous = Settings.Current.Obs.ObsPath;
+        Settings.Update(s => s.Obs.ObsPath = files[0]);
+        if (Process.Refresh().State == ObsProcessState.NotFound)
+        {
+            Settings.Update(s => s.Obs.ObsPath = previous);
+            Process.Refresh();
+            Show(false, "That isn't OBS. Choose obs64.exe, in the bin\\64bit folder where OBS is installed.");
+            return;
+        }
+
+        Recalculate();
+        Show(true, "Found OBS.");
+    }
+
+    private void SetLaunchOnStart(ChangeEventArgs e)
+    {
+        var on = e.Value is true;
+        Settings.Update(s => s.Obs.LaunchObsOnStart = on);
+    }
+
+    private async Task RunAsync(Func<Task<ObsActionResult>> action)
+    {
+        if (_working) return;
+        _working = true;
+        _message = null;
+        try
+        {
+            var result = await action();
+            Show(result.Ok, result.Message);
+        }
+        catch (Exception ex)
+        {
+            Show(false, StudioUi.Describe(ex));
+        }
+        finally
+        {
+            _working = false;
+            Recalculate();
+        }
+    }
+
+    private void Show(bool ok, string message)
+    {
+        _messageOk = ok;
+        _message = message;
+    }
+
+    public void Dispose()
+    {
+        Process.StatusChanged -= OnChanged;
+        Settings.Changed -= OnChanged;
+        _watch?.Dispose();
+    }
+}

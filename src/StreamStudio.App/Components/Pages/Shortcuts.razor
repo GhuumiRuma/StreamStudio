@@ -1,0 +1,166 @@
+@page "/shortcuts"
+@implements IDisposable
+@inject ISettingsService Settings
+@inject IObsStudio Scenes
+@inject IHotkeyService Hotkeys
+
+<PageTitle>Shortcuts &amp; Stream Deck</PageTitle>
+
+<PageHeader Title="Shortcuts &amp; Stream Deck">
+    <Description>Keys that work anywhere, even in a game or with Stream Studio hidden. A Stream Deck can press them for you.</Description>
+</PageHeader>
+
+@{
+    var hotkeys = Settings.Current.Hotkeys;
+    var view = ShortcutsPresenter.Scenes(Scenes.State, hotkeys, BuiltIn);
+    var others = ShortcutsPresenter.Others(Hotkeys.Current);
+}
+
+<section class="shortcuts-grid">
+    <article class="ss-card ss-stack" aria-labelledby="shortcuts-live-title">
+        <h2 class="ss-card-title" id="shortcuts-live-title">Going live</h2>
+        <HotkeyRecorder BindingId="@HotkeyBindingMapper.GoLiveId" Label="Go live" Value="@hotkeys.GoLive" ValueChanged="v => Set(h => h.GoLive = v)" />
+        <HotkeyRecorder BindingId="@HotkeyBindingMapper.StopStreamingId" Label="Stop streaming" Value="@hotkeys.StopStreaming" ValueChanged="v => Set(h => h.StopStreaming = v)" />
+        <p class="ss-muted">@ShortcutsPresenter.StopNote</p>
+        @if (ShortcutsPresenter.StreamingNote(Settings.Current) is { } note)
+        {
+            <div class="ss-note"><span aria-hidden="true">ℹ</span><span>@note <a href="/obs" class="shortcuts-link">Open the OBS page</a></span></div>
+        }
+    </article>
+
+    <article class="ss-card ss-stack" aria-labelledby="shortcuts-sound-title">
+        <h2 class="ss-card-title" id="shortcuts-sound-title">Sound, screen and chat</h2>
+        <HotkeyRecorder BindingId="app:mute-mic" Label="Mute/unmute mic" Value="@hotkeys.MuteMic" ValueChanged="v => Set(h => h.MuteMic = v)" />
+        <HotkeyRecorder BindingId="app:stop-all-sounds" Label="Stop all sounds" Value="@hotkeys.StopAllSounds" ValueChanged="v => Set(h => h.StopAllSounds = v)" />
+        <HotkeyRecorder BindingId="app:clear-screen" Label="Clear screen" Value="@hotkeys.ClearScreen" ValueChanged="v => Set(h => h.ClearScreen = v)" />
+        <HotkeyRecorder BindingId="@HotkeyBindingMapper.ChatWindowId" Label="@HotkeyBindingMapper.ChatWindowName" Value="@hotkeys.ChatWindow" ValueChanged="v => Set(h => h.ChatWindow = v)" />
+        <p class="ss-muted">@ShortcutsPresenter.MicNote</p>
+        <p class="ss-muted">@ShortcutsPresenter.ChatWindowNote</p>
+    </article>
+
+    <article class="ss-card ss-stack" aria-labelledby="shortcuts-scenes-title">
+        <h2 class="ss-card-title" id="shortcuts-scenes-title">Scenes</h2>
+        @if (view.Empty is not null)
+        {
+            <p class="ss-muted">@view.Empty</p>
+        }
+        else
+        {
+            <p class="ss-muted">Each key switches straight to its scene, so viewers see it at once.</p>
+            @foreach (var row in view.Scenes)
+            {
+                <HotkeyRecorder @key="row.BindingId" BindingId="@row.BindingId" Label="@row.Label" Value="@row.Value" ValueChanged="v => Set(h => ShortcutsPresenter.SetScene(h, row.Target, v))" />
+            }
+        }
+    </article>
+
+    <article class="ss-card ss-stack" aria-labelledby="shortcuts-sources-title">
+        <h2 class="ss-card-title" id="shortcuts-sources-title">Show or hide</h2>
+        @if (view.Empty is not null)
+        {
+            <p class="ss-muted">@view.Empty</p>
+        }
+        else if (view.Sources.Count == 0)
+        {
+            <p class="ss-muted">Your scenes are empty. Add something to a scene in Studio, and it shows up here.</p>
+        }
+        else
+        {
+            <p class="ss-muted">Press the key once to hide something, and again to show it.</p>
+            @foreach (var group in view.Sources)
+            {
+                <details @key="group.Scene" class="shortcut-group" open="@IsOpen(group, view.Sources.Count)">
+                    <summary><span class="shortcut-group-name">@group.Scene</span> <span class="ss-muted">@group.Summary</span></summary>
+                    <div class="ss-stack shortcut-group-rows">
+                        @foreach (var row in group.Rows)
+                        {
+                            <HotkeyRecorder @key="row.BindingId" BindingId="@row.BindingId" Label="@row.Label" Value="@row.Value" ValueChanged="v => Set(h => ShortcutsPresenter.SetSource(h, group.Scene, row.Target, v))" />
+                        }
+                    </div>
+                </details>
+            }
+        }
+    </article>
+
+    <article class="ss-card ss-stack span-all" aria-labelledby="shortcuts-deck-title">
+        <h2 class="ss-card-title" id="shortcuts-deck-title">Use them from a Stream Deck</h2>
+        <ol class="deck-steps">
+            <li>In the Stream Deck app, drag <strong>Hotkey</strong> (under <strong>System</strong>) onto a key.</li>
+            <li>Click the arrow next to its <strong>Hotkey</strong> box and pick a key your keyboard doesn't have, from <span class="ss-kbd">F13</span> to <span class="ss-kbd">F24</span>. Use a different one for each Stream Deck key.</li>
+            <li>Here, click the box next to what that key should do, then press the Stream Deck key.</li>
+            <li>Try it. It works even with Stream Studio hidden or while you're in a game.</li>
+        </ol>
+        <p class="ss-muted">One key for going live and stopping: use <strong>Hotkey Switch</strong> instead, with the Go live key on one side and the Stop streaming key on the other.</p>
+        <p class="ss-muted">Rather use normal keys? Set something like <span class="ss-kbd">Ctrl</span> + <span class="ss-kbd">Alt</span> + <span class="ss-kbd">1</span> here first, then press the same keys in the Stream Deck's Hotkey box.</p>
+        @if (BuiltIn)
+        {
+            <div class="ss-note"><span aria-hidden="true">ℹ</span><span>The Stream Deck's built-in streaming-app buttons are for advanced setups. With the built-in video engine, use Hotkey buttons like these.</span></div>
+        }
+    </article>
+
+    <article class="ss-card ss-stack span-all" aria-labelledby="shortcuts-other-title">
+        <h2 class="ss-card-title" id="shortcuts-other-title">Other shortcuts</h2>
+        @if (others.Count == 0)
+        {
+            <p class="ss-muted">Sounds, stickers, text and screens can have shortcuts too. Set them on their own pages.</p>
+        }
+        else
+        {
+            <p class="ss-muted">Set on their own pages. Change them there.</p>
+            <ul class="other-list">
+                @foreach (var other in others)
+                {
+                    <li class="other-row">
+                        <span class="ss-kbd">@other.Keys</span>
+                        <span class="other-name">@other.Name</span>
+                        <a href="@other.Href" class="shortcuts-link">@other.Where</a>
+                        @if (other.Problem is not null)
+                        {
+                            <span class="other-problem"><span aria-hidden="true">⚠</span> @other.Problem</span>
+                        }
+                        else if (other.Note is not null)
+                        {
+                            <span class="other-note">@other.Note</span>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (ShortcutsPresenter.AnySoundKeys(others))
+            {
+                <p class="ss-muted">@ShortcutsPresenter.SoundKeysNote <a href="/soundboard" class="shortcuts-link">Open the Soundboard</a></p>
+            }
+        }
+    </article>
+</section>
+
+@code {
+    // Groups only ever open from here (never close), so clearing a group's last shortcut doesn't snap it shut, and
+    // groups she opened or closed herself stay that way.
+    private readonly HashSet<string> _opened = new(StringComparer.Ordinal);
+
+    private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
+
+    private bool IsOpen(ShortcutSourceGroupView group, int groups)
+    {
+        if (group.AnySet || groups == 1) _opened.Add(group.Scene);
+        return _opened.Contains(group.Scene);
+    }
+
+    protected override void OnInitialized()
+    {
+        Settings.Changed += OnChanged;
+        Scenes.StateChanged += OnChanged;
+        Hotkeys.Changed += OnChanged;
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private void Set(Action<HotkeySettings> change) => Settings.Update(s => change(s.Hotkeys));
+
+    public void Dispose()
+    {
+        Settings.Changed -= OnChanged;
+        Scenes.StateChanged -= OnChanged;
+        Hotkeys.Changed -= OnChanged;
+    }
+}

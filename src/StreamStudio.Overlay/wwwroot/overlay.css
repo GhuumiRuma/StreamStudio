@@ -1,0 +1,115 @@
+html, body, .streamstudio-overlay-page { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+.ss-root, .ss-viewport { position: relative; width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Segoe UI", Arial, sans-serif; }
+.ss-stage { position: absolute; width: 1920px; height: 1080px; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; color: #fff; }
+.ss-layer { position: absolute; inset: 0; pointer-events: none; }
+.ss-items { z-index: 10; }
+.ss-chat-layer { z-index: 70; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; padding: 14px; border-radius: 22px; box-shadow: 0 18px 70px rgba(0,0,0,.28); overflow: hidden; }
+.ss-screen-layer { z-index: 200; opacity: 1; transition: opacity .3s ease; }
+.ss-fx { z-index: 260; }
+.ss-item { position: absolute; box-sizing: border-box; transform-origin: center center; overflow: visible; }
+.ss-media { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 12px 24px rgba(0,0,0,.35)); }
+.ss-hidden-ghost { opacity: .28 !important; outline: 4px dashed rgba(255,255,255,.75); }
+.ss-goal-card { width: 100%; height: 100%; box-sizing: border-box; border-radius: 26px; padding: 18px 22px; background: rgba(15,23,42,.72); box-shadow: 0 18px 55px rgba(0,0,0,.35); display: flex; flex-direction: column; justify-content: center; gap: 14px; backdrop-filter: blur(10px); }
+.ss-goal-label { font-size: 30px; font-weight: 800; letter-spacing: .01em; line-height: 1.12; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; text-shadow: 0 2px 12px rgba(0,0,0,.4); }
+.ss-goal-track { height: 24px; border-radius: 999px; overflow: hidden; background: rgba(255,255,255,.22); }
+.ss-goal-fill { height: 100%; width: 0; border-radius: 999px; transition: width .45s ease; }
+.ss-goal-ring { display: none; width: 100%; height: 100%; overflow: visible; }
+.ss-goal-ring circle { fill: none; stroke-width: 10; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50px 50px; transition: stroke-dasharray .45s ease; }
+.ss-goal-ring .ss-goal-ring-track { stroke: rgba(255,255,255,.22); }
+.ss-goal-as-ring .ss-goal-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; justify-content: stretch; align-items: center; background: transparent; box-shadow: none; gap: 6px; padding: 8px; }
+.ss-goal-as-ring .ss-goal-track { display: none; }
+.ss-goal-as-ring .ss-goal-ring { display: block; position: relative; grid-row: 1; min-height: 0; }
+.ss-goal-as-ring .ss-goal-label { grid-row: 2; font-size: 20px; line-height: 1.08; text-align: center; max-height: 2.16em; }
+.ss-goal-as-text .ss-goal-track, .ss-goal-as-text .ss-goal-ring { display: none; }
+.ss-timer { border-radius: 24px; padding: 16px 24px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; box-shadow: 0 18px 60px rgba(0,0,0,.34); }
+.ss-timer-label { font-size: .38em; opacity: .86; margin-bottom: .18em; line-height: 1.15; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; }
+.ss-timer-value { font-variant-numeric: tabular-nums; letter-spacing: .02em; line-height: 1.05; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; }
+.ss-text { display: flex; align-items: center; justify-content: center; border-radius: 18px; box-sizing: border-box; padding: 10px 22px; white-space: pre-wrap; box-shadow: 0 18px 60px rgba(0,0,0,.25); overflow: hidden; }
+.ss-text small { display: block; font-size: .48em; font-weight: 600; opacity: .9; }
+.ss-ticker-text { display: inline-block; white-space: nowrap; animation: ssTicker linear infinite; padding-left: 0; }
+@keyframes ssTicker { from { transform: translateX(12%); } to { transform: translateX(-100%); } }
+.ss-chat-message { display: block; border-radius: 16px; padding: 8px 10px; background: rgba(15,23,42,.48); line-height: 1.25; text-shadow: 0 2px 8px rgba(0,0,0,.5); transition: opacity .4s ease; }
+.ss-chat-faded { opacity: 0; }
+.ss-chat-name { font-weight: 900; margin-right: 8px; }
+.ss-chat-badge { display: inline-block; margin-right: 4px; padding: 1px 5px; border-radius: 6px; background: rgba(255,255,255,.18); font-size: .62em; vertical-align: middle; }
+.ss-chat-emote { height: 1.35em; vertical-align: middle; margin: 0 2px; }
+.ss-chat-action { font-style: italic; }
+.ss-screen-layer { display: flex; align-items: center; justify-content: center; text-align: center; }
+.ss-screen-card { position: relative; z-index: 2; max-width: 1300px; padding: 60px 80px; border-radius: 44px; background: rgba(0,0,0,.18); box-shadow: 0 32px 110px rgba(0,0,0,.36); display: flex; flex-direction: column; align-items: center; gap: 26px; }
+.ss-screen-title { border-radius: 28px; padding: 10px 28px; line-height: 1.05; max-width: 100%; overflow-wrap: anywhere; }
+.ss-screen-subtitle { margin-top: 0; max-width: 100%; font-size: 42px; line-height: 1.18; font-weight: 700; text-shadow: 0 4px 20px rgba(0,0,0,.5); overflow-wrap: anywhere; }
+.ss-screen-timer { margin-top: 0; font-size: 86px; line-height: 1.05; font-weight: 900; font-variant-numeric: tabular-nums; text-shadow: 0 4px 24px rgba(0,0,0,.55); }
+.ss-screen-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
+.ss-safe-dim { position: absolute; top: 0; height: 1080px; background: rgba(2,6,23,.42); }
+.ss-safe-line { position: absolute; top: 0; height: 1080px; width: 3px; background: rgba(255,255,255,.8); box-shadow: 0 0 16px rgba(14,165,233,.8); }
+.ss-safe-label { position: absolute; top: 22px; padding: 8px 14px; border-radius: 999px; background: rgba(14,165,233,.82); color: #fff; font: 700 24px "Segoe UI", sans-serif; }
+.ss-celebration { position: absolute; left: 656.25px; top: 130px; width: 607.5px; box-sizing: border-box; padding: 18px 28px; border-radius: 28px; background: rgba(236,72,153,.95); color: #fff; text-align: center; font-size: 44px; font-weight: 900; box-shadow: 0 22px 80px rgba(0,0,0,.38); animation: ssPop .45s ease; }
+.ss-confetti { position: absolute; inset: 0; }
+.ss-anim-fade { animation: ssFade .45s ease; }
+.ss-anim-pop { animation: ssPop .42s cubic-bezier(.2,1.5,.5,1); }
+.ss-anim-slide { animation: ssSlide .45s ease; }
+.ss-anim-bounce { animation: ssBounce .7s ease; }
+@keyframes ssFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ssPop { from { transform: scale(.78); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes ssSlide { from { transform: translateY(36px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+@keyframes ssBounce { 0% { transform: scale(.5); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+.streamstudio-stage-preview-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 160px; border-radius: 18px; overflow: hidden; background: #020617; }
+.streamstudio-stage-preview { position: absolute; inset: 0; }
+.ss-item-inner { width: 100%; height: 100%; box-sizing: border-box; transform-origin: center center; }
+.ss-exit { animation: ssExit .24s ease forwards; }
+@keyframes ssExit { from { opacity: 1; } to { opacity: 0; } }
+.ss-media-missing { display: flex; align-items: center; justify-content: center; border: 4px dashed rgba(255,255,255,.55); border-radius: 18px; background: rgba(15,23,42,.28); color: rgba(255,255,255,.84); font: 800 30px "Segoe UI", sans-serif; text-shadow: 0 2px 10px rgba(0,0,0,.55); }
+.ss-missing-placeholder { padding: 12px 18px; border-radius: 12px; background: rgba(0,0,0,.34); }
+.ss-timer .ss-item-inner { border-radius: 24px; padding: 10px 22px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; overflow: hidden; box-shadow: 0 18px 60px rgba(0,0,0,.34); }
+.ss-timer .ss-timer-label { flex: 0 0 auto; white-space: nowrap; text-overflow: ellipsis; }
+.ss-timer .ss-timer-value { flex: 0 0 auto; white-space: nowrap; max-width: none; overflow: visible; }
+.ss-text .ss-item-inner { display: flex; align-items: center; justify-content: center; border-radius: 18px; box-sizing: border-box; padding: 10px 22px; white-space: pre-wrap; line-height: 1.12; overflow-wrap: anywhere; box-shadow: 0 18px 60px rgba(0,0,0,.25); overflow: hidden; }
+.ss-text .ss-item-inner small { display: block; font-size: .48em; font-weight: 600; opacity: .9; line-height: 1.15; }
+.ss-timer { padding: 0; display: block; border-radius: 0; box-shadow: none; line-height: normal; }
+.ss-text { padding: 0; display: block; border-radius: 0; box-shadow: none; overflow: visible; }
+.ss-safe-zone { z-index: 255; }
+.ss-safe-dim { background: rgba(0,0,0,.35); }
+.ss-safe-outline { position: absolute; top: 0; height: 1080px; border: 2px dashed rgba(255,255,255,.72); border-top: 0; border-bottom: 0; box-sizing: border-box; box-shadow: 0 0 24px rgba(139,92,246,.18); }
+.ss-safe-label { top: auto; bottom: 18px; text-align: center; padding: 7px 12px; border-radius: 999px; background: rgba(17,16,24,.70); color: rgba(255,255,255,.90); font: 800 20px "Segoe UI", sans-serif; z-index: 999; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.ss-goal-card, .ss-timer .ss-item-inner, .ss-text .ss-item-inner, .ss-chat-message { background: rgba(17,16,24,.78); border: 1px solid rgba(255,255,255,.08); border-radius: 16px; box-shadow: 0 18px 60px rgba(0,0,0,.32); color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.45); }
+.ss-goal-label { color: #fff; }
+.ss-goal-pulse .ss-goal-card { animation: ssGoalPulse 1.2s ease-in-out infinite; box-shadow: 0 0 0 1px rgba(139,92,246,.36), 0 0 40px rgba(139,92,246,.7), 0 24px 80px rgba(0,0,0,.38); }
+@keyframes ssGoalPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025); } }
+.ss-text .ss-item-inner { display: inline-flex; width: auto; max-width: 100%; min-width: 0; }
+.ss-text:not([data-item-kind]) .ss-item-inner { display: flex; }
+.ss-text .ss-item-inner small { text-shadow: inherit; }
+.ss-text .ss-item-inner div { min-width: 0; }
+.ss-text .ss-item-inner small { min-width: 0; }
+.ss-text .ss-ticker-text { display: inline-block; }
+.ss-text .ss-item-inner { gap: 0; }
+.ss-text .ss-item-inner small { display: block; }
+.ss-text .ss-item-inner > div:first-child { overflow: hidden; text-overflow: ellipsis; }
+.ss-text .ss-item-inner > small { overflow: hidden; text-overflow: ellipsis; }
+.ss-lower-third .ss-item-inner { display: inline-grid; grid-template-columns: 6px minmax(0,1fr); grid-template-rows: minmax(0, auto) minmax(0, auto); column-gap: 18px; align-content: center; justify-content: start; text-align: left !important; width: 100%; max-width: 100%; padding: 14px 22px 14px 18px; animation-name: ssSlideLeft; line-height: 1.08; }
+.ss-lower-third .ss-item-inner::before { content: ""; grid-row: 1 / 3; align-self: stretch; min-height: 58px; width: 6px; border-radius: 999px; background: var(--ss-accent, #8B5CF6); }
+.ss-lower-third .ss-item-inner > div:first-child { white-space: nowrap; font-weight: 900; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.04; }
+.ss-lower-third .ss-item-inner > small { grid-column: 2; opacity: .8; font-size: max(.55em, 24px); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.08; }
+@keyframes ssSlideLeft { from { transform: translateX(-42px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+.ss-chat-layer { background: transparent !important; box-shadow: none; padding: 0; gap: 10px; }
+.ss-chat-message { width: fit-content; max-width: 100%; align-self: flex-end; padding: 9px 12px; overflow-wrap: anywhere; }
+.ss-chat-badge { margin-right: 5px; padding: 2px 6px; border-radius: 999px; font-size: .58em; font-weight: 900; color: #fff; letter-spacing: .03em; vertical-align: baseline; }
+.ss-chat-badge-streamer { background: #EF4444; }
+.ss-chat-badge-mod { background: #22C55E; }
+.ss-chat-badge-vip { background: #EC4899; }
+.ss-chat-badge-sub { background: #8B5CF6; }
+.ss-chat-emote { height: 1.4em; vertical-align: -0.28em; margin: 0 3px; }
+.ss-chat-action { font-style: italic; color: inherit; }
+.ss-chat-platform { display: inline-block; height: 1em; width: 1em; margin-right: 6px; vertical-align: -0.12em; }
+.ss-chat-platform-text { display: inline-block; margin-right: 6px; padding: 2px 6px; border-radius: 999px; background: rgba(255,255,255,.18); font-size: .58em; font-weight: 900; letter-spacing: .03em; vertical-align: baseline; }
+.ss-celebration { box-sizing: border-box; padding: 15px 24px; border-radius: 16px; background: linear-gradient(90deg, rgba(139,92,246,.94), rgba(236,72,153,.94)); border: 1px solid rgba(255,255,255,.14); font-size: 34px; line-height: 1.1; }
+.ss-alert { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.ss-alert-card { box-sizing: border-box; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px 26px; border-radius: 22px; background: linear-gradient(90deg, rgba(139,92,246,.94), rgba(236,72,153,.94)); border: 1px solid rgba(255,255,255,.16); box-shadow: 0 22px 80px rgba(0,0,0,.38); color: #fff; text-align: center; overflow: hidden; }
+.ss-alert-in { animation: ssPop .45s cubic-bezier(.16, 1, .3, 1); }
+.ss-alert-media { display: block; max-width: 100%; max-height: 55%; min-height: 0; flex: 0 1 auto; object-fit: contain; filter: drop-shadow(0 8px 18px rgba(0,0,0,.35)); }
+.ss-alert-text { font-size: 38px; font-weight: 900; line-height: 1.12; max-width: 100%; overflow-wrap: anywhere; text-shadow: 0 2px 12px rgba(0,0,0,.4); }
+.ss-alert-message { font-size: 24px; font-weight: 600; line-height: 1.2; max-width: 100%; max-height: 2.4em; overflow: hidden; overflow-wrap: anywhere; opacity: .92; }
+.ss-banner .ss-item-inner { display: flex; white-space: nowrap; justify-content: center; width: 100%; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ss-banner .ss-banner-text { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-banner .ss-item-inner { font-size: min(1em, 48px); }
+.ss-lower-third .ss-item-inner { font-size: 44px; }
+.ss-ticker .ss-item-inner { white-space: nowrap; justify-content: flex-start; width: 100%; overflow: hidden; -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent); mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent); }

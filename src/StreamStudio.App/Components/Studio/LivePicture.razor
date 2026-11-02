@@ -1,0 +1,192 @@
+@* "What viewers see": OBS's live picture with an honest LIVE badge. When another scene is being edited it
+   says clearly that viewers don't see it yet. ChildContent is drawn on top of the picture (the arrange layer).
+   With TikTokScene set it shows TikTok's tall picture of that scene instead (the built-in engine draws it). *@
+@implements IDisposable
+@inject IObsPreview Preview
+@inject IObsStudio ObsStudio
+@inject IRelayEngine Relay
+@inject IEnginePreview EnginePreview
+@inject ISettingsService Settings
+
+<section class="live-picture @(Compact ? "is-compact" : null) @(IsProgram ? "is-program" : "is-other") @(Vertical ? "is-vertical" : null)" aria-labelledby="@_headingId">
+    <div class="live-picture-head">
+        <h2 class="live-picture-title" id="@_headingId">@Heading</h2>
+        @if (IsProgram)
+        {
+            <StatusChip Kind="@StudioUi.Chip(_badge.Tone)" Text="@_badge.Text" Title="@_badge.Detail" />
+        }
+        else
+        {
+            <StatusChip Kind="ChipKind.Neutral" Text="Not on air" Dot="false" />
+        }
+        <span class="ss-spacer"></span>
+        @HeadContent
+    </div>
+    <div class="live-picture-frame" style="aspect-ratio: @Aspect;">
+        @if (_useCanvas)
+        {
+            <LivePictureCanvas Alt="@Alt" Waiting="@WaitingText" />
+        }
+        else
+        {
+            <LivePictureImage Feed="_feed" Show="_connected" Alt="@Alt" Waiting="@WaitingText" />
+        }
+        @ChildContent
+    </div>
+    @if (Detail is { } detail)
+    {
+        <p class="live-picture-detail">@detail</p>
+    }
+</section>
+
+@code {
+    private readonly string _headingId = "live-picture-" + Guid.NewGuid().ToString("N")[..8];
+    private IObsPreviewFeed? _feed;
+    private string? _source;
+    private bool _connected;
+    private bool _useCanvas;
+    private bool _renderedVertical;
+    private string? _program;
+    private string _aspect = "16 / 9";
+    private LiveBadgeView _badge = new("Not live", StudioTone.Neutral, false, null);
+
+    /// <summary>The scene to show, or null for whatever viewers see (OBS's program).</summary>
+    [Parameter] public string? SceneName { get; set; }
+
+    /// <summary>A smaller, slower picture for Go Live.</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    /// <summary>Pictures per second (2 to 5). Defaults to 3, or 2 when compact.</summary>
+    [Parameter] public double? Fps { get; set; }
+
+    /// <summary>Drawn on top of the picture, in the same box.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Extra buttons at the right of the heading.</summary>
+    [Parameter] public RenderFragment? HeadContent { get; set; }
+
+    /// <summary>
+    /// When set, shows TikTok's tall picture of this scene instead, as the built-in engine draws it while she arranges it.
+    /// </summary>
+    [Parameter] public string? TikTokScene { get; set; }
+
+    private bool Vertical => TikTokScene is not null;
+
+    private string? Shown => Vertical ? TikTokScene : SceneName;
+
+    private bool IsProgram => Shown is null || string.Equals(Shown, _program, StringComparison.Ordinal);
+
+    private string Aspect => Vertical ? $"{ObsVerticalLayout.CanvasWidth} / {ObsVerticalLayout.CanvasHeight}" : _aspect;
+
+    private string Heading => Vertical
+        ? IsProgram ? "What TikTok viewers see" : $"Editing “{TikTokScene}” for TikTok"
+        : IsProgram ? "What viewers see" : $"Editing “{SceneName}”";
+
+    private string Alt => Vertical
+        ? IsProgram ? "The tall picture TikTok viewers see right now" : $"TikTok's picture of the scene “{TikTokScene}”"
+        : IsProgram ? "The picture viewers see right now" : $"The scene “{SceneName}”";
+
+    private string WaitingText => Vertical
+        ? EnginePreview.Available ? "Getting TikTok's picture…" : "TikTok's picture shows here as soon as the video engine is ready."
+        : Settings.Current.UsesBuiltInEngine()
+            ? _connected ? "Getting the picture…" : "Your picture shows here as soon as the video engine is ready."
+            : _connected ? "Getting the picture from OBS…" : "Your picture shows here once OBS is connected.";
+
+    private string? Detail => !_connected
+        ? null
+        : IsProgram
+            ? Compact ? null : _badge.Detail
+            : "Viewers don't see this scene yet. Click its tile under Scenes to show it.";
+
+    protected override void OnInitialized()
+    {
+        var fps = Math.Clamp(Fps ?? (Compact ? 2 : 3), 1, 5);
+        _source = SceneName;
+        _feed = Preview.OpenFeed(new ObsPreviewOptions(SceneName, Compact ? 640 : 960, fps, 70));
+        ObsStudio.StateChanged += OnStudioChanged;
+        Relay.StatusChanged += OnRelayChanged;
+        EnginePreview.Changed += OnEnginePreviewChanged;
+        ReadStudio();
+        ChoosePicture();
+        _badge = StudioPresenter.LiveBadge(Relay.Status, Settings.Current.UsesBuiltInEngine());
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (_feed is not null && !string.Equals(_source, SceneName, StringComparison.Ordinal))
+        {
+            _source = SceneName;
+            _feed.SetSource(SceneName);
+            ChoosePicture();
+        }
+
+        if (_renderedVertical != Vertical)
+        {
+            _renderedVertical = Vertical;
+            ChoosePicture();
+        }
+    }
+
+    /// <summary>
+    /// The engine's smooth picture when it draws this scene, and always for TikTok's picture (only the engine has it);
+    /// snapshots otherwise (paused while unused).
+    /// </summary>
+    private bool ChoosePicture()
+    {
+        var useCanvas = Vertical || (EnginePreview.Available && EnginePicture.Shows(ObsStudio.State, SceneName));
+        _feed?.SetPaused(useCanvas);
+        if (useCanvas == _useCanvas)
+        {
+            return false;
+        }
+
+        _useCanvas = useCanvas;
+        return true;
+    }
+
+    private bool ReadStudio()
+    {
+        var state = ObsStudio.State;
+        var aspect = state.Video is { BaseWidth: > 0, BaseHeight: > 0 } video ? $"{video.BaseWidth} / {video.BaseHeight}" : "16 / 9";
+        var changed = _connected != state.Connected || !string.Equals(_program, state.ProgramScene, StringComparison.Ordinal) || _aspect != aspect;
+        _connected = state.Connected;
+        _program = state.ProgramScene;
+        _aspect = aspect;
+        return changed;
+    }
+
+    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (ReadStudio() | ChoosePicture())
+        {
+            StateHasChanged();
+        }
+    });
+
+    private void OnEnginePreviewChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        // TikTok's picture always uses the canvas, but its waiting text depends on the engine.
+        if (ChoosePicture() || Vertical)
+        {
+            StateHasChanged();
+        }
+    });
+
+    private void OnRelayChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        var badge = StudioPresenter.LiveBadge(Relay.Status, Settings.Current.UsesBuiltInEngine());
+        if (badge != _badge)
+        {
+            _badge = badge;
+            StateHasChanged();
+        }
+    });
+
+    public void Dispose()
+    {
+        ObsStudio.StateChanged -= OnStudioChanged;
+        Relay.StatusChanged -= OnRelayChanged;
+        EnginePreview.Changed -= OnEnginePreviewChanged;
+        _feed?.Dispose();
+    }
+}

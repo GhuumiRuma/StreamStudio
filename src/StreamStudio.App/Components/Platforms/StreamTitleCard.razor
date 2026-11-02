@@ -1,0 +1,69 @@
+@* "Stream title" on Go Live (0.11.0): her title on each platform Stream Studio can change it on (only Twitch for now), and
+   one short line for each platform she has turned on that it can't. Another platform is another IChannelPlatform: this
+   card doesn't change. *@
+@implements IDisposable
+@inject IEnumerable<IChannelPlatform> Channels
+@inject ISettingsService Settings
+
+@{
+    var shown = Shown();
+    var others = ChannelWords.OtherPlatformLines(Settings.Current.Destinations, _channels.Select(static c => c.DestinationId));
+}
+@if (shown.Count > 0 || others.Count > 0)
+{
+    <section class="ss-card ss-stack stream-title-card" aria-labelledby="@_titleId">
+        <h2 class="ss-card-title" id="@_titleId">Stream title</h2>
+        @foreach (var channel in shown)
+        {
+            <StreamTitleBox @key="channel.DestinationId" Platform="channel" />
+        }
+        @foreach (var line in others)
+        {
+            <div class="ss-note"><span>@line</span></div>
+        }
+    </section>
+}
+
+@code {
+    private readonly string _titleId = "stream-title-" + Guid.NewGuid().ToString("N")[..8];
+    private IChannelPlatform[] _channels = [];
+    private ChannelConnection[] _connections = [];
+
+    protected override void OnInitialized()
+    {
+        _channels = [.. Channels];
+        _connections = [.. _channels.Select(static c => c.Status.Connection)];
+        foreach (var channel in _channels) channel.Changed += OnChannelChanged;
+        Settings.Changed += OnSettingsChanged;
+    }
+
+    /// <summary>The platforms she has turned on, and any she has connected (changing the title works with it turned off too).</summary>
+    private List<IChannelPlatform> Shown()
+    {
+        var destinations = Settings.Current.Destinations ?? [];
+        return [.. _channels.Where(c => c.Status.Connected || destinations.Any(d => d.Enabled && string.Equals(d.Id, c.DestinationId, StringComparison.Ordinal)))];
+    }
+
+    // The viewer count changes about once a minute while she's live: only a change of connection matters here.
+    private void OnChannelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        var changed = false;
+        for (var i = 0; i < _channels.Length; i++)
+        {
+            var connection = _channels[i].Status.Connection;
+            if (connection == _connections[i]) continue;
+            _connections[i] = connection;
+            changed = true;
+        }
+
+        if (changed) StateHasChanged();
+    });
+
+    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        foreach (var channel in _channels) channel.Changed -= OnChannelChanged;
+        Settings.Changed -= OnSettingsChanged;
+    }
+}

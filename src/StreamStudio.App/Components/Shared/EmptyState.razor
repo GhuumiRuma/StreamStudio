@@ -1,0 +1,29 @@
+@* Friendly "nothing here yet" panel with one clear next step. *@
+<section class="ss-empty @Class" aria-label="@Title">
+    @if (!string.IsNullOrEmpty(Emoji))
+    {
+        <div class="ss-empty-icon" aria-hidden="true">@Emoji</div>
+    }
+    <h2 class="ss-empty-title">@Title</h2>
+    @if (ChildContent is not null)
+    {
+        <div class="ss-empty-text">@ChildContent</div>
+    }
+    @if (Actions is not null)
+    {
+        <div class="ss-empty-actions">@Actions</div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>A large decorative emoji, e.g. "🔊".</summary>
+    [Parameter] public string? Emoji { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+}

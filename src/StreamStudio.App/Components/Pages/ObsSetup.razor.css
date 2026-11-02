@@ -1,0 +1,118 @@
+.obs-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr));
+    gap: var(--app-gap);
+    margin-bottom: var(--app-gap);
+}
+
+.obs-top {
+    display: flex;
+    flex-direction: column;
+    gap: var(--app-gap);
+    margin-bottom: var(--app-gap);
+}
+
+.obs-alert { margin-bottom: 12px; }
+
+.obs-form, .obs-options, .obs-switches, .obs-checks, .obs-manual-content {
+    display: grid;
+    gap: 12px;
+}
+
+.obs-label {
+    display: block;
+    margin: 10px 0 4px;
+    color: var(--app-muted);
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.obs-details {
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: var(--app-panel-2);
+}
+
+.obs-details > summary {
+    cursor: pointer;
+    font-weight: 650;
+}
+
+.obs-options label, .obs-switches label {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 9px;
+    align-items: start;
+}
+
+.obs-options label span {
+    grid-column: 2;
+    color: var(--app-muted);
+    font-size: 13px;
+}
+
+.obs-options .obs-sub {
+    margin-left: 28px;
+    color: var(--app-muted);
+}
+
+.obs-inline-status {
+    font-weight: 650;
+}
+
+.obs-inline-status.ok { color: var(--app-ok); }
+.obs-inline-status.problem { color: var(--app-warn); }
+
+.obs-check-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    align-items: center;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-panel-2);
+    padding: 10px 12px;
+}
+
+.obs-check-row p {
+    margin: 3px 0 0;
+    color: var(--app-muted);
+    font-size: 13px;
+}
+
+.obs-subtitle {
+    margin: 8px 0;
+    font-size: 15px;
+}
+
+.obs-ready-panel {
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.obs-manual {
+    margin-top: var(--app-gap);
+}
+
+.obs-manual > summary {
+    cursor: pointer;
+    list-style-position: inside;
+}
+
+.obs-manual > summary h2 {
+    display: inline;
+}
+
+.obs-dialog {
+    min-width: min(420px, 80vw);
+    padding: 18px;
+    color: var(--app-text);
+}
+
+.obs-dialog h2 { margin: 0; }
+
+@media (max-width: 760px) {
+    .obs-check-row { align-items: flex-start; flex-direction: column; }
+}

@@ -1,0 +1,23 @@
+.tools-page, .widgets-page { display: flex; flex-direction: column; gap: var(--app-gap); }
+.widgets-stage { width: 100%; max-width: 1180px; }
+.widget-card { display: flex; flex-direction: column; gap: 12px; cursor: default; }
+.widget-card.is-selected { border-color: var(--app-accent); box-shadow: 0 0 0 2px rgba(139,92,246,.22); }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.form-grid label, .field { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; font-weight: 600; }
+.title-input { font-size: 17px; font-weight: 650; }
+.tiny { max-width: 96px; }
+.color { min-width: 54px; padding: 0 4px; }
+.compact-row { gap: 8px; }
+.goal-preview { min-height: 86px; border-radius: 14px; padding: 14px; display: grid; place-items: center; text-align: center; gap: 4px; border: 1px solid var(--app-border); background: linear-gradient(90deg, var(--goal-color) var(--goal-progress), var(--app-panel-2) 0); color: white; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+.goal-preview.ring { width: 130px; height: 130px; border-radius: 50%; justify-self: center; background: conic-gradient(var(--goal-color) var(--goal-progress), var(--app-panel-2) 0); }
+.goal-preview.text { background: var(--app-panel-2); color: var(--app-text); text-shadow: none; border-color: var(--goal-color); }
+.goal-preview strong { font-size: 20px; }
+.timer-kind-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:16px; }
+.timer-kind-grid .ss-card { display:flex; flex-direction:column; gap:5px; }
+.timer-display { font-size: clamp(48px, 7vw, 64px); font-variant-numeric: tabular-nums; font-weight: 800; letter-spacing: .02em; line-height: 1; }
+.timer-actions ::deep fluent-button { font-size: 16px; }
+@media (max-width: 900px) { .widgets-stage { max-width: 100%; } }
+ .text-swatch { min-height: 82px; padding: 16px; border-radius: 14px; border: 1px solid var(--app-border); overflow: hidden; line-height: 1.12; overflow-wrap: anywhere; } .text-swatch small { display:block; opacity:.78; font-size:.55em; line-height: 1.15; } .textarea { min-height: 76px; padding-top: 8px; font-family: inherit; }
+
+.form-grid label.ss-check, label.ss-check { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 500; }
+.form-grid label.ss-check input, label.ss-check input { flex: 0 0 auto; }

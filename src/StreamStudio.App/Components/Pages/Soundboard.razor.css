@@ -1,0 +1,22 @@
+.tools-page { display: flex; flex-direction: column; gap: var(--app-gap); }
+.sound-layout { display: grid; grid-template-columns: minmax(220px, 280px) 1fr; gap: var(--app-gap); align-items: start; }
+.board-list { display: flex; flex-direction: column; gap: 8px; }
+.board-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; padding: 6px; border-radius: 10px; }
+.board-row.is-selected { background: var(--app-panel-2); }
+.board-row > button:first-child { text-align: left; border: 0; background: transparent; color: var(--app-text); font-weight: 650; }
+.sound-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }
+.sound-tile-wrap { position: relative; display: grid; }
+.sound-tile { min-height: 128px; border: 1px solid color-mix(in srgb, var(--tile) 65%, white); border-radius: 18px; padding: 16px; color: white; background: linear-gradient(135deg, color-mix(in srgb, var(--tile) 92%, black), color-mix(in srgb, var(--tile) 55%, black)); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; box-shadow: 0 12px 28px rgba(0,0,0,.18); transform: translateY(0); transition: transform .14s ease, filter .14s ease; }
+.sound-tile:hover, .sound-tile:focus-visible { transform: translateY(-2px); }
+.sound-tile.playing { filter: brightness(1.24); transform: scale(.98); }
+.sound-edit { position: absolute; top: 10px; right: 10px; padding: 4px 10px; border: 1px solid rgba(255,255,255,.35); border-radius: 999px; background: rgba(0,0,0,.34); color: white; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.sound-edit:hover, .sound-edit.is-editing { background: rgba(0,0,0,.58); border-color: rgba(255,255,255,.7); }
+.sound-edit:focus-visible { outline: 3px solid color-mix(in srgb, var(--app-accent) 80%, white); outline-offset: 2px; }
+.sound-hint { margin: 0; font-size: 13px; }
+.sound-emoji { font-size: 34px; }
+.editor-card { display: flex; flex-direction: column; gap: 12px; }
+.editor-card label, .top-controls label { display: flex; flex-direction: column; gap: 5px; color: var(--app-muted); }
+@media (max-width: 900px) { .sound-layout { grid-template-columns: 1fr; } }
+
+.shortcut-label { color: var(--app-muted); font-size: 13px; }
+.board-tabs { display: flex; flex-direction: column; gap: 12px; }

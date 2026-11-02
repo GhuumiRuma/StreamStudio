@@ -1,0 +1,10 @@
+.generic-settings-form { display: flex; flex-direction: column; gap: 12px; }
+.effects-empty { margin: 0; line-height: 1.45; }
+
+/* Each field is built in code, so its styles reach in through ::deep. Groups use the app-wide .ss-fieldset. */
+.generic-settings-form ::deep .generic-settings-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.generic-settings-form ::deep .generic-settings-field.is-disabled { opacity: .72; }
+.generic-settings-form ::deep .generic-settings-label { color: var(--app-text); font-size: 13px; font-weight: 600; }
+.generic-settings-form ::deep .generic-settings-textarea { min-height: 92px; resize: vertical; }
+.generic-settings-form ::deep .generic-settings-color { max-width: 96px; min-height: 36px; padding: 3px; }
+.generic-settings-form ::deep .generic-settings-info { margin: 0; }

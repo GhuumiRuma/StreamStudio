@@ -1,0 +1,83 @@
+@* The live OBS picture behind an overlay editor or preview, so stickers, goals, timers and text can be placed exactly
+   where they look right on stream. It's a little dimmed so the items being edited stand out (the overlay is part of
+   OBS's picture too). Nothing is shown, and no pictures are asked for, when it's turned off or OBS isn't connected. *@
+@implements IDisposable
+@inject IObsPreview Preview
+@inject IObsStudio ObsStudio
+@inject ISettingsService Settings
+
+@if (_image is not null)
+{
+    <img class="obs-picture-backdrop" src="@_image" alt="" aria-hidden="true" draggable="false" />
+}
+
+@code {
+    private IObsPreviewFeed? _feed;
+    private string? _image;
+
+    /// <summary>Pictures per second (1 to 5).</summary>
+    [Parameter] public double Fps { get; set; } = 2;
+
+    private bool Wanted => Settings.Current.Obs.ShowObsPictureInEditors && ObsStudio.State.Connected;
+
+    protected override void OnInitialized()
+    {
+        ObsStudio.StateChanged += OnChanged;
+        Settings.Changed += OnChanged;
+        Update();
+    }
+
+    private bool Update()
+    {
+        if (Wanted)
+        {
+            if (_feed is null)
+            {
+                _feed = Preview.OpenFeed(new ObsPreviewOptions(null, 960, Math.Clamp(Fps, 1, 5), 70));
+                _feed.Changed += OnFeedChanged;
+                _image = _feed.Image;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (_feed is null) return false;
+        CloseFeed();
+        _image = null;
+        return true;
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (Update())
+        {
+            StateHasChanged();
+        }
+    });
+
+    private void OnFeedChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        var image = _feed?.Image;
+        if (!string.Equals(image, _image, StringComparison.Ordinal))
+        {
+            _image = image;
+            StateHasChanged();
+        }
+    });
+
+    private void CloseFeed()
+    {
+        if (_feed is null) return;
+        _feed.Changed -= OnFeedChanged;
+        _feed.Dispose();
+        _feed = null;
+    }
+
+    public void Dispose()
+    {
+        ObsStudio.StateChanged -= OnChanged;
+        Settings.Changed -= OnChanged;
+        CloseFeed();
+    }
+}

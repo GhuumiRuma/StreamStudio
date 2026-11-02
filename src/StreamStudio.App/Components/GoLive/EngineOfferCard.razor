@@ -1,0 +1,60 @@
+@* Go Live: the one-time offer to stream without OBS, for people who set up Stream Studio before it had its own video engine. *@
+@implements IDisposable
+@inject ISettingsService Settings
+@inject IRelayEngine Relay
+@inject IObsController Obs
+@inject NavigationManager Navigation
+@inject IToastService Toasts
+
+@if (_view is { } view)
+{
+    <section class="ss-note engine-offer" aria-labelledby="@_titleId">
+        <div class="engine-offer-text">
+            <h2 class="engine-offer-title" id="@_titleId">@view.Title</h2>
+            <p>@view.Message</p>
+        </div>
+        <div class="engine-offer-actions">
+            <FluentButton Appearance="Appearance.Accent" OnClick="SetUp">@view.ActionText</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="NotNow">Not now</FluentButton>
+        </div>
+    </section>
+}
+
+@code {
+    private readonly string _titleId = "engine-offer-" + Guid.NewGuid().ToString("N")[..8];
+    private EngineOfferView? _view;
+
+    protected override void OnInitialized()
+    {
+        Settings.Changed += OnChanged;
+        Relay.StatusChanged += OnChanged;
+        Obs.StatusChanged += OnChanged;
+        _view = Offer();
+    }
+
+    private EngineOfferView? Offer() =>
+        VideoEnginePresenter.EngineOffer(Settings.Current, Relay.Status.Phase == RelayPhase.Live || Obs.Status.Streaming);
+
+    private void SetUp() => Navigation.NavigateTo("/engine-setup");
+
+    private void NotNow()
+    {
+        Settings.Update(s => s.BuiltInEngine.SetupOfferDismissed = true);
+        Toasts.ShowInfo("You can set it up any time in Settings, under Video engine.");
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        var view = Offer();
+        if (view == _view) return;
+        _view = view;
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Settings.Changed -= OnChanged;
+        Relay.StatusChanged -= OnChanged;
+        Obs.StatusChanged -= OnChanged;
+    }
+}

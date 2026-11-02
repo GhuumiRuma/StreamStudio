@@ -1,0 +1,31 @@
+.tools-page, .widgets-page { display: flex; flex-direction: column; gap: var(--app-gap); }
+.widgets-stage { width: 100%; max-width: 1180px; }
+.widget-card { display: flex; flex-direction: column; gap: 12px; cursor: default; }
+.widget-card.is-selected { border-color: var(--app-accent); box-shadow: 0 0 0 2px rgba(139,92,246,.22); }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.form-grid label, .field { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; font-weight: 600; }
+.title-input { font-size: 17px; font-weight: 650; }
+.tiny { max-width: 96px; }
+.color { min-width: 54px; padding: 0 4px; }
+.compact-row { gap: 8px; }
+.goal-preview { min-height: 86px; border-radius: 14px; padding: 14px; display: grid; place-items: center; text-align: center; gap: 4px; border: 1px solid rgba(255,255,255,.14); background: linear-gradient(90deg, var(--goal-color) var(--goal-progress), #211a2e 0); color: white; text-shadow: 0 1px 2px rgba(0,0,0,.55); box-shadow: inset 0 0 0 1px rgba(0,0,0,.22); }
+.goal-preview.ring { width: 130px; height: 130px; border-radius: 50%; justify-self: center; background: conic-gradient(var(--goal-color) var(--goal-progress), #211a2e 0); }
+.goal-preview.text { background: #171018; color: white; text-shadow: 0 1px 2px rgba(0,0,0,.55); border-color: var(--goal-color); }
+.goal-preview strong { font-size: 20px; line-height: 1.12; overflow-wrap: anywhere; }
+.goal-preview span { line-height: 1.12; }
+.goal-preview.ring { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 12px; }
+.goal-preview.ring strong { font-size: 15px; max-width: 94px; }
+.progress-controls { display: flex; flex-direction: column; gap: 8px; }
+.progress-controls label { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 13.5px; font-weight: 600; }
+.inline-field { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.inline-field .tiny { flex: 1 1 auto; min-width: 0; max-width: none; }
+.inline-field ::deep fluent-button { flex: none; }
+.timer-kind-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:16px; }
+.timer-kind-grid .ss-card { display:flex; flex-direction:column; gap:5px; }
+.timer-display { font-size: clamp(48px, 7vw, 64px); font-variant-numeric: tabular-nums; font-weight: 800; letter-spacing: .02em; line-height: 1; }
+.timer-actions ::deep fluent-button { font-size: 16px; }
+@media (max-width: 900px) { .widgets-stage { max-width: 100%; } }
+@media (max-width: 720px) { .progress-controls label { grid-template-columns: 1fr; } }
+
+.form-grid label.ss-check, label.ss-check { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 500; }
+.form-grid label.ss-check input, label.ss-check input { flex: 0 0 auto; }

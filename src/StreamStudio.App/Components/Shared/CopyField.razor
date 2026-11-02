@@ -1,0 +1,66 @@
+@* A read-only value with a Copy button (e.g. the OBS server and stream key). Secret values are hidden
+   until "Show" is pressed, and are never written to the page while hidden. *@
+@implements IDisposable
+@inject IClipboardService Clipboard
+
+<div class="ss-copyfield @Class">
+    <label class="ss-field-label" for="@_id">@Label</label>
+    <div class="ss-copyfield-row">
+        <input id="@_id" class="ss-copyfield-value @(Secret && !_revealed ? "is-hidden" : null)" readonly value="@DisplayValue"
+               aria-describedby="@(Hint is null ? null : _id + "-hint")" spellcheck="false" autocomplete="off" />
+        @if (Secret)
+        {
+            <FluentButton Appearance="Appearance.Stealth" OnClick="ToggleReveal" aria-pressed="@(_revealed ? "true" : "false")"
+                          IconStart="@(_revealed ? new Icons.Regular.Size16.EyeOff() : new Icons.Regular.Size16.Eye())">
+                @(_revealed ? "Hide" : "Show")
+            </FluentButton>
+        }
+        <FluentButton Appearance="Appearance.Outline" OnClick="CopyAsync" Disabled="@string.IsNullOrEmpty(Value)"
+                      IconStart="@(_copied ? new Icons.Regular.Size16.Checkmark() : new Icons.Regular.Size16.Copy())">
+            @(_copied ? "Copied" : "Copy")
+        </FluentButton>
+    </div>
+    @if (Hint is not null)
+    {
+        <div class="ss-field-hint" id="@(_id + "-hint")">@Hint</div>
+    }
+    <span class="ss-visually-hidden" aria-live="polite">@(_copied ? Label + " copied" : null)</span>
+</div>
+
+@code {
+    private readonly string _id = "copy-" + Guid.NewGuid().ToString("N")[..10];
+    private bool _revealed;
+    private bool _copied;
+    private CancellationTokenSource? _copiedReset;
+
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public string? Value { get; set; }
+
+    /// <summary>Hide the value until the user presses Show.</summary>
+    [Parameter] public bool Secret { get; set; }
+
+    /// <summary>What to show while a secret is hidden. Defaults to dots.</summary>
+    [Parameter] public string? HiddenText { get; set; }
+
+    [Parameter] public RenderFragment? Hint { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    private string DisplayValue => !Secret || _revealed ? Value ?? "" : HiddenText ?? "••••••••••••••••";
+
+    private void ToggleReveal() => _revealed = !_revealed;
+
+    private async Task CopyAsync()
+    {
+        if (string.IsNullOrEmpty(Value)) return;
+        await Clipboard.SetTextAsync(Value);
+        _copied = true;
+        _copiedReset?.Cancel();
+        _copiedReset = new CancellationTokenSource();
+        var token = _copiedReset.Token;
+        _ = Task.Delay(TimeSpan.FromSeconds(2), token).ContinueWith(_ => InvokeAsync(() => { _copied = false; StateHasChanged(); }), token, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+    }
+
+    public void Dispose() => _copiedReset?.Cancel();
+}

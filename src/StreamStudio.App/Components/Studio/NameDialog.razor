@@ -1,0 +1,153 @@
+@* Asks for a name (a new scene, a copy, a new name). Says straight away when OBS already has that name. *@
+
+<StudioDialog Open="@Open" Title="@Title" Busy="@_busy" OnClose="CloseAsync">
+    <ChildContent>
+        <form class="ss-stack name-dialog" @onsubmit="SubmitAsync" @onsubmit:preventDefault="true">
+            @if (!string.IsNullOrWhiteSpace(Intro))
+            {
+                <p class="ss-muted name-dialog-intro">@Intro</p>
+            }
+            <label class="ss-field-label" for="@_inputId">@Label</label>
+            <input id="@_inputId" @ref="_input" class="ss-input" @bind:get="_name" @bind:set="OnNameEdited" @bind:event="oninput" maxlength="@MaxLength"
+                   autocomplete="off" spellcheck="false" disabled="@_busy"
+                   aria-invalid="@(ShownProblem is null ? "false" : "true")" aria-describedby="@($"{_problemId} {_noteId}")" />
+            <p class="name-dialog-problem" id="@_problemId" role="alert">@StudioUi.Say(ShownProblem)</p>
+            <p class="ss-field-hint name-dialog-note" id="@_noteId" aria-live="polite">@(ShownProblem is null ? Note?.Invoke(_name.Trim()) : null)</p>
+            @ExtraContent
+        </form>
+    </ChildContent>
+    <Footer>
+        <FluentButton Appearance="Appearance.Accent" OnClick="SubmitAsync" Disabled="@(_busy || Problem is not null)">@(_busy ? "Working…" : ConfirmText)</FluentButton>
+        <FluentButton Appearance="Appearance.Outline" OnClick="CloseAsync" Disabled="@_busy">Cancel</FluentButton>
+    </Footer>
+</StudioDialog>
+
+@code {
+    private readonly string _inputId = "name-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _problemId = "name-problem-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _noteId = "name-note-" + Guid.NewGuid().ToString("N")[..8];
+    private ElementReference _input;
+    private string _name = "";
+    private string? _error;
+    private bool _touched;
+    private bool _busy;
+    private bool _wasOpen;
+    private bool _focusPending;
+
+    [Parameter] public bool Open { get; set; }
+
+    [Parameter] public string Title { get; set; } = "Name";
+
+    [Parameter] public string? Intro { get; set; }
+
+    [Parameter] public string Label { get; set; } = "Name";
+
+    [Parameter] public string InitialName { get; set; } = "";
+
+    [Parameter] public string ConfirmText { get; set; } = "Save";
+
+    /// <summary>Names already used in OBS (scenes and sources share one list).</summary>
+    [Parameter] public IReadOnlyCollection<string> ExistingNames { get; set; } = [];
+
+    /// <summary>The name being changed, which may be kept as it is.</summary>
+    [Parameter] public string? CurrentName { get; set; }
+
+    [Parameter] public RenderFragment? ExtraContent { get; set; }
+
+    /// <summary>Does the work. Returns null when it worked, or a plain message to show.</summary>
+    [Parameter] public Func<string, Task<string?>>? Submit { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    /// <summary>Checks the name instead of the scene and source rules (for names that aren't scenes or sources). Returns null when it's fine.</summary>
+    [Parameter] public Func<string, string?>? Validate { get; set; }
+
+    /// <summary>A line under the name that doesn't stop saving, such as saying it replaces one she already has.</summary>
+    [Parameter] public Func<string, string?>? Note { get; set; }
+
+    [Parameter] public int MaxLength { get; set; } = 120;
+
+    private string? Problem => Validate is { } validate ? validate(_name) : ObsSources.NameProblem(_name, ExistingNames, CurrentName);
+
+    private string? ShownProblem => _error ?? (_touched ? Problem : null);
+
+    protected override void OnParametersSet()
+    {
+        if (Open && !_wasOpen)
+        {
+            _name = InitialName;
+            _error = null;
+            _touched = false;
+            _busy = false;
+            _focusPending = true;
+        }
+
+        _wasOpen = Open;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusPending || !Open)
+        {
+            return;
+        }
+
+        _focusPending = false;
+
+        // The window focuses itself first; then the name box takes over.
+        await Task.Delay(60);
+        try
+        {
+            await _input.FocusAsync();
+        }
+        catch (Exception)
+        {
+            // The window closed meanwhile.
+        }
+    }
+
+    // Bound with bind:get/bind:set (not value= with oninput) so fast typing never loses letters.
+    private void OnNameEdited(string? name)
+    {
+        _name = name ?? "";
+        _error = null;
+        _touched = true;
+    }
+
+    private async Task SubmitAsync()
+    {
+        _touched = true;
+        if (_busy || Problem is not null || Submit is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            _error = await Submit(_name.Trim());
+        }
+        catch (Exception ex)
+        {
+            _error = StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        if (_error is null)
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (!_busy)
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+}

@@ -1,0 +1,24 @@
+/* The same card layout as the video engine setup screen. */
+.engine-setup { display: grid; gap: 14px; max-width: 760px; }
+.engine-setup > * { margin: 0; }
+.engine-setup-title { margin: 0; font-size: 20px; line-height: 1.3; }
+.engine-setup-title:focus:not(:focus-visible) { outline: none; }
+.engine-setup-actions { margin-top: 4px; }
+
+.engine-report-group {
+    display: grid; gap: 6px; padding: 12px 14px;
+    border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-panel-2);
+}
+.engine-report-group h3 { margin: 0; font-size: 15px; }
+.engine-report-group p { margin: 0; }
+.engine-report-group ul { display: grid; gap: 4px; margin: 4px 0 0; padding-left: 20px; line-height: 1.5; }
+
+.bring-collection .ss-input { max-width: 420px; }
+
+/* One row per change, divided by lines, with the details lined up under the checkbox's text. */
+.engine-report-group .bring-changes { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.bring-change { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--app-border); }
+.bring-change:first-child { padding-top: 4px; border-top: 0; }
+.bring-change p { margin: 0; line-height: 1.45; }
+.bring-change > :not(label) { margin-left: 26px; }
+.bring-change select { width: calc(100% - 26px); max-width: 360px; margin-top: 4px; }

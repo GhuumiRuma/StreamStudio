@@ -1,0 +1,257 @@
+@* Chat on the Studio page: the chat of every platform Stream Studio reads, in one list, each message with its
+   platform's logo, so she can read it while she's live without leaving the Studio. It's only for her: what viewers
+   see is set on the Chat page. Chat is read only while the panel is open; folded away, it just counts new messages
+   when chat is being read anyway (for the chat box on stream). From here she can also pop Twitch chat out into the
+   chat window that stays on top of her game. *@
+@implements IDisposable
+@inject IChatFeed ChatFeed
+@inject IChatWindow ChatWindow
+@inject IChatWindowOnStream OnStream
+@inject IStudioService Studio
+@inject ISettingsService Settings
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+
+<section class="ss-card chat-panel@(Collapsed ? " is-collapsed" : null)" aria-labelledby="studio-chat-title">
+    <div class="chat-panel-head">
+        <h2 class="ss-card-title chat-panel-title" id="studio-chat-title">
+            <button type="button" class="chat-panel-toggle" aria-expanded="@(Collapsed ? "false" : "true")" aria-controls="@(Collapsed ? null : BodyId)"
+                    title="@(Collapsed ? "Show chat" : "Fold chat away")" @onclick="Toggle">
+                <span class="chat-panel-chevron" aria-hidden="true"></span>
+                <span>@(Collapsed ? ChatPanelPresenter.CollapsedTitle(_unseenWhileFolded) : "Chat")</span>
+            </button>
+        </h2>
+        <div class="chat-panel-actions">
+            @if (!Collapsed)
+            {
+                <StatusChip Kind="@StudioUi.Chip(_twitch.Tone)" Text="@_twitch.Spoken" Class="chat-panel-chip" />
+            }
+            @if (ChatWindow.IsOpen)
+            {
+                @* Another way to lock and unlock it, for when the shortcut can't be used. *@
+                <FluentButton Class="chat-panel-lock" Appearance="Appearance.Stealth" IconStart="@(ChatWindow.IsLocked ? UnlockIcon : LockIcon)"
+                              OnClick="ToggleChatWindowLock">@(ChatWindow.IsLocked ? ChatWindowPresenter.UnlockLabel : ChatWindowPresenter.LockLabel)</FluentButton>
+            }
+            <FluentButton Class="chat-panel-popout" Appearance="Appearance.Stealth" IconStart="@(new Icons.Regular.Size20.WindowNew())"
+                          Title="@(ChatWindow.IsOpen ? null : ChatWindowPresenter.OpenHint)" OnClick="ToggleChatWindow">@(ChatWindow.IsOpen ? ChatWindowPresenter.CloseLabel : ChatWindowPresenter.OpenLabel)</FluentButton>
+        </div>
+    </div>
+
+    @if (!Collapsed)
+    {
+        <div class="chat-panel-body" id="@BodyId">
+            @if (_twitch.Problem is { } problem)
+            {
+                <div class="ss-problem"><span>@problem</span></div>
+            }
+
+            @if (ChatWindowPresenter.ShowsQuitTip(Settings.Current, ChatWindow.IsOpen))
+            {
+                <div class="ss-note chat-panel-note">
+                    <span>@ChatWindowPresenter.QuitTip</span>
+                    <button type="button" class="chat-panel-dismiss" aria-label="Hide this note" title="Hide this note" @onclick="() => DismissNote(ChatWindowPresenter.QuitTipId)">×</button>
+                </div>
+            }
+
+            @if (ChatWindowPresenter.ShowsOnStreamNote(Settings.Current, ChatWindow.IsOpen, OnStream.ViewersCanSee))
+            {
+                <div class="ss-note chat-panel-note">
+                    <span>@ChatWindowPresenter.OnStreamNote</span>
+                    <button type="button" class="chat-panel-dismiss" aria-label="Hide this note" title="Hide this note" @onclick="() => DismissNote(ChatWindowPresenter.OnStreamNoteId)">×</button>
+                </div>
+            }
+
+            @foreach (var note in _notes)
+            {
+                <div class="ss-note chat-panel-note">
+                    <span>@note.Text</span>
+                    <button type="button" class="chat-panel-dismiss" aria-label="Hide this note" title="Hide this note" @onclick="() => DismissNote(note.Id)">×</button>
+                </div>
+            }
+
+            @if (_messages.Count == 0)
+            {
+                var empty = ChatPanelPresenter.Empty(_sources);
+                <div class="chat-panel-empty">
+                    <p class="chat-panel-empty-title">@empty.Title</p>
+                    <p class="ss-muted chat-panel-empty-text">@empty.Text</p>
+                    @if (empty.OffersSetup)
+                    {
+                        <FluentButton Appearance="Appearance.Outline" OnClick="SetUp">Set up chat</FluentButton>
+                    }
+                </div>
+            }
+            else
+            {
+                <ChatList Messages="@_messages" Label="Chat messages, newest last" />
+            }
+        </div>
+    }
+
+    @* Only changes to the connection are read out, never each message. *@
+    <div class="ss-visually-hidden" role="status" aria-live="polite">@_announcement</div>
+</section>
+
+@code {
+    private const string BodyId = "studio-chat-body";
+    private static readonly Icon LockIcon = new Icons.Regular.Size20.LockClosed();
+    private static readonly Icon UnlockIcon = new Icons.Regular.Size20.LockOpen();
+
+    private ChatRedraw? _redraw;
+    private IDisposable? _lease;
+    private IReadOnlyList<ChatMessage> _messages = [];
+    private IReadOnlyList<ChatSourceStatus> _sources = [];
+    private IReadOnlyList<ChatNote> _notes = [];
+    private ChatSourceView _twitch = ChatPanelPresenter.Source(new ChatSourceStatus(ChatPlatform.Twitch, ChatConnectionState.Off, null, null));
+    private IReadOnlyList<ChatMessage> _foldedAt = [];
+    private int _unseenWhileFolded;
+    private string? _announcement;
+    private ChatConnectionState? _announced;
+    private bool _disposed;
+
+    private bool Collapsed => Settings.Current.ChatPanel?.Collapsed == true;
+
+    protected override void OnInitialized()
+    {
+        _redraw = new ChatRedraw(() => _ = InvokeAsync(Redraw), Clock);
+        ChatFeed.MessageReceived += OnMessage;
+        ChatFeed.MessageDeleted += OnDeletion;
+        ChatFeed.StateChanged += OnChatStateChanged;
+        ChatWindow.Changed += OnChatWindowChanged;
+        OnStream.Changed += OnChatWindowChanged;
+        Settings.Changed += OnSettingsChanged;
+        Studio.Changed += OnStudioChanged;
+        if (!Collapsed)
+        {
+            _lease = ChatFeed.Watch();
+        }
+
+        OnStream.Recheck();
+        Load();
+        _foldedAt = _messages;
+        _announced = Find().State;
+    }
+
+    private ChatSourceStatus Find() => ChatPanelPresenter.Find(_sources, ChatPlatform.Twitch);
+
+    private void Load()
+    {
+        _messages = ChatFeed.Recent;
+        _sources = ChatFeed.Sources;
+        _twitch = ChatPanelPresenter.Source(Find());
+        _notes = ChatPanelPresenter.Notes(Settings.Current, _sources);
+        _unseenWhileFolded = Collapsed ? ChatListView.Unseen(_foldedAt, _messages) : 0;
+    }
+
+    private void Redraw()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        Load();
+        StateHasChanged();
+    }
+
+    private void OnMessage(object? sender, ChatMessage message) => _redraw?.Request();
+
+    private void OnDeletion(object? sender, ChatDeletion deletion) => _redraw?.Request();
+
+    private void OnChatStateChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        Load();
+        var state = Find().State;
+        if (!Collapsed && state != _announced && state is ChatConnectionState.Connected or ChatConnectionState.Reconnecting or ChatConnectionState.Failed)
+        {
+            _announcement = _twitch.Spoken;
+        }
+
+        _announced = state;
+        StateHasChanged();
+    });
+
+    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(Redraw);
+
+    private void OnChatWindowChanged(object? sender, EventArgs e) => _ = InvokeAsync(Redraw);
+
+    /// <summary>Pops chat out into the window over her game, or closes that window.</summary>
+    private void ToggleChatWindow()
+    {
+        if (ChatWindow.IsOpen)
+        {
+            ChatWindow.Close();
+        }
+        else
+        {
+            ChatWindow.Open();
+        }
+    }
+
+    /// <summary>Locks the open chat window so clicks go through to her game, or unlocks it so she can move it.</summary>
+    private void ToggleChatWindowLock() => ChatWindow.SetLocked(!ChatWindow.IsLocked);
+
+    private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
+    {
+        if (e.Area is StudioAreas.Chat or StudioAreas.All)
+        {
+            _ = InvokeAsync(Redraw);
+        }
+    }
+
+    private void Toggle()
+    {
+        var fold = !Collapsed;
+        if (fold)
+        {
+            _foldedAt = ChatFeed.Recent;
+        }
+
+        Settings.Update(s => s.ChatPanel.Collapsed = fold);
+        if (fold)
+        {
+            _lease?.Dispose();
+            _lease = null;
+        }
+        else
+        {
+            _lease ??= ChatFeed.Watch();
+        }
+
+        Load();
+        _announced = Find().State;
+    }
+
+    private void DismissNote(string id)
+    {
+        Settings.Update(s =>
+        {
+            if (!s.ChatPanel.DismissedNotes.Contains(id, StringComparer.Ordinal))
+            {
+                s.ChatPanel.DismissedNotes.Add(id);
+            }
+        });
+        Load();
+    }
+
+    private void SetUp() => Navigation.NavigateTo("/chat");
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ChatFeed.MessageReceived -= OnMessage;
+        ChatFeed.MessageDeleted -= OnDeletion;
+        ChatFeed.StateChanged -= OnChatStateChanged;
+        ChatWindow.Changed -= OnChatWindowChanged;
+        OnStream.Changed -= OnChatWindowChanged;
+        Settings.Changed -= OnSettingsChanged;
+        Studio.Changed -= OnStudioChanged;
+        _redraw?.Dispose();
+        _lease?.Dispose();
+    }
+}

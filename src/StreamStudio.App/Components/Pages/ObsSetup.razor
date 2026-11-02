@@ -1,0 +1,510 @@
+@page "/obs"
+@using StreamStudio.App.Components.Obs
+@using StreamStudio.Core.Presentation.Obs
+@implements IDisposable
+@inject IObsController Obs
+@inject ISettingsService Settings
+@inject ISecretStore Secrets
+@inject ISecretMasker Masker
+@inject IRelayEngine Relay
+@inject IOverlayInfo Overlay
+@inject IShellService Shell
+@inject NavigationManager Nav
+@inject ILogger<ObsSetup> Logger
+
+<PageTitle>@(BuiltIn ? "Video engine" : "OBS setup")</PageTitle>
+
+@if (BuiltIn)
+{
+    <PageHeader Title="Video engine">
+        <Description>Stream Studio has its own video engine for scenes, sources and sound.</Description>
+    </PageHeader>
+
+    <article class="ss-card ss-stack">
+        <h2 class="ss-card-title">Stream Studio is handling video</h2>
+        <p>Stream Studio's built-in video engine shows your scenes, mixes your sound and sends your stream.</p>
+        <p class="ss-muted">To use a different video setup, change <strong>Video engine</strong> in Settings.</p>
+        <div class="ss-row">
+            <FluentButton Appearance="Appearance.Accent" OnClick="@(() => Nav.NavigateTo("/studio"))">Open Studio</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="@(() => Nav.NavigateTo("/settings"))">Open Settings</FluentButton>
+        </div>
+    </article>
+}
+else
+{
+<PageHeader Title="OBS setup">
+    <Description>Connect OBS once, then Stream Studio can send your stream to every platform and keep your overlay in the right place.</Description>
+    <Actions>
+        @if (FromWelcome)
+        {
+            <FluentButton Appearance="@WelcomeButtonAppearance" OnClick="BackToSetup">Back to setup</FluentButton>
+        }
+        <StatusChip Kind="@ToChip(_statusLine.Kind)" Text="@_statusLine.Text" Dot="true" Title="@_statusLine.Details" />
+    </Actions>
+</PageHeader>
+
+@if (Overlay.PortChanged)
+{
+    <div class="ss-warning obs-alert">The overlay moved to port @Overlay.Port because the usual port was busy. Run Set up OBS for me again (or update the Browser source URL).</div>
+}
+
+@if (ShowTopProblem)
+{
+    <div class="ss-problem obs-alert" aria-live="polite">@_problem</div>
+}
+
+<div class="obs-top">
+    <ObsBackgroundCard />
+    <TwitchFixCard />
+</div>
+
+<section class="obs-grid">
+    <article class="ss-card ss-stack">
+        <div class="ss-row">
+            <div>
+                <h2 class="ss-card-title">1. Connect to OBS</h2>
+                <p class="ss-muted">@ConnectionCard.Summary</p>
+            </div>
+            <span class="ss-spacer"></span>
+            @if (_status.State == ObsConnectionState.Connected)
+            {
+                <FluentButton Appearance="Appearance.Outline" OnClick="DisconnectAsync">Disconnect</FluentButton>
+            }
+        </div>
+
+        @if (ConnectionCard.Connected)
+        {
+            <details class="obs-details">
+                <summary>Change connection details</summary>
+                <div class="obs-form">
+                    <label class="obs-label" for="obs-host">Host</label>
+                    <input id="obs-host" class="ss-input" value="@_host" @oninput="HostChanged" disabled="@_busy" />
+                    <label class="obs-label" for="obs-port">Port</label>
+                    <input id="obs-port" class="ss-input" type="number" min="1" max="65535" value="@_portText" @oninput="PortChanged" disabled="@_busy" />
+                    <SecretField Label="OBS WebSocket password" Value="@_password" ValueChanged="v => _password = v" Placeholder="Server Password from OBS" ShowPaste="true" Disabled="@_busy">
+                        <Hint>Stored securely on this Windows account after Reconnect succeeds.</Hint>
+                    </SecretField>
+                    <div class="ss-row">
+                        <FluentButton Appearance="Appearance.Outline" OnClick="TestAsync" Disabled="@_busy">Test</FluentButton>
+                        <FluentButton Appearance="Appearance.Outline" OnClick="ConnectAsync" Disabled="@_busy">@ConnectionCard.PrimaryText</FluentButton>
+                        @if (!string.IsNullOrWhiteSpace(_testMessage))
+                        {
+                            <span class="@TestStatusClass" aria-live="polite">@_testMessage</span>
+                        }
+                    </div>
+                </div>
+            </details>
+        }
+        else
+        {
+            <div class="obs-form">
+                <details class="obs-details">
+                    <summary>Different PC?</summary>
+                    <label class="obs-label" for="obs-host">Host</label>
+                    <input id="obs-host" class="ss-input" value="@_host" @oninput="HostChanged" disabled="@_busy" />
+                    <label class="obs-label" for="obs-port">Port</label>
+                    <input id="obs-port" class="ss-input" type="number" min="1" max="65535" value="@_portText" @oninput="PortChanged" disabled="@_busy" />
+                </details>
+
+                <SecretField Label="OBS WebSocket password" Value="@_password" ValueChanged="v => _password = v" Placeholder="Server Password from OBS" ShowPaste="true" Disabled="@_busy">
+                    <Hint>Stored securely on this Windows account after Connect succeeds.</Hint>
+                </SecretField>
+
+                <div class="ss-row">
+                    <FluentButton Appearance="Appearance.Outline" OnClick="TestAsync" Disabled="@_busy">Test</FluentButton>
+                    <FluentButton Appearance="@ConnectionButtonAppearance" OnClick="ConnectAsync" Disabled="@_busy">@ConnectionCard.PrimaryText</FluentButton>
+                    @if (!string.IsNullOrWhiteSpace(_testMessage))
+                    {
+                        <span class="@TestStatusClass" aria-live="polite">@_testMessage</span>
+                    }
+                </div>
+            </div>
+        }
+
+        <div class="obs-switches">
+            <label><input type="checkbox" checked="@_autoConnect" @onchange="SetAutoConnect" /> Connect automatically when Stream Studio starts</label>
+            <label><input type="checkbox" checked="@_controlStreaming" @onchange="SetControlStreaming" /> Let Stream Studio start and stop streaming in OBS</label>
+        </div>
+
+        <details class="obs-details" open="@ConnectionCard.PasswordGuideOpen">
+            <summary>How to find the OBS password</summary>
+            <ol>
+                <li>In OBS: <strong>Tools → WebSocket Server Settings</strong>.</li>
+                <li>Tick <strong>Enable WebSocket server</strong>.</li>
+                <li>Click <strong>Show Connect Info</strong> and copy the <strong>Server Password</strong>.</li>
+                <li>Paste it here and click Connect.</li>
+            </ol>
+            <p class="ss-muted">OBS 27 or older? Update OBS; the WebSocket server is built in from OBS 28.</p>
+            <FluentButton Appearance="Appearance.Outline" OnClick="OpenObsDownload">Open OBS download page</FluentButton>
+        </details>
+    </article>
+
+    <article class="ss-card ss-stack">
+        <h2 class="ss-card-title">2. Set up OBS for me</h2>
+        <p>@ObsPagePresenter.SetupIntro(_status.OnAnotherComputer)</p>
+        <div class="obs-options">
+            <label><input type="checkbox" checked="@_setStream" @onchange="e => _setStream = IsChecked(e)" /> Send your stream to Stream Studio <span>Sets OBS Stream to Stream Studio.</span></label>
+            <label><input type="checkbox" checked="@_addOverlay" @onchange="e => _addOverlay = IsChecked(e)" /> Add the Stream Studio overlay to your scene <span>Adds a Browser Source at 1920×1080 or your canvas size.</span></label>
+            <label class="obs-sub"><input type="checkbox" checked="@_overlayAllScenes" @onchange="e => _overlayAllScenes = IsChecked(e)" disabled="@(!_addOverlay)" /> Add it to every scene</label>
+            <label><input type="checkbox" checked="@_enableMonitoring" @onchange="e => _enableMonitoring = IsChecked(e)" /> Let you hear sounds while streaming <span>Sets overlay audio to Monitor and Output.</span></label>
+            <label><input type="checkbox" checked="@_applyOutput" @onchange="e => _applyOutput = IsChecked(e)" /> Use recommended output settings <span>Keeps the video bitrate at 6000 kbps or less and sets audio to 160 kbps (only in OBS's Simple output mode). For a keyframe every 2 seconds, pick a quality under Stream quality on the Studio page.</span></label>
+        </div>
+        @if (!CanRunSetup)
+        {
+            <div class="ss-warning">@ObsPagePresenter.SetupDisabledReason(_status)</div>
+        }
+        else if (_setStream && ObsPagePresenter.OtherPcSetupProblem(_status, Settings.Current.Relay.AllowLanIngest) is { } otherPcProblem)
+        {
+            <div class="ss-warning">@otherPcProblem <a href="/settings">Open Settings</a></div>
+        }
+        <div class="ss-row">
+            <FluentButton Appearance="@SetupButtonAppearance" OnClick="RunSetupAsync" Disabled="@(!CanRunSetup || _busy)">@SetupAction.ButtonText</FluentButton>
+            @if (Obs.HasBackup && !_status.OnAnotherComputer)
+            {
+                <FluentButton Appearance="Appearance.Outline" OnClick="() => _restoreDialogOpen = true" Disabled="@(_busy || _status.State != ObsConnectionState.Connected)">Restore my old OBS settings</FluentButton>
+            }
+        </div>
+        <ObsSetupChecklist Steps="@ObsPagePresenter.SetupSteps(_setupSteps)" />
+        @if (_setupResult?.Success == true || SetupAction.IsDone)
+        {
+            <div class="ss-note obs-ready-panel">
+                <strong>OBS is ready ✓</strong>
+                @if (!FromWelcome)
+                {
+                    <FluentButton Appearance="Appearance.Accent" OnClick="NextGoLive">Next: Go Live</FluentButton>
+                }
+            </div>
+            @if (_setupResult?.ManualSteps.Count > 0)
+            {
+                <div>
+                    <h3 class="obs-subtitle">A couple of things to do by hand</h3>
+                    <ol>@foreach (var step in _setupResult.ManualSteps) { <li>@step</li> }</ol>
+                </div>
+            }
+        }
+        else if (_setupFailed)
+        {
+            <FluentButton Appearance="Appearance.Outline" OnClick="RunSetupAsync" Disabled="@_busy">Try again</FluentButton>
+        }
+    </article>
+</section>
+
+@if (_status.State == ObsConnectionState.Connected)
+{
+    <section class="ss-card ss-stack">
+        <div class="ss-row">
+            <h2 class="ss-card-title">Status and checks</h2>
+            <span class="ss-spacer"></span>
+            <FluentButton Appearance="Appearance.Outline" OnClick="RefreshAsync" Disabled="@_busy">Refresh</FluentButton>
+            <FluentButton Appearance="Appearance.Accent" OnClick="StartStreamingAsync" Disabled="@(_busy || _status.Streaming || !_controlStreaming)">Start streaming</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="StopStreamingAsync" Disabled="@(_busy || !_status.Streaming || !_controlStreaming)">Stop streaming</FluentButton>
+        </div>
+        <div class="obs-checks">
+            @foreach (var row in ObsPagePresenter.ChecklistRows(_status, Overlay.ObsClientCount))
+            {
+                <div class="obs-check-row">
+                    <div><strong>@row.Label</strong>@if (!string.IsNullOrWhiteSpace(row.Detail)) { <p>@row.Detail</p> }</div>
+                    <div class="ss-row">
+                        <StatusChip Kind="@ToChip(row.Kind)" Text="@row.Value" Dot="false" />
+                        @if (row.CanFix)
+                        {
+                            <FluentButton Appearance="Appearance.Outline" OnClick="FixStreamSettingsAsync" Disabled="@_busy">Fix</FluentButton>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+<section class="ss-card ss-stack">
+    <div class="ss-row">
+        <div>
+            <h2 class="ss-card-title">Overlay link</h2>
+            <p class="ss-muted">If someone saw your overlay link, reset it. The URL contains a private token.</p>
+        </div>
+        <span class="ss-spacer"></span>
+        <FluentButton Appearance="Appearance.Outline" OnClick="ResetOverlayLinkAsync" Disabled="@_busy">Reset overlay link</FluentButton>
+        @if (_overlayReset && _status.State == ObsConnectionState.Connected)
+        {
+            <FluentButton Appearance="Appearance.Accent" OnClick="UpdateOverlayAsync" Disabled="@_busy">Update OBS now</FluentButton>
+        }
+    </div>
+    @if (_overlayReset && _status.State != ObsConnectionState.Connected)
+    {
+        <div class="ss-warning">Overlay link reset. Re-copy the Browser Source URL below or connect to OBS to update it automatically.</div>
+    }
+</section>
+
+@if (ShowManualOpen)
+{
+    <details class="ss-card ss-stack obs-manual" open>
+        <summary><h2 class="ss-card-title">Do it yourself</h2></summary>
+        @ManualContent
+    </details>
+}
+else
+{
+    <details class="ss-card ss-stack obs-manual">
+        <summary><h2 class="ss-card-title">Do it yourself</h2></summary>
+        @ManualContent
+    </details>
+}
+
+<FluentDialog Hidden="@(!_restoreDialogOpen)" Modal="true" TrapFocus="true" AriaLabel="Restore OBS settings">
+    <div class="obs-dialog ss-stack">
+        <h2>Restore my old OBS settings?</h2>
+        <p>This changes OBS Stream settings back to the backup Stream Studio saved before setup.</p>
+        <div class="ss-row">
+            <FluentButton Appearance="Appearance.Accent" OnClick="RestoreAsync">Restore settings</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="() => _restoreDialogOpen = false">Cancel</FluentButton>
+        </div>
+    </div>
+</FluentDialog>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
+
+    private ObsStatus _status = ObsStatus.Disconnected;
+    private LanIngestStatus _lan = LanIngestStatus.Off;
+    private ObsStatusLine _statusLine = ObsPagePresenter.StatusLine(ObsStatus.Disconnected);
+    private string _host = "127.0.0.1";
+    private string _portText = "4455";
+    private string? _password;
+    private bool _autoConnect;
+    private bool _controlStreaming;
+    private bool _busy;
+    private string? _problem;
+    private string? _testMessage;
+    private bool _testOk;
+    private bool _setStream = true;
+    private bool _addOverlay = true;
+    private bool _overlayAllScenes;
+    private bool _enableMonitoring = true;
+    private bool _applyOutput = true;
+    private bool _restoreDialogOpen;
+    private bool _overlayReset;
+    private bool _setupFailed;
+    private List<ObsSetupStep> _setupSteps = [];
+    private ObsSetupResult? _setupResult;
+
+    private bool FromWelcome => string.Equals(From, "welcome", StringComparison.OrdinalIgnoreCase);
+    private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
+    private bool CanRunSetup => ObsPagePresenter.CanRunSetup(_status);
+    private bool ShowManualOpen => _status.State != ObsConnectionState.Connected || _setupFailed;
+    private bool ShowTopProblem => !string.IsNullOrWhiteSpace(_problem) && !string.Equals(_problem, _testMessage, StringComparison.Ordinal);
+    private string TestStatusClass => $"obs-inline-status {(_testOk ? "ok" : "problem")}";
+    private ObsConnectionCardState ConnectionCard => ObsPagePresenter.ConnectionCard(_status, _host, CurrentPort, Secrets.Has(SecretNames.ObsPassword));
+    private ObsSetupActionState SetupAction => ObsPagePresenter.SetupAction(_status, _setupSteps);
+    private Appearance ConnectionButtonAppearance => ConnectionCard.PrimaryIsAccent ? Appearance.Accent : Appearance.Outline;
+    private Appearance SetupButtonAppearance => SetupAction.IsAccent ? Appearance.Accent : Appearance.Outline;
+    private Appearance WelcomeButtonAppearance => FromWelcome && SetupAction.IsDone ? Appearance.Accent : Appearance.Outline;
+    private int CurrentPort => int.TryParse(_portText, out var port) ? port : Settings.Current.Obs.Port;
+
+    private RenderFragment ManualContent => @<div class="obs-manual-content">
+        <ol class="ss-stack">
+            <li>OBS → <strong>Settings → Stream</strong>: set Service to <strong>Custom…</strong> and use this Server and Stream Key.
+                @foreach (var server in ObsPagePresenter.ServerFields(_status.OnAnotherComputer, Relay.ObsServerUrl, _lan))
+                {
+                    <CopyField Label="@server.Label" Value="@server.Value" />
+                }
+                @if (ObsPagePresenter.OtherPcSetupProblem(_status, Settings.Current.Relay.AllowLanIngest) is { } otherPcProblem)
+                {
+                    <div class="ss-warning">@otherPcProblem</div>
+                }
+                <CopyField Label="Stream Key" Value="@Relay.ObsStreamKey" Secret="true" HiddenText="stream key hidden" />
+            </li>
+            <li>OBS → <strong>Settings → Output</strong>: @ObsPagePresenter.RecommendedOutputText Every platform gets this same video, and Twitch needs these.</li>
+            <li>Add a <strong>Browser</strong> source named <strong>Stream Studio Overlay</strong>.
+                <CopyField Label="Overlay URL" Value="@Overlay.OverlayUrl" Secret="true" HiddenText="overlay link hidden" />
+                Width <strong>1920</strong>, height <strong>1080</strong>; tick <strong>Control audio via OBS</strong>. Then in Advanced Audio Properties set Audio Monitoring to <strong>Monitor and Output</strong> if you want to hear sounds.
+            </li>
+            <li>Put the overlay at the top of your scene and click Start Streaming.</li>
+        </ol>
+        <details class="obs-details"><summary>Why is my overlay blank?</summary><p>The URL may be wrong, or the overlay link was reset. Re-copy the URL above.</p></details>
+    </div>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Obs.StatusChanged += OnServiceChanged;
+        Overlay.Changed += OnServiceChanged;
+        Settings.Changed += OnServiceChanged;
+        Relay.StatusChanged += OnRelayChanged;
+        _lan = Relay.LanStatus;
+        LoadSettings();
+        _password = Secrets.Get(SecretNames.ObsPassword);
+        UpdateStatus();
+        if (_status.State == ObsConnectionState.Connected)
+        {
+            await SafeRunAsync(() => Obs.RefreshAsync(), "Couldn't refresh OBS. Try reconnecting.");
+        }
+    }
+
+    private void LoadSettings()
+    {
+        var obs = Settings.Current.Obs;
+        _host = string.IsNullOrWhiteSpace(obs.Host) ? "127.0.0.1" : obs.Host;
+        _portText = obs.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _autoConnect = obs.AutoConnect;
+        _controlStreaming = obs.ControlStreaming;
+    }
+
+    private void UpdateStatus()
+    {
+        _status = Obs.Status;
+        _statusLine = ObsPagePresenter.StatusLine(_status);
+    }
+
+    private void OnServiceChanged(object? sender, EventArgs e) => _ = InvokeAsync(() => { LoadSettings(); UpdateStatus(); StateHasChanged(); });
+
+    /// <summary>Only the "OBS on another PC" address matters here, so the page redraws only when it changes.</summary>
+    private void OnRelayChanged(object? sender, EventArgs e)
+    {
+        if (Relay.LanStatus == _lan) return;
+        _ = InvokeAsync(() => { _lan = Relay.LanStatus; StateHasChanged(); });
+    }
+
+    private void HostChanged(ChangeEventArgs e) => _host = e.Value?.ToString() ?? "127.0.0.1";
+    private void PortChanged(ChangeEventArgs e) => _portText = e.Value?.ToString() ?? "4455";
+    private void BackToSetup() => Nav.NavigateTo("/welcome?step=obs");
+    private void ContinueSetup() => Nav.NavigateTo("/welcome?step=done");
+    private void NextGoLive() => Nav.NavigateTo("/");
+    private void OpenObsDownload() => Shell.OpenExternal("https://obsproject.com/download");
+
+    private async Task TestAsync()
+    {
+        _testMessage = null;
+        if (!TryGetPort(out var port)) return;
+        await SafeRunAsync(async () =>
+        {
+            var result = await Obs.TestConnectionAsync(_host, port, _password);
+            _testOk = result.State == ObsConnectionState.Connected;
+            _testMessage = _testOk ? "OBS answered. You're ready to connect." : Masker.Mask(result.Error ?? "Couldn't connect to OBS.");
+        }, "Couldn't test OBS. Check that OBS is open.");
+    }
+
+    private async Task ConnectAsync()
+    {
+        _testMessage = null;
+        if (!TryGetPort(out var port)) return;
+        await SafeRunAsync(async () =>
+        {
+            var test = await Obs.TestConnectionAsync(_host, port, _password);
+            if (test.State != ObsConnectionState.Connected)
+            {
+                _problem = Masker.Mask(test.Error ?? "Couldn't connect to OBS.");
+                _testOk = false;
+                _testMessage = _problem;
+                return;
+            }
+            Settings.Update(s => { s.Obs.Host = _host; s.Obs.Port = port; });
+            Secrets.Set(SecretNames.ObsPassword, _password);
+            await Obs.ConnectAsync();
+            UpdateStatus();
+        }, "Couldn't connect to OBS. Check the password and try again.");
+    }
+
+    private async Task DisconnectAsync() => await SafeRunAsync(async () => { await Obs.DisconnectAsync(); UpdateStatus(); }, "Couldn't disconnect from OBS.");
+    private async Task RefreshAsync() => await SafeRunAsync(async () => { await Obs.RefreshAsync(); UpdateStatus(); }, "Couldn't refresh OBS. Try reconnecting.");
+    private async Task StartStreamingAsync() => await SafeRunAsync(async () => { await Obs.StartStreamingAsync(); UpdateStatus(); }, "OBS couldn't start streaming.");
+    private async Task StopStreamingAsync() => await SafeRunAsync(async () => { await Obs.StopStreamingAsync(); UpdateStatus(); }, "OBS couldn't stop streaming.");
+
+    private async Task RunSetupAsync() => await RunSetupCoreAsync(new ObsSetupOptions(_setStream, _addOverlay, _overlayAllScenes, _enableMonitoring, _applyOutput));
+    private async Task FixStreamSettingsAsync() => await RunSetupCoreAsync(new ObsSetupOptions(SetStreamSettings: true, AddOverlay: false, EnableSoundMonitoring: false, ApplyRecommendedOutput: false));
+    private async Task UpdateOverlayAsync() => await RunSetupCoreAsync(new ObsSetupOptions(SetStreamSettings: false, AddOverlay: true, EnableSoundMonitoring: true, ApplyRecommendedOutput: false));
+
+    private async Task RunSetupCoreAsync(ObsSetupOptions options)
+    {
+        _setupFailed = false;
+        _setupResult = null;
+        _setupSteps = [];
+        await SafeRunAsync(async () =>
+        {
+            var progress = new Progress<ObsSetupStep>(step => _ = InvokeAsync(() =>
+            {
+                var index = _setupSteps.FindIndex(s => s.Id == step.Id);
+                if (index >= 0) _setupSteps[index] = step;
+                else _setupSteps.Add(step);
+                StateHasChanged();
+            }));
+            _setupResult = await Obs.SetUpAsync(options, progress);
+            _setupSteps = _setupResult.Steps.ToList();
+            _setupFailed = !_setupResult.Success;
+            _overlayReset = false;
+            UpdateStatus();
+        }, "OBS couldn't finish setup. Try again or use the manual steps below.");
+        _setupFailed = _setupFailed || _setupResult?.Success == false;
+    }
+
+    private async Task RestoreAsync()
+    {
+        _restoreDialogOpen = false;
+        await SafeRunAsync(async () =>
+        {
+            var ok = await Obs.RestoreBackupAsync();
+            _problem = ok ? "Restored your old OBS stream settings." : "No OBS backup was found.";
+            UpdateStatus();
+        }, "OBS couldn't restore your old settings.");
+    }
+
+    private async Task ResetOverlayLinkAsync()
+    {
+        Overlay.ResetOverlayLink();
+        _overlayReset = true;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void SetAutoConnect(ChangeEventArgs e)
+    {
+        _autoConnect = IsChecked(e);
+        Settings.Update(s => s.Obs.AutoConnect = _autoConnect);
+    }
+
+    private void SetControlStreaming(ChangeEventArgs e)
+    {
+        _controlStreaming = IsChecked(e);
+        Settings.Update(s => s.Obs.ControlStreaming = _controlStreaming);
+    }
+
+    private bool TryGetPort(out int port)
+    {
+        if (int.TryParse(_portText, out port) && port is > 0 and <= 65535) return true;
+        _problem = "Use a port between 1 and 65535.";
+        return false;
+    }
+
+    private async Task SafeRunAsync(Func<Task> action, string friendlyError)
+    {
+        _busy = true;
+        _problem = null;
+        try { await action(); }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "OBS setup page action failed.");
+            _problem = Masker.Mask(friendlyError);
+        }
+        finally { _busy = false; UpdateStatus(); }
+    }
+
+    private static bool IsChecked(ChangeEventArgs e) => e.Value is bool b ? b : bool.TryParse(e.Value?.ToString(), out var parsed) && parsed;
+
+    private static ChipKind ToChip(ObsPageChipKind kind) => kind switch
+    {
+        ObsPageChipKind.Ok => ChipKind.Ok,
+        ObsPageChipKind.Live => ChipKind.Live,
+        ObsPageChipKind.Busy => ChipKind.Busy,
+        ObsPageChipKind.Warning => ChipKind.Warning,
+        ObsPageChipKind.Error => ChipKind.Error,
+        _ => ChipKind.Neutral,
+    };
+
+    public void Dispose()
+    {
+        Obs.StatusChanged -= OnServiceChanged;
+        Overlay.Changed -= OnServiceChanged;
+        Settings.Changed -= OnServiceChanged;
+        Relay.StatusChanged -= OnRelayChanged;
+    }
+}
+

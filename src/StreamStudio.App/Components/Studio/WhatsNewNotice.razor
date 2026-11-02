@@ -1,0 +1,60 @@
+@* The one-time note after upgrading from 0.1: Studio is new, and OBS now opens in the background. *@
+@implements IDisposable
+@inject ISettingsService Settings
+@inject NavigationManager Navigation
+@inject IToastService Toasts
+
+@if (_view is { } view)
+{
+    <section class="ss-note whats-new" aria-labelledby="@_titleId">
+        <div class="whats-new-text">
+            <h2 class="whats-new-title" id="@_titleId">@view.Title</h2>
+            <p>@view.Message</p>
+        </div>
+        <div class="whats-new-actions">
+            <FluentButton Appearance="Appearance.Accent" OnClick="OpenStudio">Open Studio</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="Dismiss">Got it</FluentButton>
+            @if (view.OffersTurnOff)
+            {
+                <FluentButton Appearance="Appearance.Stealth" OnClick="TurnOff">Don't open OBS for me</FluentButton>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private readonly string _titleId = "whats-new-" + Guid.NewGuid().ToString("N")[..8];
+    private WhatsNewView? _view;
+
+    protected override void OnInitialized()
+    {
+        Settings.Changed += OnChanged;
+        _view = StudioPresenter.WhatsNew(Settings.Current);
+    }
+
+    private void OpenStudio()
+    {
+        Dismiss();
+        Navigation.NavigateTo("/studio");
+    }
+
+    private void Dismiss() => Settings.Update(s => s.Obs.BackgroundObsNoticeShown = true);
+
+    private void TurnOff()
+    {
+        Settings.Update(s =>
+        {
+            s.Obs.BackgroundObsNoticeShown = true;
+            s.Obs.LaunchObsOnStart = false;
+        });
+        Toasts.ShowSuccess("OBS won't open by itself any more. You can turn this back on in OBS setup.");
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        _view = StudioPresenter.WhatsNew(Settings.Current);
+        StateHasChanged();
+    });
+
+    public void Dispose() => Settings.Changed -= OnChanged;
+}

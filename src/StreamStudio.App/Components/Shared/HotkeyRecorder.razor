@@ -1,0 +1,140 @@
+@* Records a global shortcut. BindingId must match HotkeyBindingMapper ids ("sound:{id}", "sticker:{id}", "sticker-group:{id}",
+   "text:{id}", "screen:{id}", "app:stop-all-sounds", "app:clear-screen", "app:mute-mic", "app:go-live", "app:stop-streaming",
+   "app:chat-window", SceneBindingId(scene), SourceBindingId(scene, source)) so the live registration result can be shown.
+   SoundKey marks a sound's key (0.10.0): it only works while she's live or testing her keys, so the recorder says so, warns
+   when her game would lose the key, and suggests a good one. *@
+@using StreamStudio.Core.Presentation.Sounds
+@implements IDisposable
+@inject IHotkeyService Hotkeys
+
+<div class="hotkey-recorder">
+    <label class="hotkey-label" for="@BoxId">@Label</label>
+    <button type="button" id="@BoxId" class="hotkey-box @(Recording ? "recording" : null)" @onclick="StartRecording" @onkeydown="OnKeyDown" @onkeydown:preventDefault="Recording" @onblur="StopRecording" aria-describedby="@DescribedBy" title="Click, then press the keys you want to use">
+        @(Recording ? RecordingText : DisplayText)
+    </button>
+    <button type="button" class="hotkey-clear" title="Clear shortcut" aria-label="Clear shortcut for @Label" @onclick="ClearAsync" disabled="@string.IsNullOrWhiteSpace(Value)">×</button>
+    <div id="@StatusId" class="hotkey-status @StatusClass" aria-live="polite">@StatusText</div>
+    @if (SoundNote is { } note)
+    {
+        <div id="@NoteId" class="hotkey-status @note.Class">@note.Text</div>
+    }
+</div>
+
+@code {
+    private IDisposable? _suspension;
+    private string? _heldModifiers;
+    private string? _recordingProblem;
+    private bool Recording { get; set; }
+    private string BoxId { get; } = "hkbox-" + Guid.NewGuid().ToString("N");
+    private string StatusId { get; } = "hk-" + Guid.NewGuid().ToString("N");
+    private string NoteId { get; } = "hknote-" + Guid.NewGuid().ToString("N");
+
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public string BindingId { get; set; } = "hotkey";
+    [Parameter] public string Label { get; set; } = "Shortcut";
+    [Parameter] public bool SoundKey { get; set; }
+
+    private string DescribedBy => SoundNote is null ? StatusId : StatusId + " " + NoteId;
+
+    private string DisplayText => HotkeyGesture.TryParse(Value, out var gesture, out _) ? gesture.ToFriendlyString() : "Not set";
+    private string RecordingText => string.IsNullOrEmpty(_heldModifiers) ? "Press the keys…" : _heldModifiers + " + …";
+
+    private HotkeyCheckResult Status
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Value)) return new HotkeyCheckResult(HotkeyStatusKind.NotSet, "Not set.");
+            if (!HotkeyGesture.TryParse(Value, out var gesture, out var reason)) return new HotkeyCheckResult(HotkeyStatusKind.Invalid, reason);
+            // Prefer the real registration result (it knows when another app owns the shortcut).
+            var live = Hotkeys.Current.FirstOrDefault(s => s.Binding.Id == BindingId && s.Binding.Gesture.Equals(gesture));
+            return live?.Status ?? Hotkeys.Check(gesture, BindingId);
+        }
+    }
+
+    // The box already says "Not set" or shows the shortcut, so the status line only speaks up while recording or when there's a problem.
+    // A sound's key also says when it works, since it's off until she goes live or tests her keys.
+    private string StatusText => Recording
+        ? _recordingProblem ?? "Press Escape to cancel, or Backspace to clear."
+        : IsProblem(Status.Status) ? Status.Message ?? string.Empty
+        : SoundKey && !string.IsNullOrWhiteSpace(Value) ? HotkeyBindingMapper.StandbyMessage
+        : Status.Status is HotkeyStatusKind.NotSet or HotkeyStatusKind.Registered ? string.Empty : Status.Message ?? string.Empty;
+    private string StatusClass => Recording
+        ? (_recordingProblem is null ? "ok" : "problem")
+        : IsProblem(Status.Status) ? "problem" : "ok";
+
+    // A sound's key without Ctrl, Alt, Shift or Win would be taken from her game while her keys are on; with no key yet, a tip.
+    private (string Text, string Class)? SoundNote
+    {
+        get
+        {
+            if (!SoundKey || Recording) return null;
+            if (SoundKeysPresenter.KeyWarning(Value) is { } warning) return (warning, "warn");
+            return string.IsNullOrWhiteSpace(Value) ? (SoundKeysPresenter.Tip, "ok") : null;
+        }
+    }
+
+    private static bool IsProblem(HotkeyStatusKind status) =>
+        status is HotkeyStatusKind.Invalid or HotkeyStatusKind.DuplicateInApp or HotkeyStatusKind.UsedByAnotherApp;
+
+    protected override void OnInitialized() => Hotkeys.Changed += OnHotkeysChanged;
+
+    private void OnHotkeysChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private void StartRecording()
+    {
+        if (Recording) return;
+        Recording = true;
+        _heldModifiers = null;
+        _recordingProblem = null;
+        _suspension = Hotkeys.SuspendAll();
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (!Recording) return;
+        var anyModifier = e.CtrlKey || e.AltKey || e.ShiftKey || e.MetaKey;
+        // Keys sent by another program (a Stream Deck "Hotkey" button, say) can come without a scan code, so the key's name is used instead.
+        var code = string.IsNullOrEmpty(e.Code) ? HotkeyCodes.CanonicalCode(e.Key) : e.Code;
+        if (code is "Escape" or "Tab" && !anyModifier) { StopRecording(); return; }
+        if (code == "Backspace" || (code == "Delete" && !anyModifier)) { await ClearAsync(); return; }
+        if (string.IsNullOrEmpty(code) || HotkeyCodes.IsModifierCode(code))
+        {
+            // Wait for the main key; show what is held so far.
+            _heldModifiers = string.Join(" + ", new[] { e.CtrlKey ? "Ctrl" : null, e.AltKey ? "Alt" : null, e.ShiftKey ? "Shift" : null, e.MetaKey ? "Win" : null }.Where(m => m is not null));
+            return;
+        }
+
+        var gesture = HotkeyGesture.FromEventCode(code, e.CtrlKey, e.AltKey, e.ShiftKey, e.MetaKey);
+        if (!HotkeyValidator.Validate(gesture, out var reason))
+        {
+            _recordingProblem = reason;
+            _heldModifiers = null;
+            return;
+        }
+
+        StopRecording();
+        await ValueChanged.InvokeAsync(gesture.ToCanonicalString());
+    }
+
+    private async Task ClearAsync()
+    {
+        StopRecording();
+        await ValueChanged.InvokeAsync(null);
+    }
+
+    private void StopRecording()
+    {
+        Recording = false;
+        _heldModifiers = null;
+        _recordingProblem = null;
+        _suspension?.Dispose();
+        _suspension = null;
+    }
+
+    public void Dispose()
+    {
+        Hotkeys.Changed -= OnHotkeysChanged;
+        _suspension?.Dispose();
+    }
+}

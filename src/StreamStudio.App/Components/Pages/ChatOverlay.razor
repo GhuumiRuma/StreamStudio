@@ -1,0 +1,253 @@
+@page "/chat"
+@using StreamStudio.App.Components.Tools
+@using StreamStudio.App.Components.Widgets
+@using StreamStudio.Core.Presentation.GoLive
+@using StreamStudio.Core.Presentation.Tools
+@using StreamStudio.Core.Presentation.Widgets
+@implements IDisposable
+@inject IStudioService Studio
+@inject IChatFeed ChatFeed
+@inject IChatWindow ChatWindow
+@inject IChatWindowOnStream OnStream
+@inject IOverlayFeed OverlayFeed
+@inject IOverlayInfo OverlayInfo
+@inject ISettingsService Settings
+@inject ITikTokChatGuard Guard
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+
+<PageTitle>Chat overlay</PageTitle>
+
+<PageHeader Title="Chat overlay"><Description>Show your Twitch chat on stream, and choose which messages show here and in the chat on the Studio page. Stream Studio only reads chat: no Twitch sign-in needed.</Description>
+    <Actions>
+        <OverlayStatus />
+        <FluentButton Appearance="Appearance.Accent" OnClick="SendSampleChat">Send a test message</FluentButton>
+    </Actions>
+</PageHeader>
+
+
+<div class="tools-page widgets-page">
+    @if (Chat.Enabled)
+    {
+        <PositionButtons Current="@CurrentPosition(Chat.Box)" OnPlace="@(pos => PlaceChat(pos))" />
+        <StageEditor EditableKinds="@ChatKinds" @bind-Selected="_selected" Class="widgets-stage" />
+    }
+    else
+    {
+        <div class="ss-note">Turn on chat overlay to place and resize the chat box.</div>
+        <StagePreview ShowSafeZone="true" ShowHidden="true" Animations="false" Class="widgets-stage">
+            <Background><ObsPictureBackdrop /></Background>
+        </StagePreview>
+    }
+
+    <section class="ss-stack">
+        <div class="ss-card ss-stack">
+            <div class="ss-row">
+                <label class="ss-check"><input type="checkbox" checked="@Chat.Enabled" @onchange="e => UpdateChat(c => c.Enabled = Checked(e))" /> Turn on chat overlay</label>
+                <label class="ss-check"><input type="checkbox" checked="@Chat.Visible" @onchange="e => UpdateChat(c => c.Visible = Checked(e))" /> Show on stream</label>
+                <StatusChip Kind="@StudioUi.Chip(_twitch.Tone)" Text="@_twitch.State" Title="@_twitch.Spoken" />
+            </div>
+            <label class="field">Twitch channel
+                <input class="ss-input" placeholder="twitch.tv/channel" value="@Chat.Channel" @onchange="CommitChannel" />
+            </label>
+            @if (!string.IsNullOrWhiteSpace(_channelProblem)) { <div class="ss-problem" aria-live="polite">@_channelProblem</div> }
+            @if (!string.IsNullOrWhiteSpace(_twitch.Problem)) { <div class="ss-problem" aria-live="polite">@_twitch.Problem</div> }
+            @if (ChatOnStreamPresenter.OffersShowOnTikTok(Settings.Current))
+            {
+                <label class="ss-check"><input type="checkbox" checked="@Chat.ShowOnTikTok" @onchange="e => UpdateChat(c => c.ShowOnTikTok = Checked(e))" /> Also show on TikTok</label>
+                @if (Chat.ShowOnTikTok)
+                {
+                    <div class="ss-warning"><span>@ChatOnStreamPresenter.ShowAnywayWarning</span></div>
+                }
+                else
+                {
+                    <div class="ss-note"><span>@ChatOnStream.TikTokReason</span></div>
+                }
+            }
+            else if (ChatOnStreamPresenter.ChatPageNote(Settings.Current, Chat, Guard.Report) is { } tiktok)
+            {
+                <div class="@(tiktok.State == PreflightState.Warning ? "ss-warning" : "ss-note")">
+                    <span>@tiktok.Text</span>
+                    @if (tiktok.ActionRoute is { } route && route != "/chat")
+                    {
+                        <FluentButton Appearance="Appearance.Outline" OnClick="() => Navigation.NavigateTo(route)">@tiktok.ActionText</FluentButton>
+                    }
+                </div>
+            }
+            <div class="ss-note">@StudioUi.Say("Test messages appear only in the preview here, never on stream.")</div>
+        </div>
+
+        <div class="ss-card ss-stack">
+            <h2 class="ss-card-title">Live chat in the app</h2>
+            <div class="ss-row">
+                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.WindowNew())" OnClick="ToggleChatWindow">@(ChatWindow.IsOpen ? ChatWindowPresenter.CloseLabel : ChatWindowPresenter.OpenLabel)</FluentButton>
+                @if (ChatWindow.IsOpen)
+                {
+                    @* Another way to lock and unlock it, for when the shortcut can't be used. *@
+                    <FluentButton Class="chat-window-lock" Appearance="Appearance.Outline" IconStart="@(ChatWindow.IsLocked ? UnlockIcon : LockIcon)"
+                                  OnClick="ToggleChatWindowLock">@(ChatWindow.IsLocked ? ChatWindowPresenter.UnlockLabel : ChatWindowPresenter.LockLabel)</FluentButton>
+                }
+                <span class="ss-muted">@ChatWindowPresenter.OpenHint</span>
+            </div>
+            @if (ChatWindowPresenter.ShowsOnStreamNote(Settings.Current, ChatWindow.IsOpen, OnStream.ViewersCanSee))
+            {
+                <div class="ss-note">
+                    <span>@ChatWindowPresenter.OnStreamNote</span>
+                    <FluentButton Appearance="Appearance.Outline" OnClick="() => DismissNote(ChatWindowPresenter.OnStreamNoteId)">Hide this note</FluentButton>
+                </div>
+            }
+            @if (_messages.Count == 0)
+            {
+                var empty = ChatPanelPresenter.Empty(ChatFeed.Sources);
+                <EmptyState Title="@empty.Title" Emoji="💬"><ChildContent><p>@empty.Text</p></ChildContent></EmptyState>
+            }
+            else
+            {
+                <ChatList Messages="@_messages" ShowBadges="@Chat.ShowBadges" Label="Live chat, newest last" />
+            }
+        </div>
+
+        <div class="ss-card ss-stack">
+            <h2 class="ss-card-title">Filters</h2>
+            <p class="ss-muted chat-filters-note">These apply to chat on stream and to chat in Stream Studio.</p>
+            <div class="ss-row">
+                <label class="ss-check"><input type="checkbox" checked="@Chat.HideCommands" @onchange="e => UpdateChat(c => c.HideCommands = Checked(e))" /> Hide commands starting with !</label>
+                <label class="ss-check"><input type="checkbox" checked="@Chat.HideBots" @onchange="e => UpdateChat(c => c.HideBots = Checked(e))" /> Hide bots</label>
+            </div>
+            <ChipEditor Title="Bot list" Values="@Chat.BotNames" Placeholder="bot name" OnAdd="AddBot" OnRemove="RemoveBot" />
+            <div class="ss-row"><FluentButton Appearance="Appearance.Outline" OnClick="ResetBots">Reset bots to defaults</FluentButton></div>
+            <ChipEditor Title="Blocked users" Values="@Chat.BlockedUsers" Placeholder="user name" OnAdd="AddBlocked" OnRemove="RemoveBlocked" />
+        </div>
+
+        <div class="ss-card ss-stack">
+            <h2 class="ss-card-title">Look</h2>
+            <div class="form-grid">
+                <label>Max messages <input class="ss-input" type="number" min="3" max="30" value="@Chat.MaxMessages" @onchange="e => UpdateChat(c => c.MaxMessages = (int)Number(e, c.MaxMessages, 3, 30))" /></label>
+                <label>Fade after seconds <input class="ss-input" type="number" min="0" value="@Chat.FadeAfterSeconds" @onchange="e => UpdateChat(c => c.FadeAfterSeconds = (int)Number(e, c.FadeAfterSeconds, 0, 3600))" /></label>
+                <label>Font size <input class="ss-input" type="range" min="16" max="46" value="@Chat.FontSize" @onchange="e => UpdateChat(c => c.FontSize = Number(e, c.FontSize, 12, 80))" /></label>
+                <label>Background colour <input class="ss-input color" type="color" value="@WidgetStyle.ColorFromCss(Chat.Background)" @onchange="e => UpdateChat(c => c.Background = MakeBackground(e, Chat.Background))" /></label>
+                <label>Background opacity <input class="ss-input" type="range" min="0" max="1" step="0.05" value="@WidgetStyle.OpacityFromCss(Chat.Background)" @onchange="e => UpdateChat(c => c.Background = MakeBackground(e, Chat.Background, opacityChange: true))" /></label>
+                <label class="ss-check"><input type="checkbox" checked="@IsNoBackground(Chat.Background)" @onchange="e => UpdateChat(c => c.Background = ToggleBackground(e, 0.35))" /> No background</label>
+                <label class="ss-check"><input type="checkbox" checked="@Chat.ShowBadges" @onchange="e => UpdateChat(c => c.ShowBadges = Checked(e))" /> Show badges</label>
+                <label class="ss-check"><input type="checkbox" checked="@Chat.ShowPlatformLogos" @onchange="e => UpdateChat(c => c.ShowPlatformLogos = Checked(e))" /> Show the Twitch logo next to each message on stream</label>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private static readonly IReadOnlyCollection<StageItemKind> ChatKinds = [StageItemKind.Chat];
+    private static readonly Icon LockIcon = new Icons.Regular.Size20.LockClosed();
+    private static readonly Icon UnlockIcon = new Icons.Regular.Size20.LockOpen();
+    private StageItemRef? _selected = new(StageItemKind.Chat, StageItems.ChatId);
+    private string? _channelProblem;
+    private ChatRedraw? _redraw;
+    private IDisposable? _lease;
+    private IReadOnlyList<ChatMessage> _messages = [];
+    private ChatSourceView _twitch = ChatPanelPresenter.Source(new ChatSourceStatus(ChatPlatform.Twitch, ChatConnectionState.Off, null, null));
+    private ChatOverlaySettings Chat => Studio.Current.Chat;
+
+    protected override void OnInitialized()
+    {
+        _redraw = new ChatRedraw(() => _ = InvokeAsync(Redraw), Clock);
+        Studio.Changed += OnStudioChanged; OverlayInfo.Changed += OnOverlayChanged; ChatFeed.StateChanged += OnChatChanged; ChatFeed.MessageReceived += OnMessage; ChatFeed.MessageDeleted += OnDelete;
+        Settings.Changed += OnSettingsChanged; Guard.Changed += OnGuardChanged; ChatWindow.Changed += OnChatWindowChanged; OnStream.Changed += OnChatWindowChanged;
+        _lease = ChatFeed.Watch();
+        Guard.Refresh();
+        OnStream.Recheck();
+        Load();
+    }
+
+    private void Load()
+    {
+        _messages = ChatFeed.Recent;
+        _twitch = ChatPanelPresenter.Source(ChatPanelPresenter.Find(ChatFeed.Sources, ChatPlatform.Twitch));
+    }
+
+    private void Redraw() { Load(); StateHasChanged(); }
+    private void OnStudioChanged(object? sender, StudioChangedEventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void OnOverlayChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void OnGuardChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void OnChatWindowChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void ToggleChatWindow() { if (ChatWindow.IsOpen) ChatWindow.Close(); else ChatWindow.Open(); }
+    private void ToggleChatWindowLock() => ChatWindow.SetLocked(!ChatWindow.IsLocked);
+
+    private void DismissNote(string id) => Settings.Update(s =>
+    {
+        if (!s.ChatPanel.DismissedNotes.Contains(id, StringComparer.Ordinal)) s.ChatPanel.DismissedNotes.Add(id);
+    });
+
+    private void OnChatChanged(object? sender, EventArgs e) => _ = InvokeAsync(Redraw);
+    private void OnMessage(object? sender, ChatMessage e) => _redraw?.Request();
+    private void OnDelete(object? sender, ChatDeletion e) => _redraw?.Request();
+
+    private void UpdateChat(Action<ChatOverlaySettings> mutate) => Studio.Update(StudioAreas.Chat, state => mutate(state.Chat));
+
+    private void CommitChannel(ChangeEventArgs e)
+    {
+        var input = Value(e, string.Empty);
+        if (!TwitchChannelNames.TryNormalize(input, out var channel, out var problem)) { _channelProblem = problem; return; }
+        _channelProblem = null;
+        UpdateChat(c => c.Channel = channel);
+    }
+
+    private Task AddBot(string value) { AddName(value, c => c.BotNames); return Task.CompletedTask; }
+    private Task RemoveBot(string value) { RemoveName(value, c => c.BotNames); return Task.CompletedTask; }
+    private Task AddBlocked(string value) { AddName(value, c => c.BlockedUsers); return Task.CompletedTask; }
+    private Task RemoveBlocked(string value) { RemoveName(value, c => c.BlockedUsers); return Task.CompletedTask; }
+
+    private void AddName(string value, Func<ChatOverlaySettings, List<string>> list)
+    {
+        if (!TwitchChannelNames.TryNormalize(value, out var normalized, out _)) return;
+        UpdateChat(c => { var target = list(c); if (!target.Contains(normalized, StringComparer.OrdinalIgnoreCase)) target.Add(normalized); });
+    }
+
+    private void RemoveName(string value, Func<ChatOverlaySettings, List<string>> list) => UpdateChat(c => list(c).RemoveAll(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase)));
+    private void ResetBots() => UpdateChat(c => c.BotNames = new ChatOverlaySettings().BotNames);
+
+    private void SendSampleChat()
+    {
+        var colors = new[] { "#F472B6", "#60A5FA", "#34D399", "#FBBF24" };
+        var color = colors[Random.Shared.Next(colors.Length)];
+        var message = new ChatMessage(StudioIds.New(), "sample_viewer", "SampleViewer", color, [new ChatFragment("This is a preview chat message 💜")], ["vip"], false, Clock.GetUtcNow(), ChatPlatform.Twitch);
+        OverlayFeed.PublishSampleChat(message);
+    }
+
+    private void PlaceChat(StagePosition position) => Studio.Update(StudioAreas.Chat, state => StageItems.SetBox(state, new StageItemRef(StageItemKind.Chat, StageItems.ChatId), StagePlacement.Place(state.Chat.Box, position)));
+    private static string Value(ChangeEventArgs e, string? fallback) => e.Value?.ToString() ?? fallback ?? string.Empty;
+    private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
+    private static double Number(ChangeEventArgs e, double fallback, double min, double max) => double.TryParse(e.Value?.ToString(), out var value) ? Math.Clamp(value, min, max) : fallback;
+    private static bool IsNoBackground(string current) => string.Equals(current, "transparent", StringComparison.OrdinalIgnoreCase);
+    private static string ToggleBackground(ChangeEventArgs e, double opacity) => Checked(e) ? "transparent" : WidgetStyle.Background("#000000", opacity);
+    private static string MakeBackground(ChangeEventArgs e, string current, bool opacityChange = false)
+    {
+        var color = opacityChange ? WidgetStyle.ColorFromCss(current) : Value(e, WidgetStyle.ColorFromCss(current));
+        var opacity = opacityChange && double.TryParse(e.Value?.ToString(), out var parsed) ? parsed : WidgetStyle.OpacityFromCss(current);
+        return WidgetStyle.Background(color, opacity);
+    }
+
+
+    private static StagePosition? CurrentPosition(LayoutBox box)
+    {
+        foreach (var position in Enum.GetValues<StagePosition>())
+        {
+            var placed = StagePlacement.Place(box, position);
+            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
+        }
+        return null;
+    }
+
+    public void Dispose()
+    {
+        Studio.Changed -= OnStudioChanged; OverlayInfo.Changed -= OnOverlayChanged; ChatFeed.StateChanged -= OnChatChanged; ChatFeed.MessageReceived -= OnMessage; ChatFeed.MessageDeleted -= OnDelete;
+        Settings.Changed -= OnSettingsChanged; Guard.Changed -= OnGuardChanged; ChatWindow.Changed -= OnChatWindowChanged; OnStream.Changed -= OnChatWindowChanged;
+        _redraw?.Dispose();
+        _lease?.Dispose();
+    }
+}
+
+
+
+
+

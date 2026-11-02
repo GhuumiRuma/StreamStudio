@@ -1,0 +1,116 @@
+@using System.Text.Json.Nodes
+@inject IObsStudio ObsStudio
+
+<div class="more-settings-panel">
+    <details open="@OpenByDefault">
+        <summary>@Title</summary>
+        <div class="more-settings-body">
+            @if (_loading)
+            {
+                <p class="source-settings-loading ss-muted" role="status"><FluentProgressRing Style="width: 16px; height: 16px;" /> <span>Loading settings…</span></p>
+            }
+            else if (_error is not null)
+            {
+                <div class="ss-problem source-settings-note" role="alert">
+                    <p>@_error</p>
+                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.ArrowSync())" OnClick="LoadAsync">Try again</FluentButton>
+                </div>
+            }
+            else if (_form is { } form)
+            {
+                <GenericPropertiesForm Fields="@form.Properties" Disabled="@_saving" OnSettingsChanged="SaveSettingsAsync" OnButtonPressed="PressButtonAsync" />
+                @if (_saved is not null)
+                {
+                    <p class="ss-field-hint" role="status">@_saved</p>
+                }
+            }
+        </div>
+    </details>
+</div>
+
+@code {
+    private ObsPropertyForm? _form;
+    private bool _loading;
+    private bool _saving;
+    private string? _error;
+    private string? _saved;
+    private string? _loadedFor;
+
+    [Parameter, EditorRequired] public string SourceName { get; set; } = string.Empty;
+    [Parameter] public string? FilterName { get; set; }
+    [Parameter] public string Title { get; set; } = "More settings";
+    [Parameter] public bool OpenByDefault { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = SourceName + "\n" + FilterName;
+        if (!string.Equals(key, _loadedFor, StringComparison.Ordinal))
+        {
+            _loadedFor = key;
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        if (string.IsNullOrWhiteSpace(SourceName)) return;
+        _loading = true;
+        _error = null;
+        _saved = null;
+        try
+        {
+            _form = await ObsStudio.GetSourcePropertiesFormAsync(SourceName, FilterName);
+        }
+        catch (Exception ex)
+        {
+            _error = "Couldn't load these settings. " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveSettingsAsync(JsonObject settings)
+    {
+        if (_saving || string.IsNullOrWhiteSpace(SourceName)) return;
+        _saving = true;
+        _error = null;
+        _saved = null;
+        try
+        {
+            if (FilterName is { Length: > 0 } filterName)
+            {
+                await ObsStudio.SetSourceFilterSettingsAsync(SourceName, filterName, settings);
+            }
+            else
+            {
+                await ObsStudio.SetInputSettingsAsync(SourceName, settings);
+            }
+            _saved = "Saved.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = "Couldn't save these settings. " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task PressButtonAsync(string propertyName)
+    {
+        _error = null;
+        try
+        {
+            await ObsStudio.PressSourcePropertiesButtonAsync(SourceName, propertyName, FilterName);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = "That button didn't work. " + StudioUi.Describe(ex);
+        }
+    }
+}

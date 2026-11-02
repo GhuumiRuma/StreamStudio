@@ -1,0 +1,151 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+using StreamStudio.Core.Processes;
+using StreamStudio.Core.Relay.Native;
+
+namespace StreamStudio.Core.Engine;
+
+/// <summary>How to start the engine host: the exe (inside the OBS runtime's bin\64bit), its folder and arguments.</summary>
+internal sealed record EngineLaunch(string ExecutablePath, string WorkingDirectory, IReadOnlyList<string> Arguments);
+
+/// <summary>Starts engine processes (swapped for an in-process fake in tests).</summary>
+internal interface IEngineProcessLauncher
+{
+    IEngineProcess Start(EngineLaunch launch);
+}
+
+/// <summary>A started engine process.</summary>
+internal interface IEngineProcess : IDisposable
+{
+    int Id { get; }
+
+    bool HasExited { get; }
+
+    /// <summary>Null while it's running (or when Windows can't say).</summary>
+    int? ExitCode { get; }
+
+    Task WaitForExitAsync(CancellationToken cancellationToken);
+
+    /// <summary>Ends it and everything it started (e.g. the browser source's helper processes).</summary>
+    void Kill();
+
+    /// <summary>Copies a handle into this process (same access rights); returns its value there.</summary>
+    long DuplicateHandleInto(IntPtr handle);
+}
+
+/// <summary>
+/// Starts StreamStudio.Engine.exe with no window and ties it to Stream Studio with a Job Object, so it (and the
+/// browser helpers it starts) can never outlive the app, even if the app is killed.
+/// </summary>
+internal sealed class Win32EngineProcessLauncher(HelperProcesses? helpers = null) : IEngineProcessLauncher, IDisposable
+{
+    private readonly JobObject _job = new();
+
+    public IEngineProcess Start(EngineLaunch launch)
+    {
+        var info = new ProcessStartInfo(launch.ExecutablePath)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            ErrorDialog = false,
+            WorkingDirectory = launch.WorkingDirectory,
+        };
+        foreach (var argument in launch.Arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        var process = Process.Start(info) ?? throw new EngineUnavailableException("The video engine couldn't be started.");
+        if (helpers is not null)
+        {
+            helpers.Track(process, "video engine");
+        }
+        else
+        {
+            _job.Assign(process);
+        }
+
+        return new Win32EngineProcess(process);
+    }
+
+    public void Dispose() => _job.Dispose();
+}
+
+internal sealed partial class Win32EngineProcess(Process process) : IEngineProcess
+{
+    private const uint DuplicateSameAccess = 0x00000002;
+
+    public int Id => process.Id;
+
+    public bool HasExited
+    {
+        get
+        {
+            try
+            {
+                return process.HasExited;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+            {
+                return true;
+            }
+        }
+    }
+
+    public int? ExitCode
+    {
+        get
+        {
+            try
+            {
+                return process.HasExited ? process.ExitCode : null;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+            {
+                return null;
+            }
+        }
+    }
+
+    public Task WaitForExitAsync(CancellationToken cancellationToken) => process.WaitForExitAsync(cancellationToken);
+
+    public void Kill()
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+        {
+            // Already gone.
+        }
+    }
+
+    public long DuplicateHandleInto(IntPtr handle)
+    {
+        if (!DuplicateHandle(GetCurrentProcess(), handle, process.SafeHandle, out var target, 0, false, DuplicateSameAccess))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
+        }
+
+        return target.ToInt64();
+    }
+
+    public void Dispose() => process.Dispose();
+
+    [LibraryImport("kernel32.dll")]
+    private static partial IntPtr GetCurrentProcess();
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DuplicateHandle(
+        IntPtr sourceProcess,
+        IntPtr sourceHandle,
+        SafeProcessHandle targetProcess,
+        out IntPtr targetHandle,
+        uint desiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool inheritHandle,
+        uint options);
+}

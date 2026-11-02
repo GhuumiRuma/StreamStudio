@@ -1,0 +1,5 @@
+.viewer-lines { display: flex; flex-direction: column; gap: 4px; margin: -4px 0 10px; }
+.viewer-line { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.viewer-line-starting, .viewer-line-notlisted, .viewer-line-unavailable { color: var(--app-muted); font-weight: 600; }
+.viewer-glyph { display: inline-flex; color: var(--app-muted); }
+.viewer-connect { width: fit-content; color: var(--app-accent); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }

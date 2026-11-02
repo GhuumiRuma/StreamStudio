@@ -1,0 +1,449 @@
+@page "/engine-setup"
+@implements IDisposable
+@inject IObsImport Import
+@inject IToolsManager Tools
+@inject ISettingsService Settings
+@inject IRelayEngine Relay
+@inject IObsController Obs
+@inject IObsProcess ObsProcess
+@inject AppPaths Paths
+@inject NavigationManager Navigation
+@inject IToastService Toasts
+@inject ILogger<EngineSetup> Logger
+
+<PageTitle>Video engine setup</PageTitle>
+
+<PageHeader Title="Set up the video engine">
+    <Description>Stream Studio's built-in video engine makes your picture and sound, so OBS doesn't need to be open.</Description>
+</PageHeader>
+
+<article class="ss-card engine-setup" aria-busy="@(_state is SetupState.Checking or SetupState.Working ? "true" : "false")">
+    @if (_state == SetupState.Checking)
+    {
+        <h2 class="engine-setup-title" tabindex="-1" @ref="_heading">Looking for your OBS scenes…</h2>
+        <div class="engine-setup-checking">
+            <FluentProgressRing Style="width: 18px; height: 18px;" />
+            <span class="ss-muted">This only reads OBS's files. Nothing in OBS changes.</span>
+        </div>
+    }
+    else if (_state == SetupState.Intro && _intro is { } intro)
+    {
+        <h2 class="engine-setup-title" tabindex="-1" @ref="_heading">@intro.Title</h2>
+        <p>@intro.Message</p>
+        @if (intro.Primary is { } primary && intro.Steps.Count > 0)
+        {
+            <p class="engine-setup-lead" id="engine-setup-steps-lead">@VideoEnginePresenter.StepsLead(primary)</p>
+            <ol class="engine-setup-steps" aria-labelledby="engine-setup-steps-lead">
+                @foreach (var step in intro.Steps)
+                {
+                    <li>@step</li>
+                }
+            </ol>
+        }
+        @if (intro.Warning is not null)
+        {
+            <div class="ss-warning"><span aria-hidden="true">⚠</span><span>@intro.Warning</span></div>
+        }
+        @if (_info is not null)
+        {
+            <div class="ss-note" role="status"><span aria-hidden="true">ℹ</span><span>@_info</span></div>
+        }
+        @if (intro.DisabledReason is not null)
+        {
+            <div class="ss-note" role="status"><span aria-hidden="true">ℹ</span><span>@intro.DisabledReason</span></div>
+        }
+        <div class="ss-row engine-setup-actions">
+            @if (intro.Primary is { } main)
+            {
+                <FluentButton Appearance="Appearance.Accent" Disabled="@(intro.DisabledReason is not null)" OnClick="() => RunAsync(main.Action)">@main.Text</FluentButton>
+                @if (intro.Secondary is { } other)
+                {
+                    <FluentButton Appearance="Appearance.Outline" Disabled="@(intro.DisabledReason is not null)" OnClick="() => RunAsync(other.Action)">@other.Text</FluentButton>
+                }
+                <FluentButton Appearance="Appearance.Stealth" OnClick="Leave">Back</FluentButton>
+            }
+            else
+            {
+                <FluentButton Appearance="Appearance.Accent" OnClick="GoToStudio">Go to Studio</FluentButton>
+                <FluentButton Appearance="Appearance.Outline" OnClick="Leave">Back</FluentButton>
+            }
+        </div>
+    }
+    else if (_state == SetupState.Working)
+    {
+        <h2 class="engine-setup-title" tabindex="-1" @ref="_heading">@VideoEnginePresenter.WorkingTitle(_action)</h2>
+        <div class="engine-setup-progress">
+            <p role="status">@_step</p>
+            <FluentProgress Min="0" Max="100" Value="@Percent" aria-label="@VideoEnginePresenter.WorkingTitle(_action)" />
+        </div>
+        <p class="ss-muted">You can leave this page. Stream Studio finishes by itself and tells you when it's done.</p>
+        <div class="ss-row engine-setup-actions">
+            <FluentButton Disabled="@_cancelling" OnClick="Cancel">Cancel</FluentButton>
+        </div>
+    }
+    else if (_state == SetupState.Report && _report is { } report)
+    {
+        <h2 class="engine-setup-title" tabindex="-1" @ref="_heading">@report.Title</h2>
+        <p>@report.Summary</p>
+        @if (report.Picture is not null)
+        {
+            <p class="ss-muted">@report.Picture</p>
+        }
+        <p class="ss-muted">@report.Copied</p>
+        @if (report.AllGood is not null)
+        {
+            <div class="ss-note"><span aria-hidden="true">✓</span><span>@report.AllGood</span></div>
+        }
+        @foreach (var group in report.Groups)
+        {
+            <section class="engine-report-group @(group.Id == "needs-you" ? "needs-you" : null)" aria-labelledby="@("engine-report-" + group.Id)">
+                <h3 id="@("engine-report-" + group.Id)">@group.Title</h3>
+                <p class="ss-muted">@group.Hint</p>
+                <ul>
+                    @foreach (var item in group.Items)
+                    {
+                        <li>@item</li>
+                    }
+                </ul>
+            </section>
+        }
+        <p>@report.Reassurance</p>
+        @ObsStillOpenNote()
+        <div class="ss-row engine-setup-actions">
+            @if (_justCopied)
+            {
+                @DoneButtons()
+            }
+            else
+            {
+                <FluentButton Appearance="Appearance.Accent" OnClick="Leave">Done</FluentButton>
+                <FluentButton Appearance="Appearance.Outline" OnClick="CopyAgain">Copy them again</FluentButton>
+            }
+        </div>
+    }
+    else if (_state == SetupState.Switched)
+    {
+        <h2 class="engine-setup-title" tabindex="-1" @ref="_heading">@VideoEnginePresenter.SwitchedTitle</h2>
+        <p>@VideoEnginePresenter.Switched(_engineHadScenes)</p>
+        <p>@VideoEnginePresenter.SwitchBackNote</p>
+        @ObsStillOpenNote()
+        <div class="ss-row engine-setup-actions">@DoneButtons()</div>
+    }
+    else if (_state == SetupState.Failed)
+    {
+        <h2 class="engine-setup-title" tabindex="-1" @ref="_heading">@VideoEnginePresenter.FailedTitle(_action)</h2>
+        <div class="ss-problem" role="alert"><span aria-hidden="true">⚠</span><span>@_problem</span></div>
+        <div class="ss-row engine-setup-actions">
+            <FluentButton Appearance="Appearance.Accent" OnClick="() => RunAsync(_action)">Try again</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="BackToIntro">Back</FluentButton>
+        </div>
+    }
+</article>
+
+@code {
+    private enum SetupState
+    {
+        Checking,
+        Intro,
+        Working,
+        Report,
+        Switched,
+        Failed,
+    }
+
+    private SetupState _state = SetupState.Checking;
+    private ObsImportAvailability? _availability;
+    private EngineSetupIntroView? _intro;
+    private EngineReportView? _report;
+    private bool _justCopied;
+    private EngineSetupAction _action;
+    private bool _engineHadScenes;
+    private string? _step;
+    private double? _fraction;
+    private bool _cancelling;
+    private string? _info;
+    private string? _problem;
+    private bool _obsOpen;
+    private bool _focusHeading;
+    private bool _disposed;
+    private int _check;
+    private (string? From, string? View)? _query;
+    private CancellationTokenSource? _cts;
+    private IDisposable? _obsWatch;
+    private ElementReference _heading;
+
+    /// <summary>Where she came from: welcome, settings, or nothing (Go Live).</summary>
+    [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
+
+    /// <summary>"report" shows what was copied last time.</summary>
+    [SupplyParameterFromQuery(Name = "view")] public string? ViewName { get; set; }
+
+    private bool FromWelcome => string.Equals(From, "welcome", StringComparison.OrdinalIgnoreCase);
+
+    private bool FromSettings => string.Equals(From, "settings", StringComparison.OrdinalIgnoreCase);
+
+    private bool Live => Relay.Status.Phase == RelayPhase.Live || Obs.Status.Streaming;
+
+    private bool EngineHasScenes => System.IO.File.Exists(Paths.EngineScenesFile);
+
+    private int? Percent => _fraction is double fraction ? (int)Math.Round(Math.Clamp(fraction, 0, 1) * 100) : null;
+
+    protected override void OnInitialized()
+    {
+        Settings.Changed += OnChanged;
+        Relay.StatusChanged += OnChanged;
+        Obs.StatusChanged += OnChanged;
+        Tools.Changed += OnChanged;
+        ObsProcess.StatusChanged += OnChanged;
+        _obsOpen = ObsProcess.Refresh().IsRunning;
+        _obsWatch = ObsProcess.Watch();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // The setup keeps going when the address changes; she sees the result here, or in a toast if she left.
+        var query = (From, ViewName);
+        if (_query == query || _state == SetupState.Working) return;
+        _query = query;
+        _info = null;
+
+        if (string.Equals(ViewName, "report", StringComparison.OrdinalIgnoreCase) && Import.LastReport is { } last)
+        {
+            ShowReport(last, justCopied: false, focus: false);
+            return;
+        }
+
+        await CheckAsync(focus: false);
+    }
+
+    private async Task CheckAsync(bool focus)
+    {
+        var check = ++_check;
+        _state = SetupState.Checking;
+        _focusHeading = focus;
+        ObsImportAvailability availability;
+        try
+        {
+            availability = await Import.CheckAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Looking for OBS scenes failed.");
+            availability = ObsImportAvailability.NotFound("Stream Studio couldn't read OBS's scenes on this PC.");
+        }
+
+        if (_disposed || check != _check || _state != SetupState.Checking) return;
+        _availability = availability;
+        _intro = Intro();
+        _state = SetupState.Intro;
+        _focusHeading = focus;
+    }
+
+    private EngineSetupIntroView? Intro() => _availability is { } availability
+        ? VideoEnginePresenter.SetupIntro(availability, Settings.Current, Tools.Status, EngineHasScenes, Live)
+        : null;
+
+    private async Task RunAsync(EngineSetupAction action)
+    {
+        if (_state == SetupState.Working) return;
+        _action = action;
+        _engineHadScenes = EngineHasScenes;
+        _info = null;
+        _problem = null;
+        _step = "Getting ready…";
+        _fraction = null;
+        _cancelling = false;
+        _state = SetupState.Working;
+        _focusHeading = true;
+        using var cts = new CancellationTokenSource();
+        _cts = cts;
+        StateHasChanged();
+
+        try
+        {
+            if (action == EngineSetupAction.CopyAndSwitch)
+            {
+                var report = await Import.ImportAsync(new Progress<ObsImportProgress>(p => ShowProgress(p.Step, p.Fraction)), cts.Token);
+                if (_disposed)
+                {
+                    Toasts.ShowSuccess(VideoEnginePresenter.FinishedElsewhere(action, _engineHadScenes));
+                    return;
+                }
+
+                ShowReport(report, justCopied: true, focus: true);
+            }
+            else
+            {
+                await SwitchOnlyAsync(cts.Token);
+                if (_disposed)
+                {
+                    Toasts.ShowSuccess(VideoEnginePresenter.FinishedElsewhere(action, _engineHadScenes));
+                    return;
+                }
+
+                _state = SetupState.Switched;
+                _focusHeading = true;
+            }
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            if (_disposed) return;
+            _info = VideoEnginePresenter.Cancelled;
+            ShowIntro();
+        }
+        catch (ObsImportException ex)
+        {
+            Fail(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Video engine setup ({Action}) failed.", action);
+            Fail(VideoEnginePresenter.Failed(action));
+        }
+        finally
+        {
+            _cts = null;
+            _cancelling = false;
+        }
+
+        void Fail(string message)
+        {
+            if (_disposed)
+            {
+                Toasts.ShowError(message);
+                return;
+            }
+
+            _problem = message;
+            _state = SetupState.Failed;
+            _focusHeading = true;
+        }
+    }
+
+    private async Task SwitchOnlyAsync(CancellationToken cancellationToken)
+    {
+        if (Live) throw new ObsImportException(VideoEnginePresenter.SetupWhileLive);
+        if (Tools.EngineRuntimeDirectory is null)
+        {
+            await Tools.InstallEngineAsync(new Progress<ToolInstallProgress>(p => ShowProgress(p.Stage, p.Fraction)), cancellationToken);
+            if (Tools.EngineRuntimeDirectory is null)
+            {
+                throw new ObsImportException(string.IsNullOrWhiteSpace(Tools.Status.EngineError) ? VideoEnginePresenter.DownloadFailed : Tools.Status.EngineError);
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (Live) throw new ObsImportException(VideoEnginePresenter.SetupWhileLive);
+        Settings.Update(s =>
+        {
+            s.VideoEngine = VideoEngineKind.BuiltIn;
+            s.BuiltInEngine.SetupOfferDismissed = true;
+        });
+    }
+
+    private void ShowProgress(string step, double? fraction) => _ = InvokeAsync(() =>
+    {
+        if (_disposed || _state != SetupState.Working || _cancelling) return;
+        _step = step;
+        _fraction = fraction;
+        StateHasChanged();
+    });
+
+    private void Cancel()
+    {
+        if (_cts is not { } cts) return;
+        _cancelling = true;
+        _step = "Cancelling…";
+        cts.Cancel();
+    }
+
+    private void ShowReport(ObsImportReport report, bool justCopied, bool focus)
+    {
+        _report = VideoEnginePresenter.Report(report);
+        _justCopied = justCopied;
+        _state = SetupState.Report;
+        _focusHeading = focus;
+        _obsOpen = ObsProcess.Refresh().IsRunning;
+    }
+
+    private void ShowIntro()
+    {
+        _intro = Intro();
+        _state = _intro is null ? SetupState.Checking : SetupState.Intro;
+        _focusHeading = true;
+        if (_intro is null) _ = CheckAndRenderAsync();
+    }
+
+    private async Task CheckAndRenderAsync()
+    {
+        await CheckAsync(focus: true);
+        StateHasChanged();
+    }
+
+    private void BackToIntro()
+    {
+        _problem = null;
+        ShowIntro();
+    }
+
+    private void CopyAgain() => Navigation.NavigateTo(FromWelcome ? "/engine-setup?from=welcome" : FromSettings ? "/engine-setup?from=settings" : "/engine-setup");
+
+    private void GoToStudio() => Navigation.NavigateTo("/studio");
+
+    private void Leave() => Navigation.NavigateTo(FromWelcome ? "/welcome?step=engine" : FromSettings ? "/settings" : "/");
+
+    private void ContinueSetup() => Navigation.NavigateTo("/welcome?step=tools");
+
+    private RenderFragment DoneButtons() => @<text>
+        @if (FromWelcome)
+        {
+            <FluentButton Appearance="Appearance.Accent" OnClick="ContinueSetup">Continue setup</FluentButton>
+        }
+        else
+        {
+            <FluentButton Appearance="Appearance.Accent" OnClick="GoToStudio">Go to Studio</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="Leave">Done</FluentButton>
+        }
+    </text>;
+
+    private RenderFragment ObsStillOpenNote() => @<text>
+        @if (_obsOpen && Settings.Current.UsesBuiltInEngine())
+        {
+            <div class="ss-warning"><span aria-hidden="true">⚠</span><span>@VideoEnginePresenter.ObsStillOpen</span></div>
+        }
+    </text>;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusHeading) return;
+        _focusHeading = false;
+        try
+        {
+            await _heading.FocusAsync();
+        }
+        catch (Exception)
+        {
+            // The heading went away meanwhile.
+        }
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        _obsOpen = ObsProcess.Status.IsRunning;
+        if (_state == SetupState.Intro) _intro = Intro() ?? _intro;
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        // Don't cancel a running setup: it finishes by itself and a toast says how it went.
+        _disposed = true;
+        Settings.Changed -= OnChanged;
+        Relay.StatusChanged -= OnChanged;
+        Obs.StatusChanged -= OnChanged;
+        Tools.Changed -= OnChanged;
+        ObsProcess.StatusChanged -= OnChanged;
+        _obsWatch?.Dispose();
+    }
+}

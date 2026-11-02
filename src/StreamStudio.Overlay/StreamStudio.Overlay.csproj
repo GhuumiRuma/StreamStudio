@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <RootNamespace>StreamStudio.Overlay</RootNamespace>
+    <AssemblyName>StreamStudio.Overlay</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StreamStudio.Core\StreamStudio.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- One source for the renderer: OBS gets these files from Kestrel (embedded copies), the in-app
+         preview gets them as static web assets (_content/StreamStudio.Overlay/...). -->
+    <EmbeddedResource Include="wwwroot\**\*" LogicalName="overlay-assets/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="StreamStudio.Overlay.Tests" />
+    <InternalsVisibleTo Include="StreamStudio.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

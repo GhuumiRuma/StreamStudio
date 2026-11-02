@@ -1,0 +1,37 @@
+.wizard { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 22px; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--app-border); padding-right: 16px; }
+.steps button { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid transparent; background: transparent; color: var(--app-muted); padding: 9px; border-radius: 10px; cursor: pointer; }
+.steps span { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--app-border); }
+.steps .active button { background: var(--app-panel-2); color: var(--app-text); border-color: var(--app-accent); }
+.steps .done span { background: rgba(48,164,108,.18); color: var(--app-ok); }
+.step-panel { min-height: 470px; }
+.step-panel h2 { margin: 0; font-size: 25px; }
+.step-panel ::deep > * + * { margin-top: 14px; }
+.welcome-import-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.plain-list { line-height: 1.8; font-size: 17px; }
+.wizard-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--app-border); padding-top: 16px; }
+.progress-block { display: grid; gap: 8px; }
+.platform-picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.pick-card { display: grid; gap: 8px; align-content: start; min-height: 150px; padding: 18px; border: 2px solid var(--app-border); border-radius: var(--app-radius); background: var(--app-panel-2); color: var(--app-text); cursor: pointer; text-align: left; font: inherit; }
+.pick-card.on { border-color: var(--app-accent); box-shadow: 0 0 0 3px rgba(139,92,246,.18); }
+.pick-card:focus-visible { outline: 3px solid color-mix(in srgb, var(--app-accent) 80%, white); outline-offset: 3px; }
+.pick-title { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; }
+.pick-check { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--app-border); color: white; background: transparent; }
+.pick-card.on .pick-check { background: var(--app-accent); border-color: var(--app-accent); }
+.pick-card small { color: var(--app-muted); }
+.key-card { display: flex; flex-direction: column; gap: 12px; }
+.key-grid { grid-template-columns: 1fr; }
+.orientation-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
+.orientation { display: flex; flex-direction: column; gap: 10px; align-items: center; min-height: 230px; padding: 18px; border: 1px solid var(--app-border); border-radius: var(--app-radius); background: var(--app-panel); color: var(--app-text); cursor: pointer; }
+.orientation.selected { border-color: var(--app-accent); box-shadow: 0 0 0 3px rgba(139,92,246,.2); }
+.orientation small { color: var(--app-muted); }
+.phone-frame { position: relative; width: 82px; height: 146px; border: 3px solid var(--app-border); border-radius: 16px; background: #111; overflow: hidden; }
+.phone-frame span { position: absolute; inset: 0; background: linear-gradient(135deg, #5b21b6, #06b6d4); }
+.phone-frame.vertical span { left: -45px; right: -45px; }
+.phone-frame.vertical::after { content: ""; position: absolute; left: 19px; right: 19px; top: 0; bottom: 0; border-left: 1px dashed rgba(255,255,255,.8); border-right: 1px dashed rgba(255,255,255,.8); }
+.phone-frame.verticalfit span { inset: 28px 0; box-shadow: 0 0 30px 18px rgba(139,92,246,.45); }
+.phone-frame.copy { width: 146px; height: 82px; margin-top: 32px; }
+.candidate { text-align: left; padding: 8px; border: 1px solid var(--app-border); background: var(--app-panel-2); color: var(--app-text); border-radius: 8px; }
+.manual-steps { padding-left: 22px; line-height: 1.5; }
+.manual-steps ::deep .ss-copyfield { margin-top: 6px; }
+@media (max-width: 860px) { .wizard { grid-template-columns: 1fr; } .steps { border-right: 0; border-bottom: 1px solid var(--app-border); padding-right: 0; padding-bottom: 12px; } }

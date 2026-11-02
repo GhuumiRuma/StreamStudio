@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stream Studio engine check</title>
+<!-- Shown by a browser source during the engine feasibility check: moving pictures (noise, a clock, a moving
+     box) so the encoder has real work to do, and a quiet 440 Hz tone so the stream has audio to verify. -->
+<style>
+  html, body {
+    margin: 0;
+    width: 1280px;
+    height: 720px;
+    overflow: hidden;
+    background: #1b1f3a;
+    color: #ffffff;
+    font-family: "Segoe UI", sans-serif;
+  }
+
+  #noise {
+    position: absolute;
+    inset: 0;
+    width: 1280px;
+    height: 720px;
+    image-rendering: pixelated;
+    opacity: 0.35;
+  }
+
+  #panel {
+    position: absolute;
+    inset: 80px;
+    border-radius: 24px;
+    background: rgba(20, 24, 48, 0.8);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 56px;
+    font-weight: 600;
+  }
+
+  #clock {
+    font-size: 120px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #audio {
+    font-size: 28px;
+    color: #9fe6a0;
+  }
+
+  #box {
+    position: absolute;
+    top: 620px;
+    left: 0;
+    width: 80px;
+    height: 80px;
+    border-radius: 12px;
+    background: #ff7a00;
+  }
+</style>
+</head>
+<body>
+<canvas id="noise" width="320" height="180"></canvas>
+<div id="panel">
+  <h1>Built-in engine check</h1>
+  <div id="clock">00:00.0</div>
+  <div id="audio">Audio: starting</div>
+</div>
+<div id="box"></div>
+<script>
+  "use strict";
+
+  const noise = document.getElementById("noise");
+  const context = noise.getContext("2d");
+  const image = context.createImageData(noise.width, noise.height);
+  const clock = document.getElementById("clock");
+  const box = document.getElementById("box");
+  const audioText = document.getElementById("audio");
+  const started = performance.now();
+
+  function frame(now) {
+    const pixels = image.data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const value = (Math.random() * 255) | 0;
+      pixels[i] = value;
+      pixels[i + 1] = value;
+      pixels[i + 2] = value;
+      pixels[i + 3] = 255;
+    }
+    context.putImageData(image, 0, 0);
+
+    const elapsed = (now - started) / 1000;
+    const minutes = Math.floor(elapsed / 60);
+    const seconds = elapsed - (minutes * 60);
+    clock.textContent = String(minutes).padStart(2, "0") + ":" + seconds.toFixed(1).padStart(4, "0");
+
+    const travel = 1280 - 80;
+    const position = (elapsed * 400) % (travel * 2);
+    box.style.transform = "translateX(" + (position <= travel ? position : (travel * 2) - position) + "px)";
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+
+  try {
+    const audio = new AudioContext({ sampleRate: 48000 });
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    tone.type = "sine";
+    tone.frequency.value = 440;
+    gain.gain.value = 0.2;
+    tone.connect(gain).connect(audio.destination);
+    tone.start();
+    const show = () => { audioText.textContent = "Audio: 440 Hz tone (" + audio.state + ")"; };
+    audio.onstatechange = show;
+    show();
+    if (audio.state !== "running") {
+      audio.resume().then(show, show);
+    }
+  } catch (error) {
+    audioText.textContent = "Audio: unavailable (" + error + ")";
+  }
+</script>
+</body>
+</html>

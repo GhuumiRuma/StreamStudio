@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <!-- Only for System.Windows.Forms.NotifyIcon (tray icon). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>StreamStudio.App</RootNamespace>
+    <AssemblyName>StreamStudio</AssemblyName>
+    <StartupObject>StreamStudio.App.Program</StartupObject>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\StreamStudio.ico</ApplicationIcon>
+    <!-- WFO0003 wants WinForms apps to set DPI mode in code; this is a WPF app whose DPI awareness belongs in app.manifest. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms is only used for the tray icon; keep its namespaces out of the global usings so WPF
+         types (Application, MessageBox, ...) stay unambiguous. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" />
+    <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components" />
+    <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components.Icons" />
+    <PackageReference Include="Velopack" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StreamStudio.Core\StreamStudio.Core.csproj" />
+    <ProjectReference Include="..\StreamStudio.Overlay\StreamStudio.Overlay.csproj" />
+  </ItemGroup>
+
+  <!-- The built-in video engine is its own program (StreamStudio.Engine.exe), shipped in an engine\ folder next to
+       StreamStudio.exe; at run time it's copied next to obs.dll in the downloaded OBS runtime. Dev builds copy the
+       framework-dependent build here; build/package.ps1 publishes it self-contained into the same folder instead. -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == ''">
+    <ProjectReference Include="..\StreamStudio.Engine\StreamStudio.Engine.csproj" ReferenceOutputAssembly="false" Private="false" OutputItemType="StreamStudioEngineOutput" />
+  </ItemGroup>
+
+  <Target Name="CopyEngineHost" AfterTargets="Build" Condition="'$(RuntimeIdentifier)' == '' and '@(StreamStudioEngineOutput)' != ''">
+    <PropertyGroup>
+      <_StreamStudioEngineDir>@(StreamStudioEngineOutput->'%(RootDir)%(Directory)')</_StreamStudioEngineDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_StreamStudioEngineFile Include="$(_StreamStudioEngineDir)*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_StreamStudioEngineFile)" DestinationFolder="$(OutDir)engine" SkipUnchangedFiles="true" />
+  </Target>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="StreamStudio.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\*.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
+

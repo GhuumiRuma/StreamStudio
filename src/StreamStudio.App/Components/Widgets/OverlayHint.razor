@@ -1,0 +1,11 @@
+@namespace StreamStudio.App.Components.Widgets
+
+<div class="ss-note overlay-hint">
+    <span>@(Count > 0 ? "🟢" : "⚪")</span>
+    <span>@StudioUi.Say("Overlay in OBS:") <strong>@(Count > 0 ? "connected" : "not connected")</strong>.</span>
+    <a href="@(StudioUi.BuiltInEngine() ? "/studio" : "/obs")">@(StudioUi.BuiltInEngine() ? "Open Studio" : "Open OBS setup")</a>
+</div>
+
+@code {
+    [Parameter] public int Count { get; set; }
+}

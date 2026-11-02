@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Unit tests for the built-in video engine (StreamStudio.Engine) and its IPC contracts. They never load
+       libobs: the bindings' struct layouts are checked against the output of Layout/layout-check.c, compiled
+       against the libobs 32.2.2 headers. They also reference the app's Core (and so use its Windows target), to
+       check the engine reads the files Core writes for it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PlatformTarget>x64</PlatformTarget>
+    <IsTestProject>true</IsTestProject>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);xUnit1051;IDE1006;CA1707</NoWarn>
+    <RootNamespace>StreamStudio.Engine.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\StreamStudio.Engine\StreamStudio.Engine.csproj" />
+    <ProjectReference Include="..\..\src\StreamStudio.Core\StreamStudio.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Layout\libobs-32.2.2-layout.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
+
+

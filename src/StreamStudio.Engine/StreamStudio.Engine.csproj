@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The built-in video engine: a windowless helper process that runs libobs, the library OBS Studio is built
+       on, the way CefSharp runs Chromium in a subprocess. The app downloads the pinned OBS runtime at setup,
+       copies this program next to obs.dll (tools\obs\32.2.2\bin\64bit) and supervises it over a named pipe.
+       libobs is GPL-2.0-or-later; see README.md. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>StreamStudio.Engine</RootNamespace>
+    <AssemblyName>StreamStudio.Engine</AssemblyName>
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <!-- libobs snake_case names are kept as-is in the bindings so they can be checked against the headers. -->
+    <NoWarn>$(NoWarn);IDE1006;CA1707</NoWarn>
+  </PropertyGroup>
+
+  <!-- Release payload (build/package.ps1): dotnet publish -r win-x64 gives one self-contained, trimmed file, so
+       the engine needs no .NET install and can sit inside the OBS runtime folder without extra files. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebuggerSupport>false</DebuggerSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+    <ProjectReference Include="..\StreamStudio.Engine.Contracts\StreamStudio.Engine.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="StreamStudio.Engine.Tests" />
+  </ItemGroup>
+
+  <!-- The M0 spike's test page is only for dev runs of the spike (the ss-spike switch); the installer doesn't ship it. -->
+  <ItemGroup>
+    <None Update="Spike\spike.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+</Project>

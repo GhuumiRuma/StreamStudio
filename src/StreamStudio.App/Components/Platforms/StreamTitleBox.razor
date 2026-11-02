@@ -1,0 +1,204 @@
+@* One platform's stream title (0.11.0): what it is now, a box to change it, and Update title. It works whether she's live
+   or not. What she types is never replaced by a reload she didn't ask for. Plain text only: Core trims it and drops
+   control characters before anything is sent. *@
+@implements IDisposable
+@inject ILogger<StreamTitleBox> Logger
+
+@{
+    var status = Platform.Status;
+    var max = Platform.TitleMaxLength;
+}
+<div class="title-box">
+    @if (!status.Connected)
+    {
+        <p class="title-connect-line">
+            <span>@ChannelWords.TitleConnectLine(Platform.Name, status.Connection)</span>
+            <a class="title-link" href="@Platform.ConnectRoute">@ChannelWords.ConnectAction(Platform.Name, status.Connection)</a>
+        </p>
+    }
+    else
+    {
+        <label class="ss-field-label" for="@(_id + "-input")">Your @Platform.Name title</label>
+        <textarea id="@(_id + "-input")" class="ss-input title-input" rows="2" maxlength="@max" spellcheck="true"
+                  placeholder="@(_loading ? "Getting your title…" : "Type your stream title")"
+                  aria-describedby="@(_id + "-count " + _id + "-note")" readonly="@_saving" aria-busy="@(_saving ? "true" : "false")"
+                  @bind="_draft" @bind:event="oninput" @bind:after="OnEdited"></textarea>
+        <div class="ss-row title-actions">
+            <span class="title-counter" id="@(_id + "-count")">@ChannelWords.TitleCounter(_draft, max)</span>
+            @if (_loading)
+            {
+                <span class="title-loading" role="status"><FluentProgressRing Style="width: 14px; height: 14px;" /> <span>Getting your title…</span></span>
+            }
+            <span class="ss-spacer"></span>
+            <FluentButton Appearance="Appearance.Stealth" IconStart="@(new Icons.Regular.Size16.ArrowClockwise())" OnClick="ReloadAsync" Disabled="@(_saving || _loading)"
+                          Title="@($"Get your title from {Platform.Name} again. What you typed here is replaced.")">Reload</FluentButton>
+            <FluentButton Appearance="Appearance.Accent" OnClick="UpdateAsync" Disabled="@_saving">@(_saving ? "Updating…" : "Update title")</FluentButton>
+        </div>
+        @if (_readProblem is { } readProblem)
+        {
+            <div class="ss-warning" role="alert">⚠ <span>@readProblem</span></div>
+        }
+        <div class="title-result" role="status">
+            @if (_result is { Ok: true } done)
+            {
+                <span class="title-ok">@ChannelWords.TitleResultText(Platform.Name, done, max)</span>
+            }
+        </div>
+        @if (_result is { Ok: false } failed)
+        {
+            <div class="ss-problem" role="alert">⚠ <span>@ChannelWords.TitleResultText(Platform.Name, failed, max)</span></div>
+        }
+        <p class="ss-field-hint title-note" id="@(_id + "-note")">@ChannelWords.RightAwayNote(Platform.Name)</p>
+    }
+</div>
+
+@code {
+    private readonly string _id = "title-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly CancellationTokenSource _life = new();
+    private ChannelConnection _connection;
+    private int _loadRound;
+    private string _draft = string.Empty;
+    private bool _dirty;
+    private int _edits;
+    private bool _loading;
+    private bool _saving;
+    private bool _disposed;
+    private string? _readProblem;
+    private TitleResult? _result;
+
+    /// <summary>The platform, which stays the same for this box (the card gives each one a key).</summary>
+    [Parameter, EditorRequired] public IChannelPlatform Platform { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _connection = Platform.Status.Connection;
+        Platform.Changed += OnChanged;
+        if (_connection == ChannelConnection.Connected) await LoadAsync(force: false);
+    }
+
+    // The viewer count changes about once a minute while she's live: only a change of connection matters here.
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        if (_disposed) return;
+        var was = _connection;
+        var now = _connection = Platform.Status.Connection;
+        if (now == was) return;
+        if (now == ChannelConnection.Connected)
+        {
+            _result = null;
+            StateHasChanged();
+            await LoadAsync(force: false);
+            return;
+        }
+
+        if (was == ChannelConnection.Connected)
+        {
+            // A load in flight is ignored when it ends; what she typed stays for when she connects again.
+            _loadRound++;
+            _loading = false;
+            _readProblem = null;
+        }
+
+        StateHasChanged();
+    });
+
+    private void OnEdited()
+    {
+        _dirty = true;
+        _edits++;
+        _result = null;
+    }
+
+    private Task ReloadAsync() => LoadAsync(force: true);
+
+    private async Task LoadAsync(bool force)
+    {
+        if (_disposed || (_dirty && !force)) return;
+        var round = ++_loadRound;
+        _loading = true;
+        _readProblem = null;
+        if (force) _result = null;
+        StateHasChanged();
+
+        TitleResult result;
+        try
+        {
+            result = await Platform.ReadTitleAsync(_life.Token);
+        }
+        catch (OperationCanceledException) when (_disposed)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Couldn't get the stream title from {Platform}.", Platform.Name);
+            result = TitleResult.Failed(TitleProblem.Refused);
+        }
+
+        if (_disposed || round != _loadRound) return;
+        _loading = false;
+        if (!result.Ok)
+        {
+            _readProblem = ChannelWords.TitleReadProblemText(Platform.Name, result.Problem);
+        }
+        else if (force || !_dirty)
+        {
+            _draft = result.Title ?? string.Empty;
+            _dirty = false;
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task UpdateAsync()
+    {
+        if (_saving || _disposed) return;
+        var clean = TitleText.Clean(_draft);
+        _result = clean.Length == 0 ? TitleResult.Failed(TitleProblem.Empty)
+            : clean.Length > Platform.TitleMaxLength ? TitleResult.Failed(TitleProblem.TooLong)
+            : null;
+        if (_result is not null) return;
+
+        // A load in flight doesn't replace the title she's sending.
+        _loadRound++;
+        _loading = false;
+        _readProblem = null;
+        _saving = true;
+        var edits = _edits;
+        TitleResult result;
+        try
+        {
+            result = await Platform.UpdateTitleAsync(clean, _life.Token);
+        }
+        catch (OperationCanceledException) when (_disposed)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Couldn't change the stream title on {Platform}.", Platform.Name);
+            result = TitleResult.Failed(TitleProblem.Busy);
+        }
+        finally
+        {
+            _saving = false;
+        }
+
+        if (_disposed) return;
+        _result = result;
+
+        // Anything she typed while it was sending stays: it's newer than what Twitch has.
+        if (result.Ok && _edits == edits)
+        {
+            _draft = result.Title ?? clean;
+            _dirty = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Platform.Changed -= OnChanged;
+        _life.Cancel();
+    }
+}

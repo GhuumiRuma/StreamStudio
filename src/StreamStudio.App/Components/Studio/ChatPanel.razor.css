@@ -1,0 +1,61 @@
+.chat-panel { display: flex; flex-direction: column; gap: 12px; }
+.chat-panel.is-collapsed { padding-top: 12px; padding-bottom: 12px; }
+
+.chat-panel-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.chat-panel-title { margin: 0; min-width: 0; }
+/* The chip and the window's buttons sit at the right of the title and wrap under it when the panel is narrow. */
+.chat-panel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; min-width: 0; }
+
+/* The whole title is the fold button, so it's an easy target. */
+.chat-panel-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    margin: 0 0 0 -6px;
+    padding: 0 8px 0 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.chat-panel-toggle:hover { background: color-mix(in srgb, var(--app-accent) 10%, transparent); }
+.chat-panel-toggle:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+
+.chat-panel-chevron {
+    width: 8px;
+    height: 8px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+}
+.chat-panel.is-collapsed .chat-panel-chevron { transform: rotate(-45deg); }
+
+.chat-panel-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.chat-panel-note { align-items: center; }
+.chat-panel-dismiss {
+    margin-left: auto;
+    flex: none;
+    min-width: 28px;
+    min-height: 28px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+.chat-panel-dismiss:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.chat-panel-dismiss:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+
+.chat-panel-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 6px 0 4px; }
+.chat-panel-empty p { margin: 0; }
+.chat-panel-empty-title { font-weight: 650; }
+.chat-panel-empty-text { font-size: 14px; line-height: 1.45; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .chat-panel-chevron { transition: transform 120ms ease-out; }
+}

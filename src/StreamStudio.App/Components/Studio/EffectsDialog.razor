@@ -1,0 +1,380 @@
+@using System.Text.Json.Nodes
+@using Microsoft.AspNetCore.Components.Rendering
+@inject IObsStudio ObsStudio
+@inject IObsAudio Audio
+
+<StudioDialog Open="@Open" Title="@DialogTitle" Wide="true" Busy="@_busy" OnClose="CloseAsync">
+    <ChildContent>
+        <div class="effects-dialog">
+            @if (!_state.Connected)
+            {
+                <p class="ss-problem" role="alert">@StudioUi.Say("OBS isn't connected, so effects can't be changed right now.")</p>
+            }
+            else if (_loading)
+            {
+                <p class="source-settings-loading ss-muted" role="status"><FluentProgressRing Style="width: 16px; height: 16px;" /> <span>Loading effects…</span></p>
+            }
+            else if (_error is not null)
+            {
+                <div class="ss-problem source-settings-note" role="alert"><p>@StudioUi.Say(_error)</p><FluentButton Appearance="Appearance.Outline" OnClick="LoadAsync">Try again</FluentButton></div>
+            }
+            else
+            {
+                <div class="effects-layout">
+                    <section class="effects-list-panel" aria-labelledby="effects-video-title">
+                        <h3 id="effects-video-title">Video effects</h3>
+                        @if (HasVideo)
+                        {
+                            @EffectList(ObsEffectChannel.Video)
+                            @AddButtons(ObsEffectChannel.Video)
+                        }
+                        else
+                        {
+                            <p class="ss-muted effects-empty">This source doesn't show a picture.</p>
+                        }
+                    </section>
+                    <section class="effects-list-panel" aria-labelledby="effects-sound-title">
+                        <h3 id="effects-sound-title">Sound effects</h3>
+                        @if (HasSound)
+                        {
+                            @EffectList(ObsEffectChannel.Sound)
+                            @AddButtons(ObsEffectChannel.Sound)
+                        }
+                        else
+                        {
+                            <p class="ss-muted effects-empty">This source doesn't have sound.</p>
+                        }
+                    </section>
+                </div>
+
+                @if (_selected is { } selected)
+                {
+                    <section class="effects-editor" aria-labelledby="effects-editor-title">
+                        <h3 id="effects-editor-title">Settings for “@selected.Name”</h3>
+                        @if (ObsEffects.IsGreenScreen(selected.Kind))
+                        {
+                            @GreenScreenEditor(selected)
+                        }
+                        @if (StudioUi.BuiltInEngine())
+                        {
+                            <MoreSettingsPanel SourceName="@SourceName" FilterName="@selected.Name" OpenByDefault="@(!ObsEffects.IsGreenScreen(selected.Kind))" />
+                        }
+                        else
+                        {
+                            <p class="ss-muted effects-empty">Use the controls above for now. Detailed effect settings are available in Stream Studio's built-in engine.</p>
+                        }
+                    </section>
+                }
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        <span class="source-settings-status ss-muted" role="status">@_status</span>
+        <FluentButton Appearance="Appearance.Outline" OnClick="CloseAsync">Close</FluentButton>
+    </Footer>
+</StudioDialog>
+
+@code {
+    private ObsStudioState _state = ObsStudioState.Disconnected("");
+    private IReadOnlyList<string> _kinds = [];
+    private List<ObsSourceFilterInfo> _filters = [];
+    private ObsSourceFilterInfo? _selected;
+    private bool _wasOpen;
+    private bool _loading;
+    private bool _busy;
+    private string? _error;
+    private string? _status;
+
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public string? SourceName { get; set; }
+    [Parameter] public ObsSourceKind Kind { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string DialogTitle => SourceName is null ? "Effects" : $"Effects for “{SourceName}”";
+    private bool HasSound => ObsSources.IsAudioOnly(Kind) || Audio.State.Channels.Any(c => string.Equals(c.Name, SourceName, StringComparison.Ordinal));
+    private bool HasVideo => !ObsSources.IsAudioOnly(Kind) && Kind is not (ObsSourceKind.Microphone or ObsSourceKind.DesktopAudio or ObsSourceKind.AppAudio);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Open && !_wasOpen)
+        {
+            _wasOpen = true;
+            _state = ObsStudio.State;
+            await LoadAsync();
+        }
+        else if (!Open)
+        {
+            _wasOpen = false;
+            _selected = null;
+            _error = null;
+            _status = null;
+        }
+    }
+
+    private RenderFragment EffectList(ObsEffectChannel channel) => builder =>
+    {
+        var sequence = 0;
+        var list = _filters.Where(f => ChannelFor(f.Kind) == channel || (channel == ObsEffectChannel.Video && ChannelFor(f.Kind) is null && HasVideo)).OrderBy(f => f.Index).ToArray();
+        if (list.Length == 0)
+        {
+            builder.OpenElement(sequence++, "p");
+            builder.AddAttribute(sequence++, "class", "ss-muted effects-empty");
+            builder.AddContent(sequence++, channel == ObsEffectChannel.Video ? "No video effects yet." : "No sound effects yet.");
+            builder.CloseElement();
+            return;
+        }
+
+        builder.OpenElement(sequence++, "ul");
+        builder.AddAttribute(sequence++, "class", "effects-list");
+        builder.AddAttribute(sequence++, "role", "list");
+        for (var i = 0; i < list.Length; i++)
+        {
+            var filter = list[i];
+            var kind = ObsEffects.FriendlyName(filter.Kind);
+            builder.OpenElement(sequence++, "li");
+            builder.AddAttribute(sequence++, "class", "effects-row" + (_selected?.Name == filter.Name ? " is-selected" : null));
+            builder.OpenElement(sequence++, "button");
+            builder.AddAttribute(sequence++, "type", "button");
+            builder.AddAttribute(sequence++, "class", "effects-main");
+            builder.AddAttribute(sequence++, "aria-current", _selected?.Name == filter.Name ? "true" : null);
+            builder.AddAttribute(sequence++, "onclick", EventCallback.Factory.Create(this, () => _selected = filter));
+            builder.OpenElement(sequence++, "span");
+            builder.AddAttribute(sequence++, "class", "effects-name");
+            builder.AddContent(sequence++, filter.Name);
+            builder.CloseElement();
+            if (!string.Equals(kind, filter.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                builder.OpenElement(sequence++, "span");
+                builder.AddAttribute(sequence++, "class", "effects-kind");
+                builder.AddContent(sequence++, kind);
+                builder.CloseElement();
+            }
+            else
+            {
+                // Keeps the sequence numbers of the buttons that follow the same either way.
+                sequence += 3;
+            }
+            builder.CloseElement();
+            builder.OpenElement(sequence++, "button");
+            builder.AddAttribute(sequence++, "type", "button");
+            builder.AddAttribute(sequence++, "class", "item-toggle" + (filter.Enabled ? null : " is-off"));
+            builder.AddAttribute(sequence++, "title", filter.Enabled ? "On. Click to turn it off." : "Off. Click to turn it on.");
+            builder.AddAttribute(sequence++, "disabled", _busy);
+            builder.AddAttribute(sequence++, "onclick", EventCallback.Factory.Create(this, () => ToggleAsync(filter)));
+            builder.AddContent(sequence++, filter.Enabled ? "On" : "Off");
+            builder.CloseElement();
+            builder.OpenComponent<FluentButton>(sequence++);
+            builder.AddAttribute(sequence++, "Appearance", Appearance.Stealth);
+            builder.AddAttribute(sequence++, "Disabled", _busy || i == 0);
+            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => MoveAsync(filter, -1)));
+            builder.AddAttribute(sequence++, "ChildContent", (RenderFragment)(b => b.AddContent(0, "Up")));
+            builder.CloseComponent();
+            builder.OpenComponent<FluentButton>(sequence++);
+            builder.AddAttribute(sequence++, "Appearance", Appearance.Stealth);
+            builder.AddAttribute(sequence++, "Disabled", _busy || i == list.Length - 1);
+            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => MoveAsync(filter, 1)));
+            builder.AddAttribute(sequence++, "ChildContent", (RenderFragment)(b => b.AddContent(0, "Down")));
+            builder.CloseComponent();
+            builder.OpenComponent<FluentButton>(sequence++);
+            builder.AddAttribute(sequence++, "Appearance", Appearance.Stealth);
+            builder.AddAttribute(sequence++, "Disabled", _busy);
+            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => RemoveAsync(filter)));
+            builder.AddAttribute(sequence++, "ChildContent", (RenderFragment)(b => b.AddContent(0, "Remove")));
+            builder.CloseComponent();
+            builder.CloseElement();
+        }
+        builder.CloseElement();
+    };
+
+    private RenderFragment AddButtons(ObsEffectChannel channel) => builder =>
+    {
+        var sequence = 0;
+        var available = ObsEffects.Available(_kinds, channel);
+        if (available.Count == 0)
+        {
+            builder.OpenElement(sequence++, "p");
+            builder.AddAttribute(sequence++, "class", "ss-muted effects-empty");
+            builder.AddContent(sequence++, "No more effects are installed for this source.");
+            builder.CloseElement();
+            return;
+        }
+        builder.OpenElement(sequence++, "div");
+        builder.AddAttribute(sequence++, "class", "effects-add");
+        foreach (var item in available)
+        {
+            builder.OpenComponent<FluentButton>(sequence++);
+            builder.AddAttribute(sequence++, "Appearance", Appearance.Outline);
+            builder.AddAttribute(sequence++, "Disabled", _busy);
+            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => AddAsync(item)));
+            builder.AddAttribute(sequence++, "ChildContent", (RenderFragment)(b => b.AddContent(0, "Add " + item.FriendlyName)));
+            builder.CloseComponent();
+        }
+        builder.CloseElement();
+    };
+
+    private RenderFragment GreenScreenEditor(ObsSourceFilterInfo filter) => builder =>
+    {
+        var sequence = 0;
+        var colorType = ObsEffects.ColorType(filter.Settings);
+        builder.OpenElement(sequence++, "div");
+        builder.AddAttribute(sequence++, "class", "green-screen-form");
+        builder.OpenElement(sequence++, "label");
+        builder.AddAttribute(sequence++, "class", "generic-settings-label");
+        builder.AddContent(sequence++, "Key colour");
+        builder.CloseElement();
+        builder.OpenElement(sequence++, "select");
+        builder.AddAttribute(sequence++, "class", "ss-input");
+        builder.AddAttribute(sequence++, "aria-label", "Key colour");
+        builder.AddAttribute(sequence++, "value", colorType);
+        builder.AddAttribute(sequence++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e => SaveGreenAsync(filter, e.Value?.ToString() ?? "green", null, null, null, null)));
+        foreach (var option in new[] { ("green", "Green"), ("blue", "Blue"), ("magenta", "Magenta"), ("custom", "Custom") })
+        {
+            builder.OpenElement(sequence++, "option");
+            builder.AddAttribute(sequence++, "value", option.Item1);
+            builder.AddContent(sequence++, option.Item2);
+            builder.CloseElement();
+        }
+        builder.CloseElement();
+        if (string.Equals(colorType, "custom", StringComparison.OrdinalIgnoreCase))
+        {
+            builder.OpenElement(sequence++, "label");
+            builder.AddAttribute(sequence++, "class", "generic-settings-label");
+            builder.AddContent(sequence++, "Custom colour");
+            builder.CloseElement();
+            builder.OpenElement(sequence++, "input");
+            builder.AddAttribute(sequence++, "class", "ss-input generic-settings-color");
+            builder.AddAttribute(sequence++, "type", "color");
+            builder.AddAttribute(sequence++, "aria-label", "Custom key colour");
+            builder.AddAttribute(sequence++, "value", ObsEffects.ObsColorToHex(filter.Settings));
+            builder.AddAttribute(sequence++, "oninput", EventCallback.Factory.Create<ChangeEventArgs>(this, e => SaveGreenAsync(filter, "custom", e.Value?.ToString(), null, null, null)));
+            builder.CloseElement();
+        }
+        Number(sequence++, builder, filter, "Similarity", ObsEffects.Similarity(filter.Settings), v => SaveGreenAsync(filter, null, null, v, null, null));
+        Number(sequence++, builder, filter, "Smoothness", ObsEffects.Smoothness(filter.Settings), v => SaveGreenAsync(filter, null, null, null, v, null));
+        Number(sequence++, builder, filter, "Key colour spill reduction", ObsEffects.Spill(filter.Settings), v => SaveGreenAsync(filter, null, null, null, null, v));
+        builder.CloseElement();
+    };
+
+    private static ObsEffectChannel? ChannelFor(string kind) => kind.Contains("noise", StringComparison.Ordinal) || kind.Contains("gate", StringComparison.Ordinal)
+        || kind.Contains("gain", StringComparison.Ordinal) || kind.Contains("compressor", StringComparison.Ordinal) || kind.Contains("limiter", StringComparison.Ordinal)
+        || kind.Contains("expander", StringComparison.Ordinal) || kind.Contains("eq", StringComparison.Ordinal)
+        ? ObsEffectChannel.Sound
+        : kind.Contains("filter", StringComparison.Ordinal) ? ObsEffectChannel.Video : null;
+
+    private static void Number(int sequence, RenderTreeBuilder builder, ObsSourceFilterInfo filter, string label, int value, Func<int, Task> save)
+    {
+        builder.OpenElement(sequence++, "label");
+        builder.AddAttribute(sequence++, "class", "generic-settings-label");
+        builder.AddContent(sequence++, label);
+        builder.CloseElement();
+        builder.OpenElement(sequence++, "input");
+        builder.AddAttribute(sequence++, "class", "ss-input");
+        builder.AddAttribute(sequence++, "type", "range");
+        builder.AddAttribute(sequence++, "aria-label", label);
+        builder.AddAttribute(sequence++, "min", "1");
+        builder.AddAttribute(sequence++, "max", "1000");
+        builder.AddAttribute(sequence++, "step", "1");
+        builder.AddAttribute(sequence++, "value", value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        builder.AddAttribute(sequence++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(filter, e => int.TryParse(e.Value?.ToString(), out var v) ? save(v) : Task.CompletedTask));
+        builder.CloseElement();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (SourceName is not { Length: > 0 }) return;
+        _loading = true;
+        _busy = false;
+        _error = null;
+        try
+        {
+            _state = ObsStudio.State;
+            _kinds = await ObsStudio.GetSourceFilterKindsAsync();
+            _filters = (await ObsStudio.GetSourceFiltersAsync(SourceName)).OrderBy(f => f.Index).ToList();
+            _selected = _selected is null ? _filters.FirstOrDefault() : _filters.FirstOrDefault(f => string.Equals(f.Name, _selected.Name, StringComparison.Ordinal));
+        }
+        catch (Exception ex)
+        {
+            _error = "Couldn't load effects. " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task AddAsync(ObsEffectCatalogItem item)
+    {
+        await RunAsync("Couldn't add that effect.", async () =>
+        {
+            var name = UniqueName(item.FriendlyName);
+            await ObsStudio.CreateSourceFilterAsync(SourceName!, name, item.Id);
+            await LoadAsync();
+            _selected = _filters.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.Ordinal));
+        });
+    }
+
+    private Task ToggleAsync(ObsSourceFilterInfo filter) => RunAsync("Couldn't turn that effect on or off.", async () =>
+    {
+        await ObsStudio.SetSourceFilterEnabledAsync(SourceName!, filter.Name, !filter.Enabled);
+        await LoadAsync();
+    });
+
+    private Task MoveAsync(ObsSourceFilterInfo filter, int steps) => RunAsync("Couldn't move that effect.", async () =>
+    {
+        await ObsStudio.SetSourceFilterIndexAsync(SourceName!, filter.Name, Math.Max(0, filter.Index + steps));
+        await LoadAsync();
+    });
+
+    private Task RemoveAsync(ObsSourceFilterInfo filter) => RunAsync("Couldn't remove that effect.", async () =>
+    {
+        await ObsStudio.RemoveSourceFilterAsync(SourceName!, filter.Name);
+        await LoadAsync();
+    });
+
+    private Task SaveGreenAsync(ObsSourceFilterInfo filter, string? colorType, string? customColor, int? similarity, int? smoothness, int? spill) => RunAsync("Couldn't save the green screen settings.", async () =>
+    {
+        var type = colorType ?? ObsEffects.ColorType(filter.Settings);
+        var settings = ObsEffects.GreenScreenSettings(
+            type,
+            customColor ?? ObsEffects.ObsColorToHex(filter.Settings),
+            similarity ?? ObsEffects.Similarity(filter.Settings),
+            smoothness ?? ObsEffects.Smoothness(filter.Settings),
+            spill ?? ObsEffects.Spill(filter.Settings));
+        await ObsStudio.SetSourceFilterSettingsAsync(SourceName!, filter.Name, settings);
+        await LoadAsync();
+    });
+
+    private async Task RunAsync(string failure, Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        _status = null;
+        try
+        {
+            await action();
+            _status = "Saved.";
+        }
+        catch (Exception ex)
+        {
+            _error = failure + " " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private string UniqueName(string friendly)
+    {
+        var names = _filters.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        if (!names.Contains(friendly)) return friendly;
+        for (var i = 2; ; i++)
+        {
+            var candidate = friendly + " " + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (!names.Contains(candidate)) return candidate;
+        }
+    }
+
+    private Task CloseAsync() => _busy ? Task.CompletedTask : OnClose.InvokeAsync();
+}

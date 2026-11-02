@@ -1,0 +1,170 @@
+@* "Fix the OBS sign-in popup": only shown when OBS's profile still holds an old Twitch sign-in, which makes OBS say
+   "Authentication Failure … error: 400" every time it starts. The fix backs up OBS's settings and removes the sign-in;
+   OBS is closed the normal way first when it's open (never while streaming or recording) and opened again afterwards. *@
+@implements IDisposable
+@inject IObsProfile Profile
+@inject IObsProcess Process
+@inject IObsController Obs
+@inject IRelayEngine Relay
+@inject IDialogService Dialogs
+
+@if (_view is { } view && !(Compact && s_hiddenUntilRestart && !_working))
+{
+    @if (Compact && !_expanded)
+    {
+        <div class="ss-warning twitch-fix-compact">
+            <span class="twitch-fix-summary"><strong>@view.Title.</strong> @view.Summary</span>
+            <span class="twitch-fix-actions">
+                @if (_progress is not null)
+                {
+                    <span class="twitch-fix-progress" role="status">
+                        <FluentProgressRing Style="width: 16px; height: 16px;" />
+                        <span>@_progress</span>
+                    </span>
+                }
+                else
+                {
+                    <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size20.Wrench())" OnClick="FixAsync" Disabled="@(_working || view.DisabledReason is not null)">@view.ButtonText</FluentButton>
+                    <FluentButton Appearance="Appearance.Stealth" OnClick="() => _expanded = true">Tell me more</FluentButton>
+                    <FluentButton Appearance="Appearance.Stealth" OnClick="HideUntilRestart" Title="Not now: hides this until Stream Studio starts again. The fix is also on the OBS page.">Not now</FluentButton>
+                }
+            </span>
+            @if (view.DisabledReason is { } compactWhy && _progress is null)
+            {
+                <span class="ss-field-hint twitch-fix-why">@compactWhy</span>
+            }
+        </div>
+    }
+    else
+    {
+    <article class="ss-card ss-stack twitch-fix" aria-labelledby="@_titleId">
+        <div class="ss-row">
+            <h2 class="ss-card-title" id="@_titleId">@view.Title</h2>
+            <span class="ss-spacer"></span>
+            <StatusChip Kind="ChipKind.Warning" Text="Old Twitch sign-in" />
+        </div>
+        <p class="twitch-fix-text">@view.Explanation</p>
+        <p class="ss-field-hint">@view.WhatHappens</p>
+
+        @if (view.DisabledReason is { } why)
+        {
+            <p class="ss-field-hint" role="status">@why</p>
+        }
+
+        @if (_progress is not null)
+        {
+            <p class="twitch-fix-progress" role="status">
+                <FluentProgressRing Style="width: 16px; height: 16px;" />
+                <span>@_progress</span>
+            </p>
+        }
+
+        <div class="ss-row">
+            <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size20.Wrench())" OnClick="FixAsync" Disabled="@(_working || view.DisabledReason is not null)">@view.ButtonText</FluentButton>
+            @if (Compact)
+            {
+                <FluentButton Appearance="Appearance.Stealth" OnClick="() => _expanded = false">Show less</FluentButton>
+            }
+        </div>
+    </article>
+    }
+}
+
+@if (_message is not null)
+{
+    <div class="@(_messageOk ? "ss-note" : "ss-problem")" role="alert">
+        <span>@_message</span>
+        <button type="button" class="twitch-fix-dismiss" aria-label="Dismiss" title="Dismiss" @onclick="() => _message = null">×</button>
+    </div>
+}
+
+@code {
+    // "Not now" on the Studio page lasts until Stream Studio starts again, like the overlay offer.
+    private static volatile bool s_hiddenUntilRestart;
+    private readonly string _titleId = "twitch-fix-" + Guid.NewGuid().ToString("N")[..8];
+    private TwitchFixView? _view;
+    private bool _working;
+    private bool _expanded;
+    private string? _progress;
+    private string? _message;
+    private bool _messageOk;
+
+    /// <summary>One short line with the fix button and "Tell me more", for pages where space matters (the Studio).</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    private void HideUntilRestart() => s_hiddenUntilRestart = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Profile.Changed += OnChanged;
+        Process.StatusChanged += OnChanged;
+        Obs.StatusChanged += OnChanged;
+        Relay.StatusChanged += OnChanged;
+        Recalculate();
+        try
+        {
+            await Profile.RefreshAsync();
+        }
+        catch (Exception)
+        {
+            // Reading OBS's files is best effort: the card just doesn't show.
+        }
+
+        Recalculate();
+    }
+
+    private void Recalculate() => _view = StudioPresenter.TwitchFix(Profile.Current, Process.Status, Obs.Status, Relay.Status);
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        Recalculate();
+        StateHasChanged();
+    });
+
+    private async Task FixAsync()
+    {
+        if (_working || _view is not { DisabledReason: null } view) return;
+        var confirm = new ConfirmView(
+            view.Title + "?",
+            view.WhatHappens + " Your stream key, scenes and sources aren't touched.",
+            view.ButtonText);
+        if (!await StudioUi.ConfirmAsync(Dialogs, confirm)) return;
+
+        _working = true;
+        _message = null;
+        _progress = "Backing up OBS's settings…";
+        var progress = new Progress<string>(text => _ = InvokeAsync(() =>
+        {
+            if (_working)
+            {
+                _progress = text;
+                StateHasChanged();
+            }
+        }));
+        try
+        {
+            var result = await Profile.FixTwitchSignInAsync(progress);
+            _messageOk = result.Ok;
+            _message = result.Message;
+        }
+        catch (Exception ex)
+        {
+            _messageOk = false;
+            _message = StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _working = false;
+            _progress = null;
+            Recalculate();
+        }
+    }
+
+    public void Dispose()
+    {
+        Profile.Changed -= OnChanged;
+        Process.StatusChanged -= OnChanged;
+        Obs.StatusChanged -= OnChanged;
+        Relay.StatusChanged -= OnChanged;
+    }
+}

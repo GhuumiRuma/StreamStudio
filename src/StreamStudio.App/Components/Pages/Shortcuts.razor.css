@@ -1,0 +1,28 @@
+.shortcuts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: var(--app-gap); align-items: start; }
+.span-all { grid-column: 1 / -1; }
+
+.shortcuts-link { color: var(--app-accent); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.shortcuts-link:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; border-radius: 4px; }
+
+.shortcut-group {
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: var(--app-panel-2);
+}
+
+.shortcut-group > summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.shortcut-group > summary::before { content: "▸"; color: var(--app-muted); }
+.shortcut-group[open] > summary::before { content: "▾"; }
+.shortcut-group > summary::-webkit-details-marker { display: none; }
+.shortcut-group > summary:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; border-radius: 4px; }
+.shortcut-group-name { font-weight: 650; overflow-wrap: anywhere; }
+.shortcut-group-rows { margin-top: 12px; }
+
+.deck-steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; max-width: 80ch; }
+
+.other-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.other-row { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.other-name { font-weight: 600; overflow-wrap: anywhere; }
+.other-problem { color: var(--app-warn-text); font-size: 13.5px; font-weight: 600; }
+.other-note { color: var(--app-muted); font-size: 13.5px; }

@@ -1,0 +1,29 @@
+@namespace StreamStudio.App.Components.Widgets
+@using StreamStudio.Core.Presentation.Tools
+
+<div class="ss-row position-buttons" role="group" aria-label="Position">
+    <span class="ss-muted">Position</span>
+    @foreach (var item in Positions)
+    {
+        <button type="button" class="mini-button" title="@item.Label" aria-label="@item.Label" aria-pressed="@(Current == item.Position ? "true" : "false")" @onclick="@(() => OnPlace.InvokeAsync(item.Position))">@item.Short</button>
+    }
+</div>
+
+@code {
+    private static readonly (StagePosition Position, string Label, string Short)[] Positions =
+    [
+        (StagePosition.TopLeft, "Top left", "↖"),
+        (StagePosition.TopCenter, "Top centre", "↑"),
+        (StagePosition.TopRight, "Top right", "↗"),
+        (StagePosition.MiddleLeft, "Middle left", "←"),
+        (StagePosition.Center, "Centre", "•"),
+        (StagePosition.MiddleRight, "Middle right", "→"),
+        (StagePosition.BottomLeft, "Bottom left", "↙"),
+        (StagePosition.BottomCenter, "Bottom centre", "↓"),
+        (StagePosition.BottomRight, "Bottom right", "↘"),
+        (StagePosition.SafeZoneCenter, "Centre in vertical area", "▥"),
+    ];
+
+    [Parameter] public StagePosition? Current { get; set; }
+    [Parameter] public EventCallback<StagePosition> OnPlace { get; set; }
+}

@@ -1,0 +1,90 @@
+@* What makes the picture and sound: Stream Studio's built-in video engine or her own OBS. A radio group of two
+   cards; the parent decides what a choice does, and may ask first or say no. *@
+
+<fieldset class="engine-choice" disabled="@Disabled" aria-describedby="@(Hint is null ? null : HintId)">
+    <legend class="@(LegendHidden ? "ss-visually-hidden" : "ss-field-label")">@Legend</legend>
+    <div class="engine-choice-options">
+        <label class="engine-choice-option" @key="(VideoEngineKind.BuiltIn, _version)">
+            <input type="radio" name="@_name" value="built-in" checked="@(Selected == VideoEngineKind.BuiltIn)"
+                   aria-describedby="@(_name + "-built-in")" @ref="_builtIn" @onchange="() => ChooseAsync(VideoEngineKind.BuiltIn)" />
+            <span class="engine-choice-text">
+                <strong>@VideoEnginePresenter.BuiltInTitle</strong>
+                <span id="@(_name + "-built-in")">@VideoEnginePresenter.BuiltInDescription</span>
+            </span>
+        </label>
+        <label class="engine-choice-option" @key="(VideoEngineKind.OwnObs, _version)">
+            <input type="radio" name="@_name" value="own-obs" checked="@(Selected == VideoEngineKind.OwnObs)"
+                   aria-describedby="@(_name + "-own-obs")" @ref="_ownObs" @onchange="() => ChooseAsync(VideoEngineKind.OwnObs)" />
+            <span class="engine-choice-text">
+                <strong>@VideoEnginePresenter.OwnObsTitle</strong>
+                <span id="@(_name + "-own-obs")">@(ShowOwnObsDetails ? VideoEnginePresenter.OwnObsDescription : VideoEnginePresenter.OwnObsBriefDescription)</span>
+            </span>
+        </label>
+    </div>
+    @if (Hint is not null)
+    {
+        <p class="ss-field-hint engine-choice-hint" id="@HintId">@Hint</p>
+    }
+</fieldset>
+
+@code {
+    private readonly string _name = "video-engine-" + Guid.NewGuid().ToString("N")[..8];
+    private ElementReference _builtIn;
+    private ElementReference _ownObs;
+    private int _version;
+    private bool _refocus;
+
+    /// <summary>The engine shown as chosen, or null for none yet.</summary>
+    [Parameter] public VideoEngineKind? Selected { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public string Legend { get; set; } = "Video engine";
+
+    /// <summary>Hides the legend visually (screen readers still read it) when a heading above already says it.</summary>
+    [Parameter] public bool LegendHidden { get; set; }
+
+    /// <summary>A line under the choices, such as why it can't be changed right now.</summary>
+    [Parameter] public string? Hint { get; set; }
+
+    [Parameter] public bool ShowOwnObsDetails { get; set; } = true;
+
+    /// <summary>She picked an engine. The choice only sticks once <see cref="Selected"/> comes back as that engine.</summary>
+    [Parameter] public EventCallback<VideoEngineKind> OnChoose { get; set; }
+
+    private string HintId => _name + "-hint";
+
+    private async Task ChooseAsync(VideoEngineKind kind)
+    {
+        await OnChoose.InvokeAsync(kind);
+
+        // Let a parent that answered straight away render first.
+        await Task.Yield();
+        if (Selected != kind)
+        {
+            // The parent said no (or asked and she cancelled), but the browser still shows her pick. Blazor wouldn't
+            // touch radios whose values didn't change, so draw them afresh and put focus back on the chosen one.
+            _version++;
+            _refocus = true;
+            StateHasChanged();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_refocus)
+        {
+            return;
+        }
+
+        _refocus = false;
+        try
+        {
+            await (Selected == VideoEngineKind.OwnObs ? _ownObs : _builtIn).FocusAsync();
+        }
+        catch (Exception)
+        {
+            // Gone meanwhile.
+        }
+    }
+}

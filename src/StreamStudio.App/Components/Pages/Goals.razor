@@ -1,0 +1,281 @@
+@page "/goals"
+@using StreamStudio.App.Components.Tools
+@using StreamStudio.Core.Presentation.Tools
+@using StreamStudio.Core.Presentation.Widgets
+@using StreamStudio.App.Components.Widgets
+@implements IDisposable
+@inject IStudioService Studio
+@inject IStudioEvents StudioEvents
+@inject IOverlayInfo OverlayInfo
+@inject IMediaLibrary MediaLibrary
+@inject IUndoService Undo
+
+<PageTitle>Goals</PageTitle>
+
+<PageHeader Title="Goals"><Description>Track follower, sub, tip, or custom goals and celebrate on stream when you reach them.</Description>
+    <Actions>
+        <OverlayStatus />
+        @foreach (var template in GoalPresentation.Templates)
+        {
+            <FluentButton Appearance="@(template == GoalPresentation.Templates[0] ? Appearance.Accent : Appearance.Outline)" OnClick="@(() => AddGoal(template))">Add @template.Name</FluentButton>
+        }
+    </Actions>
+</PageHeader>
+
+<div class="tools-page widgets-page">
+    <div class="ss-note">💡 Automatic follower and sub counting from Twitch is coming later. For now, use the buttons or hotkeys.</div>
+
+    <StageEditor EditableKinds="@GoalKinds" @bind-Selected="_selected" OnDeleteRequested="DeleteFromStage" Class="widgets-stage" />
+
+    <section class="ss-stack">
+        @if (GoalItems.Count == 0)
+        {
+            <EmptyState Title="Add your first goal" Emoji="🎯"><ChildContent><p>Create a goal, show it on stream, then update progress by hand while you are live.</p></ChildContent><Actions>
+                    @foreach (var template in GoalPresentation.Templates)
+                    {
+                        <FluentButton Appearance="Appearance.Accent" OnClick="@(() => AddGoal(template))">@template.Name</FluentButton>
+                    }
+                </Actions>
+            </EmptyState>
+        }
+        else
+        {
+            <div class="ss-grid">
+                @foreach (var goal in GoalItems)
+                {
+                    var isSelected = _selected?.Kind == StageItemKind.Goal && _selected.Value.Id == goal.Id;
+                    <article class="ss-card widget-card @(isSelected ? "is-selected" : null)" @onclick="@(() => SelectGoal(goal.Id))">
+                        <div class="ss-row">
+                            <input class="ss-input title-input" aria-label="Goal title" value="@goal.Title" @onchange="e => UpdateGoal(goal.Id, g => g.Title = Value(e, g.Title))" />
+                            @if (goal.Current >= goal.Target)
+                            {
+                                <StatusChip Kind="ChipKind.Live" Text="Reached! 🎉" />
+                            }
+                            <StatusChip Kind="@(goal.Visible ? ChipKind.Ok : ChipKind.Neutral)" Text="@(goal.Visible ? "On stream" : "Hidden")" />
+                        </div>
+
+                        <div class="goal-preview @goal.Style.ToString().ToLowerInvariant()" style="--goal-color:@goal.Color; --goal-progress:@GoalPresentation.Percent(goal).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)%">
+                            <strong>@GoalPresentation.ProgressText(goal)</strong>
+                            <span>@GoalPresentation.PercentText(goal)</span>
+                        </div>
+
+                        <div class="ss-row compact-row">
+                            <label class="ss-check"><input type="checkbox" checked="@goal.Visible" @onchange="e => UpdateGoal(goal.Id, g => g.Visible = Checked(e))" /> Show on stream</label>
+                            <label class="ss-check"><input type="checkbox" checked="@goal.CelebrateWhenReached" @onchange="e => UpdateGoal(goal.Id, g => g.CelebrateWhenReached = Checked(e))" /> Celebrate when reached</label>
+                        </div>
+
+                        <div class="progress-controls">
+                            <div class="ss-row compact-row">
+                                <FluentButton OnClick="@(() => AddProgress(goal.Id, goal.Kind == GoalKind.Tips ? -1 : -1))">−@(goal.Kind == GoalKind.Tips ? GoalPresentation.FormatAmount(1, goal, System.Globalization.CultureInfo.CurrentCulture) : "1")</FluentButton>
+                                <FluentButton OnClick="@(() => AddProgress(goal.Id, goal.Kind == GoalKind.Tips ? 1 : 1))">+@(goal.Kind == GoalKind.Tips ? GoalPresentation.FormatAmount(1, goal, System.Globalization.CultureInfo.CurrentCulture) : "1")</FluentButton>
+                                <FluentButton OnClick="@(() => AddProgress(goal.Id, goal.Kind == GoalKind.Tips ? 10 : 5))">+@(goal.Kind == GoalKind.Tips ? GoalPresentation.FormatAmount(10, goal, System.Globalization.CultureInfo.CurrentCulture) : "5")</FluentButton>
+                            </div>
+                            <label>Add or remove
+                                <span class="inline-field">
+                                    <input class="ss-input tiny" type="number" step="any" value="@Amount(goal.Id)" @onchange="e => SetAmount(goal.Id, e)" @onkeydown="@(e => AddOnEnter(e, goal.Id))" />
+                                    <FluentButton OnClick="@(() => ApplyAdd(goal.Id))">Apply</FluentButton>
+                                </span>
+                            </label>
+                            <label>Set to
+                                <span class="inline-field">
+                                    <input class="ss-input tiny" type="number" step="any" value="@SetValue(goal.Id)" @onchange="e => SetSetValue(goal.Id, e)" />
+                                    <FluentButton OnClick="@(() => ApplySet(goal.Id))">Set</FluentButton>
+                                </span>
+                            </label>
+                        </div>
+
+                        <div class="form-grid">
+                            <label>Target <input class="ss-input" type="number" min="0" step="any" value="@goal.Target" @onchange="e => UpdateGoal(goal.Id, g => g.Target = Number(e, g.Target, min: 0))" /></label>
+                            @if (goal.Kind == GoalKind.Tips)
+                            {
+                                <label>Currency
+                                    <select class="ss-input" value="@goal.Currency" @onchange="e => UpdateGoal(goal.Id, g => g.Currency = Value(e, null))">
+                                        @foreach (var currency in Currencies)
+                                        {
+                                            <option value="@currency">@currency</option>
+                                        }
+                                    </select>
+                                </label>
+                            }
+                            @if (goal.Kind == GoalKind.Custom)
+                            {
+                                <label>Unit <input class="ss-input" value="@goal.Unit" @onchange="e => UpdateGoal(goal.Id, g => g.Unit = Value(e, null))" /></label>
+                            }
+                            <label>Style
+                                <select class="ss-input" value="@goal.Style" @onchange="e => UpdateGoal(goal.Id, g => g.Style = EnumValue<GoalStyle>(e, g.Style))">
+                                    @foreach (var style in Enum.GetValues<GoalStyle>()) { <option value="@style">@style</option> }
+                                </select>
+                            </label>
+                            <label>Colour <input class="ss-input color" type="color" value="@goal.Color" @onchange="e => UpdateGoal(goal.Id, g => g.Color = Value(e, g.Color))" /></label>
+                            <label>Celebration sound
+                                <select class="ss-input" value="@goal.CelebrationSoundMediaId" @onchange="e => UpdateGoal(goal.Id, g => g.CelebrationSoundMediaId = EmptyToNull(Value(e, null)))">
+                                    <option value="">No sound</option>
+                                    @foreach (var sound in Sounds)
+                                    {
+                                        <option value="@sound.MediaId">@sound.Name</option>
+                                    }
+                                </select>
+                            </label>
+                        </div>
+
+                        <DropZone ZoneId="@($"goal-audio-{goal.Id}")" Title="Drop a celebration sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose a celebration sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" OnFiles="@(paths => ImportGoalSound(goal.Id, paths))" />
+                        @if (_problems.TryGetValue(goal.Id, out var problem))
+                        {
+                            <div class="ss-problem">@problem</div>
+                        }
+
+                        <div class="ss-row compact-row">
+                            <PositionButtons Current="@CurrentPosition(goal.Box)" OnPlace="@(pos => Place(StageItemKind.Goal, goal.Id, goal.Box, pos))" />
+                            <FluentButton OnClick="@(() => StudioEvents.Celebrate(goal.Id))">Play celebration</FluentButton>
+                            <FluentButton OnClick="@(() => ResetGoal(goal.Id))">Reset</FluentButton>
+                            <FluentButton OnClick="@(() => DuplicateGoal(goal.Id))">Duplicate</FluentButton>
+                            <FluentButton Appearance="Appearance.Outline" OnClick="@(() => DeleteGoal(goal.Id))">Delete</FluentButton>
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private static readonly IReadOnlyCollection<StageItemKind> GoalKinds = [StageItemKind.Goal];
+    private static readonly string[] Currencies = ["USD", "EUR", "GBP", "CAD", "AUD", "NZD", "JPY", "BRL", "MXN"];
+    private StageItemRef? _selected;
+    private readonly Dictionary<string, double> _amounts = [];
+    private readonly Dictionary<string, double> _setValues = [];
+    private readonly Dictionary<string, string> _problems = [];
+
+    private IReadOnlyList<Goal> GoalItems => Studio.Current.Goals;
+    private IEnumerable<SoundItem> Sounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => !string.IsNullOrWhiteSpace(s.MediaId));
+
+    protected override void OnInitialized()
+    {
+        Studio.Changed += OnStudioChanged;
+        OverlayInfo.Changed += OnOverlayChanged;
+    }
+
+    private void OnStudioChanged(object? sender, StudioChangedEventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void OnOverlayChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private void AddGoal(GoalTemplate template) => Studio.Update(StudioAreas.Goals, state =>
+    {
+        var goal = GoalPresentation.Create(template, state.OccupiedBoxes());
+        goal.Box.Z = StageItems.NextZ(state);
+        state.Goals.Add(goal);
+        _selected = new StageItemRef(StageItemKind.Goal, goal.Id);
+    });
+
+    private void SelectGoal(string id) => _selected = new StageItemRef(StageItemKind.Goal, id);
+
+    private void UpdateGoal(string id, Action<Goal> mutate) => Studio.Update(StudioAreas.Goals, state =>
+    {
+        var goal = state.Goals.FirstOrDefault(g => g.Id == id);
+        if (goal is not null) mutate(goal);
+    });
+
+    private void AddProgress(string id, double amount) => Studio.Update(StudioAreas.Goals, state => StudioActions.AddToGoal(state, id, amount));
+    private void SetProgress(string id, double value) => Studio.Update(StudioAreas.Goals, state => StudioActions.SetGoal(state, id, value));
+    private void ApplyAdd(string id) => AddProgress(id, Amount(id));
+    private void ApplySet(string id) => SetProgress(id, SetValue(id));
+
+    private void ResetGoal(string id)
+    {
+        var old = Studio.Current.Goals.FirstOrDefault(g => g.Id == id);
+        if (old is null) return;
+        var oldCurrent = old.Current;
+        var oldCelebrated = old.Celebrated;
+        Studio.Update(StudioAreas.Goals, state => StudioActions.ResetGoal(state, id));
+        Undo.Offer($"Reset “{old.Title}”", () => Studio.Update(StudioAreas.Goals, state =>
+        {
+            var goal = state.Goals.FirstOrDefault(g => g.Id == id);
+            if (goal is null) return;
+            goal.Current = oldCurrent;
+            goal.Celebrated = oldCelebrated;
+        }));
+    }
+
+    private void DuplicateGoal(string id) => Studio.Update(StudioAreas.Goals, state =>
+    {
+        var goal = state.Goals.FirstOrDefault(g => g.Id == id);
+        if (goal is null) return;
+        var copy = StudioJson.DeepClone(goal);
+        copy.Id = StudioIds.New();
+        copy.Title = goal.Title + " copy";
+        copy.Box = LayoutBox.FreeSpotInSafeZone(goal.Box.Width, goal.Box.Height, goal.Box.Y, state.OccupiedBoxes());
+        copy.Box.Z = StageItems.NextZ(state);
+        state.Goals.Add(copy);
+        _selected = new StageItemRef(StageItemKind.Goal, copy.Id);
+    });
+
+    private void DeleteGoal(string id)
+    {
+        var snapshot = Studio.Current;
+        var index = snapshot.Goals.FindIndex(g => g.Id == id);
+        if (index < 0) return;
+        var removed = StudioJson.DeepClone(snapshot.Goals[index]);
+        Studio.Update(StudioAreas.Goals, state => state.Goals.RemoveAll(g => g.Id == id));
+        if (_selected?.Id == id) _selected = null;
+        Undo.Offer($"Deleted “{removed.Title}”", () => Studio.Update(StudioAreas.Goals, state => state.Goals.Insert(Math.Min(index, state.Goals.Count), StudioJson.DeepClone(removed))));
+    }
+
+    private Task DeleteFromStage(StageItemRef item)
+    {
+        if (item.Kind == StageItemKind.Goal) DeleteGoal(item.Id);
+        return Task.CompletedTask;
+    }
+
+    private async Task ImportGoalSound(string id, IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return;
+        var result = await MediaLibrary.ImportFileAsync(paths[0], MediaKind.Audio);
+        if (!result.Success)
+        {
+            _problems[id] = result.Error ?? "That sound could not be added.";
+            return;
+        }
+        _problems.Remove(id);
+        UpdateGoal(id, g => g.CelebrationSoundMediaId = result.MediaId);
+    }
+
+    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)));
+
+    private async Task AddOnEnter(KeyboardEventArgs e, string id)
+    {
+        if (e.Key == "Enter") AddProgress(id, Amount(id));
+        await Task.CompletedTask;
+    }
+
+    private double Amount(string id) => _amounts.TryGetValue(id, out var value) ? value : 1;
+    private void SetAmount(string id, ChangeEventArgs e) => _amounts[id] = Number(e, Amount(id));
+    private double SetValue(string id) => _setValues.TryGetValue(id, out var value) ? value : 0;
+    private void SetSetValue(string id, ChangeEventArgs e) => _setValues[id] = Number(e, SetValue(id));
+    private static string Value(ChangeEventArgs e, string? fallback) => e.Value?.ToString() ?? fallback ?? string.Empty;
+    private static string? EmptyToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
+    private static double Number(ChangeEventArgs e, double fallback, double min = double.MinValue) => double.TryParse(e.Value?.ToString(), out var value) ? Math.Max(min, value) : fallback;
+    private static T EnumValue<T>(ChangeEventArgs e, T fallback) where T : struct, Enum => Enum.TryParse<T>(e.Value?.ToString(), out var value) ? value : fallback;
+
+
+    private static StagePosition? CurrentPosition(LayoutBox box)
+    {
+        foreach (var position in Enum.GetValues<StagePosition>())
+        {
+            var placed = StagePlacement.Place(box, position);
+            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
+        }
+        return null;
+    }
+
+    public void Dispose()
+    {
+        Studio.Changed -= OnStudioChanged;
+        OverlayInfo.Changed -= OnOverlayChanged;
+    }
+}
+
+
+
+
+
+

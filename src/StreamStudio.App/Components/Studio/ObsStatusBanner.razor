@@ -1,0 +1,153 @@
+@* The friendly box at the top of Studio and Go Live when OBS isn't ready: closed, connecting, missing
+   its password... with the one button that fixes it. Shows nothing once OBS is connected. With the built-in
+   video engine it says what the engine is doing instead (downloading, starting, restarting) and never mentions OBS. *@
+@implements IDisposable
+@inject IObsProcess Process
+@inject IObsController Obs
+@inject ISettingsService Settings
+@inject IEngineSupervisor Engine
+@inject IToolsManager Tools
+@inject NavigationManager Navigation
+
+@if (_view is { } view)
+{
+    <section class="obs-banner tone-@view.Tone.ToString().ToLowerInvariant() @(Compact ? "is-compact" : null)" aria-labelledby="@_titleId">
+        <div class="obs-banner-icon" aria-hidden="true">
+            @if (view.Working || _working)
+            {
+                <span class="obs-banner-spinner"></span>
+            }
+            else
+            {
+                <FluentIcon Value="@BannerIcon(view)" Color="Color.Custom" CustomColor="currentColor" />
+            }
+        </div>
+        <div class="obs-banner-text" role="status" aria-live="polite">
+            <h2 class="obs-banner-title" id="@_titleId">@view.Title</h2>
+            <p class="obs-banner-message">@view.Message</p>
+            @if (_error is not null)
+            {
+                <p class="obs-banner-error" role="alert">@_error</p>
+            }
+        </div>
+        @if (view.Action != ObsBannerAction.None && view.ActionText is not null)
+        {
+            <FluentButton Appearance="Appearance.Accent" OnClick="RunAsync" Disabled="@_working" Class="obs-banner-button">
+                @(_working ? "Working…" : view.ActionText)
+            </FluentButton>
+        }
+    </section>
+}
+
+@code {
+    private readonly string _titleId = "obs-banner-" + Guid.NewGuid().ToString("N")[..8];
+    private ObsBannerView? _view;
+    private IDisposable? _watch;
+    private bool _working;
+    private string? _error;
+
+    /// <summary>A smaller banner for Go Live.</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    private static Icon BannerIcon(ObsBannerView view) => view.Tone is StudioTone.Error or StudioTone.Warning
+        ? new Icons.Regular.Size20.Warning()
+        : new Icons.Regular.Size20.PlugDisconnected();
+
+    protected override void OnInitialized()
+    {
+        Process.StatusChanged += OnChanged;
+        Obs.StatusChanged += OnConnectionChanged;
+        Engine.StatusChanged += OnChanged;
+        Tools.Changed += OnChanged;
+        Settings.Changed += OnChanged;
+        _watch = Process.Watch();
+        Process.Refresh();
+        Recalculate();
+    }
+
+    private void Recalculate()
+    {
+        _view = Settings.Current.UsesBuiltInEngine()
+            ? StudioPresenter.EngineBanner(Engine.Status, Obs.Status, Tools.Status)
+            : StudioPresenter.ObsBanner(Process.Status, Obs.Status, StudioPresenter.IsLocalObs(Settings.Current.Obs.Host));
+        if (_view is null)
+        {
+            _error = null;
+        }
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        Recalculate();
+        StateHasChanged();
+    });
+
+    // A dropped connection often means OBS was closed, so check that now rather than at the next watch.
+    private void OnConnectionChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        Process.Refresh();
+        Recalculate();
+        StateHasChanged();
+    });
+
+    private async Task RunAsync()
+    {
+        if (_view is null || _working)
+        {
+            return;
+        }
+
+        _working = true;
+        _error = null;
+        try
+        {
+            switch (_view.Action)
+            {
+                case ObsBannerAction.StartObs:
+                    var started = await Process.StartAndConnectAsync();
+                    if (!started.Ok)
+                    {
+                        _error = started.Message;
+                    }
+
+                    break;
+                case ObsBannerAction.Connect:
+                    var status = await Obs.ConnectAsync();
+                    if (status.State != ObsConnectionState.Connected)
+                    {
+                        _error = status.Error ?? "Stream Studio couldn't reach OBS. Check that OBS is open, then try again.";
+                    }
+
+                    break;
+                case ObsBannerAction.OpenObsPage:
+                    Navigation.NavigateTo("/obs");
+                    break;
+                case ObsBannerAction.RetryEngine:
+                    Engine.Retry();
+                    break;
+                case ObsBannerAction.OpenSetup:
+                    Navigation.NavigateTo("/welcome?step=tools");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _working = false;
+            Recalculate();
+        }
+    }
+
+    public void Dispose()
+    {
+        Process.StatusChanged -= OnChanged;
+        Obs.StatusChanged -= OnConnectionChanged;
+        Engine.StatusChanged -= OnChanged;
+        Tools.Changed -= OnChanged;
+        Settings.Changed -= OnChanged;
+        _watch?.Dispose();
+    }
+}

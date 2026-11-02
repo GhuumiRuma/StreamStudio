@@ -1,0 +1,146 @@
+@* How on-screen text looks: the words, font, size, colour and an outline, with a small preview. *@
+@using System.Globalization
+
+<div class="text-style">
+    <div>
+        <label class="ss-field-label" for="@_textId">Text</label>
+        <textarea id="@_textId" class="ss-input" rows="3" maxlength="2000" disabled="@Disabled"
+                  aria-describedby="@_previewHintId" @bind:get="Value.Text" @bind:set="OnTextAsync" @bind:event="oninput"></textarea>
+    </div>
+
+    <div class="text-style-row">
+        <div>
+            <label class="ss-field-label" for="@_fontId">Font</label>
+            <input id="@_fontId" class="ss-input" list="@_fontsId" maxlength="80" autocomplete="off"
+                   spellcheck="false" disabled="@Disabled" @bind:get="Value.FontFace" @bind:set="OnFontAsync" @bind:event="oninput" />
+            <datalist id="@_fontsId">
+                @foreach (var font in CommonFonts)
+                {
+                    <option value="@font"></option>
+                }
+            </datalist>
+        </div>
+        <div>
+            <label class="ss-field-label" for="@_sizeId">Size</label>
+            <input id="@_sizeId" class="ss-input" type="number" min="8" max="1000" step="1" value="@Value.FontSize"
+                   disabled="@Disabled" @onchange="OnSizeAsync" />
+        </div>
+        <div>
+            <label class="ss-field-label" for="@_colorId">Colour</label>
+            <input id="@_colorId" type="color" disabled="@Disabled" @bind:get="ShownColor" @bind:set="OnColorAsync" @bind:event="oninput" />
+        </div>
+    </div>
+
+    <div class="text-style-outline">
+        <label class="ss-check">
+            <input type="checkbox" checked="@Value.Outline" disabled="@Disabled" @onchange="OnOutlineAsync" />
+            Outline around the letters
+        </label>
+        <div class="text-style-outline-size">
+            <label class="ss-field-label" for="@_outlineSizeId">Outline thickness</label>
+            <input id="@_outlineSizeId" type="range" min="1" max="20" step="1"
+                   aria-valuetext="@($"{Value.OutlineSize} pixels")" disabled="@(Disabled || !Value.Outline)"
+                   @bind:get="Value.OutlineSize" @bind:set="OnOutlineSizeAsync" @bind:event="oninput" />
+        </div>
+        <div>
+            <label class="ss-field-label" for="@_outlineColorId">Outline colour</label>
+            <input id="@_outlineColorId" type="color" disabled="@(Disabled || !Value.Outline)"
+                   @bind:get="ShownOutlineColor" @bind:set="OnOutlineColorAsync" @bind:event="oninput" />
+        </div>
+    </div>
+
+    <p class="ss-field-hint" id="@_previewHintId">The preview is smaller than it will be on stream.</p>
+    <div class="text-style-preview" aria-hidden="true">
+        <span style="@PreviewStyle">@(string.IsNullOrWhiteSpace(Value.Text) ? "Your text" : Shorten(Value.Text))</span>
+    </div>
+</div>
+
+@code {
+    private static readonly string[] CommonFonts =
+    [
+        "Arial", "Segoe UI", "Verdana", "Tahoma", "Trebuchet MS", "Georgia", "Times New Roman",
+        "Impact", "Comic Sans MS", "Consolas", "Courier New", "Bahnschrift", "Calibri", "Cambria",
+    ];
+
+    private readonly string _textId = "text-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _fontId = "font-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _fontsId = "fonts-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _sizeId = "size-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _colorId = "color-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _outlineSizeId = "outline-size-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _outlineColorId = "outline-color-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _previewHintId = "preview-hint-" + Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter, EditorRequired] public ObsTextStyle Value { get; set; } = ObsSources.DefaultTextStyle;
+
+    [Parameter] public EventCallback<ObsTextStyle> ValueChanged { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    private Task SetAsync(ObsTextStyle style) => ValueChanged.InvokeAsync(style);
+
+    private string ShownColor => SafeColor(Value.Color, "#FFFFFF");
+
+    private string ShownOutlineColor => SafeColor(Value.OutlineColor, "#000000");
+
+    // The boxes use bind:get/bind:set rather than value= with oninput, so Blazor keeps them in step with what's
+    // on screen and fast typing (or holding an arrow key on the slider) never loses a step.
+    private Task OnTextAsync(string? text) => SetAsync(Value with { Text = text ?? "" });
+
+    // Not trimmed while typing, so "Comic Sans" can be typed; it's trimmed when saved.
+    private Task OnFontAsync(string? face) => SetAsync(Value with { FontFace = face ?? "" });
+
+    private Task OnSizeAsync(ChangeEventArgs e) =>
+        int.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var size)
+            ? SetAsync(Value with { FontSize = Math.Clamp(size, 8, 1000) })
+            : Task.CompletedTask;
+
+    private Task OnColorAsync(string? color) => SetAsync(Value with { Color = SafeColor(color, Value.Color) });
+
+    private Task OnOutlineAsync(ChangeEventArgs e) => SetAsync(Value with { Outline = e.Value is true });
+
+    private Task OnOutlineSizeAsync(int size) => SetAsync(Value with { OutlineSize = Math.Clamp(size, 1, 20) });
+
+    private Task OnOutlineColorAsync(string? color) => SetAsync(Value with { OutlineColor = SafeColor(color, Value.OutlineColor) });
+
+    private static string Shorten(string text) => text.Length > 160 ? text[..160] + "…" : text;
+
+    /// <summary>#RRGGBB, or <paramref name="fallback"/> for anything else (it goes into a style attribute).</summary>
+    private static string SafeColor(string? value, string fallback)
+    {
+        static bool Valid(string? v) => v is { Length: 7 } && v[0] == '#' && v.Skip(1).All(char.IsAsciiHexDigit);
+        return Valid(value) ? value!.ToUpperInvariant() : Valid(fallback) ? fallback.ToUpperInvariant() : "#FFFFFF";
+    }
+
+    /// <summary>A font name that is safe inside a style attribute (letters, digits, spaces and -_.), or Arial.</summary>
+    private static string SafeFont(string? face)
+    {
+        var trimmed = face?.Trim() ?? "";
+        return trimmed.Length is > 0 and <= 80 && trimmed.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_' or '.') ? trimmed : "Arial";
+    }
+
+    private string PreviewStyle
+    {
+        get
+        {
+            var size = Math.Clamp(Value.FontSize * 0.4, 12, 48);
+            var style = string.Create(CultureInfo.InvariantCulture,
+                $"font-family: \"{SafeFont(Value.FontFace)}\", Arial, sans-serif; font-size: {size:0.#}px; color: {SafeColor(Value.Color, "#FFFFFF")};");
+            if (!Value.Outline)
+            {
+                return style;
+            }
+
+            // OBS draws the outline in pixels at full size; scale it like the text.
+            var px = Math.Clamp(Value.OutlineSize * size / Math.Max(8, Value.FontSize), 1, 6);
+            var color = SafeColor(Value.OutlineColor, "#000000");
+            var shadows = new List<string>(8);
+            foreach (var (dx, dy) in new (int, int)[] { (-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1) })
+            {
+                shadows.Add(string.Create(CultureInfo.InvariantCulture, $"{dx * px:0.#}px {dy * px:0.#}px 0 {color}"));
+            }
+
+            return style + " text-shadow: " + string.Join(", ", shadows) + ";";
+        }
+    }
+}

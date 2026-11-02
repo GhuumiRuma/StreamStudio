@@ -1,0 +1,26 @@
+@* "Overlay in OBS: connected / not connected", with a link to the OBS setup page while it's not connected.
+   Put it in a tool page's PageHeader Actions so every page shows the same thing. *@
+@implements IDisposable
+@inject IOverlayInfo Overlay
+
+<span class="ss-overlay-status @Class">
+    <StatusChip Kind="@(Connected ? ChipKind.Ok : ChipKind.Warning)"
+                Text="@StudioUi.Say(Connected ? "Overlay in OBS: connected" : "Overlay in OBS: not connected")"
+                Title="@StudioUi.Say(Connected ? "OBS shows your stickers, sounds and widgets." : "Add the overlay in OBS so your stickers, sounds and widgets appear on stream.")" />
+    @if (!Connected)
+    {
+        <a class="ss-overlay-status-link" href="@(StudioUi.BuiltInEngine() ? "/studio" : "/obs")">Set it up</a>
+    }
+</span>
+
+@code {
+    [Parameter] public string? Class { get; set; }
+
+    private bool Connected => Overlay.ObsClientCount > 0;
+
+    protected override void OnInitialized() => Overlay.Changed += OnChanged;
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Overlay.Changed -= OnChanged;
+}

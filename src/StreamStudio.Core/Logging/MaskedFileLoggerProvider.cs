@@ -1,0 +1,227 @@
+using System.Globalization;
+using System.Text;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Security;
+using StreamStudio.Core.Storage;
+
+namespace StreamStudio.Core.Logging;
+
+public interface ILogFlushService
+{
+    /// <summary>Waits until every line logged before this call is in the log file. False if that took longer than <paramref name="timeout"/>.</summary>
+    Task<bool> FlushAsync(TimeSpan timeout);
+}
+
+internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExternalScope, ILogFlushService
+{
+    private const long MaxBytes = 10L * 1024 * 1024;
+    private readonly ISecretMasker _masker;
+    private readonly LogHistory _history;
+    private readonly Channel<LogEntry> _channel;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Task _writer;
+    private readonly object _enqueueGate = new();
+    private long _enqueued;
+    private long _written;
+    private IExternalScopeProvider _scopeProvider = new LoggerExternalScopeProvider();
+
+    public MaskedFileLoggerProvider(ISecretMasker masker, AppPaths paths, ILogHistory history)
+    {
+        _masker = masker;
+        _history = (LogHistory)history;
+        Directory.CreateDirectory(paths.LogsDir);
+        DeleteOldLogs(paths.LogsDir);
+        _channel = Channel.CreateBounded<LogEntry>(
+            new BoundedChannelOptions(4096)
+            {
+                SingleReader = true,
+                SingleWriter = false,
+                FullMode = BoundedChannelFullMode.DropOldest,
+            },
+            dropped => MarkWritten(dropped.Sequence));
+        _writer = Task.Run(() => WriteLoopAsync(paths.LogsDir, _stop.Token));
+    }
+
+    public ILogger CreateLogger(string categoryName) => new MaskedFileLogger(categoryName, this);
+
+    public void SetScopeProvider(IExternalScopeProvider scopeProvider) => _scopeProvider = scopeProvider;
+
+    public async Task<bool> FlushAsync(TimeSpan timeout)
+    {
+        long target;
+        lock (_enqueueGate)
+        {
+            target = _enqueued;
+        }
+
+        var deadline = TimeProvider.System.GetTimestamp() + (long)(timeout.TotalSeconds * TimeProvider.System.TimestampFrequency);
+        while (Volatile.Read(ref _written) < target)
+        {
+            if (_writer.IsCompleted || TimeProvider.System.GetTimestamp() >= deadline)
+            {
+                return false;
+            }
+
+            await Task.Delay(10).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    public void Dispose()
+    {
+        _channel.Writer.TryComplete();
+        if (!_writer.Wait(TimeSpan.FromMilliseconds(500)))
+        {
+            _stop.Cancel();
+        }
+
+        try { _writer.Wait(TimeSpan.FromMilliseconds(500)); } catch (AggregateException) { }
+        _stop.Dispose();
+    }
+
+    private void Enqueue(LogLevel level, string category, EventId eventId, string message, Exception? exception)
+    {
+        if (level == LogLevel.None)
+        {
+            return;
+        }
+
+        var timestamp = DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+        var line = $"{timestamp} {Level(level)} {category}: {_masker.Mask(message)}";
+        if (exception is not null)
+        {
+            line += Environment.NewLine + _masker.Mask(exception.ToString());
+        }
+
+        _history.Add(line);
+#if DEBUG
+        System.Diagnostics.Debug.WriteLine(line);
+#endif
+        lock (_enqueueGate)
+        {
+            if (_channel.Writer.TryWrite(new LogEntry(_enqueued + 1, line)))
+            {
+                _enqueued++;
+            }
+        }
+    }
+
+    private void MarkWritten(long sequence)
+    {
+        var seen = Volatile.Read(ref _written);
+        while (sequence > seen)
+        {
+            var previous = Interlocked.CompareExchange(ref _written, sequence, seen);
+            if (previous == seen)
+            {
+                return;
+            }
+
+            seen = previous;
+        }
+    }
+
+    private async Task WriteLoopAsync(string logDirectory, CancellationToken cancellationToken)
+    {
+        StreamWriter? writer = null;
+        string? currentFile = null;
+        try
+        {
+            await foreach (var entry in _channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var file = GetLogFile(logDirectory);
+                if (!StringComparer.OrdinalIgnoreCase.Equals(file, currentFile) || writer is null)
+                {
+                    if (writer is not null)
+                    {
+                        await writer.DisposeAsync().ConfigureAwait(false);
+                    }
+
+                    writer = new StreamWriter(new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite), Encoding.UTF8) { AutoFlush = true };
+                    currentFile = file;
+                }
+
+                await writer.WriteLineAsync(entry.Line.AsMemory(), cancellationToken).ConfigureAwait(false);
+                MarkWritten(entry.Sequence);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            if (writer is not null)
+            {
+                await writer.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static string GetLogFile(string logDirectory)
+    {
+        var date = DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var basePath = Path.Combine(logDirectory, $"streamstudio-{date}.log");
+        if (!File.Exists(basePath) || new FileInfo(basePath).Length < MaxBytes)
+        {
+            return basePath;
+        }
+
+        for (var i = 1; ; i++)
+        {
+            var path = Path.Combine(logDirectory, $"streamstudio-{date}-{i}.log");
+            if (!File.Exists(path) || new FileInfo(path).Length < MaxBytes)
+            {
+                return path;
+            }
+        }
+    }
+
+    private static void DeleteOldLogs(string logDirectory)
+    {
+        var cutoff = DateTimeOffset.Now.AddDays(-7);
+        foreach (var file in Directory.EnumerateFiles(logDirectory, "streamstudio-*.log"))
+        {
+            try
+            {
+                if (File.GetLastWriteTimeUtc(file) < cutoff.UtcDateTime)
+                {
+                    File.Delete(file);
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static string Level(LogLevel level) => level switch
+    {
+        LogLevel.Trace => "TRC",
+        LogLevel.Debug => "DBG",
+        LogLevel.Information => "INF",
+        LogLevel.Warning => "WRN",
+        LogLevel.Error => "ERR",
+        LogLevel.Critical => "CRT",
+        _ => "INF",
+    };
+
+    private readonly record struct LogEntry(long Sequence, string Line);
+
+    private sealed class MaskedFileLogger(string category, MaskedFileLoggerProvider provider) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => provider._scopeProvider.Push(state);
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (!IsEnabled(logLevel))
+            {
+                return;
+            }
+
+            provider.Enqueue(logLevel, category, eventId, formatter(state, exception), exception);
+        }
+    }
+}

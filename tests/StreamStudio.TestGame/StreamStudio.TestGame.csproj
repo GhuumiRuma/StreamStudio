@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A tiny Direct3D 11 "game" for the opt-in game capture test (tests\StreamStudio.IntegrationTests\Engine).
+       Plain net10.0 and AnyCPU: the test runs the 64-bit exe directly, and the same dll under the 32-bit dotnet.exe
+       to check 32-bit games. Not a test project itself. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <RootNamespace>StreamStudio.TestGame</RootNamespace>
+    <IsTestProject>false</IsTestProject>
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+</Project>

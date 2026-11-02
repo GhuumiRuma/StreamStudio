@@ -1,0 +1,74 @@
+@* Drag-and-drop target plus a Browse button. Files dropped anywhere inside arrive through the WPF shell
+   (data-drop-zone → IFileDropService) as real file paths, so validation happens in C#. *@
+@implements IDisposable
+@inject IFileDropService Drops
+@inject IFilePickerService Picker
+
+<div class="ss-dropzone @(Compact ? "is-compact" : null) @(Disabled ? "is-disabled" : null) @Class" data-drop-zone="@(Disabled ? null : ZoneId)">
+    @if (ChildContent is not null)
+    {
+        @ChildContent
+    }
+    else
+    {
+        <div class="ss-dropzone-icon" aria-hidden="true">@Emoji</div>
+        <div class="ss-dropzone-text">
+            <strong>@Title</strong>
+            @if (Hint is not null)
+            {
+                <span class="ss-dropzone-hint">@Hint</span>
+            }
+        </div>
+    }
+    <FluentButton Appearance="Appearance.Outline" OnClick="BrowseAsync" Disabled="@Disabled" IconStart="@(new Icons.Regular.Size16.FolderOpen())">
+        @BrowseText
+    </FluentButton>
+</div>
+
+@code {
+    /// <summary>Unique on the page, e.g. "soundboard:{boardId}".</summary>
+    [Parameter, EditorRequired] public string ZoneId { get; set; } = "";
+
+    [Parameter] public string Title { get; set; } = "Drop files here";
+
+    [Parameter] public string? Hint { get; set; }
+
+    [Parameter] public string Emoji { get; set; } = "📂";
+
+    [Parameter] public string BrowseText { get; set; } = "Browse…";
+
+    [Parameter] public string PickerTitle { get; set; } = "Choose files";
+
+    /// <summary>Windows file dialog filter, e.g. "Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg".</summary>
+    [Parameter] public string PickerFilter { get; set; } = "All files (*.*)|*.*";
+
+    [Parameter] public bool Multiple { get; set; } = true;
+
+    [Parameter] public bool Compact { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public EventCallback<IReadOnlyList<string>> OnFiles { get; set; }
+
+    /// <summary>Replaces the default icon and text (the Browse button stays).</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    protected override void OnInitialized() => Drops.FilesDropped += OnDropped;
+
+    private void OnDropped(object? sender, FilesDroppedEventArgs e)
+    {
+        if (Disabled || e.ZoneId != ZoneId || e.Paths.Count == 0) return;
+        var paths = Multiple ? e.Paths : [e.Paths[0]];
+        _ = InvokeAsync(() => OnFiles.InvokeAsync(paths));
+    }
+
+    private async Task BrowseAsync()
+    {
+        var files = await Picker.PickFilesAsync(PickerTitle, PickerFilter, Multiple);
+        if (files.Count > 0) await OnFiles.InvokeAsync(files);
+    }
+
+    public void Dispose() => Drops.FilesDropped -= OnDropped;
+}

@@ -1,0 +1,1232 @@
+@* "Add a source": pick what to add, then set it up in plain words. Cameras, screens, windows and microphones come
+   from OBS's own lists, and nothing shows to viewers until it's in place. *@
+@implements IAsyncDisposable
+@inject IObsStudio ObsStudio
+@inject IObsAudio Audio
+@inject IMediaLibrary Media
+@inject AppPaths Paths
+@inject IFilePickerService FilePicker
+@inject IUndoService Undo
+@inject IToastService Toasts
+@inject IEngineSupervisor Supervisor
+@inject IToolsManager Tools
+@inject IRelayEngine Relay
+@inject IObsController ObsControl
+
+<StudioDialog Open="@Open" Title="@DialogTitle" Wide="true" Busy="@_saving" OnClose="CloseAsync">
+    <ChildContent>
+        <div class="add-source" tabindex="-1" role="group" aria-label="@DialogTitle" @ref="_stepElement">
+            @if (!_state.Connected)
+            {
+                <p class="ss-problem" role="alert">@StudioUi.Say("OBS isn't connected, so nothing can be added right now.")</p>
+            }
+
+            @if (_type is not { } type)
+            {
+                <p class="ss-muted add-source-intro">What do you want to add? You can move, resize and change it afterwards.</p>
+                @if (_choices is null)
+                {
+                    <p class="ss-muted" role="status">@StudioUi.Say("Asking OBS what it can add…")</p>
+                }
+                else
+                {
+                    @for (var g = 0; g < Groups.Length; g++)
+                    {
+                        var group = Groups[g];
+                        var headingId = $"{_id}-group-{g}";
+                        <h3 class="add-source-group" id="@headingId">@group.Title</h3>
+                        <ul class="add-source-tiles" role="list" aria-labelledby="@headingId">
+                            @foreach (var choice in _choices.Where(c => group.Types.Contains(c.Type)))
+                            {
+                                var reason = UnavailableReason(choice);
+                                <li @key="choice.Type">
+                                    <button type="button" class="add-source-tile" aria-disabled="@(reason is null ? "false" : "true")"
+                                            @onclick="() => PickAsync(choice.Type, reason)">
+                                        <span class="add-source-tile-icon" aria-hidden="true"><FluentIcon Value="@StudioUi.TypeIcon(choice.Type)" Color="Color.Custom" CustomColor="currentColor" /></span>
+                                        <span class="add-source-tile-text">
+                                            <span class="add-source-tile-title">@choice.Title</span>
+                                            <span class="add-source-tile-desc">@StudioUi.Say(reason ?? choice.Description)</span>
+                                        </span>
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                }
+            }
+            else
+            {
+                <form class="add-source-form" @onsubmit="SubmitAsync" @onsubmit:preventDefault="true">
+                    @if (type != ObsNewSourceType.Overlay)
+                    {
+                        <div>
+                            <label class="ss-field-label" for="@(_id + "-name")">Name</label>
+                            <input id="@(_id + "-name")" class="ss-input" maxlength="120" autocomplete="off" spellcheck="false"
+                                   disabled="@_saving" aria-invalid="@(ShownNameIssue is null ? "false" : "true")" aria-describedby="@(_id + "-name-hint")"
+                                   @bind:get="_name" @bind:set="OnNameInput" @bind:event="oninput" />
+                            <p class="@(ShownNameIssue is null ? "ss-field-hint" : "ss-field-hint add-source-problem")" id="@(_id + "-name-hint")">
+                                @(ShownNameIssue ?? "This is how it's listed in your scenes and in the mixer.")
+                            </p>
+                        </div>
+                    }
+
+                    @if (ObsSources.NeedsDevicePicker(type))
+                    {
+                        <DeviceSelect Label="@DeviceLabel(type)" Items="@_devices" Value="@_device" ValueChanged="OnDeviceChanged"
+                                      Placeholder="@DevicePlaceholder(type)" Loading="@_devicesLoading" LoadingText="@DeviceLoadingText(type)"
+                                      EmptyText="@DeviceEmptyText(type)" Hint="@DeviceHint(type)" Disabled="@_saving" OnRefresh="LoadDevicesAsync" />
+                        @if (_deviceError is not null)
+                        {
+                            <p class="ss-problem" role="alert">@StudioUi.Say(_deviceError)</p>
+                        }
+                    }
+
+                    @if (type == ObsNewSourceType.Game && GameCapture is { } gameCapture)
+                    {
+                        @if (!gameCapture.FilesReady)
+                        {
+                            <div class="ss-note add-source-note" role="status">
+                                <p>Game capture needs one more small download (about 1 MB). Then the video engine restarts, which takes a few seconds.</p>
+                                @if (_gameFilesProblem is not null)
+                                {
+                                    <p class="ss-field-hint add-source-problem" role="alert">@_gameFilesProblem</p>
+                                }
+                                @if (StreamIsLive)
+                                {
+                                    <p>You're live right now, so this waits until your stream ends.</p>
+                                }
+                                <FluentButton Appearance="Appearance.Outline" Disabled="@(_saving || _gettingGameFiles || StreamIsLive)" OnClick="GetGameCaptureFilesAsync">@(_gettingGameFiles ? "Getting it…" : "Get it now")</FluentButton>
+                            </div>
+                        }
+                        else if (!gameCapture.VulkanReady)
+                        {
+                            <p class="ss-field-hint">A few games that use Vulkan graphics may show up black. If yours does, add it with A window or app instead.</p>
+                        }
+                    }
+
+                    @if (type == ObsNewSourceType.Camera)
+                    {
+                        @foreach (var missing in _state.MissingCameras.Where(n => _state.FindInput(n) is not null && !_state.IsDraft(n)).Order(StringComparer.CurrentCulture))
+                        {
+                            <div class="ss-note add-source-note">
+                                <p>“@missing” can't find its camera. If it's the same camera, fix that one instead, so your scenes keep their layout.</p>
+                                <FluentButton Appearance="Appearance.Outline" Disabled="@_saving" OnClick="() => FixCameraAsync(missing)">Fix “@missing”</FluentButton>
+                            </div>
+                        }
+                        @if (CameraUser is { } user)
+                        {
+                            <div class="ss-warning add-source-note" role="status">
+                                <p>“@user” already shows this camera. A camera works in only one source at a time, so share that one instead: it keeps its settings everywhere.</p>
+                                @if (_state.FindScene(_sceneName)?.Contains(user) == true)
+                                {
+                                    <p>It's already in this scene.</p>
+                                }
+                                else
+                                {
+                                    <FluentButton Appearance="Appearance.Outline" Disabled="@_saving" OnClick="() => UseExistingAsync(user)">Use “@user” here instead</FluentButton>
+                                }
+                            </div>
+                        }
+
+                        @if (StudioUi.BuiltInEngine() && !_devicesLoading && _device.Length > 0)
+                        {
+                            var cameraName = CaptureDevices.NameFromDeviceId(_device);
+                            var captureCard = CaptureDevices.LooksLikeCaptureCard(cameraName);
+                            <fieldset class="ss-fieldset add-source-device">
+                                <legend>Sound and picture</legend>
+                                <div>
+                                    <span class="ss-field-label" id="@(_id + "-camera-sound")">Sound</span>
+                                    <div class="ss-choices" role="radiogroup" aria-labelledby="@(_id + "-camera-sound")">
+                                        <label class="ss-check">
+                                            <input type="radio" name="@(_id + "-camera-audio")" checked="@(!_cameraUseCustomAudio)" disabled="@_saving" @onchange="() => OnCameraAudioModeChanged(false)" />
+                                            Use the device's own sound
+                                        </label>
+                                        <label class="ss-check">
+                                            <input type="radio" name="@(_id + "-camera-audio")" checked="@_cameraUseCustomAudio" disabled="@_saving" @onchange="() => OnCameraAudioModeChanged(true)" />
+                                            Use a different sound device
+                                        </label>
+                                    </div>
+                                    @if (_cameraUseCustomAudio)
+                                    {
+                                        <select class="ss-input add-source-follow" aria-label="Sound device" value="@_cameraAudioDevice" disabled="@(_saving || _dshowListsLoading)" @onchange="OnCameraAudioChanged">
+                                            <option value="">Pick a sound device</option>
+                                            @foreach (var audio in _cameraAudioDevices)
+                                            {
+                                                <option value="@audio.Value">@audio.Name</option>
+                                            }
+                                        </select>
+                                    }
+                                    <p class="ss-field-hint">This sound shows up in the mixer, where you can mute it, change volume, or hear it in your headphones.</p>
+                                </div>
+                                <div class="ss-pair">
+                                    <div>
+                                        <label class="ss-field-label" for="@(_id + "-camera-size")">Resolution</label>
+                                        <select id="@(_id + "-camera-size")" class="ss-input" value="@_cameraResolution" disabled="@(_saving || _dshowListsLoading)" @onchange="OnCameraResolutionChanged">
+                                            <option value="">Use the device's default</option>
+                                            @foreach (var size in _cameraResolutions)
+                                            {
+                                                <option value="@size.Value">@size.Name</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="ss-field-label" for="@(_id + "-camera-rate")">Frame rate</label>
+                                        <select id="@(_id + "-camera-rate")" class="ss-input" value="@_cameraFrameInterval" disabled="@(_saving || _dshowListsLoading)" @onchange="OnCameraFrameIntervalChanged">
+                                            <option value="-1">Match the stream</option>
+                                            @foreach (var rate in _cameraFrameRates)
+                                            {
+                                                <option value="@rate.Value">@rate.Name</option>
+                                            }
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="ss-pair">
+                                    <div>
+                                        <label class="ss-field-label" for="@(_id + "-camera-format")">Video format</label>
+                                        <select id="@(_id + "-camera-format")" class="ss-input" value="@_cameraVideoFormat" disabled="@(_saving || _dshowListsLoading)" @onchange="OnCameraVideoFormatChanged">
+                                            <option value="0">Any</option>
+                                            @foreach (var format in _cameraVideoFormats)
+                                            {
+                                                <option value="@format.Value">@format.Name</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="ss-field-label" for="@(_id + "-camera-buffering")">Buffering</label>
+                                        <select id="@(_id + "-camera-buffering")" class="ss-input" value="@_cameraBuffering" disabled="@_saving" @onchange="OnCameraBufferingChanged">
+                                            <option value="0">Auto</option>
+                                            <option value="1">On</option>
+                                            <option value="2">Off</option>
+                                        </select>
+                                        @if (captureCard)
+                                        {
+                                            <p class="ss-field-hint">Off keeps picture and sound in sync for capture cards.</p>
+                                        }
+                                    </div>
+                                </div>
+                                @if (captureCard && CaptureDevices.MayReceiveHdr(cameraName))
+                                {
+                                    <p class="ss-note">If colours look washed out, turn HDR off on the console or PC feeding the card, or use the capture card's own HDR tone mapping.</p>
+                                }
+                                <div class="ss-choices">
+                                    <label class="ss-check"><input type="checkbox" checked="@_cameraKeepRunning" disabled="@_saving" @onchange="OnCameraKeepRunningChanged" /> Keep running when hidden</label>
+                                    <label class="ss-check"><input type="checkbox" checked="@_cameraFlip" disabled="@_saving" @onchange="OnCameraFlipChanged" /> Flip upside down</label>
+                                </div>
+                                <details class="ss-details">
+                                    <summary>Advanced colour</summary>
+                                    <div class="ss-pair">
+                                        <div>
+                                            <label class="ss-field-label" for="@(_id + "-camera-colorspace")">Colour space</label>
+                                            <select id="@(_id + "-camera-colorspace")" class="ss-input" value="@_cameraColorSpace" disabled="@_saving" @onchange="OnCameraColorSpaceChanged">
+                                                <option value="default">Default</option><option value="709">Rec. 709</option><option value="601">Rec. 601</option><option value="2100PQ">Rec. 2100 PQ</option><option value="2100HLG">Rec. 2100 HLG</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="ss-field-label" for="@(_id + "-camera-colorrange")">Colour range</label>
+                                            <select id="@(_id + "-camera-colorrange")" class="ss-input" value="@_cameraColorRange" disabled="@_saving" @onchange="OnCameraColorRangeChanged">
+                                                <option value="default">Default</option><option value="partial">Partial</option><option value="full">Full</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </details>
+                            </fieldset>
+                        }
+                    }
+
+                    @if (type is ObsNewSourceType.Microphone or ObsNewSourceType.DesktopAudio && GlobalChannel(type) is { } global)
+                    {
+                        <p class="ss-warning">@StudioUi.Say($"OBS already hears “{global.Name}” in every scene. Adding the same device again makes it sound doubled, so only add a different one.")</p>
+                    }
+
+                    @if (type == ObsNewSourceType.Picture)
+                    {
+                        <PicturePicker MediaId="@_pictureMediaId" FilePath="@_filePath" Disabled="@_saving" OnPicked="OnPicturePicked" />
+                    }
+
+                    @if (type == ObsNewSourceType.Video)
+                    {
+                        <div>
+                            <span class="ss-field-label">Which video</span>
+                            <div class="ss-row">
+                                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.FolderOpen())" Disabled="@_saving" OnClick="PickVideoFileAsync">Choose a video on your PC…</FluentButton>
+                                @if (_filePath is not null)
+                                {
+                                    <span class="add-source-file" title="@_filePath">@System.IO.Path.GetFileName(_filePath)</span>
+                                }
+                            </div>
+                        </div>
+                        <label class="ss-check">
+                            <input type="checkbox" checked="@_loop" disabled="@_saving" @onchange="OnLoopChanged" />
+                            Play it on repeat
+                        </label>
+                    }
+
+                    @if (type == ObsNewSourceType.Text)
+                    {
+                        <TextStyleFields @bind-Value="_text" Disabled="@_saving" />
+                    }
+
+                    @if (type == ObsNewSourceType.WebPage)
+                    {
+                        <div>
+                            <label class="ss-field-label" for="@(_id + "-url")">Web address</label>
+                            <input id="@(_id + "-url")" class="ss-input ss-input-mono" type="url" placeholder="https://" maxlength="2000"
+                                   autocomplete="off" spellcheck="false" disabled="@_saving" aria-describedby="@(_id + "-url-hint")"
+                                   @bind:get="_url" @bind:set="OnUrlInput" @bind:event="oninput" />
+                            <p class="ss-field-hint" id="@(_id + "-url-hint")">For alerts or a chat box, copy the link from that service's website. Keep links like these private: anyone who has one can use it.</p>
+                        </div>
+                        <div class="add-source-size">
+                            <div>
+                                <label class="ss-field-label" for="@(_id + "-width")">Width</label>
+                                <input id="@(_id + "-width")" class="ss-input" type="number" min="16" max="7680" step="1" value="@_width" disabled="@_saving" @onchange="OnWidthChanged" />
+                            </div>
+                            <div>
+                                <label class="ss-field-label" for="@(_id + "-height")">Height</label>
+                                <input id="@(_id + "-height")" class="ss-input" type="number" min="16" max="4320" step="1" value="@_height" disabled="@_saving" @onchange="OnHeightChanged" />
+                            </div>
+                        </div>
+                        <p class="ss-field-hint add-source-tight">The page is drawn at this size, in pixels. Alerts and chat boxes usually want the size of your whole picture.</p>
+                    }
+
+                    @if (type == ObsNewSourceType.Overlay)
+                    {
+                        <p class="add-source-tight">The overlay shows your stickers, goals, timers, text, screens and chat on top of this scene. It covers the whole picture and is see-through wherever there's nothing to show.</p>
+                        @if (_state.OverlayExists)
+                        {
+                            <p class="ss-muted add-source-tight">It's the same overlay as in your other scenes, so it shows the same things.</p>
+                        }
+                    }
+
+                    @if (HasPlacement(type))
+                    {
+                        <div>
+                            <label class="ss-field-label" for="@(_id + "-place")">Where it goes on the picture</label>
+                            <select id="@(_id + "-place")" class="ss-input" value="@_placement" disabled="@_saving" aria-describedby="@(_id + "-place-hint")" @onchange="OnPlacementChanged">
+                                @if (ObsSources.DefaultPlacement(type) is null)
+                                {
+                                    <option value="">At its own size, top left</option>
+                                }
+                                @foreach (var choice in StudioPresenter.Layouts(ObsSources.KindFor(type)))
+                                {
+                                    <option value="@choice.Preset.ToString()">@choice.Title: @choice.Description</option>
+                                }
+                            </select>
+                            <p class="ss-field-hint" id="@(_id + "-place-hint")">You can move and resize it on the picture afterwards.</p>
+                        </div>
+                    }
+
+                    @if (type != ObsNewSourceType.Overlay && _state.Scenes.Count > 1)
+                    {
+                        <div>
+                            <label class="ss-check">
+                                <input type="checkbox" checked="@_everyScene" disabled="@_saving" aria-describedby="@(_id + "-every-hint")" @onchange="OnEverySceneChanged" />
+                                Put it in every scene
+                            </label>
+                            <p class="ss-field-hint" id="@(_id + "-every-hint")">
+                                @(ObsSources.IsAudioOnly(ObsSources.KindFor(type))
+                                    ? "Recommended for sound: you're heard whichever scene is on."
+                                    : "It goes in the same spot in every scene. It's one source, so changing it changes it everywhere.")
+                            </p>
+                        </div>
+                    }
+
+                    @if (_error is not null)
+                    {
+                        <p class="ss-problem" role="alert">@StudioUi.Say(_error)</p>
+                    }
+
+                    @* Enter in a text box adds it, like the button. *@
+                    <button type="submit" class="ss-visually-hidden" tabindex="-1" aria-hidden="true" disabled="@(_saving || MissingReason is not null)">Add it</button>
+                </form>
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        @if (_type is null)
+        {
+            <span class="add-source-status"></span>
+            <FluentButton Appearance="Appearance.Outline" OnClick="CloseAsync">Cancel</FluentButton>
+        }
+        else
+        {
+            <span class="add-source-status ss-muted" role="status">@(_saving ? "Adding it…" : StudioUi.Say(MissingReason))</span>
+            <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.ArrowLeft())" Disabled="@_saving" OnClick="BackAsync">Back</FluentButton>
+            <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size20.Add())" Disabled="@(_saving || MissingReason is not null)" OnClick="SubmitAsync">@(_saving ? "Adding…" : "Add it")</FluentButton>
+        }
+    </Footer>
+</StudioDialog>
+
+@code {
+    private static readonly (string Title, ObsNewSourceType[] Types)[] Groups =
+    [
+        ("Camera and screen", [ObsNewSourceType.Camera, ObsNewSourceType.Screen, ObsNewSourceType.Window, ObsNewSourceType.Game]),
+        ("Pictures, text and web", [ObsNewSourceType.Picture, ObsNewSourceType.Video, ObsNewSourceType.Text, ObsNewSourceType.WebPage, ObsNewSourceType.Overlay]),
+        ("Sound", [ObsNewSourceType.Microphone, ObsNewSourceType.DesktopAudio, ObsNewSourceType.AppAudio]),
+    ];
+
+    private const string VideoFilter = "Videos (*.mp4;*.mov;*.mkv;*.webm;*.avi)|*.mp4;*.mov;*.mkv;*.webm;*.avi";
+
+    private readonly string _id = "add-source-" + Guid.NewGuid().ToString("N")[..8];
+    private ElementReference _stepElement;
+    private ObsStudioState _state = ObsStudioState.Disconnected("");
+    private IReadOnlyList<SourceTypeChoice>? _choices;
+    private string _sceneName = "";
+    private bool _wasOpen;
+    private bool _subscribed;
+    private bool _focusStep;
+    private bool _disposed;
+
+    private ObsNewSourceType? _type;
+    private string _name = "";
+    private bool _nameTouched;
+    private ObsSourceDraft? _draft;
+    private IReadOnlyList<ObsListItem> _devices = [];
+    private bool _devicesLoading;
+    private string? _deviceError;
+    private string _device = "";
+    private bool _deviceTouched;
+    private IReadOnlyList<ObsListItem> _cameraAudioDevices = [];
+    private IReadOnlyList<ObsListItem> _cameraResolutions = [];
+    private IReadOnlyList<ObsListItem> _cameraFrameRates = [];
+    private IReadOnlyList<ObsListItem> _cameraVideoFormats = [];
+    private bool _dshowListsLoading;
+    private bool _cameraUseCustomAudio;
+    private bool _cameraSettingsTouched;
+    private string _cameraAudioDevice = "";
+    private string _cameraResolution = "";
+    private long _cameraFrameInterval = ObsDShowSettings.FpsMatchStream;
+    private int _cameraVideoFormat = ObsDShowSettings.VideoFormatAny;
+    private int _cameraBuffering = ObsDShowSettings.BufferingAuto;
+    private bool _cameraKeepRunning;
+    private bool _cameraFlip;
+    private string _cameraColorSpace = "default";
+    private string _cameraColorRange = "default";
+    private int _loadVersion;
+    private IReadOnlyDictionary<string, string> _cameraUsers = new Dictionary<string, string>();
+    private string? _pictureMediaId;
+    private string? _filePath;
+    private bool _loop = true;
+    private ObsTextStyle _text = ObsSources.DefaultTextStyle;
+    private string _url = "";
+    private int _width;
+    private int _height;
+    private string _placement = "";
+    private bool _everyScene;
+    private bool _saving;
+    private string? _error;
+    private bool _gettingGameFiles;
+    private string? _gameFilesProblem;
+
+    [Parameter] public bool Open { get; set; }
+
+    /// <summary>The scene the new source goes in.</summary>
+    [Parameter] public string SceneName { get; set; } = "";
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    /// <summary>Called with the new item's id once it's added (the window should then close).</summary>
+    [Parameter] public EventCallback<int> OnAdded { get; set; }
+
+    /// <summary>"Fix this camera instead": called with the name of a camera source that can't find its camera.</summary>
+    [Parameter] public EventCallback<string> OnFixCamera { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Open && !_wasOpen)
+        {
+            _wasOpen = true;
+            await OpenedAsync();
+        }
+        else if (!Open && _wasOpen)
+        {
+            _wasOpen = false;
+            Unsubscribe();
+            await ClearStepAsync();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusStep || !Open)
+        {
+            return;
+        }
+
+        _focusStep = false;
+
+        // The window focuses itself first; then the step takes over so a screen reader reads where we are.
+        await Task.Delay(60);
+        try
+        {
+            await _stepElement.FocusAsync();
+        }
+        catch (Exception)
+        {
+            // Closed meanwhile.
+        }
+    }
+
+    private async Task OpenedAsync()
+    {
+        _sceneName = SceneName;
+        _state = ObsStudio.State;
+        if (!_subscribed)
+        {
+            ObsStudio.StateChanged += OnStudioChanged;
+            _subscribed = true;
+        }
+
+        await ClearStepAsync();
+        _choices = null;
+        _focusStep = true;
+        IReadOnlyCollection<string>? kinds = null;
+        try
+        {
+            kinds = await ObsStudio.GetInputKindsAsync();
+        }
+        catch (Exception)
+        {
+            // Offer everything; adding says so if OBS can't.
+        }
+
+        _choices = StudioPresenter.SourceTypes(kinds, StudioUi.BuiltInEngine());
+    }
+
+    private void Unsubscribe()
+    {
+        if (_subscribed)
+        {
+            ObsStudio.StateChanged -= OnStudioChanged;
+            _subscribed = false;
+        }
+    }
+
+    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _state = ObsStudio.State;
+        StateHasChanged();
+    });
+
+    // ---------- Step 1: what to add ----------
+
+    private string DialogTitle => _type switch
+    {
+        null => $"Add to “{_sceneName}”",
+        ObsNewSourceType.Camera => "Add a camera",
+        ObsNewSourceType.Screen => "Add your whole screen",
+        ObsNewSourceType.Window => "Add a window or app",
+        ObsNewSourceType.Game => "Add a game",
+        ObsNewSourceType.Picture => "Add a picture",
+        ObsNewSourceType.Video => "Add a video file",
+        ObsNewSourceType.Text => "Add text",
+        ObsNewSourceType.WebPage => "Add a web page",
+        ObsNewSourceType.Overlay => "Add the Stream Studio overlay",
+        ObsNewSourceType.Microphone => "Add a microphone",
+        ObsNewSourceType.DesktopAudio => "Add desktop audio",
+        ObsNewSourceType.AppAudio => "Add one app's sound",
+        _ => "Add a source",
+    };
+
+    private string? UnavailableReason(SourceTypeChoice choice)
+    {
+        if (!choice.Available)
+        {
+            return choice.UnavailableReason;
+        }
+
+        return choice.Type == ObsNewSourceType.Overlay && _state.FindScene(_sceneName)?.Contains(_state.OverlaySourceName) == true
+            ? "It's already in this scene."
+            : null;
+    }
+
+    private async Task PickAsync(ObsNewSourceType type, string? reason)
+    {
+        if (reason is not null || _saving)
+        {
+            return;
+        }
+
+        await ClearStepAsync();
+        _type = type;
+        _name = type == ObsNewSourceType.Overlay ? _state.OverlaySourceName : ObsSources.UniqueName(ObsSources.DefaultName(type), StudioUi.AllNames(_state));
+        _placement = ObsSources.DefaultPlacement(type)?.ToString() ?? "";
+        _everyScene = ObsSources.DefaultAddToAllScenes(type);
+        _width = _state.Video?.BaseWidth is > 0 and var width ? width : 1920;
+        _height = _state.Video?.BaseHeight is > 0 and var height ? height : 1080;
+        _focusStep = true;
+        if (!ObsSources.NeedsDevicePicker(type))
+        {
+            return;
+        }
+
+        StateHasChanged();
+        if (type == ObsNewSourceType.Camera)
+        {
+            await Task.WhenAll(LoadDevicesAsync(), LoadCameraUsersAsync());
+            await LoadDShowListsAsync();
+        }
+        else
+        {
+            await LoadDevicesAsync();
+        }
+    }
+
+    // ---------- Step 2: set it up ----------
+
+    private string? NameIssue => ObsSources.NameProblem(_name, StudioUi.AllNames(_state), _draft?.InputName);
+
+    private string? ShownNameIssue => _nameTouched ? NameIssue : null;
+
+    // The name and address boxes use bind:get/bind:set (not value= with oninput) so fast typing never loses letters.
+    private void OnNameInput(string? name)
+    {
+        _name = name ?? "";
+        _nameTouched = true;
+        _error = null;
+    }
+
+    private static string DeviceLabel(ObsNewSourceType type) => StudioUi.DeviceLabel(type);
+
+    private static string? DevicePlaceholder(ObsNewSourceType type) => StudioUi.DevicePlaceholder(type);
+
+    private static string DeviceLoadingText(ObsNewSourceType type) => StudioUi.DeviceLoadingText(type);
+
+    private static string? DeviceEmptyText(ObsNewSourceType type) => StudioUi.DeviceEmptyText(type);
+
+    private static string? DeviceHint(ObsNewSourceType type) => StudioUi.DeviceHint(type);
+
+    private void OnDeviceChanged(string value)
+    {
+        _device = value;
+        _deviceTouched = true;
+        ApplyCameraDefaults();
+        _error = null;
+        _ = LoadDShowListsAsync();
+    }
+
+    private async Task LoadDevicesAsync()
+    {
+        if (_type is not { } type || !ObsSources.NeedsDevicePicker(type))
+        {
+            return;
+        }
+
+        var version = ++_loadVersion;
+        _devicesLoading = true;
+        _deviceError = null;
+        StateHasChanged();
+
+        IReadOnlyList<ObsListItem> items = [];
+        ObsSourceDraft? created = null;
+        string? error = null;
+        try
+        {
+            if (_draft is { } draft)
+            {
+                items = await ObsStudio.ListDeviceChoicesAsync(type, draft.InputName);
+            }
+            else
+            {
+                (items, created) = await ObsStudio.GetDeviceChoicesAsync(type, _sceneName);
+            }
+        }
+        catch (Exception ex)
+        {
+            error = "Couldn't get the list from OBS. " + StudioUi.Describe(ex);
+        }
+
+        // Back, another type or closing meanwhile: the hidden helper source isn't needed any more.
+        if (version != _loadVersion || _type != type || !Open || _disposed)
+        {
+            if (created is not null)
+            {
+                await CancelQuietlyAsync(created);
+            }
+
+            return;
+        }
+
+        if (created is not null)
+        {
+            _draft = created;
+            if (!_nameTouched)
+            {
+                _name = created.InputName;
+            }
+        }
+
+        _devices = ObsSources.PickableChoices(items);
+        _devicesLoading = false;
+        _deviceError = error;
+        ChooseDefaultDevice(type);
+        ApplyCameraDefaults();
+    }
+
+    private void ChooseDefaultDevice(ObsNewSourceType type)
+    {
+        var stillThere = _devices.Any(d => d.Enabled && string.Equals(d.Value, _device, StringComparison.Ordinal));
+        if (_deviceTouched && stillThere)
+        {
+            return;
+        }
+
+        _device = type switch
+        {
+            ObsNewSourceType.Microphone or ObsNewSourceType.DesktopAudio =>
+                _devices.FirstOrDefault(d => d.Enabled && string.Equals(d.Value, "default", StringComparison.OrdinalIgnoreCase))?.Value
+                ?? _devices.FirstOrDefault(d => d.Enabled)?.Value
+                ?? "default",
+            ObsNewSourceType.Window or ObsNewSourceType.AppAudio or ObsNewSourceType.Game => stillThere ? _device : "",
+            ObsNewSourceType.Camera =>
+                _devices.FirstOrDefault(d => d.Enabled && !_cameraUsers.ContainsKey(d.Value))?.Value
+                ?? _devices.FirstOrDefault(d => d.Enabled)?.Value
+                ?? "",
+            _ => _devices.FirstOrDefault(d => d.Enabled)?.Value ?? "",
+        };
+    }
+
+    private void ApplyCameraDefaults()
+    {
+        if (_type != ObsNewSourceType.Camera) return;
+        var isCaptureCard = CaptureDevices.LooksLikeCaptureCard(CaptureDevices.NameFromDeviceId(_device));
+        var defaults = ObsDShowSettings.Defaults(isCaptureCard);
+        _cameraUseCustomAudio = defaults.UseCustomAudioDevice;
+        _cameraAudioDevice = defaults.AudioDeviceId;
+        _cameraFrameInterval = defaults.FrameInterval;
+        _cameraVideoFormat = defaults.VideoFormat;
+        _cameraBuffering = defaults.Buffering;
+        _cameraKeepRunning = isCaptureCard;
+        _cameraFlip = defaults.FlipVertically;
+        _cameraColorSpace = defaults.ColorSpace;
+        _cameraColorRange = defaults.ColorRange;
+        _cameraSettingsTouched = false;
+    }
+
+    private async Task LoadDShowListsAsync()
+    {
+        if (_type != ObsNewSourceType.Camera || _draft is not { } draft || _disposed) return;
+        _dshowListsLoading = true;
+        try
+        {
+            var audio = ObsStudio.GetListItemsAsync(draft.InputName, "audio_device_id");
+            var sizes = ObsStudio.GetListItemsAsync(draft.InputName, "resolution");
+            var rates = ObsStudio.GetListItemsAsync(draft.InputName, "frame_interval");
+            var formats = ObsStudio.GetListItemsAsync(draft.InputName, "video_format");
+            await Task.WhenAll(audio, sizes, rates, formats);
+            if (_type == ObsNewSourceType.Camera && !_disposed)
+            {
+                _cameraAudioDevices = ObsSources.PickableChoices(audio.Result);
+                _cameraResolutions = ObsSources.CameraSizes(sizes.Result);
+                _cameraFrameRates = ObsSources.PickableChoices(rates.Result).Where(i => i.Value != "-1" && i.Value != "0").ToArray();
+                _cameraVideoFormats = ObsSources.PickableChoices(formats.Result).Where(i => i.Value != "0").ToArray();
+                StateHasChanged();
+            }
+        }
+        catch (Exception)
+        {
+            // These are convenience choices; the camera can still be added with safe defaults.
+        }
+        finally
+        {
+            _dshowListsLoading = false;
+        }
+    }
+
+    private void TouchCameraSettings() => _cameraSettingsTouched = true;
+    private void OnCameraAudioModeChanged(bool custom) { _cameraUseCustomAudio = custom; TouchCameraSettings(); }
+    private void OnCameraAudioChanged(ChangeEventArgs e) { _cameraAudioDevice = e.Value?.ToString() ?? ""; TouchCameraSettings(); }
+    private void OnCameraResolutionChanged(ChangeEventArgs e) => _cameraResolution = e.Value?.ToString() ?? "";
+    private void OnCameraFrameIntervalChanged(ChangeEventArgs e) { if (long.TryParse(e.Value?.ToString(), out var v)) { _cameraFrameInterval = v; TouchCameraSettings(); } }
+    private void OnCameraVideoFormatChanged(ChangeEventArgs e) { if (int.TryParse(e.Value?.ToString(), out var v)) { _cameraVideoFormat = v; TouchCameraSettings(); } }
+    private void OnCameraBufferingChanged(ChangeEventArgs e) { if (int.TryParse(e.Value?.ToString(), out var v)) { _cameraBuffering = v; TouchCameraSettings(); } }
+    private void OnCameraKeepRunningChanged(ChangeEventArgs e) { _cameraKeepRunning = e.Value is true; TouchCameraSettings(); }
+    private void OnCameraFlipChanged(ChangeEventArgs e) { _cameraFlip = e.Value is true; TouchCameraSettings(); }
+    private void OnCameraColorSpaceChanged(ChangeEventArgs e) { _cameraColorSpace = e.Value?.ToString() ?? "default"; TouchCameraSettings(); }
+    private void OnCameraColorRangeChanged(ChangeEventArgs e) { _cameraColorRange = e.Value?.ToString() ?? "default"; TouchCameraSettings(); }
+
+    private ObsDShowSettings? CameraDShowForAdd(ObsNewSourceType type)
+    {
+        if (type != ObsNewSourceType.Camera || !StudioUi.BuiltInEngine())
+        {
+            return null;
+        }
+
+        return _cameraSettingsTouched || CaptureDevices.LooksLikeCaptureCard(CaptureDevices.NameFromDeviceId(_device))
+            ? new ObsDShowSettings(_cameraUseCustomAudio, _cameraAudioDevice, _cameraFrameInterval, _cameraVideoFormat, _cameraBuffering, _cameraKeepRunning, _cameraFlip, _cameraColorSpace, _cameraColorRange)
+            : null;
+    }
+
+    /// <summary>Which camera each existing camera source shows, so the same camera isn't opened twice.</summary>
+    private async Task LoadCameraUsersAsync()
+    {
+        IReadOnlyDictionary<string, string> users;
+        try
+        {
+            users = await ObsStudio.GetCameraUsersAsync();
+        }
+        catch (Exception)
+        {
+            // Not knowing only means no "already used" warning.
+            return;
+        }
+
+        if (_type != ObsNewSourceType.Camera || !Open || _disposed)
+        {
+            return;
+        }
+
+        _cameraUsers = users;
+        if (!_devicesLoading)
+        {
+            ChooseDefaultDevice(ObsNewSourceType.Camera);
+            ApplyCameraDefaults();
+        }
+    }
+
+    private string? CameraUser =>
+        _type == ObsNewSourceType.Camera && _device.Length > 0 && _cameraUsers.TryGetValue(_device, out var user)
+        && !string.Equals(user, _draft?.InputName, StringComparison.Ordinal) && _state.FindInput(user) is not null
+            ? user
+            : null;
+
+    private ObsAudioChannel? GlobalChannel(ObsNewSourceType type)
+    {
+        var kind = ObsSources.KindFor(type);
+        return Audio.State.Channels.FirstOrDefault(c => c.IsGlobal && c.Kind == kind);
+    }
+
+    private void OnPicturePicked(PicturePick pick)
+    {
+        _pictureMediaId = pick.MediaId;
+        _filePath = pick.FilePath;
+        _error = null;
+        SuggestName(pick.Name);
+    }
+
+    private async Task PickVideoFileAsync()
+    {
+        var picked = await PickOneAsync("Choose a video", VideoFilter);
+        if (picked is null)
+        {
+            return;
+        }
+
+        _filePath = picked;
+        SuggestName(System.IO.Path.GetFileNameWithoutExtension(picked));
+    }
+
+    private async Task<string?> PickOneAsync(string title, string filter)
+    {
+        _error = null;
+        try
+        {
+            var files = await FilePicker.PickFilesAsync(title, filter, false);
+            return files.Count > 0 ? files[0] : null;
+        }
+        catch (Exception)
+        {
+            _error = "Couldn't open the file picker. Try again.";
+            return null;
+        }
+    }
+
+    /// <summary>Names a picture or video after its file, unless a name was typed.</summary>
+    private void SuggestName(string? baseName)
+    {
+        if (_nameTouched || _type is not { } type || string.IsNullOrWhiteSpace(baseName))
+        {
+            return;
+        }
+
+        var trimmed = baseName.Trim();
+        _name = ObsSources.UniqueName(trimmed.Length > 60 ? trimmed[..60] : trimmed, StudioUi.AllNames(_state));
+        if (string.IsNullOrWhiteSpace(_name))
+        {
+            _name = ObsSources.UniqueName(ObsSources.DefaultName(type), StudioUi.AllNames(_state));
+        }
+    }
+
+    private void OnLoopChanged(ChangeEventArgs e) => _loop = e.Value is true;
+
+    private void OnUrlInput(string? url)
+    {
+        _url = url ?? "";
+        _error = null;
+    }
+
+    private void OnWidthChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value))
+        {
+            _width = Math.Clamp(value, 16, 7680);
+        }
+    }
+
+    private void OnHeightChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value))
+        {
+            _height = Math.Clamp(value, 16, 4320);
+        }
+    }
+
+    private void OnPlacementChanged(ChangeEventArgs e) => _placement = e.Value?.ToString() ?? "";
+
+    private void OnEverySceneChanged(ChangeEventArgs e) => _everyScene = e.Value is true;
+
+    private static bool HasPlacement(ObsNewSourceType type) => type != ObsNewSourceType.Overlay && !ObsSources.IsAudioOnly(ObsSources.KindFor(type));
+
+    private ObsLayoutPreset? Placement(ObsNewSourceType type) =>
+        HasPlacement(type) && Enum.TryParse<ObsLayoutPreset>(_placement, out var preset) ? preset : null;
+
+    private static string? WebAddress(string? text) => ObsSources.WebAddress(text);
+
+    /// <summary>Why "Add it" can't be pressed yet, in plain words, or null when it can.</summary>
+    private string? MissingReason
+    {
+        get
+        {
+            if (_type is not { } type)
+            {
+                return null;
+            }
+
+            if (!_state.Connected)
+            {
+                return "Connect to OBS first.";
+            }
+
+            if (_state.FindScene(_sceneName) is null)
+            {
+                return "That scene isn't in OBS any more.";
+            }
+
+            if (type != ObsNewSourceType.Overlay && NameIssue is { } nameIssue)
+            {
+                return nameIssue;
+            }
+
+            if (ObsSources.NeedsDevicePicker(type))
+            {
+                if (_devicesLoading)
+                {
+                    return "Getting the list from OBS…";
+                }
+
+                if (_device.Length == 0)
+                {
+                    switch (type)
+                    {
+                        case ObsNewSourceType.Camera: return "Pick your camera first.";
+                        case ObsNewSourceType.Screen: return "Pick a screen first.";
+                        case ObsNewSourceType.Window: return "Pick a window first.";
+                        case ObsNewSourceType.AppAudio: return "Pick an app first.";
+                    }
+                }
+            }
+
+            return type switch
+            {
+                ObsNewSourceType.Picture when _pictureMediaId is null && _filePath is null => "Pick a picture first.",
+                ObsNewSourceType.Video when _filePath is null => "Choose a video first.",
+                ObsNewSourceType.Text when string.IsNullOrWhiteSpace(_text.Text) => "Type some text first.",
+                ObsNewSourceType.WebPage when WebAddress(_url) is null => "Type the page's web address.",
+                ObsNewSourceType.Overlay when _state.FindScene(_sceneName)?.Contains(_state.OverlaySourceName) == true => "It's already in this scene.",
+                _ => null,
+            };
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        _nameTouched = true;
+        if (_type is not { } type || _saving || MissingReason is not null)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        var sceneName = _sceneName;
+        try
+        {
+            string? filePath = type switch
+            {
+                ObsNewSourceType.Picture when _pictureMediaId is { } mediaId => await StudioUi.CopyPictureForObsAsync(Media, Paths, mediaId),
+                ObsNewSourceType.Picture or ObsNewSourceType.Video => _filePath,
+                _ => null,
+            };
+            var name = type == ObsNewSourceType.Overlay ? _state.OverlaySourceName : _name.Trim();
+            var source = new ObsNewSource(
+                type,
+                name,
+                DeviceValue: ObsSources.NeedsDevicePicker(type) ? _device : null,
+                FilePath: filePath,
+                Url: type == ObsNewSourceType.WebPage ? WebAddress(_url) : null,
+                Width: type == ObsNewSourceType.WebPage ? _width : 0,
+                Height: type == ObsNewSourceType.WebPage ? _height : 0,
+                Text: type == ObsNewSourceType.Text ? _text : null,
+                Loop: _loop,
+                Placement: Placement(type),
+                AddToAllScenes: _everyScene && type != ObsNewSourceType.Overlay && _state.Scenes.Count > 1,
+                CameraResolution: type == ObsNewSourceType.Camera ? _cameraResolution : null,
+                DShow: CameraDShowForAdd(type));
+
+            var itemId = await ObsStudio.AddSourceAsync(sceneName, source, _draft);
+            _draft = null;
+            _loadVersion++;
+            OfferUndo(type, sceneName, itemId, name);
+            _saving = false;
+            await OnAdded.InvokeAsync(itemId);
+        }
+        catch (Exception ex)
+        {
+            _error = "Couldn't add it. " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OfferUndo(ObsNewSourceType type, string sceneName, int itemId, string sourceName)
+    {
+        if (type == ObsNewSourceType.Overlay)
+        {
+            StudioUi.OfferUndo(Undo, Toasts, $"Added the overlay to “{sceneName}”", () => ObsStudio.RemoveItemAsync(sceneName, itemId));
+            return;
+        }
+
+        StudioUi.OfferUndo(Undo, Toasts, $"Added “{sourceName}”", () => RemoveEverywhereAsync(ObsStudio, sourceName, sceneName, itemId));
+    }
+
+    /// <summary>Undo for a new source: takes it out of every scene it was put in (OBS then deletes it).</summary>
+    private static async Task RemoveEverywhereAsync(IObsStudio studio, string sourceName, string sceneName, int itemId)
+    {
+        var items = studio.State.Scenes
+            .SelectMany(s => s.Items.Where(i => string.Equals(i.SourceName, sourceName, StringComparison.Ordinal)).Select(i => (Scene: s.Name, i.Id)))
+            .ToList();
+        if (items.Count == 0)
+        {
+            items.Add((sceneName, itemId));
+        }
+
+        foreach (var (scene, id) in items)
+        {
+            await studio.RemoveItemAsync(scene, id);
+        }
+    }
+
+    private async Task UseExistingAsync(string sourceName)
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        var sceneName = _sceneName;
+        try
+        {
+            var draft = _draft;
+            _draft = null;
+            _loadVersion++;
+            if (draft is not null)
+            {
+                await CancelQuietlyAsync(draft);
+            }
+
+            var itemId = await ObsStudio.AddExistingSourceAsync(sceneName, sourceName);
+            if (itemId > 0)
+            {
+                StudioUi.OfferUndo(Undo, Toasts, $"Added “{sourceName}”", () => ObsStudio.RemoveItemAsync(sceneName, itemId));
+            }
+
+            _saving = false;
+            await OnAdded.InvokeAsync(itemId);
+        }
+        catch (Exception ex)
+        {
+            _error = "Couldn't add it. " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task FixCameraAsync(string inputName)
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        await ClearStepAsync();
+        await OnFixCamera.InvokeAsync(inputName);
+    }
+
+    // ---------- Game capture's last download ----------
+
+    /// <summary>How game capture is set up in the built-in engine; null in own-OBS mode or before the engine has started.</summary>
+    private EngineGameCaptureInfo? GameCapture => StudioUi.BuiltInEngine() ? Supervisor.Current?.Info.GameCapture : null;
+
+    private bool StreamIsLive => Relay.Status.Phase == RelayPhase.Live || ObsControl.Status.Streaming;
+
+    private async Task GetGameCaptureFilesAsync()
+    {
+        if (_gettingGameFiles || _saving || StreamIsLive)
+        {
+            return;
+        }
+
+        _gettingGameFiles = true;
+        _gameFilesProblem = null;
+        bool ready;
+        try
+        {
+            ready = await Tools.EnsureGameCaptureFilesAsync(allowFullDownload: true);
+        }
+        catch (OperationCanceledException)
+        {
+            ready = false;
+        }
+        finally
+        {
+            _gettingGameFiles = false;
+        }
+
+        if (!ready)
+        {
+            _gameFilesProblem = "Couldn't download it. Check that you're online, then press Get it now again.";
+            return;
+        }
+
+        // The engine only picks the files up when it starts. Restarting it would drop the hidden helper this step
+        // uses for its window list, so the window closes first.
+        if (Open)
+        {
+            await ClearStepAsync();
+            await OnClose.InvokeAsync();
+        }
+
+        if (StreamIsLive)
+        {
+            Toasts.ShowSuccess("Game capture is downloaded. It starts working the next time Stream Studio starts.");
+            return;
+        }
+
+        try
+        {
+            await using (await Supervisor.PauseAsync("Turning on game capture…"))
+            {
+            }
+
+            Toasts.ShowSuccess("Game capture is ready. Add your game again with Add → Game.");
+        }
+        catch (Exception)
+        {
+            Toasts.ShowError("Game capture is downloaded, but the video engine didn't restart. Close Stream Studio and open it again to finish.");
+        }
+    }
+
+    // ---------- Leaving ----------
+
+    private async Task BackAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        await ClearStepAsync();
+        _focusStep = true;
+    }
+
+    private async Task CloseAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        await ClearStepAsync();
+        await OnClose.InvokeAsync();
+    }
+
+    /// <summary>Back to step 1, removing the hidden helper source the device list needed (if any).</summary>
+    private async Task ClearStepAsync()
+    {
+        _loadVersion++;
+        var draft = _draft;
+        _draft = null;
+        _type = null;
+        _name = "";
+        _nameTouched = false;
+        _devices = [];
+        _devicesLoading = false;
+        _deviceError = null;
+        _device = "";
+        _deviceTouched = false;
+        _cameraAudioDevices = [];
+        _cameraResolutions = [];
+        _cameraFrameRates = [];
+        _cameraVideoFormats = [];
+        _dshowListsLoading = false;
+        _cameraUseCustomAudio = false;
+        _cameraSettingsTouched = false;
+        _cameraAudioDevice = "";
+        _cameraResolution = "";
+        _cameraFrameInterval = ObsDShowSettings.FpsMatchStream;
+        _cameraVideoFormat = ObsDShowSettings.VideoFormatAny;
+        _cameraBuffering = ObsDShowSettings.BufferingAuto;
+        _cameraKeepRunning = false;
+        _cameraFlip = false;
+        _cameraColorSpace = "default";
+        _cameraColorRange = "default";
+        _cameraUsers = new Dictionary<string, string>();
+        _pictureMediaId = null;
+        _filePath = null;
+        _loop = true;
+        _text = ObsSources.DefaultTextStyle;
+        _url = "";
+        _placement = "";
+        _everyScene = false;
+        _error = null;
+        _gameFilesProblem = null;
+        if (draft is not null)
+        {
+            await CancelQuietlyAsync(draft);
+        }
+    }
+
+    private async Task CancelQuietlyAsync(ObsSourceDraft draft)
+    {
+        try
+        {
+            await ObsStudio.CancelDraftAsync(draft);
+        }
+        catch (Exception)
+        {
+            // OBS closed meanwhile; the hidden helper goes with the next "Look again" or stays hidden.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        Unsubscribe();
+        var draft = _draft;
+        _draft = null;
+        if (draft is not null)
+        {
+            await CancelQuietlyAsync(draft);
+        }
+    }
+}

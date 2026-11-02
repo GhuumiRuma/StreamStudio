@@ -1,0 +1,122 @@
+.ss-menu {
+    position: fixed;
+    inset: auto;
+    left: 0;
+    top: 0;
+    margin: 0;
+    min-width: 232px;
+    max-width: min(360px, calc(100vw - 16px));
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid var(--app-border);
+    border-radius: 8px;
+    background: var(--app-panel-2);
+    color: var(--app-text);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    font-size: 14px;
+}
+
+.ss-menu:focus {
+    outline: none;
+}
+
+.ss-menu-item {
+    display: grid;
+    grid-template-columns: 18px 1fr auto;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 4px 10px 4px 6px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.ss-menu-item:hover {
+    background: rgba(139, 92, 246, 0.18);
+}
+
+.ss-menu-item:focus-visible {
+    background: rgba(139, 92, 246, 0.24);
+    outline: 2px solid var(--app-accent);
+    outline-offset: -2px;
+}
+
+.ss-menu-item:active {
+    background: rgba(139, 92, 246, 0.32);
+}
+
+.ss-menu-item[aria-disabled="true"] {
+    color: var(--app-muted);
+    opacity: 0.62;
+    cursor: default;
+}
+
+.ss-menu-item[aria-disabled="true"]:hover,
+.ss-menu-item[aria-disabled="true"]:active {
+    background: transparent;
+}
+
+.ss-menu-check {
+    color: var(--app-accent);
+    font-weight: 600;
+    text-align: center;
+}
+
+.ss-menu-shortcut {
+    color: var(--app-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.ss-menu-separator {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--app-border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .ss-menu:popover-open {
+        animation: ss-menu-in 150ms ease-out;
+    }
+}
+
+@keyframes ss-menu-in {
+    from {
+        opacity: 0;
+        transform: translateY(-3px);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .ss-menu {
+        border-color: CanvasText;
+    }
+
+    .ss-menu-item:hover,
+    .ss-menu-item:focus-visible {
+        outline: 2px solid Highlight;
+        background: Canvas;
+    }
+
+    .ss-menu-item[aria-disabled="true"] {
+        color: GrayText;
+        opacity: 1;
+    }
+
+    .ss-menu-check {
+        color: CanvasText;
+    }
+}

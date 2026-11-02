@@ -1,0 +1,317 @@
+@page "/bring-over"
+@implements IDisposable
+@inject ISceneImportBringOver Importer
+@inject ISettingsService Settings
+@inject IToastService Toasts
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+
+<PageTitle>@Title</PageTitle>
+
+<PageHeader Title="@Title">
+    <Description>@Description</Description>
+</PageHeader>
+
+<article class="ss-card ss-stack engine-setup" aria-busy="@_busy">
+    @if (!Settings.Current.UsesBuiltInEngine())
+    {
+        <h2 class="engine-setup-title">Use the built-in video engine first</h2>
+        <p>This screen changes Stream Studio's built-in scenes. Switch to the built-in video engine, then come back.</p>
+        <div class="ss-row"><FluentButton Appearance="Appearance.Accent" OnClick="OpenSettings">Open Settings</FluentButton></div>
+    }
+    else if (_busy)
+    {
+        <h2 class="engine-setup-title">@(_workingTitle ?? "Checking for changes…")</h2>
+        <p role="status">@_step</p>
+        <FluentProgress Min="0" Max="100" Value="@Percent" />
+    }
+    else if (_problem is not null)
+    {
+        <h2 class="engine-setup-title">Something got in the way</h2>
+        <div class="ss-problem" role="alert"><span aria-hidden="true">⚠</span><span>@_problem</span></div>
+        <div class="ss-row"><FluentButton Appearance="Appearance.Accent" OnClick="LoadAsync">Try again</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="Back">Back</FluentButton></div>
+    }
+    else if (_result is not null)
+    {
+        <h2 class="engine-setup-title">@_result.Title</h2>
+        <p>@_result.Summary</p>
+        @if (_result.Notes.Count > 0)
+        {
+            <section class="engine-report-group">
+                <h3>Notes</h3>
+                <ul>
+                    @foreach (var note in _result.Notes)
+                    {
+                        <li>@note</li>
+                    }
+                </ul>
+            </section>
+        }
+        <div class="ss-row">
+            @if (_result.CanUndo)
+            {
+                <FluentButton Appearance="Appearance.Outline" OnClick="UndoAsync">Undo</FluentButton>
+            }
+            <FluentButton Appearance="Appearance.Accent" OnClick="Done">Done</FluentButton>
+        </div>
+    }
+    else
+    {
+        <h2 class="engine-setup-title">Choose what to bring over</h2>
+        <p>@Intro</p>
+        @if (_source == "streamlabs")
+        {
+            <div class="ss-note"><span aria-hidden="true">ℹ</span><span>Layouts made for the Streamlabs canvas are resized to Stream Studio's canvas.</span></div>
+        }
+        @if (_collections.Count == 0)
+        {
+            <div class="ss-note"><span aria-hidden="true">ℹ</span><span>@EmptyMessage</span></div>
+        }
+        else
+        {
+            <div class="bring-collection">
+                <label class="ss-field-label" for="collection">Scene collection</label>
+                <select id="collection" class="ss-input" value="@_selectedCollection" aria-describedby="@(_selectedOption?.Note is null ? null : "collection-note")" @onchange="PickCollectionAsync">
+                    @foreach (var option in _collections)
+                    {
+                        <option value="@option.Id">@option.Name@((option.IsDefault ? " — suggested" : ""))</option>
+                    }
+                </select>
+                @if (_selectedOption?.Note is { } note)
+                {
+                    <p class="ss-field-hint" id="collection-note">@note</p>
+                }
+            </div>
+        }
+
+        @if (_plan is not null)
+        {
+            @if (!_plan.HasChanges)
+            {
+                <div class="ss-note"><span aria-hidden="true">✓</span><span>@NothingChanged</span></div>
+            }
+            else
+            {
+                <div class="engine-report-group">
+                    <h3>Changes found</h3>
+                    <p class="ss-muted">Checked items come over. Where the two apps differ, Stream Studio keeps yours unless you pick something else.</p>
+                    <ul class="bring-changes">
+                        @foreach (var change in _plan.Changes)
+                        {
+                            <li class="bring-change">
+                                <label class="ss-check">
+                                    <input type="checkbox" checked="@IsIncluded(change)" @onchange="e => Toggle(change, e.Value is true)" disabled="@(change.Choices.Count == 1)" />
+                                    <strong>@change.Title</strong>
+                                </label>
+                                <p>@change.Summary</p>
+                                <p class="ss-muted">@change.Preview</p>
+                                @if (change.IsConflict || change.Choices.Count > 2)
+                                {
+                                    <select class="ss-input" aria-label="@($"What to do with “{change.Title}”")" value="@ChoiceValue(change)" @onchange="e => SetChoice(change, e.Value?.ToString())">
+                                        @foreach (var choice in change.Choices)
+                                        {
+                                            <option value="@choice.Kind">@choice.Label</option>
+                                        }
+                                    </select>
+                                }
+                            </li>
+                        }
+                    </ul>
+                </div>
+                @if (_plan.Notes.Count > 0)
+                {
+                    <section class="engine-report-group">
+                        <h3>Notes</h3>
+                        <ul>
+                            @foreach (var note in _plan.Notes)
+                            {
+                                <li>@note.Text</li>
+                            }
+                        </ul>
+                    </section>
+                }
+            }
+        }
+        <div class="ss-row engine-setup-actions">
+            @if (_plan?.HasChanges == true)
+            {
+                <FluentButton Appearance="Appearance.Accent" OnClick="ApplyAsync">Bring over</FluentButton>
+            }
+            @if (Importer.LastUndo is not null)
+            {
+                <FluentButton Appearance="Appearance.Outline" OnClick="UndoAsync">Undo last bring-over</FluentButton>
+            }
+            <FluentButton Appearance="Appearance.Stealth" OnClick="Back">Back</FluentButton>
+        </div>
+    }
+</article>
+
+@code {
+    [SupplyParameterFromQuery(Name = "source")] public string? SourceName { get; set; }
+
+    private string _source = "obs";
+    private IReadOnlyList<SceneImportCollectionOption> _collections = [];
+    private string? _selectedCollection;
+    private SceneImportPlan? _plan;
+    private readonly Dictionary<string, SceneImportChoiceKind> _choices = new(StringComparer.Ordinal);
+    private bool _busy;
+    private string? _workingTitle;
+    private string? _step;
+    private double? _fraction;
+    private string? _problem;
+    private SceneImportResult? _result;
+    private bool _disposed;
+
+    private string Title => _source == "streamlabs" ? "Copy from Streamlabs" : "Bring my changes over from OBS";
+    private string Description => _source == "streamlabs" ? "Choose a Streamlabs collection, preview what changes, and copy it safely." : "Choose an OBS collection, preview what changed there, and bring over only what you want.";
+    private string Intro => _source == "streamlabs" ? "Stream Studio checks your Streamlabs collections without changing them." : "Stream Studio only reads your OBS files. Nothing in OBS changes.";
+    private string EmptyMessage => _source == "streamlabs" ? "No Streamlabs collections were found on this PC." : "No OBS scene collections were found on this PC.";
+    private string NothingChanged => _source == "streamlabs" ? "Everything from Streamlabs is already here." : "Everything from OBS is already here.";
+    private int? Percent => _fraction is double fraction ? (int)Math.Round(Math.Clamp(fraction, 0, 1) * 100) : null;
+    private SceneImportCollectionOption? _selectedOption => _collections.FirstOrDefault(c => c.Id == _selectedCollection);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var next = string.Equals(SourceName, "streamlabs", StringComparison.OrdinalIgnoreCase) ? "streamlabs" : "obs";
+        if (next == _source && _collections.Count > 0) return;
+        _source = next;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        _workingTitle = "Looking for collections…";
+        _step = _source == "streamlabs" ? "Checking Streamlabs…" : "Checking OBS files…";
+        _problem = null;
+        _result = null;
+        _plan = null;
+        _choices.Clear();
+        StateHasChanged();
+        try
+        {
+            _collections = _source == "streamlabs" ? Importer.ListStreamlabsCollections() : await Importer.ListObsCollectionsAsync();
+            _selectedCollection = _collections.FirstOrDefault(c => c.IsDefault)?.Id ?? _collections.FirstOrDefault()?.Id;
+            if (_selectedCollection is not null)
+            {
+                await PreviewAsync(_selectedCollection);
+            }
+        }
+        catch (Exception ex)
+        {
+            _problem = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+            _workingTitle = null;
+            if (!_disposed) StateHasChanged();
+        }
+    }
+
+    private async Task PickCollectionAsync(ChangeEventArgs e)
+    {
+        _selectedCollection = e.Value?.ToString();
+        if (_selectedCollection is not null)
+        {
+            _busy = true;
+            _workingTitle = "Checking for changes…";
+            StateHasChanged();
+            try { await PreviewAsync(_selectedCollection); }
+            catch (Exception ex) { _problem = ex.Message; }
+            finally { _busy = false; _workingTitle = null; }
+        }
+    }
+
+    private async Task PreviewAsync(string collectionId)
+    {
+        _plan = _source == "streamlabs"
+            ? await Importer.PreviewStreamlabsAsync(collectionId)
+            : await Importer.PreviewObsAsync(collectionId);
+        _choices.Clear();
+        foreach (var change in _plan.Changes)
+        {
+            _choices[change.Id] = change.DefaultChoice;
+        }
+    }
+
+    private bool IsIncluded(SceneImportChange change) => ChoiceValue(change) is not nameof(SceneImportChoiceKind.KeepMine);
+
+    private string ChoiceValue(SceneImportChange change) => (_choices.TryGetValue(change.Id, out var choice) ? choice : change.DefaultChoice).ToString();
+
+    private void Toggle(SceneImportChange change, bool include)
+    {
+        // Checking a change that defaults to "Keep mine" picks its first other option ("Remove it", "Rename mine", …).
+        var pick = change.DefaultChoice != SceneImportChoiceKind.KeepMine
+            ? change.DefaultChoice
+            : change.Choices.Select(c => c.Kind).FirstOrDefault(k => k != SceneImportChoiceKind.KeepMine, SceneImportChoiceKind.KeepMine);
+        _choices[change.Id] = include ? pick : SceneImportChoiceKind.KeepMine;
+    }
+
+    private void SetChoice(SceneImportChange change, string? value)
+    {
+        if (Enum.TryParse<SceneImportChoiceKind>(value, out var choice))
+        {
+            _choices[change.Id] = choice;
+        }
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (_plan is null) return;
+        _busy = true;
+        _workingTitle = "Bringing changes over…";
+        _step = "Getting ready…";
+        _fraction = null;
+        StateHasChanged();
+        try
+        {
+            _result = await Importer.ApplyAsync(new SceneImportApplyRequest(_plan, _choices), new Progress<ObsImportProgress>(p => InvokeAsync(() => { _step = p.Step; _fraction = p.Fraction; StateHasChanged(); })));
+            Toasts.ShowSuccess(_result.Summary);
+        }
+        catch (Exception ex)
+        {
+            _problem = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+            _workingTitle = null;
+        }
+    }
+
+    private async Task UndoAsync()
+    {
+        if (!await StudioUi.ConfirmAsync(Dialogs, new ConfirmView("Undo the last bring-over?", "Stream Studio will put your scenes back to how they were right before the last bring-over.", "Undo")))
+        {
+            return;
+        }
+
+        _busy = true;
+        _workingTitle = "Undoing the last bring-over…";
+        _step = "Getting ready…";
+        _fraction = null;
+        _problem = null;
+        StateHasChanged();
+        try
+        {
+            _result = await Importer.UndoLastAsync(new Progress<ObsImportProgress>(p => InvokeAsync(() => { _step = p.Step; _fraction = p.Fraction; StateHasChanged(); })));
+            Toasts.ShowSuccess(_result.Summary);
+        }
+        catch (Exception ex)
+        {
+            _problem = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+            _workingTitle = null;
+        }
+    }
+
+    private void Back() => Navigation.NavigateTo("/studio");
+    private void Done() => Navigation.NavigateTo("/studio");
+    private void OpenSettings() => Navigation.NavigateTo("/settings");
+
+    public void Dispose() => _disposed = true;
+}

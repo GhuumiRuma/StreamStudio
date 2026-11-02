@@ -1,0 +1,88 @@
+namespace StreamStudio.Core.Studio;
+
+/// <summary>
+/// Write side of the studio model (studio.json). <see cref="Update"/> clones <see cref="IStudioStateProvider.Current"/>,
+/// applies the change to the clone, saves it (debounced, atomic), publishes the clone as the new snapshot and
+/// raises <see cref="IStudioStateProvider.Changed"/>. Thread-safe.
+/// </summary>
+public interface IStudioService : IStudioStateProvider
+{
+    /// <summary>Plain-language problem found while loading (e.g. the file was corrupt and defaults were used), or null.</summary>
+    string? LoadWarning { get; }
+
+    /// <param name="area">One of <see cref="StudioAreas"/>; tells listeners what changed.</param>
+    StudioState Update(string area, Action<StudioState> mutate);
+
+    /// <summary>Writes any debounced in-memory changes to studio.json immediately.</summary>
+    Task FlushAsync() => Task.CompletedTask;
+}
+
+public static class StudioAreas
+{
+    public const string Soundboards = "soundboards";
+    public const string Stickers = "stickers";
+    public const string Goals = "goals";
+    public const string Timers = "timers";
+    public const string Texts = "texts";
+    public const string Screens = "screens";
+    public const string Chat = "chat";
+    public const string Alerts = "alerts";
+    public const string All = "all";
+}
+
+/// <summary>
+/// One-off overlay events that are not part of the saved state (sounds, celebrations, alerts).
+/// Implemented by the overlay hub; used by the UI, global hotkeys and the tray menu.
+/// </summary>
+public interface IStudioEvents
+{
+    /// <summary>Plays a soundboard sound where <see cref="StudioState.SoundsOnStream"/> says: on stream (OBS overlay) or only in the app.</summary>
+    void PlaySound(string soundId);
+
+    /// <summary>Plays a sound only in the app (your headphones), whatever the on-stream setting is.</summary>
+    void PreviewSound(string soundId);
+
+    void StopAllSounds();
+
+    /// <summary>Replays a goal's celebration (the automatic one fires once when the goal is reached).</summary>
+    void Celebrate(string goalId);
+
+    /// <summary>
+    /// Shows an alert's popup on stream (when it has one), and plays its sound where <see cref="StudioState.SoundsOnStream"/>
+    /// says, under the alert's id. The alert queue calls this one alert at a time.
+    /// </summary>
+    void ShowAlert(Alerts.AlertShow alert)
+    {
+    }
+
+    /// <summary>
+    /// Takes an alert's popup off. <paramref name="stopSound"/>: its sound stops too. The alert queue always asks for this,
+    /// when the alert's time runs out and when she skips it, so a long sound can't play into the next alert.
+    /// </summary>
+    void EndAlert(string alertId, bool stopSound)
+    {
+    }
+}
+
+/// <summary>Facts about the local overlay server, e.g. for OBS setup and the Go Live pre-flight checklist.</summary>
+public interface IOverlayInfo
+{
+    /// <summary>Full Browser Source URL for OBS, including the access token. Treat as a secret in logs.</summary>
+    string OverlayUrl { get; }
+
+    int Port { get; }
+
+    /// <summary>True when the overlay could not use its saved port and moved (OBS must be set up again).</summary>
+    bool PortChanged { get; }
+
+    /// <summary>Overlay pages currently connected from inside OBS (window.obsstudio present).</summary>
+    int ObsClientCount { get; }
+
+    /// <summary>Overlay pages connected from normal browsers.</summary>
+    int BrowserClientCount { get; }
+
+    event EventHandler? Changed;
+
+    /// <summary>Generates a fresh overlay token and disconnects old overlay browsers.</summary>
+    void ResetOverlayLink();
+}

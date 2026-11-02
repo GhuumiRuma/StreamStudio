@@ -1,0 +1,19 @@
+@using StreamStudio.Core.Settings
+
+<div class="destination-help ss-note">
+    <span aria-hidden="true">💡</span>
+    <div>@((MarkupString)HelpHtml)</div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public DestinationSettings Destination { get; set; } = new();
+
+    private string HelpHtml => StudioUi.Say(Destination.Kind switch
+    {
+        DestinationKind.Twitch => "Twitch: Creator Dashboard → Settings → Stream → Primary Stream key → Copy. Stream Studio sends Twitch your OBS stream unchanged.",
+        DestinationKind.TikTok => "TikTok: In LIVE Producer or Stream to PC, copy the Server URL and Stream Key. The key changes every time you go live.",
+        DestinationKind.YouTube => "YouTube: YouTube Studio → Create → Go live → Stream. The default server is filled in for you.",
+        DestinationKind.Kick => "Kick: Creator Dashboard → Settings → Stream URL & Key.",
+        _ => "Custom: paste any RTMP or RTMPS server address and stream key from your platform. Check that it takes your stream quality, like 1080p at 60 frames a second.",
+    });
+}

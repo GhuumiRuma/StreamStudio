@@ -1,0 +1,79 @@
+@* A list from OBS (cameras, screens, windows, microphones) with "Look again" for things plugged in or opened later. *@
+
+<div class="device-select">
+    <label class="ss-field-label" for="@_id">@Label</label>
+    @if (Loading)
+    {
+        <p class="device-select-loading ss-muted" role="status">
+            <FluentProgressRing Style="width: 16px; height: 16px;" />
+            <span>@StudioUi.Say(LoadingText)</span>
+        </p>
+    }
+    else
+    {
+        <div class="device-select-row">
+            <select id="@_id" class="ss-input" value="@Value" disabled="@Disabled" aria-describedby="@_hintId" @onchange="OnChangedAsync">
+                @if (Placeholder is not null)
+                {
+                    <option value="">@Placeholder</option>
+                }
+                @if (ShowsMissing)
+                {
+                    <option value="@Value">@MissingText</option>
+                }
+                @foreach (var item in Items)
+                {
+                    <option value="@item.Value" disabled="@(!item.Enabled)">@item.Name</option>
+                }
+            </select>
+            @if (OnRefresh.HasDelegate)
+            {
+                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.ArrowSync())" Disabled="@Disabled"
+                              Title="Look for anything plugged in or opened since" OnClick="OnRefresh">Look again</FluentButton>
+            }
+        </div>
+        @if (Items.Count == 0 && EmptyText is not null)
+        {
+            <p class="ss-note device-select-note" id="@_hintId">@StudioUi.Say(EmptyText)</p>
+        }
+        else if (Hint is not null)
+        {
+            <p class="ss-field-hint" id="@_hintId">@StudioUi.Say(Hint)</p>
+        }
+    }
+</div>
+
+@code {
+    private readonly string _id = "device-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _hintId = "device-hint-" + Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public IReadOnlyList<ObsListItem> Items { get; set; } = [];
+
+    [Parameter] public string Value { get; set; } = "";
+
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>The first, empty choice ("Pick a window"), or null for none.</summary>
+    [Parameter] public string? Placeholder { get; set; }
+
+    /// <summary>Shown when the saved value isn't in the list any more (for example an unplugged camera).</summary>
+    [Parameter] public string MissingText { get; set; } = "The one picked before (not found now)";
+
+    [Parameter] public bool Loading { get; set; }
+
+    [Parameter] public string LoadingText { get; set; } = "Asking OBS…";
+
+    [Parameter] public string? EmptyText { get; set; }
+
+    [Parameter] public string? Hint { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public EventCallback OnRefresh { get; set; }
+
+    private bool ShowsMissing => !string.IsNullOrEmpty(Value) && Items.All(i => !string.Equals(i.Value, Value, StringComparison.Ordinal));
+
+    private Task OnChangedAsync(ChangeEventArgs e) => ValueChanged.InvokeAsync(e.Value?.ToString() ?? "");
+}

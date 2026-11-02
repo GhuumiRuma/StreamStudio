@@ -1,0 +1,685 @@
+@* Move, resize and crop things on the live picture, drawn over LivePicture's frame in canvas pixels (the frame always
+   has the picture's shape). obs-arrange.js does the dragging; this sends the new places to the video engine (one
+   request at a time, the newest wins), keeps up with changes made anywhere else, and records every change so Undo and
+   Redo can step over it. With Picture = TikTok it arranges the scene's TikTok picture instead (built-in engine only). *@
+@implements IAsyncDisposable
+@inject IObsStudio ObsStudio
+@inject IJSRuntime JS
+@inject ILayoutHistory History
+@inject ITikTokLayout TikTok
+@inject IToastService Toasts
+
+<p id="@_helpId" class="ss-visually-hidden">@LayerHelp</p>
+<div @ref="_root" class="arrange-layer" role="group" tabindex="-1" aria-label="@(IsTikTok ? "Move and resize on TikTok's picture" : "Move and resize on the picture")" aria-describedby="@_helpId">
+    @if (ShowSafeZone && !IsTikTok)
+    {
+        <div class="arrange-safe-zone" style="@ZoneStyle()" aria-hidden="true"><span>TikTok shows this part</span></div>
+    }
+    @foreach (var entry in _drawn)
+    {
+        var item = entry.Item;
+        var selected = Current.Contains(item.Id);
+        var handles = selected && Current.Count == 1 && !item.Locked;
+        <button type="button" @key="item.Id"
+                class="arrange-box @(selected ? "is-selected" : null) @(item.Locked ? "is-locked" : null) @(item.Enabled ? null : "is-hidden") @(entry.PassThrough ? "is-see-through" : null)"
+                style="@BoxStyle(entry)" data-item-id="@item.Id"
+                aria-pressed="@(selected ? "true" : "false")" aria-label="@BoxLabel(item)"
+                @onclick="() => PickAsync(LayoutSelection.One(item.Id))">
+            @if (selected)
+            {
+                <span class="arrange-label @LabelPlace(entry)">@(item.Locked ? "🔒 " : null)@item.SourceName</span>
+            }
+            @if (handles)
+            {
+                foreach (var handle in Handles)
+                {
+                    <span class="arrange-handle @handle" data-handle="@handle" aria-hidden="true"></span>
+                }
+            }
+        </button>
+    }
+    <div class="arrange-group" aria-hidden="true"></div>
+    <div class="arrange-guides" aria-hidden="true"></div>
+</div>
+<PopoverMenu @ref="_menu" Label="Move and resize" OnPick="OnMenuPickAsync" />
+<div class="ss-visually-hidden" aria-live="polite">@_liveText</div>
+
+@code {
+    private static readonly string[] Handles = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+    private const string LayerHelp = "Click something on the picture to select it, or Ctrl+click to select more than one. Drag to move. Drag a corner or an edge to resize; hold Shift to change whether it keeps its shape. Hold Alt while dragging an edge to crop. Hold Ctrl while dragging to switch snapping the other way for that drag. Arrow keys move by 1 pixel, or 10 with Shift. Right-click, or press Shift+F10, for everything else. Escape unselects.";
+
+    /// <summary>Said when she tries to change the front-to-back order on TikTok's picture.</summary>
+    public const string TikTokOrder = "TikTok shows things in the same front-to-back order as Twitch. Switch to Twitch to change it.";
+
+    private readonly string _helpId = $"arrange-help-{Guid.NewGuid():N}";
+    private readonly Dictionary<int, ObsTransform> _lastSent = [];
+    private readonly HashSet<int> _lastReset = [];
+    private ElementReference _root;
+    private PopoverMenu? _menu;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<ArrangeLayer>? _self;
+    private int _instance;
+    private IDisposable? _watch;
+    private IDisposable? _pendingFlush;
+    private LatestValueSender<TransformBatch>? _sender;
+    private ObsStudioState _state = ObsStudioState.Disconnected("");
+    private ObsScene? _scene;
+    private IReadOnlyList<DrawnItem> _drawn = [];
+    private DragSession? _drag;
+    private double _nudgeX;
+    private double _nudgeY;
+    private bool _nudging;
+    private bool _release;
+    private string _liveText = "";
+    private bool _jsDirty = true;
+    private bool _disposed;
+    private LayoutSelection _renderedSelection = LayoutSelection.None;
+    private bool _renderedSafeZone;
+    private bool _renderedSnap = true;
+    private bool _renderedKeepShape = true;
+    private LayoutPicture _renderedPicture;
+    private string? _renderedScene;
+    private TikTokLayoutView? _view;
+
+    /// <summary>The scene being changed.</summary>
+    [Parameter, EditorRequired] public string? SceneName { get; set; }
+
+    /// <summary>The picture being arranged: the normal one, or the scene's TikTok picture (built-in engine only).</summary>
+    [Parameter] public LayoutPicture Picture { get; set; }
+
+    /// <summary>What's selected, shared with the panel and the list of things in the scene.</summary>
+    [Parameter] public LayoutSelection Selection { get; set; } = LayoutSelection.None;
+
+    [Parameter] public EventCallback<LayoutSelection> SelectionChanged { get; set; }
+
+    /// <summary>Shows the part TikTok's vertical video keeps, and snaps to its edges.</summary>
+    [Parameter] public bool ShowSafeZone { get; set; }
+
+    /// <summary>"Snap into place": dragged things snap to the picture's edges and middle and to each other.</summary>
+    [Parameter] public bool Snap { get; set; } = true;
+
+    [Parameter] public EventCallback<bool> SnapChanged { get; set; }
+
+    /// <summary>"Keep its shape": dragging a corner or an edge keeps the shape (Shift does the opposite for one drag).</summary>
+    [Parameter] public bool KeepShape { get; set; } = true;
+
+    /// <summary>Shown when a change can't be made.</summary>
+    [Parameter] public EventCallback<string> OnError { get; set; }
+
+    private LayoutSelection Current => Selection ?? LayoutSelection.None;
+
+    private bool IsTikTok => Picture == LayoutPicture.TikTok;
+
+    /// <param name="Resets">TikTok only: items that go back to following the normal picture.</param>
+    private sealed record TransformBatch(string SceneName, LayoutPicture Picture, IReadOnlyList<ObsItemTransform> Transforms, IReadOnlyList<int>? Resets = null);
+
+    private sealed record DrawnItem(ObsSceneItem Item, ObsBox Box, bool PassThrough);
+
+    /// <summary>
+    /// A drag from obs-arrange.js: the dragged things as they were when it started. In TikTok's picture,
+    /// <see cref="Following"/> are the items that had no place of their own there yet.
+    /// </summary>
+    private sealed record DragSession(string SceneName, string Mode, IReadOnlyDictionary<int, ObsSceneItem> Start, IReadOnlyDictionary<int, ObsBox> StartBoxes, LayoutPicture Picture, IReadOnlySet<int>? Following);
+
+    private (double Width, double Height) Canvas =>
+        IsTikTok
+            ? _view is { Width: > 0, Height: > 0 } view ? (view.Width, view.Height) : (ObsVerticalLayout.CanvasWidth, ObsVerticalLayout.CanvasHeight)
+            : _state.Video is { BaseWidth: > 0, BaseHeight: > 0 } video ? (video.BaseWidth, video.BaseHeight) : (1920, 1080);
+
+    /// <summary>TikTok's picture of this scene, when it's been read and can be arranged (a scene with a group can't).</summary>
+    private TikTokLayoutView? CurrentView() =>
+        IsTikTok && TikTok.View is { WholePicture: false } view && string.Equals(view.SceneName, SceneName, StringComparison.Ordinal) ? view : null;
+
+    /// <summary>The scene as it is now in the picture being arranged.</summary>
+    private ObsScene? CurrentScene() => IsTikTok ? CurrentView()?.Scene : ObsStudio.State.FindScene(SceneName);
+
+    private ArrangeContext CurrentContext(ObsScene? scene)
+    {
+        if (!IsTikTok) return ArrangePresenter.ContextFor(ObsStudio.State, scene);
+        var (width, height) = Canvas;
+        return new ArrangeContext(width, height);
+    }
+
+    protected override void OnInitialized()
+    {
+        var sender = new LatestValueSender<TransformBatch>(
+            SendAsync,
+            ex => _ = InvokeAsync(() => ReportAsync("Couldn't move it.", ex)));
+        _sender = sender;
+        _pendingFlush = History.AddPendingFlush(sender.FlushAsync);
+        _watch = ObsStudio.WatchTransforms();
+        ObsStudio.StateChanged += OnStudioChanged;
+        TikTok.Changed += OnTikTokChanged;
+        _renderedPicture = Picture;
+        ReadState();
+    }
+
+    private Task SendAsync(TransformBatch batch)
+    {
+        if (batch.Picture != LayoutPicture.TikTok) return ObsStudio.SetTransformsAsync(batch.SceneName, batch.Transforms);
+        var changes = batch.Transforms.Select(t => new TikTokItemChange(t.Id) { Transform = t.Transform })
+            .Concat((batch.Resets ?? []).Select(id => new TikTokItemChange(id) { Reset = true }))
+            .ToArray();
+        return TikTok.ApplyAsync(batch.SceneName, changes);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!string.Equals(_renderedScene, SceneName, StringComparison.Ordinal) || _renderedPicture != Picture)
+        {
+            _renderedPicture = Picture;
+            _drag = null;
+            _lastSent.Clear();
+            _lastReset.Clear();
+            ReadState();
+        }
+
+        if (_renderedSelection != Current || _renderedSafeZone != ShowSafeZone || _renderedSnap != Snap || _renderedKeepShape != KeepShape)
+        {
+            _renderedSelection = Current;
+            _renderedSafeZone = ShowSafeZone;
+            _renderedSnap = Snap;
+            _renderedKeepShape = KeepShape;
+            _drawn = Draw(_scene);
+            _jsDirty = true;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/obs-arrange.js");
+                _self = DotNetObjectReference.Create(this);
+                _instance = await _module.InvokeAsync<int>("attach", _root, _self);
+            }
+            catch (JSDisconnectedException)
+            {
+                return;
+            }
+        }
+
+        if (_module is null || _instance == 0 || !_jsDirty || _disposed)
+        {
+            return;
+        }
+
+        _jsDirty = false;
+        var release = _release;
+        _release = false;
+        var (width, height) = Canvas;
+        var (zoneX, zoneWidth) = ObsLayoutMath.TikTokSafeZone(width, height);
+        try
+        {
+            // Top of the stack first, so a click picks what's in front.
+            await _module.InvokeVoidAsync("setItems", _instance, _drawn.Reverse().Select(ToJs).ToArray(), new
+            {
+                canvasWidth = width,
+                canvasHeight = height,
+                selectedIds = Current.Ids,
+                snap = Snap,
+                safeZone = ShowSafeZone && !IsTikTok ? new { x = zoneX, width = zoneWidth } : null,
+                release,
+            });
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private void ReadState()
+    {
+        _state = ObsStudio.State;
+        _view = CurrentView();
+        _renderedScene = SceneName;
+        _scene = IsTikTok ? _view?.Scene : _state.FindScene(SceneName);
+        _drawn = Draw(_scene);
+        _jsDirty = true;
+    }
+
+    /// <summary>Things viewers can see (and selected ones even when hidden), bottom of the stack first so the front is drawn last.</summary>
+    private IReadOnlyList<DrawnItem> Draw(ObsScene? scene)
+    {
+        if (scene is null)
+        {
+            return [];
+        }
+
+        var (width, height) = Canvas;
+        var selection = Current;
+        var drawn = new List<DrawnItem>(scene.Items.Count);
+        for (var i = scene.Items.Count - 1; i >= 0; i--)
+        {
+            var item = scene.Items[i];
+            if ((!item.Enabled && !selection.Contains(item.Id)) || !ObsLayoutMath.TryGetBox(item.Transform, out var box))
+            {
+                continue;
+            }
+
+            // The alerts overlay and other see-through web pages cover the whole picture: clicks go to what's under them.
+            var coversPicture = box.Width >= width * 0.95 && box.Height >= height * 0.95;
+            var passThrough = item.Kind == ObsSourceKind.Overlay || (item.Kind == ObsSourceKind.WebPage && coversPicture);
+            drawn.Add(new DrawnItem(item, box, passThrough));
+        }
+
+        return drawn;
+    }
+
+    private object ToJs(DrawnItem entry)
+    {
+        var room = entry.Item.Locked ? null : ObsLayoutMath.CropRoom(entry.Item.Transform);
+        return new
+        {
+            id = entry.Item.Id,
+            editable = !entry.Item.Locked,
+            lockAspect = KeepShape,
+            passThrough = entry.PassThrough,
+            box = new { x = entry.Box.X, y = entry.Box.Y, width = entry.Box.Width, height = entry.Box.Height, rotation = entry.Box.Rotation },
+            cropRoom = room is { } r ? new { left = r.Left, top = r.Top, right = r.Right, bottom = r.Bottom } : null,
+        };
+    }
+
+    // While a drag is going (and until its last move lands), dragged boxes keep the place they started from here: the
+    // script moves them, and a render in between (the engine confirming a step) mustn't pull them back.
+    private ObsBox ShownBox(DrawnItem entry) =>
+        _drag is { } drag && drag.StartBoxes.TryGetValue(entry.Item.Id, out var start) ? start : entry.Box;
+
+    private string BoxStyle(DrawnItem entry)
+    {
+        var box = ShownBox(entry);
+        var (width, height) = Canvas;
+        return FormattableString.Invariant($"left:{box.X / width * 100:0.###}%;top:{box.Y / height * 100:0.###}%;width:{box.Width / width * 100:0.###}%;height:{box.Height / height * 100:0.###}%;{(box.Rotation == 0 ? "" : $"transform:rotate({box.Rotation:0.###}deg);")}");
+    }
+
+    /// <summary>
+    /// Where the name of a selected thing goes: just above its box, or just below it when the box touches the top of the
+    /// picture, so the name never covers what she's lining up. It stays inside the box when the box is turned or there's
+    /// no room above or below (the picture cuts off anything outside it).
+    /// </summary>
+    private string? LabelPlace(DrawnItem entry)
+    {
+        const double Room = 0.08;
+        var box = ShownBox(entry);
+        if (box.Rotation % 360 is > 0.01 or < -0.01) return null;
+        var (_, height) = Canvas;
+        if (box.Y >= height * Room) return "is-above";
+        if (box.Y + box.Height <= height * (1 - Room)) return "is-below";
+        return null;
+    }
+
+    private string ZoneStyle()
+    {
+        var (width, height) = Canvas;
+        var (x, zoneWidth) = ObsLayoutMath.TikTokSafeZone(width, height);
+        return FormattableString.Invariant($"left:{x / width * 100:0.###}%;width:{zoneWidth / width * 100:0.###}%;");
+    }
+
+    private string BoxLabel(ObsSceneItem item)
+    {
+        var label = $"{item.SourceName}, {ObsSources.FriendlyKind(item.Kind)}";
+        if (!item.Enabled) label += _view?.IsHidden(item.Id) == true
+            ? (_view.IsChatBox(item.Id) ? ", chat from another site, hidden on TikTok" : ", hidden on TikTok")
+            : ", hidden";
+        if (item.Locked) label += ", locked";
+        return label;
+    }
+
+    private static IReadOnlyList<ObsSceneItem> Picked(ObsScene? scene, LayoutSelection selection) => ArrangePresenter.Picked(scene, selection);
+
+    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        var state = ObsStudio.State;
+        // TikTok's picture keeps up with the normal one by itself (OnTikTokChanged).
+        if (IsTikTok || (ReferenceEquals(state.FindScene(SceneName), _scene) && Equals(state.Video, _state.Video)))
+        {
+            _state = state;
+            return;
+        }
+
+        ReadState();
+        StateHasChanged();
+    });
+
+    private void OnTikTokChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (_disposed || !IsTikTok || ReferenceEquals(CurrentView(), _view)) return;
+        ReadState();
+        StateHasChanged();
+    });
+
+    private Task PickAsync(LayoutSelection selection) => selection == Current ? Task.CompletedTask : SelectionChanged.InvokeAsync(selection);
+
+    [JSInvokable]
+    public Task SelectFromJs(int[]? ids) => PickAsync(LayoutSelection.Of(ids ?? []));
+
+    [JSInvokable]
+    public void BeginDragFromJs(int[]? ids, string? mode)
+    {
+        if (SceneName is not { } sceneName || _scene is null || ids is null)
+        {
+            return;
+        }
+
+        var start = new Dictionary<int, ObsSceneItem>();
+        var boxes = new Dictionary<int, ObsBox>();
+        foreach (var id in ids)
+        {
+            var item = _scene.Items.FirstOrDefault(i => i.Id == id);
+            if (item is null || item.Locked)
+            {
+                continue;
+            }
+
+            // The last drag may not have landed yet: start from where it put things.
+            if (_lastSent.TryGetValue(id, out var sent)) item = item with { Transform = sent };
+            if (ObsLayoutMath.TryGetBox(item.Transform, out var box))
+            {
+                start[id] = item;
+                boxes[id] = box;
+            }
+        }
+
+        _drag = start.Count == 0 ? null : new DragSession(sceneName, mode ?? "move", start, boxes, Picture, IsTikTok ? start.Keys.Where(FollowsTwitch).ToHashSet() : null);
+    }
+
+    /// <summary>TikTok's picture: true when the item has no place of its own there, counting moves that haven't landed yet.</summary>
+    private bool FollowsTwitch(int id) => _lastReset.Contains(id) || (!_lastSent.ContainsKey(id) && _view?.Follows(id) == true);
+
+    [JSInvokable]
+    public void CommitBoxesFromJs(JsBox[]? boxes, bool final)
+    {
+        if (_drag is not { } drag || _sender is null)
+        {
+            return;
+        }
+
+        var moved = new List<ObsItemTransform>();
+        foreach (var b in boxes ?? [])
+        {
+            if (!drag.Start.TryGetValue(b.Id, out var item) || !b.IsFinite) continue;
+            if (ObsLayoutMath.ApplyBoxKeepingFill(item.Transform, new ObsBox(b.X, b.Y, b.Width, b.Height, b.Rotation)) is { } next)
+            {
+                moved.Add(new ObsItemTransform(b.Id, next));
+            }
+        }
+
+        if (moved.Count > 0) _sender.Post(new TransformBatch(drag.SceneName, drag.Picture, moved));
+        if (final) Finish(drag, moved);
+    }
+
+    [JSInvokable]
+    public void CommitCropFromJs(int id, string? handle, double widthChange, double heightChange, bool final)
+    {
+        if (_drag is not { } drag || _sender is null)
+        {
+            return;
+        }
+
+        var moved = new List<ObsItemTransform>();
+        if (drag.Start.TryGetValue(id, out var item) && double.IsFinite(widthChange) && double.IsFinite(heightChange)
+            && ObsLayoutMath.CropByHandle(item.Transform, handle ?? "", widthChange, heightChange) is { } next)
+        {
+            moved.Add(new ObsItemTransform(id, next));
+            _sender.Post(new TransformBatch(drag.SceneName, drag.Picture, moved));
+        }
+
+        if (final) Finish(drag, moved);
+    }
+
+    /// <summary>Esc while dragging: everything goes back to where it started, and nothing is recorded.</summary>
+    [JSInvokable]
+    public void CancelDragFromJs()
+    {
+        if (_drag is not { } drag || _sender is null)
+        {
+            return;
+        }
+
+        // In TikTok's picture, things that followed Twitch's picture follow it again.
+        var following = drag.Following ?? new HashSet<int>();
+        var back = drag.Start.Values.Where(i => !following.Contains(i.Id)).Select(i => new ObsItemTransform(i.Id, i.Transform)).ToList();
+        _sender.Post(new TransformBatch(drag.SceneName, drag.Picture, back, following.Count > 0 ? following.ToList() : null));
+        foreach (var i in drag.Start.Values) _lastSent[i.Id] = i.Transform;
+        _lastReset.UnionWith(following);
+        _liveText = "Put back where it was.";
+        _ = SettleAsync(drag);
+    }
+
+    [JSInvokable]
+    public void CropUnavailableFromJs(int id)
+    {
+        var name = _scene?.Items.FirstOrDefault(i => i.Id == id)?.SourceName ?? "This";
+        _liveText = $"Alt+drag crops things set to “Free”. Use Crop in the panel for “{name}”.";
+        Toasts.ShowInfo(_liveText);
+    }
+
+    private void Finish(DragSession drag, IReadOnlyList<ObsItemTransform> moved)
+    {
+        foreach (var t in moved)
+        {
+            _lastSent[t.Id] = t.Transform;
+            _lastReset.Remove(t.Id);
+        }
+
+        var items = drag.Start.Values.ToList();
+        var verb = drag.Mode switch
+        {
+            "crop" => "Crop",
+            "resize" => "Resize",
+            _ => "Move",
+        };
+        var description = $"{verb} {ArrangePresenter.Subject(items)}";
+        History.Record(LayoutStep.Moved(drag.SceneName, description, items, moved, drag.Following) with { Picture = drag.Picture });
+        _liveText = description;
+        _ = SettleAsync(drag);
+    }
+
+    /// <summary>Once the drag's last move has landed, draws the real places again and lets the script stop holding its boxes.</summary>
+    private async Task SettleAsync(DragSession drag)
+    {
+        if (_sender is { } sender)
+        {
+            try
+            {
+                await sender.FlushAsync();
+            }
+            catch (Exception)
+            {
+                // The sender has already reported it.
+            }
+        }
+
+        await InvokeAsync(() =>
+        {
+            if (_disposed || !ReferenceEquals(_drag, drag)) return;
+            _drag = null;
+            _lastSent.Clear();
+            _lastReset.Clear();
+            ReadState();
+            _release = true;
+            StateHasChanged();
+        });
+    }
+
+    [JSInvokable]
+    public async Task KeyFromJs(string? key, bool ctrl, bool shift, int[]? ids)
+    {
+        var selection = LayoutSelection.Of(ids ?? []);
+        if (!ctrl && ArrangePresenter.NudgeForKey(key, shift) is { } step)
+        {
+            await PickAsync(selection);
+            await NudgeAsync(step.Dx, step.Dy);
+            return;
+        }
+
+        if (ArrangePresenter.CommandForKey(key, ctrl, shift, alt: false) is { } command)
+        {
+            if (command is not (ArrangeCommand.SelectAll or ArrangeCommand.Unselect)) await PickAsync(selection);
+            await RunAsync(command, selection);
+        }
+    }
+
+    /// <summary>Arrow keys. Presses that come faster than the engine answers add up, so none get lost.</summary>
+    private async Task NudgeAsync(double dx, double dy)
+    {
+        _nudgeX += dx;
+        _nudgeY += dy;
+        if (_nudging)
+        {
+            return;
+        }
+
+        _nudging = true;
+        try
+        {
+            while (_nudgeX != 0 || _nudgeY != 0)
+            {
+                var (x, y) = (_nudgeX, _nudgeY);
+                _nudgeX = 0;
+                _nudgeY = 0;
+                var scene = CurrentScene();
+                var selection = Current;
+                if (ArrangePresenter.PlanNudge(x, y, scene, selection) is not { } change)
+                {
+                    _liveText = ArrangePresenter.NothingDone(scene, selection);
+                    continue;
+                }
+
+                await History.ChangeAsync(change with { Picture = Picture });
+                var moved = Picked(CurrentScene(), selection).Where(i => !i.Locked).ToList();
+                _liveText = moved.Count == 1
+                    ? FormattableString.Invariant($"{moved[0].SourceName} at {Math.Round(moved[0].Transform.PositionX)}, {Math.Round(moved[0].Transform.PositionY)}")
+                    : change.Description;
+            }
+        }
+        catch (Exception ex)
+        {
+            _nudgeX = 0;
+            _nudgeY = 0;
+            await ReportAsync("Couldn't move it.", ex);
+        }
+        finally
+        {
+            _nudging = false;
+        }
+    }
+
+    [JSInvokable]
+    public async Task OpenMenuFromJs(double clientX, double clientY, int[]? ids, bool keyboard)
+    {
+        var selection = LayoutSelection.Of(ids ?? []);
+        await PickAsync(selection);
+        var groups = ArrangePresenter.Menu(CurrentScene(), selection, Snap, CurrentView())
+            .Select(group => (IReadOnlyList<MenuChoice>)group.Select(i => new MenuChoice(i.Command.ToString(), i.Label, i.Shortcut, i.Enabled, i.Checked)).ToList())
+            .ToList();
+        _menu?.OpenAt(groups, clientX, clientY, keyboard);
+    }
+
+    private Task OnMenuPickAsync(string key) =>
+        Enum.TryParse<ArrangeCommand>(key, out var command) ? RunAsync(command, Current) : Task.CompletedTask;
+
+    /// <summary>Runs a command from the menu or the keyboard on the selected things. Every layout change can be undone.</summary>
+    private async Task RunAsync(ArrangeCommand command, LayoutSelection selection)
+    {
+        try
+        {
+            switch (command)
+            {
+                case ArrangeCommand.SelectAll:
+                    // Not the alerts overlay: it covers the whole picture and moving it by accident hides alerts.
+                    await PickAsync(LayoutSelection.Of(_drawn.Where(d => !d.PassThrough).Select(d => d.Item.Id)));
+                    return;
+                case ArrangeCommand.Unselect:
+                    await PickAsync(LayoutSelection.None);
+                    return;
+                case ArrangeCommand.ToggleSnap:
+                    await SnapChanged.InvokeAsync(!Snap);
+                    _liveText = Snap ? "Snapping is off." : "Snapping is on.";
+                    return;
+                case ArrangeCommand.Unlock:
+                    if (SceneName is not { } sceneName) return;
+                    foreach (var item in Picked(ObsStudio.State.FindScene(sceneName), selection).Where(i => i.Locked))
+                    {
+                        await ObsStudio.SetItemLockedAsync(sceneName, item.Id, false);
+                    }
+
+                    _liveText = "Unlocked.";
+                    return;
+                case ArrangeCommand.ToggleTikTok:
+                    await ToggleTikTokAsync(selection);
+                    return;
+            }
+
+            if (IsTikTok && ArrangePresenter.ChangesOrder(command))
+            {
+                _liveText = TikTokOrder;
+                Toasts.ShowInfo(TikTokOrder);
+                return;
+            }
+
+            var scene = CurrentScene();
+            if (ArrangePresenter.Plan(command, scene, selection, CurrentContext(scene)) is not { } change)
+            {
+                _liveText = ArrangePresenter.NothingDone(scene, selection);
+                return;
+            }
+
+            if (await History.ChangeAsync(change with { Picture = Picture })) _liveText = change.Description;
+        }
+        catch (Exception ex)
+        {
+            await ReportAsync("Couldn't change it.", ex);
+        }
+    }
+
+    /// <summary>Hides the picked things on TikTok, or shows them there again when they're all hidden. Twitch keeps them.</summary>
+    private async Task ToggleTikTokAsync(LayoutSelection selection)
+    {
+        if (ArrangePresenter.PlanTikTokToggle(CurrentView(), selection) is not { } toggle) return;
+        await TikTok.ApplyAsync(toggle.SceneName, toggle.Changes);
+        _liveText = toggle.Description;
+    }
+
+    private Task ReportAsync(string what, Exception ex) => _disposed ? Task.CompletedTask : OnError.InvokeAsync($"{what} {StudioUi.Describe(ex)}");
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        ObsStudio.StateChanged -= OnStudioChanged;
+        TikTok.Changed -= OnTikTokChanged;
+        _watch?.Dispose();
+        _pendingFlush?.Dispose();
+        if (_module is not null)
+        {
+            try
+            {
+                if (_instance != 0) await _module.InvokeVoidAsync("detach", _instance);
+                await _module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+            catch (JSException)
+            {
+            }
+        }
+
+        _self?.Dispose();
+    }
+
+    public sealed class JsBox
+    {
+        public int Id { get; set; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double Width { get; set; }
+        public double Height { get; set; }
+        public double Rotation { get; set; }
+
+        public bool IsFinite => double.IsFinite(X) && double.IsFinite(Y) && double.IsFinite(Width) && double.IsFinite(Height) && double.IsFinite(Rotation);
+    }
+}

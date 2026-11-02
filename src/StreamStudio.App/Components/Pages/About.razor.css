@@ -1,0 +1,8 @@
+.about-page { display: flex; flex-direction: column; gap: var(--app-gap); }
+.about-hero h2 { margin: 0; font-size: 32px; }
+.license-list { display: flex; flex-direction: column; gap: 10px; }
+.license-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--app-border); }
+.license-row:last-child { border-bottom: 0; }
+.component-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.component-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-panel-2); }
+@media (max-width: 720px) { .license-row { align-items: flex-start; flex-direction: column; } }

@@ -1,0 +1,37 @@
+@* Her viewer count under her live status in the menu (0.11.0), so she sees it on every page while she's live: only the
+   number or "Starting…". Nothing when she isn't live or nothing's connected. Only in the app: never on stream. *@
+@implements IDisposable
+@inject IEnumerable<IChannelPlatform> Channels
+
+@if (_text is { } text)
+{
+    <div class="nav-viewers" title="People watching you right now. It updates about once a minute.">
+        <span class="nav-viewers-glyph" aria-hidden="true"><FluentIcon Value="@(new Icons.Regular.Size16.Eye())" Color="Color.Custom" CustomColor="currentColor" /></span>
+        <span>@text</span>
+    </div>
+}
+
+@code {
+    private IChannelPlatform[] _channels = [];
+    private string? _text;
+
+    protected override void OnInitialized()
+    {
+        _channels = [.. Channels];
+        foreach (var channel in _channels) channel.Changed += OnChanged;
+        _text = ChannelWords.ChatWindowText(_channels);
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        var text = ChannelWords.ChatWindowText(_channels);
+        if (string.Equals(text, _text, StringComparison.Ordinal)) return;
+        _text = text;
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        foreach (var channel in _channels) channel.Changed -= OnChanged;
+    }
+}

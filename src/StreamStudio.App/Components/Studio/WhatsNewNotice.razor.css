@@ -1,0 +1,5 @@
+.whats-new { align-items: center; flex-wrap: wrap; gap: 12px 16px; margin-bottom: 16px; }
+.whats-new-text { flex: 1 1 360px; min-width: 0; }
+.whats-new-title { margin: 0 0 4px; font-size: 16px; font-weight: 650; }
+.whats-new-text p { margin: 0; line-height: 1.45; }
+.whats-new-actions { display: flex; gap: 8px; flex-wrap: wrap; }

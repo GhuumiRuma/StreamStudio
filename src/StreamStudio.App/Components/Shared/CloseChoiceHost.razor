@@ -1,0 +1,124 @@
+@* What the window's X does: asked once after the update (quit, or keep running in the tray), and every time
+   while live. Rendered once, in MainLayout; MainWindow asks through CloseQuestions. *@
+@using StreamStudio.Core.Shell
+@implements IAsyncDisposable
+@inject CloseQuestions Questions
+@inject ISettingsService Settings
+@inject IJSRuntime JS
+
+@if (_question is { } question)
+{
+    var live = question.Step == CloseButtonStep.AskLive;
+    <StudioDialog Open="true" Title="@(live ? "End stream and quit?" : "Quit Stream Studio or keep it running?")" OnClose="Cancel">
+        <ChildContent>
+            <div class="ss-stack close-choice" data-close-choice="@(live ? "live" : "first")">
+                @if (live)
+                {
+                    <p>@question.LiveText</p>
+                    <p class="ss-muted">Or keep streaming with Stream Studio in the tray, next to the clock. To quit later, right-click its icon there and choose Quit.</p>
+                }
+                else
+                {
+                    <p><strong>Quit Stream Studio</strong> closes Stream Studio and everything it started@(ClosesObs ? ", including the OBS it opened" : "").</p>
+                    <p><strong>Keep it running in the tray</strong> hides the window. Your shortcuts, alerts and overlays keep working. To quit later, right-click the Stream Studio icon next to the clock and choose Quit.</p>
+                    <div>
+                        <label class="ss-check"><input type="checkbox" @bind="_remember" /> Remember my choice</label>
+                        <p class="ss-field-hint">You can change this any time in Settings → App.</p>
+                    </div>
+                }
+            </div>
+        </ChildContent>
+        <Footer>
+            @if (live)
+            {
+                <FluentButton Id="close-choice-quit" Appearance="Appearance.Outline" OnClick="Quit">End stream and quit</FluentButton>
+                <FluentButton Id="close-choice-tray" Appearance="Appearance.Accent" OnClick="KeepInTray">Keep streaming in the tray</FluentButton>
+                <FluentButton Id="close-choice-cancel" Appearance="Appearance.Outline" OnClick="Cancel">Cancel</FluentButton>
+            }
+            else
+            {
+                <FluentButton Id="close-choice-quit" Appearance="Appearance.Accent" OnClick="Quit">Quit Stream Studio</FluentButton>
+                <FluentButton Id="close-choice-tray" Appearance="Appearance.Outline" OnClick="KeepInTray">Keep it running in the tray</FluentButton>
+            }
+        </Footer>
+    </StudioDialog>
+}
+
+@code {
+    private IDisposable? _lease;
+    private IJSObjectReference? _ui;
+    private CloseQuestion? _question;
+    private bool _remember = true;
+    private bool _focusPending;
+
+    // Only the OBS that Stream Studio opened, and only when Settings say so.
+    private bool ClosesObs => !Settings.Current.UsesBuiltInEngine() && Settings.Current.Obs.CloseObsOnQuit;
+
+    protected override void OnInitialized()
+    {
+        Questions.Changed += OnChanged;
+        _lease = Questions.AttachHost();
+        Show(Questions.Current);
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        Show(Questions.Current);
+        StateHasChanged();
+    });
+
+    private void Show(CloseQuestion? question)
+    {
+        if (question is not null && !ReferenceEquals(question, _question))
+        {
+            _remember = true;
+            _focusPending = true;
+        }
+
+        _question = question;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusPending || _question is null)
+        {
+            return;
+        }
+
+        _focusPending = false;
+
+        // The dialog focuses itself first; then the button to press with Enter takes over: "Quit Stream Studio",
+        // or while live the safe "Keep streaming in the tray".
+        await Task.Delay(60);
+        try
+        {
+            _ui ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
+            await _ui.InvokeVoidAsync("focusElement", _question?.Step == CloseButtonStep.AskLive ? "#close-choice-tray" : "#close-choice-quit");
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or ObjectDisposedException or TaskCanceledException)
+        {
+        }
+    }
+
+    private void Quit() => Questions.Answer(CloseButtonAnswer.Quit, _remember);
+
+    private void KeepInTray() => Questions.Answer(CloseButtonAnswer.KeepInTray, _remember);
+
+    private void Cancel() => Questions.Answer(CloseButtonAnswer.Cancel, remember: false);
+
+    public async ValueTask DisposeAsync()
+    {
+        Questions.Changed -= OnChanged;
+        _lease?.Dispose();
+        if (_ui is not null)
+        {
+            try
+            {
+                await _ui.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or JSException)
+            {
+            }
+        }
+    }
+}

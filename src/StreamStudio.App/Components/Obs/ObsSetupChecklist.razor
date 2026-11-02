@@ -1,0 +1,38 @@
+@using StreamStudio.Core.Presentation.Obs
+
+@if (Steps.Count == 0)
+{
+    <p class="ss-muted">The setup checklist will appear here when you start.</p>
+}
+else
+{
+    <ol class="obs-step-list" aria-live="polite">
+        @foreach (var step in Steps)
+        {
+            <li class="obs-step obs-step-@step.Kind.ToString().ToLowerInvariant()">
+                <div class="obs-step-main">
+                    <span class="obs-step-title">@step.Title</span>
+                    <StatusChip Kind="@ToChip(step.Kind)" Text="@step.StateText" Dot="@(step.Kind == ObsPageChipKind.Busy || step.Kind == ObsPageChipKind.Live)" />
+                </div>
+                @if (!string.IsNullOrWhiteSpace(step.Detail))
+                {
+                    <div class="obs-step-detail">@step.Detail</div>
+                }
+            </li>
+        }
+    </ol>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<ObsStepView> Steps { get; set; } = [];
+
+    private static ChipKind ToChip(ObsPageChipKind kind) => kind switch
+    {
+        ObsPageChipKind.Ok => ChipKind.Ok,
+        ObsPageChipKind.Live => ChipKind.Live,
+        ObsPageChipKind.Busy => ChipKind.Busy,
+        ObsPageChipKind.Warning => ChipKind.Warning,
+        ObsPageChipKind.Error => ChipKind.Error,
+        _ => ChipKind.Neutral,
+    };
+}

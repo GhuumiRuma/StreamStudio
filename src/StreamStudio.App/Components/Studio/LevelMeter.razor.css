@@ -1,0 +1,30 @@
+/* Green up to -20 dB, yellow to -9 dB, red above: the same zones as OBS's mixer, on a -60 to 0 dB scale. */
+.level-meter {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 60px;
+    height: 10px;
+    border-radius: 5px;
+    overflow: hidden;
+    background: linear-gradient(90deg, rgba(46,204,113,.16) 0 66.6%, rgba(241,196,15,.16) 66.6% 85%, rgba(231,76,60,.18) 85% 100%);
+}
+
+.level-meter.is-compact { height: 8px; }
+
+.level-meter-fill {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, #2ecc71 0 66.6%, #f1c40f 66.6% 85%, #e74c3c 85% 100%);
+    transition: clip-path 70ms linear;
+}
+
+.level-meter.is-muted .level-meter-fill { background: rgba(160,160,175,.55); }
+
+@media (prefers-reduced-motion: reduce) {
+    .level-meter-fill { transition: none; }
+}
+
+@media (forced-colors: active) {
+    .level-meter { border: 1px solid CanvasText; }
+    .level-meter-fill { background: Highlight; }
+}

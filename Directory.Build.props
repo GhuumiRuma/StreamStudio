@@ -1,0 +1,22 @@
+<Project>
+  <!-- Shared settings for every Stream Studio project. This folder is independent of the website at the
+       repo root: the website's csproj excludes desktop/**, and nothing here is imported by it. -->
+  <PropertyGroup>
+    <!-- Windows 10 2004+. BlazorWebView for WPF (.NET 10) hosts WebView2CompositionControl, which needs the
+         Windows SDK projection that only a versioned Windows TFM brings in. -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Product>Stream Studio</Product>
+    <Company>Stream Studio</Company>
+    <Copyright>Copyright (c) Stream Studio contributors</Copyright>
+    <Version>0.12.0</Version>
+    <Deterministic>true</Deterministic>
+    <IsPackable>false</IsPackable>
+    <!-- For [LibraryImport] P/Invoke (Job Objects, power requests, hotkeys, DWM). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,26 @@
+.obs-step-list {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding-left: 22px;
+}
+
+.obs-step {
+    padding: 10px 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-panel-2);
+}
+
+.obs-step-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.obs-step-title { font-weight: 650; }
+.obs-step-detail { margin-top: 5px; color: var(--app-muted); font-size: 13px; }
+.obs-step-ok { border-color: rgba(48,164,108,.45); }
+.obs-step-error { border-color: rgba(229,72,77,.55); }
+.obs-step-warning { border-color: rgba(245,165,36,.45); }

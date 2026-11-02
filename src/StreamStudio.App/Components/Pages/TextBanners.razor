@@ -1,0 +1,180 @@
+@page "/text"
+@using StreamStudio.App.Components.Tools
+@using StreamStudio.App.Components.Widgets
+@using StreamStudio.Core.Presentation.Tools
+@using StreamStudio.Core.Presentation.Widgets
+@implements IDisposable
+@inject IStudioService Studio
+@inject IOverlayInfo OverlayInfo
+@inject IUndoService Undo
+@inject TimeProvider Clock
+
+<PageTitle>Text &amp; banners</PageTitle>
+
+<PageHeader Title="Text &amp; banners"><Description>Show banners, scrolling tickers, and lower thirds with your own style and hotkeys.</Description>
+    <Actions>
+        <OverlayStatus />
+        @foreach (var template in TextWidgetTemplates.All)
+        {
+            <FluentButton Appearance="@(template == TextWidgetTemplates.All[0] ? Appearance.Accent : Appearance.Outline)" OnClick="@(() => AddText(template))">@template.Name</FluentButton>
+        }
+    </Actions>
+</PageHeader>
+
+
+<div class="tools-page widgets-page">
+    <StageEditor EditableKinds="@TextKinds" @bind-Selected="_selected" OnDeleteRequested="DeleteFromStage" Class="widgets-stage" />
+
+    <section class="ss-stack">
+        @if (Texts.Count == 0)
+        {
+            <EmptyState Title="Add your first text" Emoji="💬"><ChildContent><p>Create a banner, ticker, or lower third that you can show on stream.</p></ChildContent><Actions>
+                    @foreach (var template in TextWidgetTemplates.All)
+                    {
+                        <FluentButton Appearance="Appearance.Accent" OnClick="@(() => AddText(template))">@template.Name</FluentButton>
+                    }
+                </Actions>
+            </EmptyState>
+        }
+        else
+        {
+            <div class="ss-grid">
+                @foreach (var text in Texts)
+                {
+                    var isSelected = _selected?.Kind == StageItemKind.Text && _selected.Value.Id == text.Id;
+                    <article class="ss-card widget-card @(isSelected ? "is-selected" : null)" @onclick="@(() => SelectText(text.Id))">
+                        <div class="ss-row">
+                            <input class="ss-input title-input" value="@text.Name" aria-label="Text item name" @onchange="e => UpdateText(text.Id, t => t.Name = Value(e, t.Name))" />
+                            <StatusChip Kind="@(text.Visible ? ChipKind.Live : ChipKind.Neutral)" Text="@(text.Visible ? "Showing" : "Hidden")" />
+                            <StatusChip Kind="@(text.Kind == TextKind.Ticker ? ChipKind.Busy : ChipKind.Neutral)" Text="@KindName(text.Kind)" />
+                        </div>
+
+                        <div class="text-swatch" style="font-family:@text.Style.FontFamily; font-size:@Math.Min(text.Style.FontSize, 42)px; font-weight:@(text.Style.Bold ? 800 : 400); color:@text.Style.Color; background:@text.Style.Background; text-align:@text.Style.Align; -webkit-text-stroke:@(text.Style.OutlineWidth)px @text.Style.OutlineColor">
+                            <div>@text.Text</div>
+                            @if (text.Kind == TextKind.LowerThird && !string.IsNullOrWhiteSpace(text.Subtitle)) { <small>@text.Subtitle</small> }
+                        </div>
+
+                        <div class="form-grid">
+                            <label>Kind
+                                <select class="ss-input" value="@text.Kind" @onchange="e => UpdateText(text.Id, t => t.Kind = EnumValue<TextKind>(e, t.Kind))">
+                                    @foreach (var kind in Enum.GetValues<TextKind>()) { <option value="@kind">@KindName(kind)</option> }
+                                </select>
+                            </label>
+                            <label>Animation
+                                <select class="ss-input" value="@text.Animation" @onchange="e => UpdateText(text.Id, t => t.Animation = EnumValue<ShowAnimation>(e, t.Animation))">
+                                    @foreach (var animation in Enum.GetValues<ShowAnimation>()) { <option value="@animation">@animation</option> }
+                                </select>
+                            </label>
+                            <label>Auto-hide seconds <input class="ss-input" type="number" min="0" value="@(text.AutoHideSeconds ?? 0)" @onchange="e => UpdateText(text.Id, t => t.AutoHideSeconds = IntOrNull(e))" /></label>
+                            @if (text.Kind == TextKind.Ticker)
+                            {
+                                <label>Ticker speed <input class="ss-input" type="range" min="30" max="320" value="@text.TickerSpeed" @onchange="e => UpdateText(text.Id, t => t.TickerSpeed = Number(e, t.TickerSpeed, 10))" /></label>
+                            }
+                        </div>
+
+                        <label class="field">Text
+                            <textarea class="ss-input textarea" value="@text.Text" @onchange="e => UpdateText(text.Id, t => t.Text = Value(e, t.Text))"></textarea>
+                        </label>
+                        @if (text.Kind == TextKind.LowerThird)
+                        {
+                            <label class="field">Subtitle <input class="ss-input" value="@text.Subtitle" @onchange="e => UpdateText(text.Id, t => t.Subtitle = EmptyToNull(Value(e, null)))" /></label>
+                        }
+
+                        <div class="form-grid">
+                            <label>Font
+                                <select class="ss-input" value="@text.Style.FontFamily" @onchange="e => UpdateText(text.Id, t => t.Style.FontFamily = Value(e, t.Style.FontFamily))">
+                                    @foreach (var font in Fonts) { <option value="@font">@font</option> }
+                                </select>
+                            </label>
+                            <label>Size <input class="ss-input" type="range" min="20" max="130" value="@text.Style.FontSize" @onchange="e => UpdateText(text.Id, t => t.Style.FontSize = Number(e, t.Style.FontSize, 12))" /></label>
+                            <label>Text colour <input class="ss-input color" type="color" value="@text.Style.Color" @onchange="e => UpdateText(text.Id, t => t.Style.Color = Value(e, t.Style.Color))" /></label>
+                            <label>Background colour <input class="ss-input color" type="color" value="@WidgetStyle.ColorFromCss(text.Style.Background)" @onchange="e => UpdateText(text.Id, t => t.Style.Background = MakeBackground(e, text.Style.Background))" /></label>
+                            <label>Background opacity <input class="ss-input" type="range" min="0" max="1" step="0.05" value="@WidgetStyle.OpacityFromCss(text.Style.Background)" @onchange="e => UpdateText(text.Id, t => t.Style.Background = MakeBackground(e, text.Style.Background, opacityChange: true))" /></label>
+                            <label class="ss-check"><input type="checkbox" checked="@IsNoBackground(text.Style.Background)" @onchange="e => UpdateText(text.Id, t => t.Style.Background = ToggleBackground(e, 0.55))" /> No background</label>
+                            <label>Outline <input class="ss-input" type="range" min="0" max="10" value="@text.Style.OutlineWidth" @onchange="e => UpdateText(text.Id, t => t.Style.OutlineWidth = Number(e, t.Style.OutlineWidth, 0))" /></label>
+                            <label>Outline colour <input class="ss-input color" type="color" value="@text.Style.OutlineColor" @onchange="e => UpdateText(text.Id, t => t.Style.OutlineColor = Value(e, t.Style.OutlineColor))" /></label>
+                            <label>Alignment
+                                <select class="ss-input" value="@text.Style.Align" @onchange="e => UpdateText(text.Id, t => t.Style.Align = Value(e, t.Style.Align))">
+                                    <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+                                </select>
+                            </label>
+                            <label class="ss-check"><input type="checkbox" checked="@text.Style.Bold" @onchange="e => UpdateText(text.Id, t => t.Style.Bold = Checked(e))" /> Bold</label>
+                        </div>
+
+                        <HotkeyRecorder BindingId="@($"text:{text.Id}")" Label="Global shortcut" Value="@text.Hotkey" ValueChanged="@(value => SetHotkey(text.Id, value))" />
+
+                        <div class="ss-row compact-row">
+                            <PositionButtons Current="@CurrentPosition(text.Box)" OnPlace="@(pos => Place(StageItemKind.Text, text.Id, text.Box, pos))" />
+                            <FluentButton Appearance="@(text.Visible ? Appearance.Neutral : Appearance.Accent)" OnClick="@(() => ToggleText(text.Id))">@(text.Visible ? "Hide" : "Show")</FluentButton>
+                            <FluentButton OnClick="@(() => DuplicateText(text.Id))">Duplicate</FluentButton>
+                            <FluentButton Appearance="Appearance.Outline" OnClick="@(() => DeleteText(text.Id))">Delete</FluentButton>
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private static readonly IReadOnlyCollection<StageItemKind> TextKinds = [StageItemKind.Text];
+    private static readonly string[] Fonts = ["Segoe UI", "Arial", "Verdana", "Georgia", "Impact", "Comic Sans MS", "Consolas", "Trebuchet MS"];
+    private StageItemRef? _selected;
+    private IReadOnlyList<TextItem> Texts => Studio.Current.Texts;
+
+    protected override void OnInitialized() { Studio.Changed += OnStudioChanged; OverlayInfo.Changed += OnOverlayChanged; }
+    private void OnStudioChanged(object? sender, StudioChangedEventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void OnOverlayChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private void AddText(TextTemplate template) => Studio.Update(StudioAreas.Texts, state => { var item = TextWidgetTemplates.Create(template, state.OccupiedBoxes()); item.Box.Z = StageItems.NextZ(state); state.Texts.Add(item); _selected = new StageItemRef(StageItemKind.Text, item.Id); });
+    private void SelectText(string id) => _selected = new StageItemRef(StageItemKind.Text, id);
+    private void UpdateText(string id, Action<TextItem> mutate) => Studio.Update(StudioAreas.Texts, state => { var item = state.Texts.FirstOrDefault(t => t.Id == id); if (item is not null) mutate(item); });
+    private Task SetHotkey(string id, string? value) { UpdateText(id, t => t.Hotkey = value); return Task.CompletedTask; }
+    private void ToggleText(string id) => Studio.Update(StudioAreas.Texts, state => StudioActions.ToggleText(state, id, Clock.GetUtcNow()));
+
+    private void DuplicateText(string id) => Studio.Update(StudioAreas.Texts, state => { var item = state.Texts.FirstOrDefault(t => t.Id == id); if (item is null) return; var copy = StudioJson.DeepClone(item); copy.Id = StudioIds.New(); copy.Name = item.Name + " copy"; copy.Hotkey = null; copy.Box = LayoutBox.FreeSpotInSafeZone(item.Box.Width, item.Box.Height, item.Box.Y, state.OccupiedBoxes()); copy.Box.Z = StageItems.NextZ(state); state.Texts.Add(copy); _selected = new StageItemRef(StageItemKind.Text, copy.Id); });
+
+    private void DeleteText(string id)
+    {
+        var snapshot = Studio.Current; var index = snapshot.Texts.FindIndex(t => t.Id == id); if (index < 0) return;
+        var removed = StudioJson.DeepClone(snapshot.Texts[index]);
+        Studio.Update(StudioAreas.Texts, state => state.Texts.RemoveAll(t => t.Id == id));
+        if (_selected?.Id == id) _selected = null;
+        Undo.Offer($"Deleted “{removed.Name}”", () => Studio.Update(StudioAreas.Texts, state => state.Texts.Insert(Math.Min(index, state.Texts.Count), StudioJson.DeepClone(removed))));
+    }
+
+    private Task DeleteFromStage(StageItemRef item) { if (item.Kind == StageItemKind.Text) DeleteText(item.Id); return Task.CompletedTask; }
+    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)));
+    private static string KindName(TextKind kind) => kind switch { TextKind.Banner => "Banner", TextKind.Ticker => "Scrolling ticker", TextKind.LowerThird => "Lower third", _ => kind.ToString() };
+    private static string Value(ChangeEventArgs e, string? fallback) => e.Value?.ToString() ?? fallback ?? string.Empty;
+    private static string? EmptyToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
+    private static int? IntOrNull(ChangeEventArgs e) => int.TryParse(e.Value?.ToString(), out var value) && value > 0 ? value : null;
+    private static double Number(ChangeEventArgs e, double fallback, double min = double.MinValue) => double.TryParse(e.Value?.ToString(), out var value) ? Math.Max(min, value) : fallback;
+    private static bool IsNoBackground(string current) => string.Equals(current, "transparent", StringComparison.OrdinalIgnoreCase);
+    private static string ToggleBackground(ChangeEventArgs e, double opacity) => Checked(e) ? "transparent" : WidgetStyle.Background("#000000", opacity);
+    private static string MakeBackground(ChangeEventArgs e, string current, bool opacityChange = false)
+    {
+        var color = opacityChange ? WidgetStyle.ColorFromCss(current) : Value(e, WidgetStyle.ColorFromCss(current));
+        var opacity = opacityChange && double.TryParse(e.Value?.ToString(), out var parsed) ? parsed : WidgetStyle.OpacityFromCss(current);
+        return WidgetStyle.Background(color, opacity);
+    }
+    private static T EnumValue<T>(ChangeEventArgs e, T fallback) where T : struct, Enum => Enum.TryParse<T>(e.Value?.ToString(), out var value) ? value : fallback;
+
+
+    private static StagePosition? CurrentPosition(LayoutBox box)
+    {
+        foreach (var position in Enum.GetValues<StagePosition>())
+        {
+            var placed = StagePlacement.Place(box, position);
+            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
+        }
+        return null;
+    }
+
+    public void Dispose() { Studio.Changed -= OnStudioChanged; OverlayInfo.Changed -= OnOverlayChanged; }
+}
+
+
+
+

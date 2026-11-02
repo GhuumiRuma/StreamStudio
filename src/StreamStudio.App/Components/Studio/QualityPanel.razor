@@ -1,0 +1,318 @@
+@* Stream quality: what OBS sends, in plain words, and one-click presets (always constant bitrate with a keyframe every
+   2 seconds). OBS can't save its encoder settings while it's open, so a preset may close OBS for a moment: Stream Studio
+   asks first, backs up OBS's settings, never does it while streaming or recording, and offers to put them back. *@
+@implements IDisposable
+@inject IObsQuality Quality
+@inject IObsController Obs
+@inject IRelayEngine Relay
+@inject IObsProcess Process
+@inject ISettingsService Settings
+@inject IDialogService Dialogs
+
+<section class="ss-card ss-stack quality-panel" aria-labelledby="@_titleId">
+    <div class="ss-row">
+        <h2 class="ss-card-title" id="@_titleId">Stream quality</h2>
+        <HelpTip Topic="stream quality">@StudioUi.Say("This is the video OBS sends to Stream Studio, and Stream Studio sends to each platform. Higher quality needs a faster internet upload. If your stream stutters or buffers, pick Light.")</HelpTip>
+        <span class="ss-spacer"></span>
+        @if (_state.MatchingPreset is { } matching)
+        {
+            <StatusChip Kind="ChipKind.Ok" Text="@matching.Title" Title="@StudioUi.Say("OBS uses these settings now")" />
+        }
+        @if (_state.Info is not null || Connected)
+        {
+            <FluentButton Appearance="Appearance.Stealth" IconStart="@(new Icons.Regular.Size20.ArrowSync())" OnClick="RefreshAsync" Disabled="@(_working || _refreshing)" Title="@StudioUi.Say("Check again: read OBS's settings again")">Check again</FluentButton>
+        }
+    </div>
+
+    @if (_state.Info is null)
+    {
+        @if (_refreshing)
+        {
+            <p class="quality-loading ss-muted" role="status">
+                <FluentProgressRing Style="width: 16px; height: 16px;" />
+                <span>@StudioUi.Say("Reading OBS's settings…")</span>
+            </p>
+        }
+        else
+        {
+            <p class="ss-muted">@StudioUi.Say(_state.Problem ?? ObsQualityState.NotConnected.Problem)</p>
+        }
+    }
+    else
+    {
+        <div>
+            <h3 class="quality-subtitle">@StudioUi.Say("What OBS sends now")</h3>
+            <ul class="quality-now">
+                @foreach (var line in _state.Description)
+                {
+                    <li>@line</li>
+                }
+            </ul>
+        </div>
+
+        @foreach (var warning in _state.Warnings)
+        {
+            <div class="ss-warning">@StudioUi.Say(warning)</div>
+        }
+
+        @if (_state.Problem is { } problem)
+        {
+            <div class="ss-warning">@StudioUi.Say(problem)</div>
+        }
+    }
+
+    <div class="ss-stack">
+        <h3 class="quality-subtitle" id="@(_titleId)-presets">Choose a quality</h3>
+        @if (Blocked is { } why)
+        {
+            <p class="ss-field-hint">@StudioUi.Say(why)</p>
+        }
+        <ul class="quality-presets" aria-labelledby="@(_titleId)-presets">
+            @foreach (var preset in ObsQualityPreset.All)
+            {
+                var inUse = _state.MatchingPreset?.Id == preset.Id;
+                var fit = _state.Info is { } info ? ObsQuality.Fit(info, preset) : ObsPresetFit.None;
+                <li>
+                    <button type="button" class="quality-preset @(inUse ? "in-use" : null)" disabled="@(Blocked is not null || _working)" aria-pressed="@(inUse ? "true" : "false")" @onclick="() => Choose(preset)">
+                        <span class="quality-preset-title">
+                            @preset.Title
+                            @if (inUse)
+                            {
+                                <span class="quality-in-use">In use</span>
+                            }
+                            else if (fit == ObsPresetFit.BestFit)
+                            {
+                                <span class="quality-best-fit" title="Your graphics card makes this easily. It's the best quality Twitch takes from Stream Studio.">Best fit</span>
+                            }
+                            @if (fit == ObsPresetFit.MayNotKeepUp)
+                            {
+                                <span class="quality-caution" title="Your processor (x264) makes the video, and this is a lot of work for it.">Your PC may not keep up</span>
+                            }
+                        </span>
+                        <span class="quality-preset-short">@preset.Short</span>
+                        <span class="quality-preset-desc">@preset.Description</span>
+                    </button>
+                </li>
+            }
+        </ul>
+        <p class="ss-field-hint">Every preset uses a steady bitrate (CBR), a keyframe every 2 seconds (what Twitch and TikTok ask for) and your graphics card's encoder when it has one. Sharp and smooth is the most work for your PC: easy for a graphics card, heavy for the processor.</p>
+    </div>
+
+    @if (_progress is not null)
+    {
+        <p class="quality-loading" role="status">
+            <FluentProgressRing Style="width: 16px; height: 16px;" />
+            <span>@StudioUi.Say(_progress)</span>
+        </p>
+    }
+
+    @if (_message is not null)
+    {
+        <div class="@(_messageOk ? "ss-note" : "ss-problem")" role="alert">
+            <span>@StudioUi.Say(_message)</span>
+            <button type="button" class="quality-dismiss" aria-label="Dismiss" title="Dismiss" @onclick="() => _message = null">×</button>
+        </div>
+    }
+
+    @if (_state.CanRestore && !BuiltIn)
+    {
+        <div class="ss-row">
+            <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.History())" OnClick="RestoreAsync" Disabled="@(_working || RestoreBlocked is not null)" Title="@(RestoreBlocked is null ? null : $"Put back my old settings: {RestoreBlocked}")">Put back my old settings</FluentButton>
+            @if (_state.RestorePointCreatedAt is { } created)
+            {
+                <span class="ss-field-hint">OBS's quality from before @created.ToLocalTime().ToString("D", System.Globalization.CultureInfo.CurrentCulture)</span>
+            }
+        </div>
+    }
+
+    <div class="ss-note">ℹ <span>Twitch allows simulcasting as long as your Twitch stream is the same or better quality and you don't send Twitch viewers elsewhere. @StudioUi.Say("Stream Studio sends Twitch your OBS stream unchanged.")</span></div>
+</section>
+
+<StudioDialog Open="@(_plan is not null)" Title="@(_plan?.Title ?? string.Empty)" OnClose="ClosePlan">
+    <ChildContent>
+        @if (_plan is { } plan)
+        {
+            <div class="ss-stack">
+                <p>@StudioUi.Say(plan.Intro)</p>
+                @if (plan.Changes.Count > 0)
+                {
+                    <ul class="quality-changes">
+                        @foreach (var change in plan.Changes)
+                        {
+                            <li>@StudioUi.Say(change)</li>
+                        }
+                    </ul>
+                }
+                @foreach (var note in plan.Notes)
+                {
+                    <p class="ss-field-hint">@StudioUi.Say(note)</p>
+                }
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        @if (_plan is { } plan)
+        {
+            @if (_planPreset is not null)
+            {
+                <FluentButton Appearance="Appearance.Outline" OnClick="ClosePlan">Cancel</FluentButton>
+            }
+            <FluentButton Appearance="Appearance.Accent" OnClick="ApplyPlanAsync">@plan.ConfirmText</FluentButton>
+        }
+    </Footer>
+</StudioDialog>
+
+@code {
+    private readonly string _titleId = "quality-" + Guid.NewGuid().ToString("N")[..8];
+    private ObsQualityState _state = ObsQualityState.NotConnected;
+    private QualityPlanView? _plan;
+    private ObsQualityPreset? _planPreset;
+    private bool _refreshing;
+    private bool _working;
+    private string? _progress;
+    private string? _message;
+    private bool _messageOk;
+
+    private bool Connected => Obs.Status.State == ObsConnectionState.Connected;
+
+    private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
+
+    private string? Blocked => _state.Info is null
+        ? "Connect to OBS first."
+        : StudioPresenter.QualityDisabledReason(Obs.Status, Relay.Status, StudioPresenter.IsLocalObs(Settings.Current.Obs.Host));
+
+    // Putting the old settings back also works while OBS is closed (the files are written directly).
+    private string? RestoreBlocked => !StudioPresenter.IsLocalObs(Settings.Current.Obs.Host)
+        ? "Stream quality can only be changed when OBS is on this PC."
+        : Obs.Status.Streaming || Relay.Status.Phase == RelayPhase.Live
+            ? "Stop streaming first. Quality never changes while you're live."
+            : null;
+
+    protected override void OnInitialized()
+    {
+        _state = Quality.Current;
+        Quality.Changed += OnQualityChanged;
+        Obs.StatusChanged += OnOtherChanged;
+        Relay.StatusChanged += OnOtherChanged;
+        Settings.Changed += OnOtherChanged;
+        if (Connected)
+        {
+            _ = RefreshAsync();
+        }
+    }
+
+    private void OnQualityChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        _state = Quality.Current;
+        StateHasChanged();
+    });
+
+    private void OnOtherChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private async Task RefreshAsync()
+    {
+        if (_refreshing) return;
+        _refreshing = true;
+        StateHasChanged();
+        try
+        {
+            _state = await Quality.RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Show(false, StudioUi.Say("Couldn't read OBS's quality settings. ") + StudioUi.Describe(ex));
+        }
+        finally
+        {
+            _refreshing = false;
+            StateHasChanged();
+        }
+    }
+
+    private void Choose(ObsQualityPreset preset)
+    {
+        _message = null;
+        var plan = Quality.Plan(preset);
+        if (plan is null)
+        {
+            Show(false, StudioUi.Say("Stream Studio doesn't know OBS's settings yet. Press Check again."));
+            return;
+        }
+
+        _plan = StudioPresenter.QualityPlan(plan, Process.Status.IsRunning, BuiltIn);
+        _planPreset = plan.NothingToDo ? null : preset;
+    }
+
+    private void ClosePlan()
+    {
+        _plan = null;
+        _planPreset = null;
+    }
+
+    private async Task ApplyPlanAsync()
+    {
+        var preset = _planPreset;
+        ClosePlan();
+        if (preset is null) return;
+        await RunAsync($"Setting up {preset.Title}…", progress => Quality.ApplyAsync(preset, progress));
+    }
+
+    private async Task RestoreAsync()
+    {
+        var view = new ConfirmView(
+            "Put back your old quality settings?",
+            "Stream Studio puts back OBS's quality settings from before it first changed them. If the encoder settings change, OBS closes for a moment and opens again in the background. Your scenes and sources stay as they are.",
+            "Put them back");
+        if (await StudioUi.ConfirmAsync(Dialogs, view))
+        {
+            await RunAsync("Putting back your old settings…", progress => Quality.RestoreAsync(progress));
+        }
+    }
+
+    private async Task RunAsync(string firstStep, Func<IProgress<string>, Task<ObsActionResult>> action)
+    {
+        if (_working) return;
+        _working = true;
+        _message = null;
+        _progress = firstStep;
+        StateHasChanged();
+        var progress = new Progress<string>(text => _ = InvokeAsync(() =>
+        {
+            if (_working)
+            {
+                _progress = text;
+                StateHasChanged();
+            }
+        }));
+        try
+        {
+            var result = await action(progress);
+            Show(result.Ok, result.Message);
+        }
+        catch (Exception ex)
+        {
+            Show(false, StudioUi.Describe(ex));
+        }
+        finally
+        {
+            _working = false;
+            _progress = null;
+            _state = Quality.Current;
+            StateHasChanged();
+        }
+    }
+
+    private void Show(bool ok, string message)
+    {
+        _messageOk = ok;
+        _message = message;
+    }
+
+    public void Dispose()
+    {
+        Quality.Changed -= OnQualityChanged;
+        Obs.StatusChanged -= OnOtherChanged;
+        Relay.StatusChanged -= OnOtherChanged;
+        Settings.Changed -= OnOtherChanged;
+    }
+}

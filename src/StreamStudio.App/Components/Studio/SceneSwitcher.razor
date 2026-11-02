@@ -1,0 +1,323 @@
+@* Scenes as big tiles with small pictures. One click shows a scene to viewers. On the Studio page each scene
+   can also be changed without showing it, renamed, copied and deleted (with Undo). *@
+@implements IDisposable
+@inject IObsStudio ObsStudio
+@inject IObsPreview Preview
+@inject IRelayEngine Relay
+@inject IDialogService Dialogs
+@inject IUndoService Undo
+@inject IToastService Toasts
+@inject ISettingsService Settings
+@inject ISceneImportBringOver BringOver
+@inject NavigationManager Navigation
+
+@if (_state.Connected)
+{
+    <section class="scene-switcher @(Compact ? "is-compact" : null)" aria-labelledby="@_headingId">
+        <div class="scene-switcher-head">
+            <h2 class="scene-switcher-title" id="@_headingId">Scenes</h2>
+            @if (!Compact)
+            {
+                <HelpTip Topic="scenes">A scene is one layout of your stream, like "Just Chatting" or "Gaming". Click a scene to show it to viewers. The pencil lets you change a scene without showing it yet.</HelpTip>
+            }
+            <span class="ss-spacer"></span>
+            @if (Editable)
+            {
+                @if (Settings.Current.UsesBuiltInEngine())
+                {
+                    <FluentButton Appearance="Appearance.Outline" OnClick="BringObsChanges" Disabled="@_busy">Bring my changes over from OBS</FluentButton>
+                    @if (_hasStreamlabs)
+                    {
+                        <FluentButton Appearance="Appearance.Outline" OnClick="CopyStreamlabs" Disabled="@_busy">Copy from Streamlabs</FluentButton>
+                    }
+                }
+                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Add())" OnClick="OpenNewScene" Disabled="@_busy">New scene</FluentButton>
+            }
+            @HeadContent
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="ss-problem scene-switcher-error" role="alert">
+                <span>@StudioUi.Say(_error)</span>
+                <button type="button" class="scene-switcher-dismiss" aria-label="Dismiss" @onclick="() => _error = null">×</button>
+            </div>
+        }
+
+        @if (_state.Scenes.Count == 0)
+        {
+            <p class="ss-muted">@StudioUi.Say(_state.Loading ? "Loading your scenes…" : "OBS has no scenes yet.")</p>
+        }
+        else
+        {
+            <ul class="scene-grid" role="list">
+                @foreach (var scene in _state.Scenes)
+                {
+                    var name = scene.Name;
+                    var status = StudioPresenter.SceneTileStatus(_state, name, _live, StudioUi.BuiltInEngine());
+                    var isProgram = string.Equals(_state.ProgramScene, name, StringComparison.Ordinal);
+                    var isEditing = Editable && string.Equals(_state.Selected?.Name, name, StringComparison.Ordinal);
+                    var thumbnail = Preview.GetThumbnail(name);
+                    <li class="scene-tile @(isProgram ? "is-program" : null) @(isEditing ? "is-editing" : null) @(isProgram && _live ? "is-live" : null)" @key="name">
+                        <button type="button" class="scene-tile-main" aria-pressed="@(isProgram ? "true" : "false")"
+                                aria-label="@TileLabel(name, status)" disabled="@(_switching is not null)" @onclick="() => ShowAsync(name)">
+                            <span class="scene-thumb" aria-hidden="true">
+                                @if (thumbnail is not null)
+                                {
+                                    <img src="@thumbnail" alt="" draggable="false" />
+                                }
+                                else
+                                {
+                                    <span class="scene-thumb-empty">🎬</span>
+                                }
+                                @if (_switching == name)
+                                {
+                                    <span class="scene-thumb-busy">Switching…</span>
+                                }
+                            </span>
+                            <span class="scene-tile-text">
+                                <span class="scene-tile-name">@name</span>
+                                @if (status is not null)
+                                {
+                                    <span class="scene-tile-status">@status</span>
+                                }
+                                else if (isEditing)
+                                {
+                                    <span class="scene-tile-status is-editing">Editing</span>
+                                }
+                            </span>
+                        </button>
+                        @if (Editable && !isProgram)
+                        {
+                            <button type="button" class="scene-tile-edit" title="Change “@name” without showing it" aria-label="Change “@name” without showing it to viewers" aria-pressed="@(isEditing ? "true" : "false")" @onclick="() => EditWithoutShowing(name)">
+                                <FluentIcon Value="@EditIcon" Color="Color.Custom" CustomColor="currentColor" />
+                            </button>
+                        }
+                    </li>
+                }
+            </ul>
+
+            @if (Editable && _state.Selected is { } selected)
+            {
+                <div class="scene-actions" role="group" aria-label="@($"Scene “{selected.Name}”")">
+                    <span class="scene-actions-label">“@selected.Name”:</span>
+                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Rename())" OnClick="() => OpenRename(selected.Name)" Disabled="@_busy">Rename</FluentButton>
+                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Copy())" OnClick="() => OpenDuplicate(selected.Name)" Disabled="@_busy">Duplicate</FluentButton>
+                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="() => DeleteAsync(selected.Name)" Disabled="@_busy">Delete</FluentButton>
+                </div>
+            }
+        }
+    </section>
+
+    <NameDialog Open="@(_dialog is not null)" Title="@(_dialog?.Title ?? "")" Intro="@_dialog?.Intro" Label="Scene name"
+                InitialName="@(_dialog?.InitialName ?? "")" CurrentName="@_dialog?.CurrentName" ConfirmText="@(_dialog?.ConfirmText ?? "Save")"
+                ExistingNames="@StudioUi.AllNames(_state)" Submit="SubmitNameAsync" OnClose="() => _dialog = null">
+        <ExtraContent>
+            @if (_dialog?.Kind == NameKind.New)
+            {
+                <label class="ss-check">
+                    <input type="checkbox" checked="@_includeOverlay" @onchange="e => _includeOverlay = e.Value is true" />
+                    Include the Stream Studio overlay (stickers, goals, timers and text)
+                </label>
+            }
+        </ExtraContent>
+    </NameDialog>
+}
+
+@code {
+    private enum NameKind { New, Rename, Duplicate }
+
+    private sealed record NameRequest(NameKind Kind, string Title, string? Intro, string InitialName, string? CurrentName, string ConfirmText, string? SceneName);
+
+    private static readonly Icon EditIcon = new Icons.Regular.Size20.Edit();
+
+    private readonly string _headingId = "scenes-" + Guid.NewGuid().ToString("N")[..8];
+    private ObsStudioState _state = ObsStudioState.Disconnected("");
+    private IDisposable? _thumbnails;
+    private bool _live;
+    private string? _switching;
+    private bool _busy;
+    private string? _error;
+    private NameRequest? _dialog;
+    private bool _includeOverlay = true;
+    private bool _hasStreamlabs;
+
+    /// <summary>Small tiles for Go Live, without editing.</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    /// <summary>Shows New scene, Rename, Duplicate, Delete and "change without showing".</summary>
+    [Parameter] public bool Editable { get; set; }
+
+    [Parameter] public RenderFragment? HeadContent { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _state = ObsStudio.State;
+        _live = StudioPresenter.LiveBadge(Relay.Status, StudioUi.BuiltInEngine()).IsLive;
+        ObsStudio.StateChanged += OnStudioChanged;
+        Preview.ThumbnailsChanged += OnThumbnailsChanged;
+        Relay.StatusChanged += OnRelayChanged;
+        _thumbnails = Preview.WatchThumbnails();
+        _hasStreamlabs = BringOver.ListStreamlabsCollections().Count > 0;
+    }
+
+    private static string TileLabel(string name, string? status) => status switch
+    {
+        "On air" => $"{name}. Viewers see this scene now.",
+        "Showing" => $"{name}. This scene is showing.",
+        null => $"Show {name} to viewers",
+        _ => $"Show {name} to viewers. {status}.",
+    };
+
+    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        _state = ObsStudio.State;
+        StateHasChanged();
+    });
+
+    private void OnThumbnailsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private void OnRelayChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        var live = StudioPresenter.LiveBadge(Relay.Status, StudioUi.BuiltInEngine()).IsLive;
+        if (live != _live)
+        {
+            _live = live;
+            StateHasChanged();
+        }
+    });
+
+    private async Task ShowAsync(string name)
+    {
+        if (_switching is not null)
+        {
+            return;
+        }
+
+        _error = null;
+        var alreadyShowing = string.Equals(_state.ProgramScene, name, StringComparison.Ordinal);
+        if (alreadyShowing && !_state.StudioMode)
+        {
+            ObsStudio.SelectScene(null);
+            return;
+        }
+
+        _switching = name;
+        try
+        {
+            await ObsStudio.SwitchToSceneAsync(name);
+            ObsStudio.SelectScene(null);
+        }
+        catch (Exception ex)
+        {
+            _error = "Couldn't switch scenes. " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _switching = null;
+        }
+    }
+
+    private void EditWithoutShowing(string name)
+    {
+        _error = null;
+        var isEditing = string.Equals(_state.Selected?.Name, name, StringComparison.Ordinal);
+        ObsStudio.SelectScene(isEditing || string.Equals(_state.ProgramScene, name, StringComparison.Ordinal) ? null : name);
+    }
+
+    private void OpenNewScene()
+    {
+        _includeOverlay = true;
+        _dialog = new NameRequest(NameKind.New, "New scene", "A scene is one layout of your stream. You can add your camera, screen and more once it's made.",
+            ObsSources.UniqueName("New scene", StudioUi.AllNames(_state)), null, "Make scene", null);
+    }
+
+    private void BringObsChanges() => Navigation.NavigateTo("/bring-over?source=obs");
+
+    private void CopyStreamlabs() => Navigation.NavigateTo("/bring-over?source=streamlabs");
+
+    private void OpenRename(string name) =>
+        _dialog = new NameRequest(NameKind.Rename, $"Rename “{name}”", null, name, name, "Rename", name);
+
+    private void OpenDuplicate(string name) =>
+        _dialog = new NameRequest(NameKind.Duplicate, $"Duplicate “{name}”", "The copy has the same things in the same places. Changes to a shared camera or picture show in both.",
+            ObsSources.UniqueName(name, StudioUi.AllNames(_state)), null, "Duplicate", name);
+
+    private async Task<string?> SubmitNameAsync(string newName)
+    {
+        var request = _dialog;
+        if (request is null)
+        {
+            return null;
+        }
+
+        _busy = true;
+        try
+        {
+            switch (request.Kind)
+            {
+                case NameKind.New:
+                    var created = await ObsStudio.AddSceneAsync(newName, _includeOverlay);
+                    ObsStudio.SelectScene(created);
+                    break;
+                case NameKind.Rename:
+                    if (!string.Equals(newName, request.SceneName, StringComparison.Ordinal))
+                    {
+                        await ObsStudio.RenameSceneAsync(request.SceneName!, newName);
+                    }
+
+                    break;
+                case NameKind.Duplicate:
+                    var copy = await ObsStudio.DuplicateSceneAsync(request.SceneName!, newName);
+                    ObsStudio.SelectScene(string.Equals(copy, _state.ProgramScene, StringComparison.Ordinal) ? null : copy);
+                    break;
+            }
+
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync(string name)
+    {
+        _error = null;
+        if (!await StudioUi.ConfirmAsync(Dialogs, StudioPresenter.RemoveScene(_state, name, StudioUi.BuiltInEngine())))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var recipe = await ObsStudio.RemoveSceneAsync(name);
+            ObsStudio.SelectScene(null);
+            StudioUi.OfferUndo(Undo, Toasts, $"Deleted “{name}”", async () =>
+            {
+                await ObsStudio.RestoreSceneAsync(recipe);
+            });
+        }
+        catch (Exception ex)
+        {
+            _error = "Couldn't delete the scene. " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        ObsStudio.StateChanged -= OnStudioChanged;
+        Preview.ThumbnailsChanged -= OnThumbnailsChanged;
+        Relay.StatusChanged -= OnRelayChanged;
+        _thumbnails?.Dispose();
+    }
+}

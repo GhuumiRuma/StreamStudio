@@ -1,0 +1,5 @@
+.engine-offer { align-items: center; flex-wrap: wrap; gap: 12px 16px; margin-bottom: 16px; }
+.engine-offer-text { flex: 1 1 360px; min-width: 0; }
+.engine-offer-title { margin: 0 0 4px; font-size: 16px; font-weight: 650; }
+.engine-offer-text p { margin: 0; line-height: 1.45; }
+.engine-offer-actions { display: flex; gap: 8px; flex-wrap: wrap; }

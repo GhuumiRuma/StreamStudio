@@ -1,0 +1,11 @@
+.title-box { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.title-box .ss-field-label { margin-bottom: 0; }
+.title-input { min-height: 60px; }
+.title-actions { gap: 8px; }
+.title-counter { color: var(--app-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.title-loading { display: inline-flex; align-items: center; gap: 6px; color: var(--app-muted); font-size: 12.5px; }
+.title-result:empty { display: none; }
+.title-ok { color: var(--app-ok); font-size: 14px; font-weight: 650; }
+.title-note { margin-top: 0; }
+.title-connect-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; color: var(--app-muted); font-size: 14px; line-height: 1.45; }
+.title-link { color: var(--app-accent); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }

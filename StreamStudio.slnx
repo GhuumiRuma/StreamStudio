@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/StreamStudio.Core/StreamStudio.Core.csproj" />
+    <Project Path="src/StreamStudio.Overlay/StreamStudio.Overlay.csproj" />
+    <Project Path="src/StreamStudio.App/StreamStudio.App.csproj" />
+    <Project Path="src/StreamStudio.Engine.Contracts/StreamStudio.Engine.Contracts.csproj" />
+    <Project Path="src/StreamStudio.Engine/StreamStudio.Engine.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/StreamStudio.Core.Tests/StreamStudio.Core.Tests.csproj" />
+    <Project Path="tests/StreamStudio.Overlay.Tests/StreamStudio.Overlay.Tests.csproj" />
+    <Project Path="tests/StreamStudio.IntegrationTests/StreamStudio.IntegrationTests.csproj" />
+    <Project Path="tests/StreamStudio.Engine.Tests/StreamStudio.Engine.Tests.csproj" />
+    <Project Path="tests/StreamStudio.TestGame/StreamStudio.TestGame.csproj" />
+  </Folder>
+</Solution>

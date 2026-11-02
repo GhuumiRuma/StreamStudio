@@ -1,0 +1,432 @@
+@page "/welcome"
+@implements IDisposable
+@using StreamStudio.App.Components.GoLive
+@using StreamStudio.Core.Presentation.Obs
+@inject ISettingsService Settings
+@inject ISecretStore Secrets
+@inject IToolsManager Tools
+@inject IFilePickerService Picker
+@inject IRelayEngine Relay
+@inject IObsController Obs
+@inject IOverlayInfo Overlay
+@inject IShellService Shell
+@inject NavigationManager Navigation
+@inject TimeProvider TimeProvider
+@inject ILogger<Welcome> Logger
+
+<PageTitle>Welcome</PageTitle>
+
+<PageHeader Title="Welcome to Stream Studio">
+    <Description>@(BuiltInWording ? "A quick setup gets your streaming tools, platforms and keys ready." : "A quick setup gets your relay, platforms and OBS details ready.")</Description>
+</PageHeader>
+
+<div class="wizard ss-card">
+    <ol class="steps" aria-label="Setup steps">
+        @foreach (var step in Steps)
+        {
+            <li class="@(step.Id == CurrentStep.Id ? "active" : null) @(IndexOf(step.Id) < CurrentIndex ? "done" : null)">
+                <button type="button" @onclick="() => GoTo(step.Id)"><span>@(IndexOf(step.Id) + 1)</span>@step.Title</button>
+            </li>
+        }
+    </ol>
+
+    <section class="step-panel">
+        @switch (CurrentStep.Id)
+        {
+            case "welcome":
+                @if (BuiltInWording)
+                {
+                    <h2>Stream everywhere from one place</h2>
+                    <ul class="plain-list">
+                        <li>One stream goes to Twitch, TikTok and more, all at once.</li>
+                        <li>Switch scenes and add your camera, screen and sound in Studio. Stream Studio's own video engine does the work.</li>
+                        <li>Soundboards, stickers, goals, timers and screens on your stream.</li>
+                        <li>Your keys stay encrypted on this PC.</li>
+                    </ul>
+                }
+                else
+                {
+                    <h2>Stream everywhere from one OBS stream</h2>
+                    <ul class="plain-list">
+                        <li>One OBS stream goes to Twitch, TikTok and more, all at once.</li>
+                        <li>Switch scenes and add your camera, screen and sound in Studio. OBS does the work in the background.</li>
+                        <li>Soundboards, stickers, goals, timers and screens on your stream.</li>
+                        <li>Your keys stay encrypted on this PC.</li>
+                    </ul>
+                }
+                break;
+            case "engine":
+                <h2>@VideoEnginePresenter.WelcomeQuestion</h2>
+                <VideoEngineChoice Selected="@Settings.Current.VideoEngine" LegendHidden="true" Disabled="@Live" ShowOwnObsDetails="@(!BuiltInWording)"
+                                   Hint="@(Live ? VideoEnginePresenter.LockedWhileLive : VideoEnginePresenter.WelcomeHint)" OnChoose="ChooseEngine" />
+                @if (BuiltInWording)
+                {
+                    @ImportOfferBlock()
+                }
+                break;
+            case "tools":
+                <h2>Streaming tools</h2>
+                @if (BuiltIn)
+                {
+                    <p>Stream Studio's video engine (about 180 MB) makes your picture and sound, and MediaMTX and FFmpeg (about 140 MB) send it to each platform. Everything comes from official releases, and each file is checked against a pinned SHA-256 before it runs.</p>
+                }
+                else
+                {
+                    <p>Stream Studio uses MediaMTX and FFmpeg to receive your OBS stream and send it onward. The download is about 140 MB from official releases, and each file is checked against a pinned SHA-256 before it runs.</p>
+                }
+                @ToolStatusBlock()
+                <div class="ss-row">
+                    @if (!AllToolsReady)
+                    {
+                        <FluentButton Appearance="Appearance.Accent" Disabled="@_installing" OnClick="InstallToolsAsync">Download</FluentButton>
+                    }
+                    @if (_installing) { <FluentButton OnClick="CancelInstall">Cancel</FluentButton> }
+                    <FluentButton Appearance="Appearance.Outline" OnClick="BrowseFfmpegAsync">Use my own FFmpeg</FluentButton>
+                </div>
+                @if (_progress is not null)
+                {
+                    <div class="progress-block">
+                        <strong>@_progress.Stage</strong>
+                        <FluentProgress Min="0" Max="100" Value="@ProgressPercent" />
+                    </div>
+                }
+                <DropZone ZoneId="welcome-tools" Title="@(BuiltIn ? "Drop MediaMTX, FFmpeg or video engine zip files here" : "Drop MediaMTX or FFmpeg zip files here")" Hint="Official release zips only" BrowseText="I already have the zip" PickerTitle="Choose tool zips" PickerFilter="Zip files (*.zip)|*.zip" Multiple="true" OnFiles="ImportZipsAsync" />
+                @if (Tools.FindFfmpegCandidates().Count > 0)
+                {
+                    <details><summary>Found FFmpeg on this PC</summary><div class="ss-stack">@foreach (var path in Tools.FindFfmpegCandidates().Take(5)) { <button class="candidate" type="button" @onclick="() => SetCustomFfmpegAsync(path)">@path</button> }</div></details>
+                }
+                @if (_toolMessage is not null) { <div class="ss-note">ℹ <span>@_toolMessage</span></div> }
+                break;
+            case "platforms":
+                <h2>Pick platforms</h2>
+                <div class="platform-picks">
+                    @foreach (var destination in Settings.Current.Destinations)
+                    {
+                        <button type="button" class="pick-card @(destination.Enabled ? "on" : null)"
+                                aria-pressed="@destination.Enabled"
+                                aria-describedby="pick-help-@destination.Id"
+                                @onclick="() => ToggleEnabled(destination.Id)">
+                            <span class="pick-title"><span class="pick-check" aria-hidden="true">@(destination.Enabled ? "✓" : "")</span>@destination.DisplayName</span>
+                            <span class="ss-visually-hidden">@(destination.Enabled ? "Selected" : "Not selected")</span>
+                            <small id="pick-help-@destination.Id">@PlatformHint(destination)</small>
+                        </button>
+                    }
+                </div>
+                break;
+            case "keys":
+                <h2>Keys</h2>
+                @if (!Settings.Current.Destinations.Any(d => d.Enabled))
+                {
+                    <EmptyState Title="You haven't picked any platforms yet" Emoji="📡">
+                        <ChildContent>
+                            <p>Choose Twitch, TikTok or another platform before adding stream keys.</p>
+                        </ChildContent>
+                        <Actions>
+                            <FluentButton Appearance="Appearance.Accent" OnClick="BackToPlatforms">Back to Pick platforms</FluentButton>
+                        </Actions>
+                    </EmptyState>
+                }
+                else
+                {
+                    <p class="ss-muted">Paste keys for the platforms you chose. A full RTMP address is okay — Stream Studio splits the server and key for you.</p>
+                    <div class="ss-grid key-grid">
+                        @foreach (var destination in Settings.Current.Destinations.Where(d => d.Enabled))
+                        {
+                            <article class="ss-card key-card">
+                                <h3 class="ss-card-title">@destination.DisplayName</h3>
+                                <DestinationHelp Destination="destination" />
+                                @if (destination.Kind == DestinationKind.Twitch)
+                                {
+                                    <div class="ss-row"><FluentButton Appearance="Appearance.Outline" OnClick="OpenTwitchDashboard">Open Twitch dashboard</FluentButton></div>
+                                    <div class="ss-note">ℹ <span>Twitch allows simulcasting as long as your Twitch stream is the same or better quality and you don't send Twitch viewers elsewhere.</span></div>
+                                }
+                                @if (destination.Kind == DestinationKind.TikTok)
+                                {
+                                    <div class="ss-row"><FluentButton Appearance="Appearance.Outline" OnClick="OpenTikTokProducer">Open TikTok LIVE Producer</FluentButton></div>
+                                }
+                                <label class="ss-field-label" for="wiz-server-@destination.Id">Server URL</label>
+                                <input id="wiz-server-@destination.Id" class="ss-input" value="@destination.ServerUrl" @onchange="e => SetServer(destination.Id, e.Value?.ToString())" />
+                                <SecretField Label="Stream key" Value="@KeyValue(destination.Id)" ValueChanged="v => SetDraftKey(destination.Id, v)" Committed="v => SaveKeyAsync(destination.Id, v)" ShowPaste="true" />
+                                @ValidationBlock(destination)
+                                <ServerSecurityNote Destination="destination" UseSecure="v => SetServer(destination.Id, v)" />
+                            </article>
+                        }
+                    </div>
+                }
+                break;
+            case "orientation":
+                <h2>TikTok orientation</h2>
+                <p class="ss-muted">Choose how TikTok gets a phone-shaped video.</p>
+                <div class="orientation-grid">
+                    @OrientationOption(DestinationMode.Vertical, "Vertical (crop)", "Recommended for phones. Keeps the middle of the picture.")
+                    @OrientationOption(DestinationMode.VerticalFit, "Vertical (fit)", "Shows the whole picture over a blurred copy.")
+                    @OrientationOption(DestinationMode.Copy, "Landscape (as-is)", BuiltIn ? "Sends your picture unchanged." : "Sends your OBS canvas unchanged.")
+                </div>
+                break;
+            case "obs":
+                <h2>Connect OBS</h2>
+                <div class="ss-row"><StatusChip Kind="@(Obs.Status.State == ObsConnectionState.Connected ? ChipKind.Ok : Obs.Status.State == ObsConnectionState.Connecting ? ChipKind.Busy : ChipKind.Warning)" Text="@Obs.Status.State.ToString()" /></div>
+                <div class="ss-note welcome-obs-background">
+                    <span><strong>OBS stays in the background.</strong> OBS is the engine that captures your camera, screen and sound. Stream Studio opens it for you, minimized to the tray (the small icons next to the clock), and you change your scenes, camera and sound in Studio instead.</span>
+                </div>
+                <label class="ss-check">
+                    <input type="checkbox" checked="@Settings.Current.Obs.LaunchObsOnStart" @onchange="SetLaunchObsOnStart" />
+                    Open OBS automatically, minimized to the tray, when Stream Studio starts
+                </label>
+                <p class="ss-muted">Recommended OBS output: @ObsPagePresenter.RecommendedOutputText</p>
+                <div class="ss-row"><FluentButton Appearance="Appearance.Accent" OnClick="OpenObsFromWizard">Set up OBS for me</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="ShowManualObs">I'll do it myself</FluentButton><FluentButton Appearance="Appearance.Stealth" OnClick="Next">Skip for now</FluentButton></div>
+                @if (_showManualObs)
+                {
+                    <ol class="ss-stack manual-steps">
+                        <li>OBS → <strong>Settings → Stream</strong>: set Service to <strong>Custom…</strong> and use this Server and Stream Key.
+                            <CopyField Label="Server" Value="@Relay.ObsServerUrl" />
+                            <CopyField Label="Stream Key" Value="@Relay.ObsStreamKey" Secret="true" HiddenText="stream key hidden" />
+                        </li>
+                        <li>OBS → <strong>Settings → Output</strong>: @ObsPagePresenter.RecommendedOutputText Every platform gets this same video.</li>
+                        <li>Add a <strong>Browser</strong> source with this URL, width <strong>1920</strong> and height <strong>1080</strong>, and tick <strong>Control audio via OBS</strong>.
+                            <CopyField Label="Overlay URL" Value="@Overlay.OverlayUrl" Secret="true" HiddenText="overlay link hidden" />
+                        </li>
+                        <li>Keep the overlay at the top of your scene. OBS setup has the full steps, including how to hear sounds yourself.</li>
+                    </ol>
+                }
+                break;
+            case "done":
+                <h2>You're ready</h2>
+                <ul class="plain-list">
+                    <li>Paste today's TikTok key before each stream.</li>
+                    <li>Studio is where you switch scenes and add your camera, screen or a picture.</li>
+                    <li>The tray icon has Go live, Stop all sounds and BRB.</li>
+                    <li>Hotkeys work in the background.</li>
+                </ul>
+                <div class="ss-row"><FluentButton Appearance="Appearance.Accent" OnClick="FinishAsync">Go to Go Live</FluentButton></div>
+                break;
+        }
+    </section>
+
+    <div class="wizard-actions">
+        <FluentButton Appearance="Appearance.Stealth" OnClick="SkipAsync">Skip setup</FluentButton>
+        <span class="ss-spacer"></span>
+        <FluentButton Disabled="@(CurrentIndex == 0)" OnClick="Back">Back</FluentButton>
+        <FluentButton Appearance="Appearance.Accent" Disabled="@(CurrentStep.Id == "done")" OnClick="Next">Next</FluentButton>
+    </div>
+</div>
+
+@code {
+    private sealed record WizardStep(string Id, string Title);
+    private static readonly WizardStep[] ObsSteps = [new("welcome", "Welcome"), new("engine", "Video engine"), new("tools", "Streaming tools"), new("platforms", "Pick platforms"), new("keys", "Keys"), new("orientation", "TikTok orientation"), new("obs", "Connect OBS"), new("done", "Done")];
+    private static readonly WizardStep[] BuiltInSteps = [.. ObsSteps.Where(s => s.Id != "obs")];
+    private WizardStep[] Steps => BuiltIn ? BuiltInSteps : ObsSteps;
+    private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
+
+    // Before she chooses, the welcome words describe the recommended built-in engine.
+    private bool BuiltInWording => BuiltIn;
+    private bool Live => Relay.Status.Phase == RelayPhase.Live || Obs.Status.Streaming;
+    private WelcomeImportSources _importSources = WelcomeImportSources.None;
+    private bool AllToolsReady => Tools.Status.State == ToolsState.Ready && (!BuiltIn || Tools.Status.EngineState == ToolsState.Ready);
+    private bool AnyToolFailed => Tools.Status.State == ToolsState.Failed || (BuiltIn && Tools.Status.EngineState == ToolsState.Failed);
+    private readonly Dictionary<string, string?> _keys = new(StringComparer.OrdinalIgnoreCase);
+    private string _stepId = "welcome";
+    private bool _installing;
+    private bool _showManualObs;
+    private ToolInstallProgress? _progress;
+    private string? _toolMessage;
+    private CancellationTokenSource? _installCts;
+    private int? ProgressPercent => _progress?.Fraction is double fraction ? (int)Math.Round(fraction * 100) : null;
+
+    [Parameter, SupplyParameterFromQuery(Name = "step")] public string? Step { get; set; }
+
+    private int CurrentIndex => Math.Max(0, Array.FindIndex(Steps, s => s.Id == _stepId));
+    private WizardStep CurrentStep => Steps[CurrentIndex];
+    private int IndexOf(string id) => Math.Max(0, Array.FindIndex(Steps, s => s.Id == id));
+
+    protected override void OnInitialized()
+    {
+        if (!Settings.Current.FirstRunCompleted && !Settings.Current.Destinations.Any(d => d.Enabled))
+        {
+            Settings.Update(s =>
+            {
+                s.Destinations.First(d => d.Id == DestinationSettings.TwitchId).Enabled = true;
+                s.Destinations.First(d => d.Id == DestinationSettings.TikTokId).Enabled = true;
+            });
+        }
+
+        LoadKeys();
+        Tools.Changed += OnChanged;
+        Obs.StatusChanged += OnChanged;
+        Relay.StatusChanged += OnChanged;
+        Settings.Changed += OnChanged;
+        _importSources = WelcomeImportDetector.Detect();
+    }
+
+    private RenderFragment ImportOfferBlock() => @<div class="ss-stack">
+        @if (VideoEnginePresenter.WelcomeNote(Settings.Current, _importSources.Obs) is { } note)
+        {
+            <div class="ss-note welcome-engine-note">
+                <span aria-hidden="true">@(note.Copied ? "✓" : "ℹ")</span>
+                <span>@note.Text</span>
+            </div>
+        }
+        @if (ImportOfferTitle is { } title)
+        {
+            <div class="ss-note welcome-engine-note welcome-import-offer">
+                <span aria-hidden="true">ℹ</span>
+                <div class="welcome-import-body">
+                    <span>@title</span>
+                    <div class="ss-row">
+                        @if (_importSources.Obs)
+                        {
+                            <FluentButton Appearance="Appearance.Accent" Disabled="@Live" OnClick="() => OpenEngineSetup(false)">Copy my scenes from OBS</FluentButton>
+                        }
+                        @if (_importSources.Streamlabs)
+                        {
+                            <FluentButton Appearance="Appearance.Outline" Disabled="@Live" OnClick="OpenStreamlabsImport">Copy my scenes from Streamlabs</FluentButton>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>;
+
+    private string? ImportOfferTitle => !Settings.Current.UsesBuiltInEngine() || Settings.Current.BuiltInEngine.ImportedFromObsAt is not null || !_importSources.Any
+        ? null
+        : _importSources is { Obs: true, Streamlabs: true } ? "Copy my scenes from OBS / Streamlabs"
+        : _importSources.Obs ? "Copy my scenes from OBS"
+        : "Copy my scenes from Streamlabs";
+
+    private void ChooseEngine(VideoEngineKind kind)
+    {
+        if (Live) return;
+        Settings.Update(s => s.VideoEngine = kind);
+    }
+
+    private void OpenEngineSetup(bool report) => Navigation.NavigateTo(report ? "/engine-setup?view=report&from=welcome" : "/engine-setup?from=welcome");
+    private void OpenStreamlabsImport() => Navigation.NavigateTo("/bring-over?source=streamlabs");
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrWhiteSpace(Step) && Steps.Any(s => s.Id == Step)) _stepId = Step!;
+    }
+
+    private RenderFragment ToolStatusBlock() => @<div class="@(AllToolsReady ? "ss-note" : AnyToolFailed ? "ss-problem" : "ss-warning")">
+        <span aria-hidden="true">@(AllToolsReady ? "✓" : "⚠")</span>
+        <span>@ToolsStatusText</span>
+        @if (AnyToolFailed) { <FluentButton Appearance="Appearance.Stealth" OnClick="InstallToolsAsync">Retry</FluentButton> }
+    </div>;
+
+    private string ToolsStatusText => VideoEnginePresenter.ToolsSummary(Tools.Status, BuiltIn);
+
+    private RenderFragment ValidationBlock(DestinationSettings destination) => builder =>
+    {
+        var result = DestinationUrl.Build(destination.ServerUrl, KeyValue(destination.Id), destination);
+        var seq = 0;
+        if (!result.Success) builder.OpenElement(seq++, "div"); else if (result.Warnings.Count > 0) builder.OpenElement(seq++, "div"); else return;
+        builder.AddAttribute(seq++, "class", result.Success ? "ss-warning" : "ss-problem");
+        builder.AddContent(seq++, result.Error ?? string.Join(" ", result.Warnings));
+        builder.CloseElement();
+    };
+
+    private RenderFragment OrientationOption(DestinationMode mode, string title, string text) => @<button type="button" class="orientation @(TikTok?.Mode == mode ? "selected" : null)" @onclick="() => SetTikTokMode(mode)">
+        <span class="phone-frame @mode.ToString().ToLowerInvariant()"><span></span></span>
+        <strong>@title</strong><small>@text</small>
+    </button>;
+
+    private DestinationSettings? TikTok => Settings.Current.Destinations.FirstOrDefault(d => d.Id == DestinationSettings.TikTokId);
+
+    private void LoadKeys() { foreach (var d in Settings.Current.Destinations) _keys[d.Id] = Secrets.Get(SecretNames.DestinationKey(d.Id)); }
+    private string? KeyValue(string id) => _keys.TryGetValue(id, out var value) ? value : null;
+    private void SetDraftKey(string id, string? value) => _keys[id] = value;
+    private Task SaveKeyAsync(string id, string? value)
+    {
+        var destination = Settings.Current.Destinations.First(d => d.Id == id);
+        var pasted = DestinationUrl.SplitPasted(value, destination.ServerUrl);
+        var key = pasted.Key ?? value;
+        _keys[id] = key;
+        Secrets.Set(SecretNames.DestinationKey(id), key);
+        Settings.Update(s => { var d = s.Destinations.First(x => x.Id == id); if (!string.IsNullOrWhiteSpace(pasted.Server)) d.ServerUrl = pasted.Server; d.KeyUpdatedAt = string.IsNullOrWhiteSpace(key) ? null : TimeProvider.GetUtcNow(); });
+        return Task.CompletedTask;
+    }
+
+    private void ToggleEnabled(string id) => Settings.Update(s =>
+    {
+        var destination = s.Destinations.First(d => d.Id == id);
+        destination.Enabled = !destination.Enabled;
+    });
+
+    private void SetEnabled(string id, object? value) => Settings.Update(s => s.Destinations.First(d => d.Id == id).Enabled = value as bool? ?? string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase));
+    private void SetServer(string id, string? value) => Settings.Update(s => s.Destinations.First(d => d.Id == id).ServerUrl = value?.Trim() ?? string.Empty);
+    private void SetTikTokMode(DestinationMode mode) => Settings.Update(s => s.Destinations.First(d => d.Id == DestinationSettings.TikTokId).Mode = mode);
+    private string PlatformHint(DestinationSettings d) => d.Kind switch
+    {
+        DestinationKind.Twitch => "Simulcasting is allowed when Twitch gets the same or better quality and you don't send viewers elsewhere.",
+        DestinationKind.TikTok => "Needs LIVE access (18+, usually about 1,000 followers); the key changes every stream.",
+        DestinationKind.YouTube => "Use YouTube Studio's stream server and key.",
+        DestinationKind.Kick => "Paste the Stream URL and Key from your creator dashboard.",
+        _ => "Use any RTMP or RTMPS server and key.",
+    };
+
+    private async Task InstallToolsAsync()
+    {
+        _installing = true; _toolMessage = null; _installCts = new CancellationTokenSource();
+        try { await Tools.InstallAsync(new Progress<ToolInstallProgress>(p => { _progress = p; InvokeAsync(StateHasChanged); }), _installCts.Token); _toolMessage = null; }
+        catch (OperationCanceledException) { _toolMessage = "Download cancelled."; }
+        catch (Exception ex) { Logger.LogWarning(ex, "Tool installation failed from the welcome wizard."); _toolMessage = "Couldn't install the streaming tools. Check your internet connection and try again."; }
+        finally { _installing = false; _progress = null; _installCts?.Dispose(); _installCts = null; }
+    }
+
+    private void CancelInstall() => _installCts?.Cancel();
+    private async Task PickZipAsync() => await ImportZipsAsync(await Picker.PickFilesAsync("Choose tool zips", "Zip files (*.zip)|*.zip", true));
+    private async Task ImportZipsAsync(IReadOnlyList<string> paths)
+    {
+        foreach (var path in paths.Where(p => p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
+        {
+            await Tools.ImportZipAsync(path, new Progress<ToolInstallProgress>(p => { _progress = p; InvokeAsync(StateHasChanged); }));
+        }
+        _progress = null; _toolMessage = "Imported and checked the tools.";
+    }
+
+    private async Task BrowseFfmpegAsync()
+    {
+        var paths = await Picker.PickFilesAsync("Choose ffmpeg.exe", "FFmpeg (ffmpeg.exe)|ffmpeg.exe", false);
+        if (paths.Count > 0) await SetCustomFfmpegAsync(paths[0]);
+    }
+
+    private async Task SetCustomFfmpegAsync(string path)
+    {
+        var result = await Tools.SetCustomFfmpegAsync(path);
+        _toolMessage = result.Ok ? $"Using FFmpeg {result.Version}." : string.Join(" ", result.Problems);
+    }
+
+    private void GoTo(string id) { _stepId = id; Navigation.NavigateTo("/welcome?step=" + id, replace: true); }
+
+    private void SetLaunchObsOnStart(ChangeEventArgs e)
+    {
+        var on = e.Value is true;
+        Settings.Update(s => s.Obs.LaunchObsOnStart = on);
+    }
+    private void BackToPlatforms() => GoTo("platforms");
+    private void Next() => GoTo(Steps[Math.Min(Steps.Length - 1, CurrentIndex + 1)].Id);
+    private void Back() => GoTo(Steps[Math.Max(0, CurrentIndex - 1)].Id);
+    private Task SkipAsync() { Settings.Update(s => s.FirstRunCompleted = true); Navigation.NavigateTo("/"); return Task.CompletedTask; }
+
+    private Task FinishAsync()
+    {
+        // The OBS step already explained that OBS opens in the background, so Go Live doesn't repeat it.
+        Settings.Update(s => { s.FirstRunCompleted = true; s.Obs.BackgroundObsNoticeShown = true; });
+        Navigation.NavigateTo("/");
+        return Task.CompletedTask;
+    }
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void OpenTwitchDashboard() => Shell.OpenExternal("https://dashboard.twitch.tv/settings/stream");
+    private void OpenTikTokProducer() => Shell.OpenExternal("https://livecenter.tiktok.com/producer");
+    private void OpenObsFromWizard() => Navigation.NavigateTo("/obs?from=welcome");
+    private void ShowManualObs() => _showManualObs = true;
+
+    public void Dispose()
+    {
+        Tools.Changed -= OnChanged;
+        Obs.StatusChanged -= OnChanged;
+        Relay.StatusChanged -= OnChanged;
+        Settings.Changed -= OnChanged;
+        _installCts?.Cancel(); _installCts?.Dispose();
+    }
+}

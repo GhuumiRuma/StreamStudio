@@ -1,0 +1,14 @@
+.alerts-line { margin: 0; font-size: 15px; }
+.alerts-master { font-weight: 650; }
+.alerts-listen { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.alerts-listen legend { padding: 0; }
+.alerts-where { gap: 6px; }
+.alert-card { display: flex; flex-direction: column; gap: 12px; }
+.alert-card .alert-test { margin-top: auto; }
+.alert-card.is-off .alert-description { opacity: .75; }
+.alert-description { margin: 0; }
+.alerts-volume { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.alerts-volume input { flex: 1 1 auto; min-width: 0; }
+.alerts-recent { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.alerts-recent-item { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.alerts-recent-text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }

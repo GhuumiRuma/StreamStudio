@@ -1,0 +1,69 @@
+.engine-setup {
+    display: grid;
+    gap: 14px;
+    max-width: 760px;
+}
+
+.engine-setup > * { margin: 0; }
+
+.engine-setup-title {
+    margin: 0;
+    font-size: 20px;
+    line-height: 1.3;
+}
+
+.engine-setup-title:focus:not(:focus-visible) { outline: none; }
+
+.engine-setup-checking {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.engine-setup-lead { font-weight: 600; }
+
+.engine-setup-steps {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding-left: 24px;
+    line-height: 1.5;
+}
+
+.engine-setup-progress {
+    display: grid;
+    gap: 8px;
+}
+
+.engine-setup-progress p { margin: 0; font-weight: 600; }
+
+.engine-setup-actions { margin-top: 4px; }
+
+.engine-report-group {
+    display: grid;
+    gap: 6px;
+    padding: 12px 14px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-panel-2);
+}
+
+.engine-report-group.needs-you {
+    border-color: color-mix(in srgb, var(--app-warn) 55%, var(--app-border));
+    background: color-mix(in srgb, var(--app-warn) 7%, var(--app-panel-2));
+}
+
+.engine-report-group h3 { margin: 0; font-size: 15px; }
+.engine-report-group p { margin: 0; }
+
+.engine-report-group ul {
+    display: grid;
+    gap: 4px;
+    margin: 4px 0 0;
+    padding-left: 20px;
+    line-height: 1.5;
+}
+
+@media (forced-colors: active) {
+    .engine-report-group.needs-you { border-color: Highlight; }
+}

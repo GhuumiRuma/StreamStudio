@@ -1,0 +1,127 @@
+@inherits LayoutComponentBase
+@implements IAsyncDisposable
+@inject ISettingsService Settings
+@inject IRelayEngine Relay
+@inject IObsController Obs
+@inject ISecretMasker Masker
+@inject IClipboardService Clipboard
+@inject IShellNavigationRegistry NavigationRegistry
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<FluentDesignTheme Mode="@ThemeMode" OfficeColor="OfficeColor.Default" CustomColor="#8B5CF6" />
+<a class="skip-link" href="#main-content">Skip to content</a>
+<div class="app-shell @ThemeClass">
+    <NavMenu />
+    <main class="app-body" id="main-content" tabindex="-1">
+        <EngineNoticeBanner />
+        <ErrorBoundary @ref="_errorBoundary">
+            <ChildContent>@Body</ChildContent>
+            <ErrorContent Context="error">
+                <section class="page-error" role="alert">
+                    <h1>Something went wrong on this page.</h1>
+                    <p>Try again, or copy the details if it keeps happening.</p>
+                    <div class="error-actions">
+                        <FluentButton Appearance="Appearance.Accent" OnClick="Recover">Try again</FluentButton>
+                        <FluentButton OnClick="() => CopyDetailsAsync(error)">Copy details</FluentButton>
+                    </div>
+                </section>
+            </ErrorContent>
+        </ErrorBoundary>
+        <PreviewAudioPlayer />
+        @* Inside the themed shell, so its text follows the theme like the other dialogs. *@
+        <CloseChoiceHost />
+    </main>
+</div>
+
+<UndoHost />
+
+<FluentToastProvider MaxToastCount="4" />
+<FluentDialogProvider />
+<FluentTooltipProvider />
+<FluentMessageBarProvider />
+
+@code {
+    private ErrorBoundary? _errorBoundary;
+    private ThemePreference _theme;
+    private IJSObjectReference? _ui;
+    private string _path = "";
+    private bool _scrollToTop;
+
+    private DesignThemeModes ThemeMode => _theme switch
+    {
+        ThemePreference.Light => DesignThemeModes.Light,
+        ThemePreference.Dark => DesignThemeModes.Dark,
+        _ => DesignThemeModes.System
+    };
+
+    private string ThemeClass => _theme == ThemePreference.Dark ? "theme-dark" : _theme == ThemePreference.Light ? "theme-light" : "theme-system";
+
+    protected override void OnInitialized()
+    {
+        _theme = Settings.Current.Theme;
+        NavigationRegistry.SetNavigationManager(Navigation);
+        _path = PathOf(Navigation.Uri);
+        Navigation.LocationChanged += OnLocationChanged;
+        Settings.Changed += OnChanged;
+        Relay.StatusChanged += OnChanged;
+        Obs.StatusChanged += OnChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !Settings.Current.FirstRunCompleted && !Navigation.Uri.Contains("/welcome", StringComparison.OrdinalIgnoreCase))
+        {
+            Navigation.NavigateTo("/welcome", replace: true);
+        }
+
+        if (_scrollToTop)
+        {
+            _scrollToTop = false;
+            try
+            {
+                _ui ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
+                await _ui.InvokeVoidAsync("scrollToTop", "#main-content");
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+
+    // A new page starts at the top; FocusOnNavigate focuses its h1 without scrolling.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        var path = PathOf(e.Location);
+        if (string.Equals(path, _path, StringComparison.OrdinalIgnoreCase)) return;
+        _path = path;
+        _scrollToTop = true;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private string PathOf(string uri) => Navigation.ToBaseRelativePath(uri).Split('?', '#')[0];
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() => { _theme = Settings.Current.Theme; StateHasChanged(); });
+
+    private void Recover() => _errorBoundary?.Recover();
+
+    private Task CopyDetailsAsync(Exception error) => Clipboard.SetTextAsync(Masker.Mask(error.ToString()));
+
+    public async ValueTask DisposeAsync()
+    {
+        Settings.Changed -= OnChanged;
+        Relay.StatusChanged -= OnChanged;
+        Obs.StatusChanged -= OnChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+        if (_ui is not null)
+        {
+            try
+            {
+                await _ui.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+}

@@ -1,0 +1,23 @@
+.twitch-page { display: flex; flex-direction: column; gap: var(--app-gap, 16px); max-width: 860px; }
+.twitch-line { margin: 0; font-size: 15px; font-weight: 600; }
+.twitch-steps { display: grid; gap: 10px; margin: 0; padding-left: 22px; }
+.twitch-step { padding: 10px 12px; border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-panel-2); }
+.twitch-step-title { display: block; font-weight: 650; }
+.twitch-step-detail { margin-top: 5px; color: var(--app-muted); font-size: 13px; line-height: 1.45; }
+.twitch-step-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.twitch-fields { display: grid; gap: 12px; margin-top: 8px; }
+.twitch-field-value { font-size: 14px; line-height: 1.45; }
+.twitch-client-id-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.twitch-client-id { flex: 1 1 260px; min-width: 0; }
+.twitch-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
+.twitch-code {
+    padding: 6px 14px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-panel);
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: .18em;
+    user-select: all;
+}

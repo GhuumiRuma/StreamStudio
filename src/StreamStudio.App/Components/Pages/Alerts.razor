@@ -1,0 +1,355 @@
+@page "/alerts"
+@using System.Globalization
+@using StreamStudio.App.Components.Widgets
+@using StreamStudio.Core.Alerts
+@using StreamStudio.Core.Presentation.Alerts
+@using StreamStudio.Core.Presentation.Tools
+@implements IDisposable
+@inject IStudioService Studio
+@inject IAlertQueue Queue
+@inject ITwitchAlerts Listening
+@inject ITwitchAccount Account
+@inject IMediaLibrary MediaLibrary
+@inject NavigationManager Navigation
+
+@* Alerts (0.12.0): a sound, and a popup on stream, for Twitch follows, subs, cheers, raids and more. Nothing here shows
+   or logs a token; viewers' names and words only ever show as plain text. *@
+
+<PageTitle>Alerts</PageTitle>
+
+@{
+    var alerts = Saved;
+    var status = Listening.Status;
+    var chip = AlertsWords.Chip(status);
+    var queue = Queue.Status;
+    var recent = Queue.Recent;
+}
+
+<PageHeader Title="Alerts">
+    <Description>Play a sound, and show a popup on stream, when someone follows, subscribes, cheers, raids and more on Twitch.</Description>
+    <Actions>
+        <OverlayStatus />
+        <StatusChip Kind="@ChipOf(chip.Kind)" Text="@chip.Text" />
+    </Actions>
+</PageHeader>
+
+<div class="tools-page alerts-page">
+    <section class="ss-card ss-stack" aria-labelledby="alerts-main-title">
+        <div class="ss-row">
+            <h2 class="ss-card-title" id="alerts-main-title">Alerts on stream</h2>
+            <span class="ss-spacer"></span>
+            <label class="ss-check alerts-master"><input type="checkbox" checked="@alerts.Enabled" @onchange="e => Update(a => a.Enabled = Checked(e))" /> Play alerts</label>
+        </div>
+        <p class="alerts-line" role="status">@AlertsWords.StatusLine(status, alerts)</p>
+        @if (AlertsWords.MissingText(status.Missing) is { } missing)
+        {
+            <div class="ss-warning">⚠ <span>@missing</span></div>
+        }
+        @if (AlertsWords.RefusedText(status.Refused) is { } refused)
+        {
+            <div class="ss-warning">⚠ <span>@refused</span></div>
+        }
+        @if (status.Listening == AlertsListening.NotConnected)
+        {
+            <div class="ss-row">
+                <FluentButton Appearance="Appearance.Accent" OnClick="GoToTwitch">Connect Twitch</FluentButton>
+            </div>
+        }
+        else if (status.Missing.Count > 0 || status.Refused.Count > 0 || status.Listening == AlertsListening.Refused)
+        {
+            <div class="ss-row">
+                <FluentButton Appearance="Appearance.Accent" OnClick="ApproveOnTwitch">Connect Twitch again</FluentButton>
+                <span class="ss-muted">Twitch shows a code to approve, like the first time.</span>
+            </div>
+        }
+
+        <fieldset class="alerts-listen">
+            <legend class="ss-field-label">When to listen</legend>
+            <label class="ss-check"><input type="radio" name="alerts-listen" checked="@(!alerts.ListenWhenNotLive)" @onchange="() => Update(a => a.ListenWhenNotLive = false)" /> Only while I'm live on Twitch (recommended)</label>
+            <label class="ss-check"><input type="radio" name="alerts-listen" checked="@alerts.ListenWhenNotLive" @onchange="() => Update(a => a.ListenWhenNotLive = true)" /> Whenever Stream Studio is open</label>
+            <div class="ss-field-hint">@AlertsWords.ListenNote</div>
+        </fieldset>
+        <div class="ss-note"><span aria-hidden="true">ℹ</span><span>@AlertsWords.DoubleUpNote</span></div>
+    </section>
+
+    <section class="ss-card ss-stack" aria-labelledby="alerts-now-title">
+        <h2 class="ss-card-title" id="alerts-now-title">Playing now</h2>
+        <p role="status">@AlertsWords.QueueLine(queue)</p>
+        @if (AlertsWords.SkippedText(queue.Skipped) is { } skipped)
+        {
+            <p class="ss-muted">@skipped</p>
+        }
+        <div class="ss-row">
+            <FluentButton OnClick="Queue.Skip" Disabled="@(queue.Playing is null)">Skip this alert</FluentButton>
+            <FluentButton OnClick="@(() => Queue.SetPaused(!queue.Paused))">@(queue.Paused ? "Resume alerts" : "Pause alerts")</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="Queue.ClearWaiting" Disabled="@(queue.Waiting == 0)">Clear waiting alerts</FluentButton>
+        </div>
+        <div class="form-grid">
+            <label>Quiet seconds between alerts
+                <input class="ss-input tiny" type="number" min="0" max="10" step="1" value="@alerts.GapSeconds" @onchange="e => Update(a => a.GapSeconds = Whole(e, a.GapSeconds, 0, 10))" />
+            </label>
+        </div>
+        <div class="ss-stack alerts-where">
+            <div class="ss-field-label">Where popups show</div>
+            <PositionButtons Current="@CurrentPosition(alerts.Box)" OnPlace="Place" />
+            <div class="ss-field-hint">@AlertsWords.PopupWhereNote</div>
+        </div>
+    </section>
+
+    <div class="ss-grid alerts-grid">
+        @foreach (var info in AlertCatalog.All)
+        {
+            if (alerts.Rule(info.Kind) is not { } rule)
+            {
+                continue;
+            }
+
+            var kind = info.Kind;
+            var titleId = "alert-title-" + kind.ToString().ToLowerInvariant();
+            <article class="ss-card widget-card alert-card @(rule.Enabled ? null : "is-off")" aria-labelledby="@titleId">
+                <div class="ss-row">
+                    <h2 class="ss-card-title" id="@titleId"><span aria-hidden="true">@info.Emoji</span> @info.Name</h2>
+                    <span class="ss-spacer"></span>
+                    <label class="ss-check"><input type="checkbox" checked="@rule.Enabled" @onchange="e => UpdateRule(kind, r => r.Enabled = Checked(e))" /> On</label>
+                </div>
+                <p class="ss-muted alert-description">@info.Description</p>
+
+                <div class="form-grid">
+                    <label>Sound
+                        <select class="ss-input" value="@(rule.SoundMediaId ?? string.Empty)" @onchange="e => PickSound(kind, e)">
+                            <option value="">No sound</option>
+                            @if (rule.SoundMediaId is { } chosen && !Sounds.Any(s => s.MediaId == chosen))
+                            {
+                                <option value="@chosen">@(rule.SoundName ?? "Your sound")</option>
+                            }
+                            @foreach (var sound in Sounds)
+                            {
+                                <option value="@sound.MediaId">@SoundLabel(sound)</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Volume
+                        <span class="alerts-volume">
+                            <input type="range" min="0" max="1" step="0.05" value="@rule.Volume.ToString(CultureInfo.InvariantCulture)" @oninput="e => UpdateRule(kind, r => r.Volume = Math.Clamp(Decimal(e.Value, r.Volume), 0, 1))" aria-label="@($"{info.Name} volume")" />
+                            <span>@Math.Round(rule.Volume * 100)%</span>
+                        </span>
+                    </label>
+                </div>
+                <DropZone ZoneId="@($"alert-sound-{kind}")" Title="Drop a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose an alert sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" OnFiles="@(paths => ImportSound(kind, paths))" />
+
+                <label class="ss-check"><input type="checkbox" checked="@rule.ShowPopup" @onchange="e => UpdateRule(kind, r => r.ShowPopup = Checked(e))" /> Show a popup on stream</label>
+                @if (rule.ShowPopup)
+                {
+                    <label class="field">Words on the popup
+                        <input class="ss-input" maxlength="@AlertText.MaxTemplateLength" value="@rule.Text" @onchange="e => UpdateRule(kind, r => r.Text = Words(e, info.DefaultText))" />
+                        <span class="ss-field-hint">@AlertsWords.WordsHint(kind)</span>
+                    </label>
+                    @if (info.HasMessage)
+                    {
+                        <label class="ss-check"><input type="checkbox" checked="@rule.ShowMessage" @onchange="e => UpdateRule(kind, r => r.ShowMessage = Checked(e))" /> Show their message under it</label>
+                    }
+                    <DropZone ZoneId="@($"alert-picture-{kind}")" Title="@(rule.ImageMediaId is null ? "Add a picture or GIF (optional)" : "Picture added. Drop another to change it.")" Hint="PNG, JPG, GIF, WebP or WebM." Emoji="🖼️" BrowseText="Choose picture" PickerTitle="Choose a picture for the popup" PickerFilter="Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.webm)|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.webm" Multiple="false" Compact="true" OnFiles="@(paths => ImportPicture(kind, paths))" />
+                    @if (rule.ImageMediaId is not null)
+                    {
+                        <div class="ss-row">
+                            <FluentButton Appearance="Appearance.Outline" OnClick="@(() => UpdateRule(kind, r => r.ImageMediaId = null))">Remove picture</FluentButton>
+                        </div>
+                    }
+                }
+
+                <div class="form-grid">
+                    <label>Seconds on stream
+                        <input class="ss-input tiny" type="number" min="2" max="30" step="1" value="@rule.Seconds" @onchange="e => UpdateRule(kind, r => r.Seconds = Whole(e, r.Seconds, 2, 30))" />
+                        <span class="ss-field-hint">@AlertsWords.SecondsHint</span>
+                    </label>
+                    @if (info.MinimumLabel is { } minimumLabel)
+                    {
+                        <label>@minimumLabel
+                            <input class="ss-input tiny" type="number" min="0" step="1" value="@rule.Minimum" @onchange="e => UpdateRule(kind, r => r.Minimum = Whole(e, r.Minimum, 0, 1_000_000))" />
+                        </label>
+                    }
+                </div>
+
+                @if (_notes.TryGetValue(kind, out var note))
+                {
+                    <div class="ss-problem" role="alert">⚠ <span>@note</span></div>
+                }
+                <div class="ss-row alert-test">
+                    <FluentButton Appearance="Appearance.Accent" OnClick="@(() => Test(kind))">Send test alert</FluentButton>
+                </div>
+            </article>
+        }
+    </div>
+
+    <section class="ss-card ss-stack" aria-labelledby="alerts-recent-title">
+        <h2 class="ss-card-title" id="alerts-recent-title">Recent alerts</h2>
+        @if (recent.Count == 0)
+        {
+            <p class="ss-muted">Alerts show here as they come in. They're kept only until you close Stream Studio.</p>
+        }
+        else
+        {
+            <ul class="alerts-recent">
+                @foreach (var item in recent)
+                {
+                    <li class="alerts-recent-item">
+                        <span aria-hidden="true">@AlertCatalog.Of(item.Kind).Emoji</span>
+                        <span class="alerts-recent-text">@item.Text@(item.Test ? " (test)" : null)</span>
+                        <span class="ss-muted">@item.At.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)</span>
+                        <FluentButton Appearance="Appearance.Outline" OnClick="@(() => Queue.Replay(item.Id))">Replay</FluentButton>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <p class="ss-muted">@AlertsWords.TipsNote</p>
+</div>
+
+@code {
+    private readonly Dictionary<AlertKind, string> _notes = [];
+    private bool _disposed;
+
+    private AlertSettings Saved => Studio.Current.Alerts ?? new AlertSettings();
+
+    private IEnumerable<SoundItem> Sounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => MediaIds.IsValid(s.MediaId));
+
+    protected override void OnInitialized()
+    {
+        Studio.Changed += OnStudioChanged;
+        Queue.Changed += OnChanged;
+        Listening.Changed += OnChanged;
+        Account.Changed += OnChanged;
+    }
+
+    private static ChipKind ChipOf(AlertsChip chip) => chip switch
+    {
+        AlertsChip.Ok => ChipKind.Ok,
+        AlertsChip.Busy => ChipKind.Busy,
+        AlertsChip.Warning => ChipKind.Warning,
+        _ => ChipKind.Neutral,
+    };
+
+    private static string SoundLabel(SoundItem sound) =>
+        string.IsNullOrWhiteSpace(sound.Emoji) ? sound.Name : sound.Emoji + " " + sound.Name;
+
+    private void Update(Action<AlertSettings> mutate) => Studio.Update(StudioAreas.Alerts, state => mutate(state.Alerts ??= new AlertSettings()));
+
+    private void UpdateRule(AlertKind kind, Action<AlertRule> mutate) => Studio.Update(StudioAreas.Alerts, state =>
+    {
+        if ((state.Alerts ??= new AlertSettings()).Rule(kind) is { } rule) mutate(rule);
+    });
+
+    private void PickSound(AlertKind kind, ChangeEventArgs e)
+    {
+        var id = e.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            UpdateRule(kind, r => { r.SoundMediaId = null; r.SoundName = null; });
+            return;
+        }
+
+        if (!MediaIds.IsValid(id)) return;
+        var name = Sounds.FirstOrDefault(s => s.MediaId == id)?.Name;
+        UpdateRule(kind, r =>
+        {
+            if (r.SoundMediaId == id && name is null) return;
+            r.SoundMediaId = id;
+            r.SoundName = name ?? r.SoundName;
+        });
+    }
+
+    private async Task ImportSound(AlertKind kind, IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return;
+        var result = await MediaLibrary.ImportFileAsync(paths[0], MediaKind.Audio);
+        if (!result.Success)
+        {
+            _notes[kind] = result.Error ?? "That sound couldn't be added.";
+            return;
+        }
+
+        _notes.Remove(kind);
+        var name = StageEditorMath.DisplayNameFromFile(paths[0]);
+        UpdateRule(kind, r =>
+        {
+            r.SoundMediaId = result.MediaId;
+            r.SoundName = name;
+        });
+    }
+
+    private async Task ImportPicture(AlertKind kind, IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return;
+        var result = await MediaLibrary.ImportFileAsync(paths[0], MediaKind.Image);
+        if (!result.Success)
+        {
+            _notes[kind] = result.Error ?? "That picture couldn't be added.";
+            return;
+        }
+
+        _notes.Remove(kind);
+        UpdateRule(kind, r =>
+        {
+            r.ImageMediaId = result.MediaId;
+            r.ImageKind = result.Kind == MediaKind.Video ? MediaKind.Video : MediaKind.Image;
+        });
+    }
+
+    private void Test(AlertKind kind)
+    {
+        var problem = AlertsWords.TestResult(Queue.Test(kind));
+        if (problem is null) _notes.Remove(kind);
+        else _notes[kind] = problem;
+    }
+
+    private void Place(StagePosition position) => Update(a => a.Box = StagePlacement.Place(a.Box ?? new AlertSettings().Box, position));
+
+    private void GoToTwitch() => Navigation.NavigateTo("/twitch");
+
+    // Connected: Twitch shows a new code to approve the permissions alerts need; the Twitch page shows it.
+    private void ApproveOnTwitch()
+    {
+        Account.StartConnect();
+        Navigation.NavigateTo("/twitch");
+    }
+
+    private static StagePosition? CurrentPosition(LayoutBox? box)
+    {
+        if (box is null) return null;
+        foreach (var position in Enum.GetValues<StagePosition>())
+        {
+            var placed = StagePlacement.Place(box, position);
+            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
+        }
+
+        return null;
+    }
+
+    private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
+
+    private static string Words(ChangeEventArgs e, string fallback) =>
+        AlertText.Clean(e.Value?.ToString(), AlertText.MaxTemplateLength) is { Length: > 0 } words ? words : fallback;
+
+    private static int Whole(ChangeEventArgs e, int fallback, int min, int max) =>
+        int.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? Math.Clamp(value, min, max) : fallback;
+
+    private static double Decimal(object? value, double fallback) =>
+        double.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var result) ? result : fallback;
+
+    private void OnStudioChanged(object? sender, StudioChangedEventArgs e) => OnChanged(sender, e);
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (!_disposed) StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Studio.Changed -= OnStudioChanged;
+        Queue.Changed -= OnChanged;
+        Listening.Changed -= OnChanged;
+        Account.Changed -= OnChanged;
+    }
+}

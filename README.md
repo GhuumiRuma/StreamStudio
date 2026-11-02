@@ -1,0 +1,2350 @@
+# Stream Studio
+
+Stream Studio is a Windows app for streamers. You run your whole stream from it: switch scenes, add
+your camera, capture card, screen, a window or a game, move things around on a live picture of what
+viewers see, add effects like a green screen, set your sound and choose your stream quality. OBS's
+video engine is built in, so you don't need OBS or Streamlabs installed or open, and Stream Studio can
+copy your scenes and widgets from both. (If you'd rather keep using your own OBS, Stream Studio can
+drive that instead.) Stream Studio sends your stream to Twitch, TikTok, YouTube, Kick and up to two
+custom RTMP/RTMPS platforms at the same time. It shows your chat while you're live, with the logo of
+the platform each message came from, and it adds on-stream tools: soundboards, stickers, goals,
+timers, text and banners, Starting soon/BRB/Ending screens, a chat overlay and sound alerts for Twitch
+follows, subs, cheers and raids.
+
+It's completely separate from the website at the repo root. The website build ignores `desktop/`, and
+the production deploy never builds or ships it.
+
+- [What's new in 0.12.0](#whats-new-in-0120)
+- [What's new in 0.11.1](#whats-new-in-0111)
+- [What's new in 0.11.0](#whats-new-in-0110)
+- [What's new in 0.10.0](#whats-new-in-0100)
+- [What's new in 0.9.0](#whats-new-in-090)
+- [What's new in 0.8.0](#whats-new-in-080)
+- [What's new in 0.7.0](#whats-new-in-070)
+- [What's new in 0.6.0](#whats-new-in-060)
+- [What's new in 0.5.0](#whats-new-in-050)
+- [What's new in 0.4.0](#whats-new-in-040)
+- [Install](#install)
+- [First run](#first-run)
+- [Closing Stream Studio](#closing-stream-studio)
+- [Going live on Twitch and TikTok](#going-live-on-twitch-and-tiktok)
+- [Your viewers and stream title](#your-viewers-and-stream-title)
+- [Studio: change what viewers see](#studio-change-what-viewers-see)
+- [Chat](#chat)
+- [Sound](#sound)
+- [Stream quality](#stream-quality)
+- [Shortcuts and Stream Deck](#shortcuts-and-stream-deck)
+- [The video engine](#the-video-engine)
+- [My own OBS (advanced)](#my-own-obs-advanced)
+- [Stream tools](#stream-tools)
+- [How Stream Studio keeps your keys safe](#how-stream-studio-keeps-your-keys-safe)
+- [Your data and privacy](#your-data-and-privacy)
+- [Troubleshooting](#troubleshooting)
+- [For developers](#for-developers)
+
+## What's new in 0.12.0
+
+Sound alerts: when someone follows, subscribes, gifts subs, cheers or raids on Twitch, Stream Studio plays
+the sound you picked and can show a popup on stream. See [Alerts](#alerts).
+
+- **A new Alerts page**, under **Stream tools**. Turn on **Play alerts**, then pick what each kind of alert
+  does: a sound (one of your soundboard sounds, or a new file), its volume, whether a popup shows, the words
+  on it (like **{name} just followed!**), an optional picture or GIF, and how many seconds it stays up.
+- **Follows, new subs, resubs, gifted subs, cheers, raids, channel point rewards, hype trains and Twitch
+  charity donations.** Each one can be on or off. Cheers, raids, gifted subs, resubs and donations can have
+  a smallest amount, so only bigger ones play. Channel point rewards and charity donations start off.
+- **Send test alert** on each kind shows and plays it with made-up details, so you can see and hear it
+  without waiting for a real follower. It plays next, right after the alert on stream and its quiet second,
+  ahead of any alerts waiting, and it works even when alerts are off or paused.
+- **One alert at a time.** Alerts wait their turn, with a quiet second in between. **Skip this alert**,
+  **Pause alerts** and **Clear waiting alerts** are on the page, and **Recent alerts** lists the latest ones
+  with **Replay**.
+- **Only while you're live**, unless you choose **Whenever Stream Studio is open**. Twitch doesn't replay
+  what happened while Stream Studio wasn't listening.
+- **Connect Twitch again once.** Twitch asks you to approve what the alerts you turned on need, like
+  seeing your new followers. The Alerts page says what's missing and has a **Connect Twitch again** button.
+  Your Twitch connection keeps working while you approve the new code. Raids need no extra permission.
+- **Alert sounds follow On stream / Only me**, like your soundboard, and **Stop all sounds** stops them.
+- **A flood of follows can't take over your stream**: after 15 follow alerts in a minute, the rest are
+  skipped, and the page says how many.
+- Tips through Streamlabs or StreamElements aren't Twitch events, so they aren't here. If you use their
+  alerts too, turn those off, or viewers get every alert twice.
+
+## What's new in 0.11.1
+
+A small fix for PCs with antivirus software, such as Bitdefender.
+
+- **Setting up the stream tools no longer fails because of your antivirus.** After Stream Studio tests a
+  tool it just downloaded, some antivirus programs keep it open for a few seconds to scan it. Stream
+  Studio used to give up right away and say "Stop the stream first, then click Repair." even though
+  nothing was streaming. It now waits up to 10 seconds for the scan to finish, then carries on. If a
+  file is still in use after that, you see the same message as before, and **Repair** works.
+- Nothing else changed from 0.11.0.
+## What's new in 0.11.0
+
+See how many people are watching you on Twitch while you're live, and change your Twitch stream title from
+Stream Studio. See [Your viewers and stream title](#your-viewers-and-stream-title).
+
+- **Connect Twitch once.** Open **Twitch** in the menu, under **Setup**. Twitch asks every app to have its
+  own Client ID, so the page walks you through registering Stream Studio on Twitch's developer site. It's
+  free, takes about 2 minutes, and you only do it once. Then you approve a code on Twitch, and the page
+  says **Connected as** your channel's name.
+- **Your viewer count while you're live**, like **37 viewers on Twitch**: on Go Live under your live
+  status, under the live pill at the top of the sidebar on every page, and small at the top of the chat
+  window over your game. Twitch updates it about once a minute. Right after you go live, it says
+  **Starting…** until Twitch lists your stream. It's only for you: it's never on stream.
+- **Change your stream title** in **Stream title** on Go Live. It shows your title on Twitch now, even when
+  you aren't live. Type a new one (Twitch takes up to 140 characters) and click **Update title**, and it
+  says **Updated on Twitch ✓**. The change shows on Twitch right away, whether you're live or not.
+- **Only Twitch for now.** YouTube, Kick and custom platforms aren't built yet, and TikTok doesn't let apps
+  change your title or see your viewers. Go Live says so for each one you've turned on.
+- **Your Twitch sign-in stays private.** It's encrypted on your PC like your stream keys, and never shown
+  or written to a log. Stream Studio asks Twitch for one permission only, to manage your broadcast settings,
+  and only uses it to change your title. Chat works as before, without signing in. **Disconnect Twitch** on
+  the Twitch page deletes the sign-in.
+
+## What's new in 0.10.0
+
+Your soundboard in a small window over your game, and sound keys that work while you're live. See
+[Soundboard over your game](#soundboard-over-your-game) and [Sound keys](#sound-keys).
+
+- **Pop out your soundboard.** Click **Pop out** at the top of the **Soundboard** page, or right-click
+  the Stream Studio icon next to the clock and choose **Pop out soundboard**. Your sound buttons open in
+  a small window that stays on top of your game, each with its name, emoji, colour and key.
+- **Clicking it doesn't take the keyboard from your game.** Click a sound in the middle of a fight and
+  keep moving with your keyboard. Your game keeps the keyboard when the window opens or closes, when you
+  click a sound, and when you move or resize it, even onto your other screen. It isn't on the taskbar or
+  in Alt+Tab.
+- **It plays like the Soundboard page.** A click plays the sound where **On stream** or **Only me** says,
+  and the button lights up for a moment. **Stop all** stops every sound, and the buttons along the top
+  switch between your boards.
+- **Viewers don't see it.** Game capture and window capture never show it, and Stream Studio asks
+  Windows to leave it out of captures of your whole screen and out of screenshots, like the chat window.
+- **It remembers where you left it**: its spot, its size and the board it shows. If it was open when you
+  quit Stream Studio, it opens in the same place next time. If that screen isn't there any more, it
+  opens on your main screen.
+- **Sound keys work while you're live.** A sound's own key (Soundboard → ✏️ Edit → **Sound shortcut**)
+  now works while you're live, and for a minute after your stream stops in case it's only reconnecting.
+  The rest of the time, Stream Studio lets go of those keys, so your game and other apps get them.
+- **Test your keys.** To try your sound keys when you aren't live, click **Test keys** on the
+  **Soundboard** page or in the pop-out. They work for 10 minutes (the time left shows), until you click
+  **Stop test**, or until you close Stream Studio. Viewers can't hear them, because you aren't live. A
+  test never starts by itself.
+- **Pick keys your game doesn't use.** Ctrl+Alt and a number (like Ctrl+Alt+1) makes a good sound key.
+  While your sound keys are on, your game doesn't get them, so the sound editor warns you about a key
+  without Ctrl, Alt, Shift or Win.
+- **Your other shortcuts work all the time**, as before: Mute mic, Stop all sounds, the chat window's
+  Ctrl+Alt+C, and the keys for stickers, text, screens, scenes, Go live and Stop streaming.
+- If a sound key can't be used when your keys switch on (another app has it), a Windows notification
+  tells you once.
+
+## What's new in 0.9.0
+
+A chat window you can put over your game, like World of Warcraft. See
+[Chat window over your game](#chat-window-over-your-game).
+
+- **Pop out your chat.** Click **Open chat window** on the chat in Studio or on the **Chat overlay**
+  page. Your Twitch chat opens in a small window that stays on top of your game, with the same
+  messages, emotes, name colours and badges as the chat in Studio.
+- **Clicks go through to your game.** While it's locked, only the chat shows, and your clicks and mouse
+  wheel go straight through it to your game. It never takes the keyboard from your game, and it isn't on
+  the taskbar or in Alt+Tab.
+- **Ctrl+Alt+C unlocks it**, so you can move it, resize it and scroll back through chat. Press
+  **Ctrl+Alt+C** again to lock it. The shortcut only works while the chat window is open: Stream Studio
+  doesn't take those keys while it's closed. You can also click **Unlock chat window** on the chat in
+  Studio or the **Chat overlay** page, or right-click the Stream Studio icon next to the clock. You can
+  change or clear the shortcut on the **Shortcuts** page.
+- **See-through and text size.** While it's unlocked, a small bar on top sets how dark the background is
+  (it starts at 40 %) and how big the words are. The words are white with a dark edge, so they're easy
+  to read over a bright, busy game.
+- **Messages stay on screen.** New messages come in at the bottom, and older ones stay until newer ones
+  push them off the top. They never fade away.
+- **Only when you want it.** The chat window only opens when you open it, never by itself when a game
+  starts or you go live. It remembers where you put it, its size, its look and whether it was locked. If
+  it was open when you quit Stream Studio, it opens in the same place next time.
+- **Games.** It shows over games in **Fullscreen (Windowed)** (World of Warcraft's name for borderless)
+  and **Windowed**. A game in exclusive full screen can cover it. Stream Studio never touches your game:
+  the chat window is just a window on top.
+- **Viewers don't see it.** Game capture and window capture, which your scenes use to show your game,
+  only show that game or window, never windows on top of it. Stream Studio also asks Windows to leave the
+  chat window out of captures of your whole screen and out of screenshots. If Windows can't, and a scene
+  shows the whole screen the chat window is on, the chat in Studio and the **Chat overlay** page tell you.
+- **Closing Stream Studio closes it too.** Minimize Stream Studio instead of closing it while you play.
+- Twitch is still the only chat Stream Studio reads, and it only reads: nothing is ever sent to your chat.
+
+## What's new in 0.8.0
+
+Your stream keys are safer on their way to the platforms. See
+[How Stream Studio keeps your keys safe](#how-stream-studio-keeps-your-keys-safe).
+
+- **Secure connections to Twitch and YouTube.** Stream Studio now sends your stream to Twitch and
+  YouTube over a secure connection, so people on the same network (your home Wi-Fi, or a hotel's or
+  café's) can't see your stream key on the way. If your Twitch or YouTube server was still the one
+  Stream Studio filled in, it switches to the secure one by itself, once. A server you typed yourself is
+  never changed.
+- **Every secure connection is checked.** Before your key leaves your PC, Stream Studio makes sure it's
+  really talking to the platform, the same way Windows checks a website. If it can't, it sends nothing,
+  not even your key, and the platform's card on Go Live says what to try. It never switches to a
+  connection that isn't secure by itself, and it keeps trying.
+- **A warning for servers that aren't secure.** If the server for Twitch, YouTube or Kick doesn't use a
+  secure connection, its card on Go Live says "This server isn't secure. People on the same network
+  could see your stream key." For Twitch and YouTube, **Use the secure server** fixes it in one click. A
+  server with a secure connection shows **🔒 Secure connection**. If you switch while you're live, your
+  stream keeps its old connection until you click **Apply now** (or the next time you go live), and the
+  card says so until then.
+- **TikTok works as before.** TikTok doesn't offer a secure connection for streaming from apps, so
+  Stream Studio sends to TikTok the same way other streaming apps do. The TikTok card on Go Live says
+  so in one quiet line.
+- **Allow OBS on another PC (My own OBS).** Only your other PC and this PC can send to Stream Studio
+  now, and nobody else can push your picture off while it's arriving. Type your other PC's name or
+  address (one that looks like 192.168.1.20) under the setting in Settings (when Stream Studio controls
+  OBS on that PC, it lets that PC in by itself). Your picture still crosses your home network without a
+  secure connection, and so do the web addresses in your browser sources (like Streamlabs widget links)
+  when Stream Studio controls OBS on that PC. Settings now says so: use it only on a home network you
+  trust.
+- **OBS on another PC keeps your stream key there.** Stream Studio no longer reads OBS's stream settings
+  from another PC, because they include your stream key. So **Set up OBS for me** doesn't back them up
+  there: to go back, choose your service again in OBS on that PC (Settings → Stream).
+- **Everything else carries over.** Your keys, platforms, scenes and settings stay as they were. TikTok,
+  Kick and custom platforms keep the servers you had.
+
+## What's new in 0.7.0
+
+A sharper, smoother stream for Twitch. See [Stream quality](#stream-quality).
+
+- **Sharp and smooth.** A new stream quality: 1080p, 60 frames a second, 6000 kbps. It's the best
+  Twitch takes from Stream Studio, and it's made for games. It's the most work for your PC: easy for a
+  graphics card, heavy for the processor.
+- **Best fit.** When your graphics card makes the video, Sharp and smooth is marked **Best fit**. When
+  your processor (x264) makes it, it's marked **Your PC may not keep up**, and Stream Studio says so
+  plainly before you choose it and while it's in use.
+- **Nothing changes by itself.** Your stream quality stays as it is until you pick another one, and the
+  other qualities are the same as before.
+- **TikTok follows Twitch.** With the built-in video engine, TikTok's own picture (**Vertical (crop)**
+  at **Best**) gets as many frames a second as Twitch, up to 60. With **Sharp and smooth** that's
+  1080×1920 at 60, which TikTok LIVE suggests for games. It's never sharper or smoother than Twitch,
+  and never a higher bitrate: when Twitch gets less than 1080p (like **Smooth motion**), TikTok gets
+  720×1280.
+- **Other platforms.** YouTube, Kick and custom platforms get the same video as Twitch, unchanged.
+  YouTube and Kick both take 1080p at 60 frames a second. For a custom platform, check what it takes.
+- **Why not 1440p?** Twitch only takes more than 1080p at 60 frames a second through its Enhanced
+  Broadcasting, which only works in apps Twitch supports (like OBS, Streamlabs and XSplit). Stream
+  Studio sends Twitch one picture, as before.
+
+## What's new in 0.6.0
+
+Read your chat while you're live, without leaving Studio. See [Chat](#chat).
+
+- **Chat in Studio.** Your Twitch chat shows beside the picture in Studio, newest at the bottom. Scroll
+  up to read back: it stays where you are, and a button like **3 new messages** takes you back down.
+  Click **Chat** to fold it away.
+- **A logo on every message.** Each message shows the logo of the platform it came from, in Studio and
+  in the chat box on stream. For now that's always Twitch: Twitch is the only chat Stream Studio reads.
+- **TikTok comments.** TikTok doesn't let apps read LIVE comments yet, so they can't show in Stream
+  Studio. You can read them in the TikTok app. The chat in Studio says so once, and it never shows on
+  stream.
+- **Twitch chat stays off TikTok.** TikTok's rules for going live don't allow chat from other sites.
+  With the built-in video engine, Stream Studio keeps its chat box on stream and your Streamlabs chat
+  boxes off TikTok's picture in every scene, including scenes without their own TikTok layout and
+  scenes shown inside other scenes. Twitch shows chat as before. Where Stream Studio can't keep chat off
+  TikTok (for example with your own OBS), Go Live tells you before you go live. See
+  [Chat on TikTok](#chat-on-tiktok).
+- **Your choice.** On the **Chat overlay** page, **Also show on TikTok** shows the chat box on TikTok
+  anyway, and you can hide the Twitch logo on stream.
+- Your chat settings (channel, filters, bots, blocked users and look) stay as they were.
+- **Fix:** leaving a page straight after opening it (for example **Go Live** with TikTok on, or
+  **Chat overlay**) no longer shows "Something went wrong on this page."
+
+## What's new in 0.5.0
+
+Moving and resizing things on the picture is calmer, and it does a lot more. See
+[Move and resize](#move-and-resize).
+
+- **One tidy panel.** Select something on the picture, and everything you can do to it is in one panel
+  beside it. Right-click the picture for the same things.
+- **Several at once.** **Ctrl+click** selects more than one thing, and **Ctrl+A** selects everything.
+  Then line them up, spread them out evenly, center them as a group or move them together.
+- **Turn, flip and fit.** Turn things 90° either way and flip them. Choose how a picture fills its box:
+  **Fit**, **Fill** or **Stretch**.
+- **Front to back.** **Bring to front**, **Bring forward**, **Send backward** and **Send to back**.
+- **Snapping you control.** **Snap into place** can be turned off. Hold **Alt** and drag an edge to
+  crop, as in OBS and Streamlabs.
+- **Undo and Redo** for every move, resize, crop and layout, with no time limit: **Ctrl+Z**, and
+  **Ctrl+Y** or **Ctrl+Shift+Z**.
+- **My layouts.** Save where things are, and put them back in one click, in any scene.
+- **Your own TikTok picture.** With the built-in video engine, pick **TikTok** above the picture to
+  arrange what TikTok viewers see in each scene, or hide things there. Twitch doesn't change. See
+  [Arrange TikTok's picture](#arrange-tiktoks-picture).
+- **Your Streamlabs phone layout.** **Copy from Streamlabs** now brings your vertical (phone) layout
+  across as each scene's TikTok picture. Already copied your scenes with 0.4.0? Run it again: it
+  offers each scene's TikTok layout on its own, without copying anything twice. See
+  [Copy from Streamlabs](#copy-from-streamlabs).
+- **Fixes to Copy from Streamlabs.** Things inside folders are no longer copied twice, and they keep
+  their order. Scenes shown inside other scenes keep the right size and crop. Crops with fractions in
+  them are kept.
+
+## What's new in 0.4.0
+
+You don't need to open OBS or Streamlabs any more. Everything you used them for is in Stream Studio
+now:
+
+- **Games.** **Add a source** → **Game** shows a game that's running, or **Any full-screen game**. If
+  a game blocks capture (common with anti-cheat), Stream Studio offers to show the game's window or
+  your whole screen instead. See [Games](#games).
+- **Capture cards with their sound.** A capture card or camera can use its own sound, which shows up
+  in the mixer with mute, volume and **Hear it in my headphones**. You can also choose its picture
+  size, frame rate and video format. Buffering is off for capture cards, so the picture and sound stay
+  in sync. See [Cameras and capture cards](#cameras-and-capture-cards).
+- **Effects.** Every source has **Effects…**: a green screen, crop, colour correction, scale and sharpen
+  for the picture, and noise removal, a noise gate and more for sound. See [Effects](#effects).
+- **Copy from Streamlabs.** Copies your Streamlabs scenes with your widgets (alert box, chat box,
+  goals and the rest), pictures, game capture, camera, sound and effects, resized to fit your picture.
+  See [Copy from Streamlabs](#copy-from-streamlabs).
+- **Bring my changes over from OBS.** Changed something in OBS, like adding a new scene? Stream Studio
+  shows only what's new or different, and you pick what comes over. It makes a backup first, and
+  **Undo** puts everything back. See [Bring my changes over from OBS](#bring-my-changes-over-from-obs).
+- **Camera in use.** If another app has your camera or capture card, Stream Studio tells you (and
+  names OBS or Streamlabs if one of them is open), with a **Try again** button. Go Live warns you when
+  OBS or Streamlabs is open, because they can hold your camera and your graphics card's video encoder.
+  See [When another app has your camera](#when-another-app-has-your-camera).
+- **No OBS steps.** With the built-in engine, nothing asks you to open OBS: every source's settings
+  are in Stream Studio. New installs start with the built-in engine. If you already chose your own
+  OBS, that stays as it is.
+- **Quicker updates.** Updates now keep the streaming tools and the video engine, so there's no
+  320 MB download after each update. That's true for the update from 0.3 too.
+
+## Install
+
+**Requirements:** Windows 10 (version 2004 or later) or Windows 11, 64-bit. You don't need OBS or
+Streamlabs: Stream Studio downloads OBS's video engine for you. (If you choose
+[My own OBS](#my-own-obs-advanced) instead, you need OBS Studio 28 or newer.)
+
+1. Get `StreamStudio-win-Setup.exe`. Either download it from a **Stream Studio (desktop app)**
+   workflow run (see [Packaging](#packaging)) or build it yourself with `desktop/build/package.ps1`.
+2. Run it. It installs just for you, so you don't need admin rights. It adds Start menu and desktop
+   shortcuts and installs the Microsoft Edge WebView2 runtime if it's missing.
+3. The installer isn't code-signed yet, so the first time Windows shows **"Windows protected your PC"**.
+   Click **More info** → **Run anyway**.
+
+`StreamStudio-win-Portable.zip` is the same app without an installer: unzip it anywhere and run
+`StreamStudio.exe`.
+
+**Updating to a new version:** do it when you're not live, because the installer closes Stream Studio
+and everything it started (and that would end your stream).
+
+1. Run the new `StreamStudio-win-Setup.exe` (and **More info** → **Run anyway** if Windows asks).
+2. It says **Stream Studio is already installed** and asks whether to update to the new version.
+   Click **Update**.
+3. Stream Studio opens again. Your settings, scenes, stream keys, media, OBS backups and platforms are
+   kept (they live in `%APPDATA%\StreamStudio`).
+4. The streaming tools and the video engine are kept too (they live in
+   `%LOCALAPPDATA%\StreamStudioData`), so there's nothing to download again. When you update from
+   0.3, Stream Studio moves them there by itself. The first time the video engine starts after that,
+   it gets game capture's files (about 1 MB), which takes a moment ("Getting game capture ready…").
+
+**Uninstall:** Windows Settings → Apps → Installed apps → Stream Studio → Uninstall. This removes the
+app and its downloaded streaming tools, video engine and logs (in `%LOCALAPPDATA%\StreamStudioData`),
+but it keeps your settings, scenes, stream keys and media in `%APPDATA%\StreamStudio`, so reinstalling
+picks up where you left off. Delete that folder too to remove everything.
+
+## First run
+
+A short setup wizard walks you through everything, and you can skip any step:
+
+1. **Video engine.** "How should Stream Studio make your picture?"
+   - **Built-in (recommended):** Stream Studio makes your picture and sound itself. No extra video app
+     needs to be installed or open. It's already picked for you.
+   - **My own OBS (advanced):** Stream Studio controls OBS Studio on this PC in the background. Choose
+     this if you rely on OBS plugins.
+
+   If OBS or Streamlabs is on this PC, the built-in choice offers **Copy my scenes from OBS** and
+   **Copy my scenes from Streamlabs**, so your camera, screen, widgets and sound are ready straight
+   away (see [Copy your scenes from OBS](#copy-your-scenes-from-obs) and
+   [Copy from Streamlabs](#copy-from-streamlabs)). You can change your choice later in Settings, under
+   **Video engine**.
+2. **Streaming tools.** Stream Studio downloads free tools from their official GitHub releases:
+   [MediaMTX](https://github.com/bluenviron/mediamtx) 1.21.1 (MIT licence), which receives your
+   stream, and [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) 9.0.2 essentials (GPL-3.0), which sends it
+   to each platform. That's about 140 MB. With the built-in engine it also downloads the video engine:
+   the official portable zip of [OBS Studio](https://obsproject.com) 32.2.2 (about 180 MB,
+   GPL-2.0-or-later), of which it keeps only the engine (about 330 MB unpacked). Each download is
+   checked against a pinned SHA-256 hash before it's used. No internet on that PC? Download the same
+   zips elsewhere and choose **I already have the zip**, or point it at an FFmpeg you already have.
+3. **Pick platforms** and **Keys.** Choose Twitch, TikTok and any others, then paste each stream key.
+   For TikTok you also need its server URL, and you need TikTok LIVE access (see below).
+4. **TikTok orientation.** **Vertical (crop)** is recommended for phones. You can also pick
+   **Vertical (fit)** or **Landscape (as-is)**.
+5. **Connect OBS** (only with My own OBS). Let Stream Studio set up OBS for you (see
+   [My own OBS](#my-own-obs-advanced)), or follow the copy-and-paste steps. **Open OBS automatically,
+   minimized to the tray, when Stream Studio starts** is on by default: OBS keeps working in the
+   background (its icon sits next to the clock), and you change your scenes, camera and sound in
+   [Studio](#studio-change-what-viewers-see) instead.
+
+Nothing streams anywhere until you go live.
+
+## Closing Stream Studio
+
+The first time you click the window's **X**, Stream Studio asks what X should do:
+
+- **Quit Stream Studio** (the default) closes Stream Studio and everything it started: the video
+  engine, the web pages your scenes show and the streaming tools. With your own OBS, it also closes the
+  OBS that Stream Studio opened (see [OBS in the background](#obs-in-the-background)).
+- **Keep it running in the tray** hides the window, and Stream Studio keeps working next to the clock,
+  so your shortcuts, alerts and overlays keep working. To quit, right-click the Stream Studio icon next
+  to the clock and choose **Quit**.
+
+**Remember my choice** is ticked, so it only asks once. To change it later, go to Settings → **App** →
+**When I close the window**.
+
+If you're live when you click X, Stream Studio asks first: **End stream and quit**, **Keep streaming in
+the tray** or **Cancel**. **Quit** on the tray icon asks **End stream and quit?** while you're live.
+
+- The window goes away straight away, and closing usually takes 1 to 3 seconds. Stream Studio saves
+  your scenes, stops the video engine the proper way and closes the streaming tools.
+- Signing out of Windows or shutting down the PC closes everything the same way, as fast as Windows
+  allows.
+- If you open Stream Studio again while it's still closing, it waits for the old copy to finish and then
+  opens. If that takes more than 15 seconds, it asks whether to keep waiting.
+- If Stream Studio was ended some other way (for example in Task Manager), it closes anything it left
+  running the next time it starts. It only ever closes its own helpers, never other apps like
+  Streamlabs or an OBS you opened yourself.
+
+## Going live on Twitch and TikTok
+
+The **Go Live** page is your control room. It shows what viewers see (marked **LIVE** or **Not live**),
+your scenes (one click switches what viewers see), what viewers hear (your mic and other sounds, each
+with a level meter and a **Mute** button), a card for each platform, and the **Go live** /
+**Stop streaming** button.
+
+1. Open Stream Studio. The video engine starts by itself in the background, and the small pill at the
+   top of the sidebar says **Video engine: Ready** when it's done. (With your own OBS, OBS opens by
+   itself in the background instead. If it doesn't, click **Start OBS**.)
+2. On the **Go Live** page, turn on the platforms you want. The **Pre-flight checklist** shows anything
+   that's missing.
+3. For TikTok, paste today's key into **Paste today's TikTok key** (see below).
+4. Click **Go live**. That's all: the video engine starts sending your picture, and Stream Studio
+   passes it on to every platform. (With your own OBS, OBS starts streaming by itself if Stream Studio
+   is connected to it. Otherwise, click **Start Streaming** in OBS.)
+5. Each platform card shows **Connecting**, **Live** (with uptime) or **Retrying** (with the reason).
+   If one platform fails, the others keep going, and Stream Studio keeps retrying it.
+6. Click **Stop streaming** when you're done (with your own OBS, **Stop Streaming** in OBS works too).
+
+The pill at the top of the sidebar only says **● Live on 2 of 2** (with how long you've been live) when
+your platforms really are getting your stream. If your picture is being sent but a platform isn't
+working (for example, Twitch rejected the key), it says **Not reaching Twitch** or **Not reaching 2
+platforms** instead, and **Connecting…** while it's still trying. Click it to open Go Live and see why.
+
+If Streamlabs (or, with the built-in engine, OBS Studio) is open, Go Live says so: it can hold your
+camera and your graphics card's video encoder, which can make your stream stutter. Close it before you
+go live if you can. Stream Studio never closes other apps for you.
+
+You can also go live and stop with a key or a Stream Deck button: see
+[Shortcuts and Stream Deck](#shortcuts-and-stream-deck).
+
+Stream keys are like passwords. Stream Studio hides them on screen, encrypts them on disk and masks them
+in every log and error message. It sends them to Twitch, YouTube and Kick only over a secure connection
+it has checked: see [How Stream Studio keeps your keys safe](#how-stream-studio-keeps-your-keys-safe).
+
+### Twitch
+
+- **Stream key:** Twitch [Creator Dashboard](https://dashboard.twitch.tv/) → Settings → Stream →
+  Primary Stream key → Copy.
+- **Server:** `rtmps://ingest.global-contribute.live-video.net/app` (the default, with a secure
+  connection). Twitch sends you to its nearest server automatically. Versions before 0.8.0 used
+  `rtmp://live.twitch.tv/app`, which isn't secure; 0.8.0 switches it once by itself. If you typed
+  another server and it isn't secure, Twitch's card says so, and **Use the secure server** switches back
+  to the default.
+- **Streaming to several platforms:** Twitch allows simulcasting for everyone, as long as your Twitch
+  stream is the same or better quality than on the other platforms, and you don't send Twitch viewers
+  to watch somewhere else. Stream Studio sends your stream to Twitch unchanged, so Twitch always gets
+  the best version.
+- **Best quality:** from apps like Stream Studio, Twitch takes up to 1080p at 60 frames a second and
+  6000 kbps ([Twitch's broadcasting guidelines](https://help.twitch.tv/s/article/broadcasting-guidelines)).
+  Pick **Sharp and smooth** in [Stream quality](#stream-quality) for that. More (like 1440p) needs
+  Twitch's Enhanced Broadcasting, which only works in apps Twitch supports.
+
+### TikTok
+
+- **Who can stream from a PC:** TikTok decides who gets LIVE access. You usually need to be 18 or older
+  and have about 1,000 followers, and it depends on your region.
+- **Server URL and stream key:** open [TikTok LIVE Producer](https://livecenter.tiktok.com/producer)
+  (or the "Stream to PC" option in the TikTok app), set up a LIVE and copy the **Server URL** and
+  **Stream Key**.
+- **The key changes every time you go live.** Paste the new one into **Paste today's TikTok key** on
+  the Go Live page. You can paste the key alone or the whole `rtmp://…?expire=…&sign=…` address. It's
+  used the next time you go live. If you're already live, click **Apply now** on the TikTok card to
+  reconnect TikTok with the new key; the other platforms aren't interrupted.
+- **Vertical video:** TikTok is portrait, so the TikTok card is set to **Vertical (crop)** by default.
+  Stream Studio keeps the middle part of your 16:9 picture and sends it as 1080×1920, with as many
+  frames a second as Twitch gets, up to 60 (TikTok's own LIVE app goes up to 60, and suggests 1080p at
+  60 for games). Keep your camera and anything important inside the **vertical safe zone**; the
+  preview and the sticker editor show it. With the built-in video engine, you can arrange each scene's
+  TikTok picture yourself instead (see [Arrange TikTok's picture](#arrange-tiktoks-picture)); it takes
+  the place of the middle part, so your PC still makes the same two videos. **Vertical (fit)** sends the
+  whole picture instead, over a blurred copy of itself. Both need extra encoding work: Stream Studio
+  uses your graphics card's encoder (NVIDIA, Intel or AMD) when it can, and warns you if your PC can't
+  keep up. Choosing **Light** quality in Settings (720×1280, 30 fps) helps on slower PCs.
+- **Never better than Twitch:** TikTok's picture is never sharper or smoother than Twitch's, and never
+  a higher bitrate (up to 6000 kbps at **Best**, 3000 at **Light**). When Twitch gets less than 1080p,
+  TikTok gets 720×1280.
+- **No secure connection:** TikTok doesn't offer one for streaming from apps (its Server URL starts with
+  `rtmp://`), so Stream Studio sends to TikTok the same way other streaming apps do, as before. The
+  TikTok card on Go Live says so. TikTok gives you a new key every time you go live.
+
+### YouTube, Kick and custom platforms
+
+- **YouTube:** YouTube Studio → Create → Go live → Stream → copy the stream key. The secure server
+  `rtmps://a.rtmps.youtube.com/live2` is filled in for you (versions before 0.8.0 used
+  `rtmp://a.rtmp.youtube.com/live2`, which isn't secure; 0.8.0 switches it once by itself).
+- **Kick:** Kick Creator Dashboard → Settings → Stream URL & Key. Kick's Stream URL starts with
+  `rtmps://`, a secure connection.
+- **Custom:** any other platform that gives you an RTMP or RTMPS server URL and a stream key. If it
+  offers both, use the one that starts with `rtmps://`: it's a secure connection. Check that it takes
+  your [stream quality](#stream-quality), like 1080p at 60 frames a second.
+- **Changing a server:** each platform's server is under **Advanced** on its card on Go Live. Twitch's
+  and YouTube's have **Reset to default**.
+
+### Upload speed
+
+Every platform needs its own copy of your stream, so your upload speed has to cover all of them. The Go
+Live page shows an estimate (for example, 6 Mbps to Twitch plus 6 Mbps to TikTok is about 12 Mbps).
+Keep it under about 75% of your measured upload speed.
+
+## Your viewers and stream title
+
+Once you connect Twitch, Stream Studio shows how many people are watching you on Twitch while you're live,
+and changes your Twitch stream title for you. Other platforms aren't built yet: see
+[Other platforms](#other-platforms).
+
+### Connect Twitch (once)
+
+Twitch asks every app that changes a channel to have its own Client ID (it says which app is asking), and
+doesn't let apps share one. So the first time, you register Stream Studio on Twitch's developer site. It's
+free, takes about 2 minutes, and you only do it once. Open **Twitch** in the menu, under **Setup**, and
+follow the steps on the page:
+
+1. **Turn on two-step login on Twitch**, if it isn't on yet: Twitch needs it before you can register an
+   app. **Open Twitch security settings** opens
+   [twitch.tv/settings/security](https://www.twitch.tv/settings/security). If you turn it on now, reload
+   the developer site afterwards.
+2. Click **Open the developer site**. Twitch's **Register Your Application** page opens in your browser. If
+   it asks, log in with your Twitch account.
+3. Fill in the form (the Twitch page has a **Copy** button for the first two):
+   - **Name:** any name no other app on Twitch has. The page suggests your channel's name and "Stream
+     Studio". If Twitch says it's taken, add a number.
+   - **OAuth Redirect URL:** `http://localhost`. Paste it, then press **Add**. Twitch needs one, but this
+     sign-in doesn't use it.
+   - **Category:** **Broadcaster Suite**. If it isn't in the list, pick **Other**.
+   - **Client Type:** **Public**. This one matters: Twitch can't change it later.
+4. Tick **I'm not a robot**, then press **Create**.
+5. Press **Manage** next to your new app, and copy the **Client ID**: a long line of small letters and
+   numbers. You don't need the Client Secret.
+6. Back in Stream Studio, paste it under **Paste the Client ID here** (or click **Paste**), then click
+   **Connect Twitch**. If it doesn't look like a Client ID, the page says so before anything is sent.
+7. Stream Studio shows a code in big letters. Click **Open Twitch**: Twitch opens with your code filled in
+   (if it asks you to sign in, sign in as your channel). Check that Twitch shows the same code, then press
+   **Activate**, then **Authorize**. You can also go to twitch.tv/activate yourself and type the code
+   (**Copy code** copies it).
+8. Come back to Stream Studio. It connects by itself a few seconds after you approve the code, and says
+   **Connected as** your channel's name. The page says until when the code works. If it runs out, click
+   **Connect Twitch** for a new one.
+
+Your Client ID isn't a password: it only says which app is asking, so it's saved in your settings. Stream
+Studio asks Twitch for one permission, to manage your broadcast settings, and only uses it to change your
+title when you click **Update title**. Seeing your viewer count needs no permission, and chat keeps working
+without signing in, as before. If you turn on [alerts](#alerts), Twitch also asks you to let Stream Studio
+see what those alerts are about (like your new followers), and Stream Studio only ever reads them.
+
+If the account you connected isn't the channel chat reads (**Twitch channel** on the **Chat overlay**
+page), the Twitch page says so.
+
+**Disconnect Twitch** on the Twitch page deletes your sign-in from this PC and takes it back on Twitch.
+Your Client ID stays saved, so connecting again only takes a code. You can also remove Stream Studio on
+Twitch, under **Connections** in your Twitch settings.
+
+If your sign-in runs out (for example, if you don't open Stream Studio for a month, or you removed it on
+Twitch), the Twitch page, Go Live and **Stream title** say so in plain words: click **Connect Twitch
+again** and approve a new code. You don't need a new Client ID.
+
+### See your viewer count
+
+While you're live with Twitch connected, your viewer count shows:
+
+- on **Go Live**, under your live status, like **37 viewers on Twitch**;
+- under the live pill at the top of the sidebar, so you see it on every page, like **37 viewers**;
+- small at the top of the [chat window over your game](#chat-window-over-your-game), like **37 viewers**.
+
+Twitch updates the number about once a minute, so Stream Studio asks about once a minute too, and the chat
+window only changes when the number does. Right after you go live, it says **Starting…** until Twitch lists
+your stream, which can take a minute or two. If Twitch still doesn't list it after 5 minutes, Go Live says
+**Twitch doesn't show you live yet**: check that Twitch is turned on under **Platforms** and that its
+stream key is right. If Stream Studio can't reach Twitch for a while, Go Live says **Can't get Twitch
+viewers right now**, and it keeps trying.
+
+Stream Studio only asks Twitch for your viewer count while you're live, and for a minute after your stream
+stops in case it's only reconnecting: the same times your [sound keys](#sound-keys) work. Testing your
+sound keys doesn't count.
+
+The viewer count is only for you: it's never on stream. The chat window only shows it while Windows leaves
+the chat window out of screen captures, so it can't reach your stream through a capture of your whole
+screen.
+
+When Twitch isn't connected, Go Live shows a small **Connect Twitch to see viewers** link instead, and the
+chat window shows nothing extra.
+
+### Change your stream title
+
+**Stream title** on Go Live, just under **Go live**, shows your title on Twitch now, even when you aren't
+live.
+
+1. Type your new title in the box. The counter under it shows how many characters you've used: Twitch
+   takes up to 140.
+2. Click **Update title**. Stream Studio changes only your title on Twitch (nothing else about your
+   channel), reads it back from Twitch, and says **Updated on Twitch ✓**.
+
+It works whether you're live or not, and the change shows on Twitch right away. **Reload** gets your title
+from Twitch again, and replaces what you typed. If the title can't be changed, it says why in plain words:
+Twitch isn't connected yet, your sign-in ran out (click **Connect Twitch again**), Twitch said no to that
+title (with Twitch's reason), Twitch is busy, or Stream Studio couldn't reach Twitch (check your internet).
+
+Titles are plain text on one line: a line break becomes a space, other hidden characters are left out, and
+spaces at the start and end are trimmed. Emoji are fine, but most count as two characters in the counter, so
+a title with emoji fits a little less than 140.
+
+### Other platforms
+
+Only Twitch is built for now. For each other platform you've turned on, **Stream title** on Go Live says so
+in one short line:
+
+- **TikTok** doesn't let apps change your title or see your viewers. Set your TikTok title in TikTok LIVE
+  Producer when you get today's key.
+- **YouTube** and **Kick** aren't built into Stream Studio yet: change your title in YouTube Studio or on
+  Kick. Each needs its own one-time setup, like Twitch, so they can come later if you start using them.
+- **Custom** platforms aren't built in.
+
+## Studio: change what viewers see
+
+**Studio**, second in the sidebar, is where you change your stream. The video engine (or your own OBS)
+does the video work in the background, but you make your changes here.
+
+### What viewers see
+
+The big picture is what's sent to your platforms. With the built-in engine it's smooth, about 30
+frames a second; with your own OBS it's updated a few times a second. It's marked **LIVE** when at
+least one platform is getting your stream, and **Not live** when only you can see it. It's light on
+your PC and never holds up your stream: it pauses while Stream Studio is minimized or you're on another
+page (and with your own OBS, it slows down by itself if OBS is busy). Go Live shows the same picture.
+
+### Scenes
+
+A scene is one layout of your stream, like "Just Chatting" or "Gaming". Each scene is a big tile with a
+small picture of it.
+
+- Click a tile to switch what viewers see. The scene they see says **On air** (or **Showing** when
+  you're not live). If Studio Mode is on in your own OBS, clicking a scene here still switches straight
+  away.
+- To change a scene without showing it to viewers, click the pencil on its tile. The picture then shows
+  that scene, with **Editing "…"** above it.
+- **New scene** adds an empty scene. **Rename**, **Duplicate** and **Delete** work on the selected
+  scene. Delete asks first and can be undone. You can't delete the scene viewers are seeing: switch to
+  another scene first.
+- With the built-in engine, **Bring my changes over from OBS** and **Copy from Streamlabs** (if
+  Streamlabs is on this PC) sit next to **New scene**. See
+  [Bring my changes over from OBS](#bring-my-changes-over-from-obs) and
+  [Copy from Streamlabs](#copy-from-streamlabs).
+
+### What's in a scene
+
+The **What's in "…"** list shows everything in the scene, each with an icon and a name. Things higher
+in the list are in front.
+
+- The eye shows or hides something, and the lock stops it being moved by accident.
+- Click a row for **Move up**, **Move down**, **Rename**, **Settings**, **Effects…** and **Remove**.
+  Remove asks first. If no other scene uses that thing, it's deleted, but you can undo that straight
+  after.
+- **Add something you already have** puts something from another scene into this one. It's the same
+  thing in both scenes, so changing its settings changes it everywhere.
+- If a camera can't be found (it's unplugged, or a different camera was remembered), its row says
+  **Camera not found: pick your camera**. Click it, choose your camera and click **Save**.
+- If another app is using your camera or capture card, its row says **Camera in use** (or **Capture
+  card in use**) with a **Try again** button. See
+  [When another app has your camera](#when-another-app-has-your-camera).
+- **Settings** has simple forms for cameras and capture cards (which device and picture size, plus
+  their sound and picture settings with the built-in engine), screens, windows, games, pictures,
+  videos, text (words, font, size, colour and outline), web pages and sounds. With the built-in
+  engine, **More settings** at the bottom has every other setting, for every kind of source, so you
+  never need OBS for them. With your own OBS, **Open in OBS** brings OBS to the front with that
+  thing's settings open.
+- **Effects…** adds a green screen, crop, colour correction and more (see [Effects](#effects)).
+
+### Add a source
+
+**Add a source** asks "What do you want to add?":
+
+| | |
+|---|---|
+| **Camera and screen** | **Camera** (a webcam, camera or capture card), **Whole screen**, **A window or app**, **Game** |
+| **Pictures, text and web** | **Picture** (from your media or your PC), **Video file**, **Text**, **Web page**, **Stream Studio overlay** |
+| **Sound** | **Microphone**, **Desktop audio**, **App audio** (just one app's sound) |
+
+Pick your camera, screen, window, game or mic from a list and give it a name. Stream Studio puts it
+somewhere sensible: a camera goes in a small box in the bottom-right corner, a screen, window, game or
+video is fitted to the picture, and a picture or text goes in the middle. New things go just under the
+Stream Studio overlay, so your stickers, goals, timers and text stay in front of them (use **Move up**
+if you want something in front of the overlay). **Put it in every scene** adds it to all your scenes at
+once (it's ticked for sounds, so you're heard whichever scene is on). Pictures from your media library
+are copied to `%APPDATA%\StreamStudio\obs-pictures`, so your scenes can still show them if you delete
+them from the library.
+
+If a scene doesn't have the Stream Studio overlay, Studio offers **Add the overlay to every scene**, so
+your stickers, goals, timers and text show up whichever scene is on.
+
+### Games
+
+**Game** shows your game smoothly, the way OBS's and Streamlabs' game capture do, and only the game:
+pop-ups and other windows on top of it aren't shown.
+
+- Start your game first to pick it from the **Which game** list, or leave it on **Any full-screen game
+  (recommended)**, which shows whichever game is full screen.
+- Some games block capture, which is common with anti-cheat. The game's row then says **Game blocks
+  capture**, and Stream Studio offers **Show the game's window instead** or **Show your whole screen
+  instead** (or **Not now**).
+- A few games that use Vulkan graphics may show up black. If yours does, add it with **A window or
+  app** instead. (Stream Studio only says this when OBS or Streamlabs hasn't set up Vulkan game capture
+  on your PC; it never changes Windows' Vulkan settings itself.)
+- If you updated from 0.3, Stream Studio fetches game capture's files (about 1 MB) by itself the next
+  time the video engine starts. If that didn't work (for example, with no internet), **Game** says so:
+  click **Get it now**. The video engine then restarts, which takes a few seconds.
+
+Game capture puts a small helper into the game, and that helper lives in
+`C:\ProgramData\obs-studio-hook`, which OBS and Streamlabs use too. Stream Studio treats that folder
+exactly like OBS does: it only copies its helper there when it's newer than the one already there, and
+it never deletes or downgrades anything.
+
+### Cameras and capture cards
+
+A capture card (like an AVerMedia or an Elgato) is added with **Camera**, like a webcam. With the
+built-in engine, **Add a source** and **Settings** also have its sound and picture:
+
+- **Sound:** **Use the device's own sound** (for a capture card, that's the sound of your console or
+  PC) or **Use a different sound device**. The sound shows up under [Sound](#sound) with mute, volume,
+  **Hear it in my headphones** and sound effects.
+- **Picture:** the picture size, **Frame rate** (**Match the stream** is best) and **Video format**.
+- **Buffering** is **Off** for capture cards, which keeps the picture and sound in sync. (Leaving it on
+  can add a delay of almost a second, and the sound can start lagging.)
+- **Keep running when hidden** switches scenes faster, and **Flip upside down** turns the picture the
+  right way up.
+- If an HDR console or PC feeds the card and the picture looks washed out, turn HDR off on that
+  device, or use the card's own HDR tone mapping.
+- **Advanced colour** has the colour space and colour range, in case the colours look off.
+
+### Effects
+
+**Effects…** on anything in a scene (or the wand next to a sound under [Sound](#sound)) opens
+**Effects for "…"**. The picture updates while you change things, and your effects are saved with your
+scenes.
+
+- **Video effects:** **Green screen**, **Crop / pad**, **Colour correction**, **Scale / aspect ratio**,
+  **Sharpen**, **Luma key** and **Image mask / blend**.
+- **Sound effects:** **Remove background noise**, **Noise gate**, **Gain**, **Compressor**,
+  **Limiter**, **Expander** and **3-band EQ**.
+- Click an **Add …** button (like **Add Green screen**) to add one. Each effect can be turned **On** or
+  **Off**, moved **Up** or **Down** (effects higher in the list happen first) and removed. Click an
+  effect to change its settings; **More settings** has every setting it has.
+- **Green screen** removes a green (or blue, magenta or any other) background behind you. Pick the
+  **Key colour**, then adjust **Similarity** (how much of the background goes), **Smoothness** (softer
+  edges) and **Key colour spill reduction** (removes the green glow around you).
+
+### When another app has your camera
+
+Only one app at a time can use a camera or capture card. If another app has it, its row in the scene
+says **Camera in use** (or **Capture card in use**) and the message says "Your camera is being used by
+another app." If OBS or Streamlabs is open, it says so. Close the camera in that app (or close the
+app), then click **Try again**. Stream Studio never closes other apps for you.
+
+### Move and resize
+
+Turn on **Move and resize** above the picture, or pick something under **What's in this scene**. A
+panel opens beside the picture with everything you can do to what you've selected. Right-click the
+picture (or press the Menu key) for the same things.
+
+On the picture:
+
+- Click something to select it. **Ctrl+click** (or **Shift+click**) selects more than one, and
+  **Ctrl+A** selects everything. **Esc** unselects.
+- Drag to move. With **Snap into place** on, things snap to the edges and the middle of the picture
+  and to each other, and a line shows where. Hold **Ctrl** while you drag to do the opposite for that
+  drag.
+- Drag a corner or an edge to resize. With **Keep its shape** on, it never looks squashed. Hold
+  **Shift** while you drag to do the opposite.
+- Hold **Alt** and drag an edge to crop it. This works on things set to **Free** (see below).
+- The arrow keys move what's selected by 1 pixel. Hold **Shift** to move it by 10.
+
+In the panel:
+
+- **Layouts** put it in place in one click: **Fill**, **Fit**, **Center**, a small or medium box in a
+  corner, **Left half**, **Right half** and **Keep it in the TikTok area**. Some are under
+  **More layouts…**.
+- **My layouts:** **Save as a layout…** saves where things are, so you can put them back later in one
+  click, in this scene or another one with the same things. Its **…** button renames or deletes it.
+- **Move to** puts one thing against an edge or in the middle. With several selected, **Line up**
+  lines up their edges or middles, **Center** centers them as a group, and **Spread out** spaces three
+  or more evenly across or down.
+- **Turn and flip:** turn it right or left 90°, or flip it horizontally or vertically.
+- **Front to back:** **Bring to front**, **Bring forward**, **Send backward** and **Send to back**.
+- **How it fills its box:** **Free** (resizing changes the picture itself), **Fit** (all of it shows),
+  **Fill** (it covers the box and the edges that spill over are cut off) or **Stretch**. With **Fit**,
+  you also pick where it sits in its box. With **Fill**, you can usually pick which part stays in view.
+- **Exact position and size** sets the left edge, top edge, width, height and turn, to the pixel.
+- **Crop (cut off the edges)** trims each side. **Remove the crop** puts it back.
+- **Reset to its original size** puts it back to its original size, with no turn, flip or crop.
+- **Show TikTok area** marks the part of the picture TikTok's vertical video keeps, and tells you
+  whether the selected thing is **Inside the TikTok area**.
+
+Locked things can't be moved until you click **Unlock it**.
+
+Keys, after you click the picture:
+
+| Keys | What they do |
+| --- | --- |
+| Ctrl+A | Select everything |
+| Ctrl+F | Fit to the whole picture |
+| Ctrl+S | Stretch over the whole picture |
+| Ctrl+D | Center |
+| Ctrl+R | Reset to its original size |
+| Ctrl+Home, Ctrl+End | Bring to front, send to back |
+| Ctrl+↑, Ctrl+↓ | Bring forward, send backward |
+| Arrow keys, Shift+arrow keys | Move by 1 pixel, by 10 pixels |
+| Esc | Unselect |
+
+**Undo** and **Redo**, at the top of the panel, cover every move, resize, crop and layout: up to 100
+steps for each scene, until Stream Studio closes or the video engine restarts. **Ctrl+Z** undoes, and
+**Ctrl+Y** or **Ctrl+Shift+Z** redoes, anywhere in Stream Studio except while you're typing. Other
+changes (settings, renames, removals, new sources and deleted scenes) can be put back with **Undo**
+(or **Ctrl+Z**) for 15 seconds.
+
+### Arrange TikTok's picture
+
+With the built-in video engine, each scene can have its own tall picture for TikTok, so you decide
+what TikTok viewers see. Twitch doesn't change.
+
+1. Turn on **Move and resize**, then pick **TikTok** above the picture. The tall picture shows what
+   TikTok viewers see.
+2. Move and resize things the same way as on the Twitch picture. Anything you haven't moved here shows
+   the middle of your Twitch picture.
+3. To keep something off TikTok, select it and click **Hide on TikTok**. **Show on TikTok** brings it
+   back. **Match Twitch** shows it as it is in the middle of your Twitch picture again.
+
+Good to know:
+
+- TikTok uses this picture when its card on Go Live is set to **Vertical (crop)**, and Settings →
+  **Streaming** → **Encoder** is **Auto**, **NVIDIA** or **CPU**. Otherwise, the TikTok panel says
+  what TikTok viewers see instead.
+- Things stack in the same front-to-back order as on Twitch.
+- **Hide on TikTok** works like a switch, so **Undo** doesn't cover it. Click **Show on TikTok** to
+  bring it back.
+- Chat boxes from other sites (like your Streamlabs chat box) are hidden on TikTok from the start,
+  because TikTok's rules for going live don't allow chat from other sites. **Show on TikTok** shows one
+  there anyway. See [Chat on TikTok](#chat-on-tiktok).
+- Scenes with a group in them can't be arranged for TikTok yet. TikTok shows the middle of your Twitch
+  picture for them.
+- If TikTok's picture can't start when you go live, TikTok gets the middle of your Twitch picture for
+  the rest of that stream, and Stream Studio tells you.
+- With [your own OBS](#my-own-obs-advanced), there's no separate TikTok picture. **Show TikTok area**
+  marks the part TikTok keeps, as before.
+
+### When the video engine or OBS isn't ready
+
+With the built-in engine, the pill at the top of the sidebar says how the video engine is doing:
+**Video engine: Ready**, **Starting**, **Downloading**, **Not downloaded**, **Restarting** or **Not
+working**. Click it to open Studio. If the engine ever stops unexpectedly, Stream Studio starts it again
+by itself (see [If the video engine stops](#if-the-video-engine-stops)).
+
+With your own OBS, Studio and Go Live tell you what's going on: **OBS is closed** (with **Start OBS**),
+**Connecting to OBS…**, **OBS needs its password** or **Stream Studio can't find OBS**. If your OBS is
+too old for something (for example the live picture or moving things), Studio says so and the rest
+keeps working.
+
+## Chat
+
+Stream Studio reads your Twitch chat, so you can read it while you're live and show it on stream. It
+only reads: it never signs in to Twitch and never sends anything to your chat. Type your channel name
+in **Twitch channel** on the **Chat overlay** page. You don't need the chat box on stream to read chat
+in Studio.
+
+To stay light on your PC, Stream Studio reads chat only while something shows it (the chat in Studio,
+the [chat window over your game](#chat-window-over-your-game), the **Chat overlay** page or the chat box
+on stream), and stops a minute after. It keeps only the newest 100 messages.
+
+### Chat in Studio
+
+**Chat** is beside the picture in Studio (under it in a small window), so it never covers what viewers
+see.
+
+- The newest message is at the bottom. Each one has the logo of the platform it came from, then the
+  person's badges, name (in their colour) and message, with emotes.
+- Scroll up to read back: chat stays where you are, and a button like **3 new messages** takes you back
+  to the newest.
+- Click **Chat** to fold it away, and again to open it. While it's folded, Stream Studio stops reading
+  chat for it. If the chat box on stream is on, the title counts what's new (like **Chat · 3 new**).
+- Deleted messages, timeouts, bans and cleared chat disappear here too, as on stream. The filters on the
+  **Chat overlay** page (commands, bots and blocked users) apply here as well.
+- With the keyboard, Tab to the messages and use the arrow keys to scroll. A screen reader says when
+  chat connects or needs attention, and doesn't read out each message.
+
+**Chat from other platforms.** For each platform you go live on whose chat Stream Studio can't read,
+**Chat** says so once, in plain words, with **×** to hide the note. It never shows on stream. For TikTok:
+"TikTok comments can't show here, because TikTok doesn't let apps read them yet. You can read them in
+the TikTok app." YouTube and Kick chat aren't read yet either.
+
+### Chat window over your game
+
+Read your Twitch chat while you play, without leaving your game. The chat window is a small window that
+stays on top of your game, with the same chat as [the chat in Studio](#chat-in-studio): the same
+messages, emotes, name colours and badges, and the same filters from the **Chat overlay** page. Deleted
+messages, timeouts, bans and cleared chat disappear here too.
+
+**Open it** with **Open chat window** at the top of the chat in Studio, or under **Live chat in the app**
+on the **Chat overlay** page. You can also right-click the Stream Studio icon next to the clock and
+choose **Open chat window**. It opens unlocked, so you can put it where you want it. The first time, it's
+on the right side of your main screen.
+
+**Locked** (while you play):
+
+- Only the chat shows: no frame and no buttons.
+- Your clicks and the mouse wheel go straight through it to your game, so it never blocks you.
+- It never takes the keyboard from your game: not when it opens, when a message comes in, or when you
+  lock, unlock, move or resize it. It isn't on the taskbar or in Alt+Tab.
+
+**Unlocked** (press **Ctrl+Alt+C**, or click **Unlock chat window** next to **Close chat window** on the
+chat in Studio or the **Chat overlay** page, or right-click the Stream Studio icon next to the clock and
+choose **Unlock chat window**):
+
+- Drag it anywhere to move it, even to another screen, and drag an edge or corner to resize it.
+- Scroll up to read back through recent chat. It stays where you are, and a button like
+  **3 new messages** takes you back down.
+- The bar on top has **Lock**, **Background** (how dark it is behind the words, from clear to almost
+  black; it starts at 40 %), **Text size** with **A−** and **A+** for the size of the words, and **×** to
+  close it. Everything on it fits even when the chat window is as narrow as it goes.
+
+Press **Ctrl+Alt+C** again, click **Lock**, or click **Lock chat window** in Stream Studio, to lock it. It
+goes back to the newest message.
+
+- New messages come in at the bottom. Older ones stay until newer ones push them off the top: they never
+  fade away.
+- If chat isn't coming in, one short line says why, like "Chat isn't set up yet. Add your Twitch channel
+  name on Stream Studio's Chat overlay page."
+- It only opens when you open it, never by itself when a game starts or you go live.
+- While you're live with Twitch connected, your viewer count shows small at the top, like **37 viewers**
+  (see [See your viewer count](#see-your-viewer-count)). It only changes when the number does.
+- It remembers where you put it, its size, how dark it is, the size of the words and whether it was
+  locked. If it was open when you quit Stream Studio, it opens in the same place next time; if you closed
+  it, it stays closed. If its screen isn't there any more, it goes back to the right side of your main
+  screen, so it never opens where you can't see it.
+- While it's open, Stream Studio keeps reading chat for it, even with the chat in Studio folded away or
+  Stream Studio minimized or in the tray.
+- Closing Stream Studio closes the chat window too. While you play, minimize Stream Studio instead of
+  closing it (or set Settings → **App** → **When I close the window** to **Keep it running in the
+  tray**). The chat in Studio reminds you while the chat window is open.
+
+**Your game.** The chat window shows over games set to **Fullscreen (Windowed)** or **Windowed**. In World
+of Warcraft, that's **Display Mode** in the game's Graphics options; other games may call Fullscreen
+(Windowed) "borderless". A game in exclusive full screen can cover it. Stream Studio never touches your
+game, reads it or changes it: the chat window is just a window on top, like any other.
+
+**Viewers don't see it.** Game capture and window capture, which your scenes use to show your game, only
+show that game or window, never windows on top of it. Stream Studio also asks Windows to leave the chat
+window out of captures of your whole screen (display capture) and out of screenshots.
+
+If Windows can't leave it out, and a scene shows the whole screen the chat window is on, a note on the chat
+in Studio and on the **Chat overlay** page says: "Viewers can see the chat window, because a scene shows
+the whole screen it's on. Game capture and window capture leave it out." Then move the chat window to
+another screen, or show your game with game capture or window capture instead. To stop seeing that note,
+click **×** next to it on the chat in Studio, or **Hide this note** on the **Chat overlay** page.
+
+Good to know:
+
+- Emoji show in one colour here, not in full colour.
+- To scroll with the mouse wheel while it's unlocked, **Scroll inactive windows when I hover over them**
+  must be on in Windows Settings → Bluetooth & devices → Mouse. It's on unless you turned it off.
+- **Ctrl+Alt+C** works anywhere, even in your game, while the chat window is open. Stream Studio only
+  takes those keys while it's open, so other apps can use them the rest of the time. While it's closed,
+  the shortcut does nothing: open the chat window with **Open chat window**. To change the shortcut, go
+  to the **Shortcuts** page. If another app already uses it, that page says so: pick another key there.
+  If the shortcut can't be used when you open the chat window, a Windows notification tells you how else
+  to unlock it, and so does the bar on top of the chat window.
+
+### Chat on stream
+
+The **Chat overlay** page puts your Twitch chat on stream, as part of the
+[Stream Studio overlay](#stream-tools): turn on **Turn on chat overlay** and **Show on stream**, then
+place the chat box on the stage. Each message has the Twitch logo, so viewers know where it's from.
+To hide the logo on stream, untick **Show the Twitch logo next to each message on stream** under
+**Look**. **Send a test message** shows a made-up message in the preview here, never on stream.
+
+### Chat on TikTok
+
+Each platform's picture shows only its own chat. TikTok's rules for going live don't allow chat from
+other sites, so Twitch chat stays off your TikTok picture. Twitch shows chat as before.
+
+With the built-in video engine, when TikTok gets its own picture (its card on Go Live is set to
+**Vertical (crop)**, and Settings → **Streaming** → **Encoder** is **Auto**, **NVIDIA** or **CPU**):
+
+- The chat box from the **Chat overlay** page is left out of TikTok's picture, wherever you put it.
+  The rest of the overlay (stickers, goals, timers and so on) still shows on TikTok.
+- Streamlabs chat boxes in your scenes are hidden on TikTok.
+- This works in every scene: scenes with their own TikTok layout, scenes without one (where TikTok shows
+  the middle of your Twitch picture) and scenes shown inside other scenes.
+- To show the chat box on TikTok anyway, tick **Also show on TikTok** on the **Chat overlay** page. For a
+  Streamlabs chat box, turn on **Move and resize** in Studio, pick **TikTok** above the picture, select
+  the chat box and click **Show on TikTok**. Either way, Go Live reminds you that TikTok's rules for going
+  live don't allow chat from other sites.
+
+Go Live tells you before you go live whenever Twitch chat would still reach TikTok:
+
+- TikTok is set to **Vertical (fit)** or **Landscape (as-is)**: TikTok gets your whole Twitch picture,
+  with its chat.
+- The encoder is **Intel** or **AMD**: TikTok shows the middle of your Twitch picture, so a chat box in
+  the middle shows there. Keep chat boxes near the left or right edge, or pick **Auto**, **NVIDIA** or
+  **CPU**.
+- With [your own OBS](#my-own-obs-advanced), Stream Studio can't change OBS's picture. Keep chat boxes
+  near the left or right edge, outside the TikTok area.
+
+YouTube, Kick and custom platforms set to **Landscape (as-is)** or **Vertical (fit)** get your Twitch
+picture, so Twitch chat on it shows there too. Set to **Vertical (crop)**, they share TikTok's picture,
+without Twitch chat. With an **Intel** or **AMD** encoder, or your own OBS, they show the middle of your
+Twitch picture instead, so chat in the middle shows there. Go Live says which ones.
+
+Good to know:
+
+- When you move or resize the chat box, TikTok's picture follows a moment later.
+- Where the chat box is, the rest of the Stream Studio overlay (like a sticker on top of it) is left out
+  of TikTok's picture too.
+- Stream Studio knows a Streamlabs chat box by its Streamlabs address. If you use a chat box from
+  another service, hide it on TikTok yourself: select it on TikTok's picture and click **Hide on
+  TikTok**.
+- If TikTok's picture can't start when you go live, TikTok gets the middle of your Twitch picture, with
+  any chat in it, for the rest of that stream. Stream Studio tells you when that happens.
+
+## Sound
+
+The **Sound** panel on Studio shows everything viewers can hear: your mic, desktop audio, the Stream
+Studio overlay (your soundboard) and any other sound in your scenes, such as an alerts web page.
+
+- The bars show how loud each sound is right now. Keep your voice mostly in the green and yellow: red
+  means it's too loud and may crackle.
+- Drag a slider to make something quieter or louder, or press **Mute** to switch it off for viewers.
+- The gear next to a mic or desktop audio picks which microphone, or which speakers or headphones, it
+  takes sound from. With the built-in engine, **Desktop audio** and **Mic** are always there, whichever
+  scene is on, like in OBS.
+- A camera or capture card that uses its own sound shows up here too, under its own name, with the same
+  mute, volume and **Hear it in my headphones** controls.
+- The wand next to a sound opens its [Effects](#effects), like **Remove background noise**, **Noise
+  gate** or **Compressor**.
+- **Hear it in my headphones** lets you hear it too. With the built-in engine, **Your headphones**
+  under the mixer picks where those sounds play (**Windows default** follows the speakers or headphones
+  Windows uses). It never changes what viewers hear.
+- If a sound is set to play only in your headphones, the mixer warns that viewers can't hear it.
+  **Let viewers hear it too** puts it back on stream (you keep hearing it).
+- For a mic, **Remove background noise** filters out fans, keyboard clicks and hum, and **Cut out quiet
+  sounds** switches the mic off while you aren't talking. Turning them off never deletes anything.
+- **Not on stream now** means that sound isn't in the scene viewers are seeing, so they can't hear it.
+- **Main mic** marks the mic the mic shortcut mutes. If you have more than one mic, choose it with
+  **Use for the mic shortcut**.
+
+Set a **Mute/unmute mic** shortcut on the **Shortcuts** page (see
+[Shortcuts and Stream Deck](#shortcuts-and-stream-deck)). It works anywhere, even while you're in a game.
+
+Go Live shows a smaller version with your main mic and the sounds viewers can hear. **All sound
+settings** opens the full panel on Studio. The level bars only run while one of these panels is on
+screen.
+
+## Stream quality
+
+**Stream quality**, at the bottom of Studio and in Settings, shows what's sent now in plain words
+(picture size, frames a second, bitrate, keyframes and encoder). It warns you about anything Twitch or
+TikTok don't like, such as a keyframe only every 8 seconds, which can make your stream buffer or start
+slowly for viewers.
+
+Choose a quality:
+
+| Quality | What's sent | Good for |
+|---|---|---|
+| **Recommended** | 1080p, 30 frames a second, 6000 kbps | A sharp, steady picture for most streams. |
+| **Sharp and smooth** | 1080p, 60 frames a second, 6000 kbps | Games, with a graphics card. The best Twitch takes from Stream Studio. |
+| **Smooth motion** | 720p, 60 frames a second, 4500 kbps | Smoother movement in fast games. |
+| **Light** | 720p, 30 frames a second, 3000 kbps | Slower internet or a busy PC. |
+
+Every quality uses a steady bitrate (CBR), a keyframe every 2 seconds (what Twitch and TikTok ask for)
+and H.264 video. The built-in engine uses your NVIDIA graphics card's encoder (NVENC) when there is
+one, and your processor (x264) otherwise, and sends AAC sound at 160 kbps (48 kHz stereo). Your own OBS
+uses your graphics card's encoder when it has one (NVIDIA NVENC on most gaming PCs).
+
+**Sharp and smooth** is the most work for your PC. A graphics card makes it easily, so when yours makes
+the video, it's marked **Best fit**. When your processor (x264) makes it, it's marked **Your PC may not
+keep up**: while you play, the stream can stutter. Stream Studio says so again before you confirm and
+while it's in use. If it stutters, pick **Recommended** or **Smooth motion**. Stream Studio never
+changes your quality by itself: it stays as it is until you pick another one.
+
+**Why not 1440p?** OBS and Streamlabs can send Twitch more than 1080p at 60 frames a second with
+Twitch's Enhanced Broadcasting, which only works in apps Twitch supports. Stream Studio sends Twitch one
+video, and the best Twitch takes that way is 1080p at 60 frames a second and 6000 kbps
+([Twitch's broadcasting guidelines](https://help.twitch.tv/s/article/broadcasting-guidelines)).
+
+Stream Studio first lists exactly what will change and asks you to confirm. With the built-in engine
+that's all: the engine uses the new quality straight away, and nothing else changes. With your own
+OBS, it then:
+
+1. backs up OBS's settings to `%APPDATA%\StreamStudio\obs-backups`,
+2. sets the picture size and frames a second,
+3. closes OBS the normal way, saves the encoder settings (bitrate, CBR and keyframes) into OBS's
+   settings files and opens OBS again in the background. Your scenes and sources stay as they are. If
+   OBS is in Simple output mode, it's switched to Advanced, because Simple mode can't send a keyframe
+   every 2 seconds to Stream Studio.
+
+**Put back my old settings** (with your own OBS) undoes it in one click. Quality never changes while
+you're live or recording, and with your own OBS it can only be changed when OBS is on this PC.
+
+Twitch's rules say Twitch must get the same or better quality than the other platforms
+([Twitch's simulcasting guidelines](https://help.twitch.tv/s/article/simulcasting-guidelines)). Stream
+Studio passes your video to Twitch unchanged, and:
+
+- **TikTok's picture** is 1080×1920 at **Best**, or 720×1280 at **Light** or while Twitch gets less
+  than 1080p. At **Best** it has as many frames a second as Twitch, up to 60: TikTok's own LIVE app
+  goes up to 60, and suggests 1080p at 60 for games
+  ([TikTok LIVE Studio help](https://www.tiktok.com/live/studio/help/article/Enhance-visuals/Adjust-LIVE-quality-for-smooth-and-clear-video)).
+  At **Light** it has 30 with **Vertical (crop)**. With your own OBS, TikTok gets **Light** while
+  Twitch gets less than 1080p, as before. Its bitrate is up to 6000 kbps at **Best** and 3000 at
+  **Light**, and never more than Twitch's.
+- **YouTube, Kick and custom platforms** set to **Landscape (as-is)** get Twitch's video unchanged.
+  YouTube takes 1080p at 60 frames a second from 6000 kbps and recommends more, so YouTube Studio may
+  say the bitrate is low; the stream still works
+  ([YouTube's encoder settings](https://support.google.com/youtube/answer/2853702)). Kick takes up to
+  1080p, 60 frames a second and 8000 kbps
+  ([Kick's help](https://help.kick.com/en/articles/7066931-how-to-stream-on-kick-com)). For a custom
+  platform, check what it takes.
+- None of the qualities sends more than 60 frames a second. If you set your own OBS higher yourself,
+  TikTok gets the same frames a second as Twitch.
+
+## Shortcuts and Stream Deck
+
+The **Shortcuts** page (under **Setup** in the sidebar) gives a key to anything you do often. The keys
+work anywhere, even in a game or with Stream Studio hidden in the tray. Click the box next to an action
+and press the keys you want, such as Ctrl+Alt+1. While it's listening, Escape cancels and Backspace
+clears the key; the **×** next to the box clears it too. **Lock/unlock chat window** starts as
+**Ctrl+Alt+C**; the others start empty.
+
+| Card | What the keys do |
+|---|---|
+| **Going live** | **Go live** starts your stream. **Stop streaming** stops it straight away, without asking, so give it a key you won't press by mistake. |
+| **Sound, screen and chat** | **Mute/unmute mic**, **Stop all sounds**, **Clear screen** (hides the Starting soon, Be right back or Ending screen) and **Lock/unlock chat window** (it works while the [chat window over your game](#chat-window-over-your-game) is open, and does nothing while it's closed). If you have more than one mic, choose which one the mic key mutes in Studio, under **Sound**. |
+| **Scenes** | One key per scene. Each key switches straight to its scene, so viewers see it at once. |
+| **Show or hide** | One key for each thing in a scene, grouped by scene. Press it once to hide that thing, and again to show it. |
+| **Other shortcuts** | Sounds, stickers, text and screens can have keys too. Set them on their own pages; this card lists them. A sound's key works while you're live, or while you test your keys (see [Sound keys](#sound-keys)). |
+
+Scene and show-or-hide keys work while the video engine (or your own OBS) is running. They follow a
+scene or source when you rename it in Studio. Sound keys work while you're live, or while you test them
+with **Test keys** on the **Soundboard** page; the rest of the time, your game and other apps get those
+keys. All the other keys work all the time.
+
+### Use them from a Stream Deck
+
+The Elgato Stream Deck can press these keys for you, so every button works even with Stream Studio in
+the background:
+
+1. In the Stream Deck app, drag **Hotkey** (under **System**) onto a key.
+2. Click the arrow next to its **Hotkey** box and pick a key your keyboard doesn't have, from **F13**
+   to **F24**. Use a different one for each Stream Deck key.
+3. In Stream Studio's **Shortcuts** page, click the box next to what that key should do, then press
+   the Stream Deck key.
+
+For one key that goes live and stops, use **Hotkey Switch** instead, with the Go live key on one side
+and the Stop streaming key on the other. Rather use normal keys? Set something like Ctrl+Alt+1 in
+Stream Studio first, then press the same keys in the Stream Deck's Hotkey box.
+
+A Stream Deck key for a sound follows the same rule as the sound's key on your keyboard: it plays while
+you're live, or while you test your keys. For a sound, a key from **F13** to **F24** is fine: your
+keyboard doesn't have those, so the sound editor's warning that your game won't get the key doesn't
+matter there.
+
+The Stream Deck's own **OBS Studio** buttons only work with your own OBS. With the built-in video
+engine, use Hotkey buttons like these.
+
+## The video engine
+
+Stream Studio has OBS's video engine built in: libobs from OBS Studio 32.2.2, the same engine OBS
+itself runs on. It runs invisibly in the background, the way some apps have a web browser built in:
+there's no OBS window, tray icon or popup, and OBS doesn't need to be installed or open. It makes your
+picture and sound from your scenes, shows the live picture in Studio and sends your stream to Stream
+Studio on this PC, which passes it on to each platform.
+
+It's downloaded with the other tools (OBS's official 32.2.2 release from GitHub, about 180 MB, checked
+against a fixed fingerprint before it's used). Only the engine's parts are unpacked, about 330 MB, into
+`%LOCALAPPDATA%\StreamStudioData\tools`, where they stay when Stream Studio updates. It never uses or
+changes an OBS you've installed yourself.
+
+**Settings → Video engine** chooses how Stream Studio makes your picture:
+
+- **Built-in (recommended):** Stream Studio makes your picture and sound itself, with OBS's engine
+  built in. New installs start with this.
+- **My own OBS (advanced):** Stream Studio controls OBS Studio on this PC in the background. Choose this
+  if you rely on OBS plugins. See [My own OBS (advanced)](#my-own-obs-advanced).
+
+With the built-in engine, the card shows how the engine is doing (with **Try again** if it isn't
+working) and when your scenes were copied, with these buttons:
+
+- **Copy my scenes from OBS** (or **Copy my scenes from OBS again**): see
+  [Copy your scenes from OBS](#copy-your-scenes-from-obs).
+- **Bring my changes over from OBS**: see [Bring my changes over from OBS](#bring-my-changes-over-from-obs).
+- **Copy from Streamlabs** (when Streamlabs is on this PC): see [Copy from Streamlabs](#copy-from-streamlabs).
+- **See what was copied**.
+
+If OBS is still open, the card reminds you to close it before you go live, so your camera is free for
+Stream Studio. You can't change the video engine while you're live.
+
+### Switch from your own OBS
+
+If you set up Stream Studio before it had a built-in engine, Go Live shows **New: stream without OBS**
+(not while you're live). **Set it up** opens a page that lists exactly what will happen:
+
+1. Download Stream Studio's video engine, if it isn't downloaded yet.
+2. Copy your scenes, sound and picture quality from OBS. Your OBS stays exactly as it is.
+3. Switch Stream Studio to its video engine and start it with your scenes.
+
+Press **Copy my scenes and switch**, or **Start fresh instead** to start with a simple scene and add
+your camera, screen and sound in Studio. You can switch back to your own OBS any time in Settings.
+
+### Copy your scenes from OBS
+
+Stream Studio can copy the scenes you use in OBS (your current scene collection), with your mic and
+desktop audio devices and your picture size, frames a second and bitrate. It only reads OBS's files and
+never changes anything in OBS. Then it shows **Your scenes are in Stream Studio**, with anything worth
+knowing in three groups:
+
+- **Needs you:** things to do in Studio before you go live. For example, **Camera not found: pick your
+  camera** when a camera isn't plugged in, a picture or video file that's no longer on this PC (pick it
+  again in Studio), or Stream Studio's overlay if it wasn't in your OBS scenes (Studio can add it).
+- **Changed so it works here:** what Stream Studio adjusted for you. For example, scenes change with a
+  fade instead of another transition, your NVIDIA graphics card (or the processor) makes the video,
+  video is H.264, sound is stereo, a capture card's buffering is turned off so its picture and sound
+  stay in sync, a game capture that used a hotkey captures any full-screen game instead, and a mic that
+  used push-to-talk is always on (mute it with its button or a shortcut instead).
+- **Didn't come across:** things that stay in OBS, such as sources or filters from OBS plugins, the
+  Automatic Scene Switcher, the Output Timer, captions and your OBS hotkeys (set the ones you need on
+  [Shortcuts](#shortcuts-and-stream-deck)).
+
+Games, capture cards, cameras, web pages, effects and sound filters all come across as they are.
+
+Your OBS is unchanged. Changed something in OBS since? [Bring my changes over from
+OBS](#bring-my-changes-over-from-obs) brings over just what you pick and keeps everything you made in
+Stream Studio. **Copy my scenes from OBS again** in Settings → **Video engine** starts over instead: it
+replaces all the scenes in Stream Studio (a backup copy is kept). Close OBS before you go live, so your
+camera is free for Stream Studio.
+
+### Bring my changes over from OBS
+
+Made a new scene in OBS, or changed one? **Bring my changes over from OBS** (next to **New scene** in
+Studio, and in Settings → **Video engine**) brings just those changes over. It only reads your OBS
+files: nothing in OBS changes.
+
+1. Pick the **Scene collection**. The one OBS uses now is **suggested**.
+2. Stream Studio lists what's new or changed in OBS, for example a new "Gaming" scene with your game,
+   capture card and webcam. Ticked things come over; untick anything you don't want.
+3. Where you and OBS both changed something, Stream Studio keeps yours unless you pick something else:
+   - A scene you changed in Stream Studio that OBS changed too: **Keep mine**, **Use the OBS version**
+     or **Keep both**.
+   - A scene that may have been renamed in OBS: **Rename mine**, **Keep both** or **Keep mine**.
+   - A scene that isn't in OBS any more: **Keep it** or **Remove it**. Nothing is removed unless you
+     pick **Remove it**.
+4. Click **Bring over**.
+
+Before it changes anything, Stream Studio saves a copy of your scenes. **Undo last bring-over** (on the
+same page) puts them back exactly as they were.
+
+### Copy from Streamlabs
+
+**Copy from Streamlabs** (next to **New scene** in Studio, in Settings → **Video engine** and in the
+Welcome steps) copies your Streamlabs scenes, widgets and sound. It only reads Streamlabs' files:
+nothing in Streamlabs changes.
+
+1. Pick the **Scene collection**. The one Streamlabs uses now is **suggested**.
+2. Untick any scene you don't want, then click **Bring over**. If a scene has the same name as one you
+   made in Stream Studio, you choose: **Keep mine**, **Use the Streamlabs version** or **Keep both**.
+
+What comes across:
+
+- **Widgets** (alert box, chat box, emote wall, media share, poll, goals, viewer count, event list, tip
+  jar and the rest) and other web pages, with their size, custom CSS, whether they refresh when their
+  scene comes on, and their sound. Their addresses contain your private Streamlabs link, so Stream
+  Studio shows a name like "Streamlabs alert box" instead, keeps the address locked to your Windows
+  account and never writes it to its logs.
+- **Pictures**, **videos**, **text** and colour blocks.
+- **Screen capture**, as a whole screen, a window or a game (whichever it was set to capture).
+- **Cameras and capture cards**, with their sound settings.
+- **Mic and desktop audio**, with their volume, mute, **Hear it in my headphones** setting and sound
+  effects, and video effects like green screen, crop and scale.
+- Where everything is: position, size, crop, rotation, hidden or shown, and locked. Your Streamlabs
+  canvas (for example 2560x1440) is resized to Stream Studio's picture. Folders are flattened, keeping
+  everything in the same order.
+- **Your vertical (phone) layout** from Streamlabs' dual output, as each scene's TikTok picture (see
+  [Arrange TikTok's picture](#arrange-tiktoks-picture)). Things that showed only on the phone layout
+  stay hidden on TikTok too, as they are on Twitch. Nothing changes on Twitch.
+- **Your chat box** shows on Twitch as before. On TikTok it's hidden in every scene, with or without a
+  phone layout, because TikTok's rules for going live don't allow chat from other sites (see
+  [Chat on TikTok](#chat-on-tiktok)).
+
+What doesn't: transitions (scenes change with a fade), hotkeys and guest camera settings. Streamlabs
+text that's updated by Streamlabs (like a "latest follower" label) only changes while Streamlabs is
+running. After copying, Stream Studio lists anything that didn't come across, in plain words.
+
+**Run it again any time.** The next time, Stream Studio shows only what's new or different in
+Streamlabs, and you pick what comes over. For a scene you've already copied, it offers
+**TikTok layout for "…"**, ticked: it brings your phone layout over as that scene's TikTok picture
+without copying the scene or anything in it again, and your Twitch layout stays as it is. Pick
+**Skip** to leave that scene's TikTok picture as it is. When nothing is new, it says **Everything from
+Streamlabs is already here.**
+
+Before it copies anything, Stream Studio saves a copy of your scenes, and **Undo last bring-over** puts
+them back.
+
+### If the video engine stops
+
+The video engine runs in its own process, so if it ever stops unexpectedly Stream Studio stays open,
+says **The video engine stopped. Starting it again…** and starts it again with your scenes. If you were
+live, it goes live again by itself and tells you; viewers may see a short pause. If it can't start
+again, it says so and shows **Try again**. Details go in the engine's log in
+`%LOCALAPPDATA%\StreamStudioData\logs` (see [Troubleshooting](#troubleshooting)).
+
+### Where your scenes are saved
+
+With the built-in engine, your scenes are saved in `%APPDATA%\StreamStudio\engine\scenes.json` (OBS's
+own format) a couple of seconds after each change and when Stream Studio closes. A copy goes into
+`engine\backups` every 10 minutes while you make changes (the newest 20 are kept), plus one before
+each copy from OBS. If the scenes file can't be read, Stream Studio opens the newest backup that works
+and tells you; the unreadable file is kept next to it.
+
+### Switch back to your own OBS
+
+In Settings → **Video engine**, choose **My own OBS (advanced)**. Stream Studio asks first, closes its
+video engine and connects to OBS on this PC instead, so OBS needs to be open. Your scenes in Stream
+Studio are kept, so you can switch back any time.
+
+## My own OBS (advanced)
+
+If you'd rather keep using OBS, choose **My own OBS (advanced)** in Settings → **Video engine**. OBS
+then captures your camera, screen and sound and turns them into video, and Stream Studio controls it
+through obs-websocket, which is built into OBS 28 and newer, so OBS can stay in the background. The
+**OBS** page (under **Setup** in the sidebar, only shown in this mode) is where you connect them.
+
+### Connect Stream Studio to OBS
+
+1. In OBS, open **Tools → WebSocket Server Settings**, tick **Enable WebSocket server**, then click
+   **Show Connect Info** and copy the password.
+2. In Stream Studio, open **OBS setup**, paste the password and click **Connect**.
+3. Click **Set up OBS for me**. Stream Studio:
+   - backs up your current OBS stream settings (use **Restore my old OBS settings** to undo; not for OBS
+     on another PC, see [OBS on another PC](#obs-on-another-pc)),
+   - points OBS at Stream Studio (Service: Custom, Server: `rtmp://127.0.0.1:1935`, plus your private
+     Stream Studio key),
+   - adds the **Stream Studio Overlay** browser source to your scene, with **Control audio via OBS**
+     turned on so soundboard sounds go out on stream,
+   - keeps the video bitrate at 6000 kbps or less and sets audio to 160 kbps when OBS is in Simple output
+     mode. Simple mode can't send a keyframe every 2 seconds; [Stream quality](#stream-quality) can.
+
+If you'd rather do it by hand, the OBS setup page shows each value with a **Copy** button: in OBS go to
+Settings → Stream → Service: **Custom…**, and paste the Server and Stream Key. Then add a **Browser**
+source with the overlay URL, width 1920, height 1080, and tick **Control audio via OBS**.
+
+**Recommended OBS output settings:** Rate Control **CBR**, Bitrate **6000 Kbps or less**, Keyframe
+Interval **2 s**, and a 1920×1080 canvas. Stream Studio forwards the same encoded stream to every
+landscape platform, so it has to suit Twitch, which has the strictest limits.
+[Stream quality](#stream-quality) sets all of this for you.
+
+### OBS in the background
+
+The **OBS in the background** card on the OBS page shows whether OBS is open, with **Start OBS**,
+**Show OBS** and **Restart OBS** buttons.
+
+- **Open OBS automatically, minimized to the tray, when Stream Studio starts** is on by default. OBS's
+  icon sits in the tray next to the clock, and Stream Studio connects to it by itself.
+- Stream Studio looks for OBS where its installer puts it (the `OBS Studio` registry entry, then
+  `C:\Program Files\obs-studio`). If yours is somewhere else, click **Find OBS…** and choose its
+  folder.
+- **Show OBS** (or **Open OBS** on Studio) brings OBS's window to the front, for anything Stream Studio
+  can't change yet.
+- Stream Studio never forces OBS to close. **Restart OBS** asks first, then closes OBS the normal way.
+  OBS can't close while it's showing a message or a window that waits for an answer (like the sign-in
+  popup or OBS's Settings), so Stream Studio says so straight away and brings that window to the front:
+  click **OK** or close it, then try again. If OBS still doesn't close, Stream Studio brings it to the
+  front and changes nothing. OBS is never closed or restarted while it's streaming or recording.
+- **Close OBS when I quit Stream Studio (only the OBS that Stream Studio opened)**, in Settings →
+  **App**, is on by default. When you quit, Stream Studio closes the OBS it opened itself (when it
+  started, or with **Start OBS**, **Restart OBS**, a fix or a stream quality change), the normal way.
+  It never closes an OBS you opened yourself, another streaming app like Streamlabs, or OBS on another
+  PC. If OBS is streaming, recording or waiting for an answer, Stream Studio leaves it open and tells
+  you why.
+
+If OBS runs on another PC, Stream Studio can't start, close or change it from here, but Studio works
+the same way.
+
+### OBS on another PC
+
+Stream Studio can control OBS on another PC on your home network (type that PC's name or address on the
+**OBS** page instead of `127.0.0.1`). OBS's picture then has to cross your network to reach Stream
+Studio:
+
+1. In Stream Studio's Settings, turn on **Allow OBS on another PC**. Only this PC and your other PC can
+   then send to Stream Studio, and nobody can push a picture off while it's arriving. Stream Studio lets
+   in the PC it controls OBS on by itself. To let in a different PC, type its name or address in **Your
+   other PC's name or address** (its name is in Windows Settings → System → About, **Device name**, on
+   that PC; an address must look like 192.168.1.20). Settings says **Only your other PC and this PC can
+   send to Stream Studio.** once it has found it. It looks again every 30 seconds, so it follows a PC
+   that gets a new address on your network (if you typed your other PC's address rather than its name,
+   type the new one). If Windows asks, allow Stream Studio through the firewall.
+2. On the OBS page, click **Set up OBS for me**. It points that OBS at this PC's address on your network.
+   Or do it by hand: Settings shows **Server for OBS on your other PC** with a **Copy** button, and the
+   OBS page shows the Stream Key.
+
+Your picture, and the stream key OBS uses for Stream Studio (not your platforms' keys), cross your home
+network without a secure connection. So do the web addresses in your browser sources, like Streamlabs
+widget links, because Stream Studio reads and changes them in OBS on that PC. Use this only on a home
+network you trust.
+
+Stream Studio never reads OBS's stream settings from another PC, because they include your stream key
+and would cross your network. So it doesn't back them up there, and **Restore my old OBS settings**
+isn't shown: to go back, open Settings → Stream in OBS on that PC and choose your service again. The
+OBS page's **OBS sends to Stream Studio** row says **Check on that PC**, and Go Live's checklist
+reminds you to check it there. [Stream quality](#stream-quality) is shown but can only be changed in
+OBS on that PC.
+
+### Fix the OBS sign-in popup
+
+If OBS says **"Authentication Failure: Failed to authenticate Twitch: Failed to get token from remote:
+The requested URL returned error: 400"** every time it starts, it's still holding an old Twitch
+sign-in. It doesn't affect your stream: OBS sends your picture to Stream Studio, and Stream Studio
+sends it to Twitch with your stream key.
+
+When Stream Studio finds an old sign-in, the OBS page shows **Fix the OBS sign-in popup**, and Studio
+shows a one-line note with the same button (**Tell me more** shows the details; **Not now** hides the
+note until Stream Studio starts again). If the popup is on screen, click **OK** on it first. Then click
+**Close OBS and fix it** (or **Fix it** if OBS is closed). Stream Studio:
+
+1. backs up OBS's settings to `%APPDATA%\StreamStudio\obs-backups` (with a `README.txt` that says how
+   to put them back),
+2. closes OBS the normal way (OBS writes the sign-in back when it closes, so it has to be closed
+   first),
+3. removes the old sign-in and opens OBS again in the background.
+
+It won't do this while you're live. To do it in OBS instead: Settings → Stream → Service: **Twitch** →
+**Disconnect Account**. Then click **Set up OBS for me** in Stream Studio again, so OBS sends to
+Stream Studio.
+
+### Changes you make in OBS
+
+You can still change things in OBS, and Stream Studio follows along: new, renamed and deleted scenes
+and sources, the scene viewers see, Studio Mode, showing, hiding, locking, moving and reordering,
+volume, mute, monitoring and mic filters. Switching OBS to another scene collection or profile reloads
+everything. If OBS closes or restarts, Stream Studio reconnects by itself.
+
+### Older OBS versions
+
+Studio needs OBS 28 or newer. Stream Studio checks what your OBS can do when it connects and works
+around anything missing. On OBS 28, 29 and 30.0, OBS doesn't tell Stream Studio when you change a
+source's settings in OBS itself. So if you fix a camera there, the **Camera not found** note can stay
+until you next open Studio. OBS 30.1 and newer tell Stream Studio straight away.
+
+## Stream tools
+
+Every tool draws on a transparent 1920×1080 page, the **Stream Studio overlay**, that your scenes show
+as a web page source. Changes appear on stream instantly, and the preview inside Stream Studio shows
+exactly what the overlay shows.
+
+- **Soundboard:** make as many boards as you like and drag in MP3, WAV or OGG files (up to 20 MB each).
+  Give each sound a name, emoji, colour, volume and a key that works while you're live (see
+  [Sound keys](#sound-keys)). Switch between **On stream** and **Only me** (plays in the app, not on
+  stream), and use **Stop all sounds** at any time. **Pop out** puts your sound buttons in a small window
+  over your game (see [Soundboard over your game](#soundboard-over-your-game)).
+- **Stickers:** drag in PNG, JPG, GIF or WebP images (up to 25 MB) or transparent WebM videos (up to
+  50 MB). Drag, resize, rotate and layer them on the stage, show and hide them with an animation, hide
+  them automatically after a few seconds, group them into presets and give them hotkeys.
+- **Goals:** followers, subs, tips or anything else. Show them as a bar, a ring or text, update them with
+  +/− or by typing a number, and celebrate with confetti and an optional sound when a goal is reached.
+  Goals are updated by hand for now.
+- **Timers:** countdowns, "countdown to" a time, stopwatches and a stream uptime clock, with an optional
+  end message and sound. You can add time to a running countdown (subathon style).
+- **Text & banners:** banners, a scrolling ticker and lower thirds.
+- **Screens:** Starting soon, Be right back and Ending screens with an optional countdown and music.
+  They cover everything while they're showing.
+- **Chat overlay:** shows your Twitch chat on stream, each message with the Twitch logo. It reads public
+  chat without logging in, and it hides commands, bots and anyone you block. It stays off TikTok's
+  picture. See [Chat](#chat).
+- **Alerts:** a sound, and a popup on stream, for Twitch follows, subs, cheers, raids and more. See
+  [Alerts](#alerts).
+
+Deleted items can be restored with **Undo** for a few seconds. Global hotkeys work even when Stream
+Studio is in the background or minimized to the system tray (sound keys while you're live or testing
+them); the [Shortcuts](#shortcuts-and-stream-deck) page lists them all.
+
+**Show what viewers see behind**, above the stage on Stickers, Goals, Timers, Text & banners, Chat
+overlay and Screens, puts the live picture behind your overlay, so you can place things around your
+camera and game. It's there while the video engine (or your own OBS) is running. Your overlay is part
+of that picture too, so something you've just moved can show twice for a moment. Turn it off to go
+back to the empty stage.
+
+### Alerts
+
+Open **Alerts** in the menu, under **Stream tools**, and turn on **Play alerts**. Each kind of alert has
+its own card:
+
+| Alert | When it plays | Its smallest amount counts |
+|---|---|---|
+| Follows | Someone follows your channel. | |
+| New subs | Someone subscribes for the first time. | |
+| Resubs | A subscriber shares their resub in chat. | Months |
+| Gifted subs | Someone gifts subs (one alert for the whole gift, however many subs). | Gifted subs |
+| Cheers | Someone cheers with bits. | Bits |
+| Raids | Another streamer raids you. | Viewers |
+| Channel point rewards | Someone redeems one of your rewards. Off until you turn it on. | |
+| Hype train starts / ends | A hype train starts, or ends (with the level it reached). | |
+| Charity donations | Someone donates to your Twitch charity campaign. Off until you turn it on. | Whole amount |
+
+On each card:
+
+- **On** turns that kind on or off.
+- **Sound** is one of your soundboard sounds, or drop in an MP3, WAV or OGG (up to 20 MB). **Volume** is
+  multiplied by the master volume on the Soundboard page. With no sound, only the popup shows.
+  An alert keeps the sound you picked, even if you later delete or replace it on the Soundboard page.
+- **Show a popup on stream** shows a card with your words and an optional picture, GIF or WebM. In the
+  words, **{name}** becomes the viewer's name, and **{amount}**, **{months}**, **{level}**, **{tier}**,
+  **{reward}** and **{charity}** what fits that kind (the card says which). "1 subs" reads as "1 sub".
+  **Show their message under it** adds a cheer's, resub's or reward's own words. Viewers' names and words
+  always show as plain text.
+- **Seconds on stream** is how long the popup stays up, and how long the next alert waits. A sound that's
+  longer than this is stopped when the time is up.
+- **Send test alert** plays it next with made-up details (like **TestViewer cheered 100 bits!**): right after
+  the alert on stream and the quiet seconds after it, ahead of any alerts waiting, even when alerts are off
+  or paused.
+
+**Playing now** shows the alert on stream and how many are waiting. **Skip this alert** takes it off and
+stops its sound, **Pause alerts** keeps new ones waiting (tests still play), and **Clear waiting alerts**
+drops the ones waiting. **Quiet seconds between alerts** is 1 unless you change it, and **Where popups
+show** moves them. Popups start at the top of the middle strip, so they're on TikTok's picture too; put them
+top left or top right to keep them off it. Alert sounds play where **On stream** or **Only me** says on the
+Soundboard page, and **Stop all sounds** stops them. After 15 follow alerts in a minute (follow bots), the
+rest are skipped, and at most 30 alerts wait.
+
+**When it listens.** Alerts need [Twitch connected](#connect-twitch-once). Stream Studio listens to Twitch
+only while alerts are on and you're live on Twitch (from Stream Studio, with Twitch turned on in Go Live),
+or whenever it's open if you choose **Whenever Stream Studio is open** (useful if you go live from
+somewhere else). Twitch doesn't replay what happened while Stream Studio wasn't listening.
+
+**Approving them on Twitch.** Twitch only sends follows, subs, cheers, rewards, hype trains and charity
+donations to apps you've approved for them. The Alerts page says what the alerts you turned on still need,
+like **see your new followers**. Click **Connect Twitch again**: the Twitch page shows a code to approve,
+like the first time, and your Twitch connection keeps working until you approve it. Approve it on the
+Twitch account you connected; on another account Stream Studio keeps the one it had and says so (to
+switch accounts, click **Disconnect Twitch** first). Turning on another kind later can ask once more.
+Raids need no approval. If Twitch refuses a kind, the Alerts page says which and offers **Connect Twitch
+again** (the Twitch page does too). After you approve, Stream Studio asks Twitch for that kind again, and
+if Twitch still says no it stops asking until you connect again or your alerts or permissions change.
+
+Tips and donations through Streamlabs or StreamElements aren't Twitch events, so they aren't here. If you
+use their alerts (for example a Streamlabs alert box copied into your scenes), turn those off, or your
+viewers get every alert twice. **Recent alerts** keeps the latest 20 until you close Stream Studio, and
+**Replay** plays one again, next in line like a test alert; viewers' names are never saved or written to
+a log.
+
+### Soundboard over your game
+
+Play your sounds without leaving your game. The pop-out soundboard is a small window that stays on top
+of your game, with the sound buttons from the **Soundboard** page.
+
+**Open it** with **Pop out** at the top of the **Soundboard** page, or right-click the Stream Studio icon
+next to the clock and choose **Pop out soundboard**. The first time, it's on the left side of your main
+screen. To close it, click **×** in its top corner, **Close pop-out** on the **Soundboard** page, or
+**Close soundboard window** on the Stream Studio icon's menu.
+
+- Each sound is a button with its emoji, name, colour and key (**Not set** when it has none). Click it to
+  play the sound, exactly like on the **Soundboard** page: on stream or only in your headphones, as
+  **On stream** or **Only me** says. The button lights up for a moment.
+- **Stop all** stops every sound that's playing.
+- With more than one board, a button for each board shows along the top. Click one to switch boards.
+- The line at the bottom says whether your sound keys work right now, with **Test keys** next to it (see
+  [Sound keys](#sound-keys)).
+- Drag any empty spot to move it, even to your other screen, and drag an edge or corner to resize it.
+
+**It never takes the keyboard from your game**: not when it opens or closes, when you click a sound, or
+when you move or resize it. Click a sound in the middle of a fight and keep moving with your keyboard.
+It isn't on the taskbar or in Alt+Tab.
+
+- It only opens when you open it. It remembers where you put it, its size and the board it shows. If it
+  was open when you quit Stream Studio, it opens in the same place next time; if you closed it, it stays
+  closed. If its screen isn't there any more, it goes back to your main screen, so it never opens where
+  you can't see it.
+- Its dark background keeps the buttons easy to read over a bright game. Your clicks on it never go
+  through to your game.
+- Closing Stream Studio closes it too. While you play, minimize Stream Studio instead of closing it (or
+  set Settings → **App** → **When I close the window** to **Keep it running in the tray**).
+
+**Your game.** Like the [chat window](#chat-window-over-your-game), it shows over games set to
+**Fullscreen (Windowed)** or **Windowed**. A game in exclusive full screen can cover it.
+
+**Viewers don't see it.** Game capture and window capture, which your scenes use to show your game, only
+show that game or window, never windows on top of it. Stream Studio also asks Windows to leave the
+pop-out soundboard out of captures of your whole screen (display capture) and out of screenshots.
+
+To scroll a board with lots of sounds with the mouse wheel, **Scroll inactive windows when I hover over
+them** must be on in Windows Settings → Bluetooth & devices → Mouse. It's on unless you turned it off.
+
+### Sound keys
+
+Each sound can have its own key, so you can play it from your game without clicking anything. On the
+**Soundboard** page, click **✏️ Edit** on a sound, click the box next to **Sound shortcut**, and press
+the keys.
+
+**When they work.** Your sound keys work:
+
+- while you're live;
+- for a minute after your stream stops, in case it's only reconnecting;
+- while you test them.
+
+The rest of the time, Stream Studio lets go of those keys, so your game and other apps get them. Your
+other shortcuts, like Mute mic, Stop all sounds and the chat window's Ctrl+Alt+C, work all the time.
+
+**Test them.** Click **Test keys** on the **Soundboard** page or in the pop-out soundboard. Your sound
+keys work for 10 minutes, and the time left shows. Click **Stop test** to end it sooner. A key plays its
+sound where **On stream** or **Only me** says, and viewers can't hear it, because you aren't live. A test
+never starts by itself and isn't remembered: it ends when you close Stream Studio. Going live ends it
+too, because your keys are on anyway. **Test keys** shows while you aren't live and at least one sound
+has a key.
+
+**Good keys.** While your sound keys are on, only Stream Studio gets those keys, and your game doesn't.
+So pick keys your game doesn't use:
+
+- **Ctrl+Alt and a number**, like Ctrl+Alt+1, Ctrl+Alt+2 and so on, makes a good sound key. Games rarely
+  use those. When a sound has no key yet, the sound editor suggests it.
+- **Ctrl+Alt+C** is the chat window's, and each key can only do one thing: if a sound's key is the same
+  as another shortcut's, the sound editor or the **Shortcuts** page says so, even while your sound keys
+  are off.
+- A key without Ctrl, Alt, Shift or Win (a number-pad key, or **F13** to **F24** from a Stream Deck)
+  works too, but the sound editor warns you: "While your sound keys are on, your game won't get this
+  key."
+
+Under the key, the sound editor says "Works while you're live, or while you test your keys." That's not
+a problem: it's when the key works. The **Shortcuts** page lists sound keys under **Other shortcuts**,
+with the same words while they're off. The **Soundboard** page and the pop-out soundboard say whether
+they're on right now.
+
+If a sound key can't be used when your keys switch on (usually because another app already uses it), a
+Windows notification tells you once, so you know even while you're in your game. Pick another key for
+that sound with **✏️ Edit**.
+
+[Stream Deck](#use-them-from-a-stream-deck) keys for sounds follow the same rule.
+
+## How Stream Studio keeps your keys safe
+
+Anyone with your stream key can stream to your channel, so Stream Studio guards it all the way.
+
+- **On your PC.** Your keys are encrypted so only your Windows account can read them, hidden on screen,
+  and masked in every log, error message and **Copy diagnostics** report.
+- **On the way to Twitch, YouTube and Kick.** Your stream goes over a secure connection, so people on
+  the same network (your Wi-Fi, or a hotel's or café's) can't see your key. Before anything is sent,
+  Stream Studio checks that it's really talking to the platform, the same way Windows checks a website,
+  so a fake server can't pretend to be Twitch. If that check fails, nothing is sent, not even your key,
+  and Go Live says what to try (see [Troubleshooting](#troubleshooting)). Stream Studio never switches to
+  a connection that isn't secure by itself.
+- **Servers that aren't secure.** If the server for Twitch, YouTube or Kick doesn't use a secure
+  connection, its card on Go Live says "This server isn't secure. People on the same network could see
+  your stream key." For Twitch and YouTube, **Use the secure server** fixes it in one click. Servers
+  with a secure connection show **🔒 Secure connection**, but only once your stream really uses it: if
+  you switch while you're live, the card says your stream still uses the old server until you click
+  **Apply now**.
+- **TikTok.** TikTok doesn't offer a secure connection for streaming from apps, so Stream Studio sends
+  to TikTok the same way other streaming apps do. TikTok gives you a new key every time you go live.
+- **Inside your PC.** The video engine sends your picture to Stream Studio inside your PC only, with a
+  private key, and nothing else on your network can reach it.
+- **OBS on another PC (My own OBS).** With **Allow OBS on another PC** on, only that PC and this one can
+  send to Stream Studio, and nobody can push your picture off while it's arriving. Your picture, and the
+  web addresses in your browser sources (like Streamlabs widget links), still cross your home network
+  without a secure connection, so use it only on a home network you trust. Stream Studio never reads
+  OBS's stream settings from another PC, because they include your stream key. See
+  [OBS on another PC](#obs-on-another-pc).
+- **Your Twitch sign-in** (once you [connect Twitch](#connect-twitch-once)) is kept like your stream keys:
+  encrypted so only your Windows account can read it, never shown, and masked in every log and **Copy
+  diagnostics** report. It only goes to Twitch, over a secure connection, never to the overlay or your
+  scenes. **Disconnect Twitch** deletes it from your PC and takes it back on Twitch.
+- **If you think someone saw your key**, make a new one on the platform's website (on Twitch: Creator
+  Dashboard → Settings → Stream → Primary Stream key → **Reset**) and paste it into Go Live. The old key
+  stops working straight away.
+
+## Your data and privacy
+
+| Folder | What's in it |
+|---|---|
+| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your tools), `media\` (your sounds and images), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key and your Twitch sign-in, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
+| `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
+| `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
+| `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |
+
+- Your stream only goes to the platforms you turn on. The only other internet traffic is the one-time
+  tools download from GitHub (including OBS's video engine and game capture's files), the web pages
+  your scenes show (like an alerts widget) and, once you've typed your Twitch channel name, anonymous
+  read-only Twitch chat with its emotes, only while the chat in Studio, the chat window over your game,
+  the **Chat overlay** page or the chat box on stream shows it. The chat window gets its emote pictures
+  only from Twitch's emote server (`static-cdn.jtvnw.net`). Stream Studio doesn't connect to TikTok,
+  YouTube or Kick chat. Once you connect Twitch, it also talks to Twitch's API (next point).
+- Once you [connect Twitch](#connect-twitch-once), Stream Studio also talks to Twitch's sign-in server
+  (`id.twitch.tv`) and Twitch's API (`api.twitch.tv`), always over a secure connection, and only to sign
+  in, to check your sign-in when Stream Studio starts and every hour (Twitch requires that), to ask for your
+  viewer count about once a minute while you're live, and to get or change your title on Go Live. Nothing
+  goes to them before you connect or after you disconnect. Your Client ID, your Twitch account's ID number
+  and your channel's name are saved in `settings.json`, and the sign-in itself in `secrets.dat`.
+- While [alerts](#alerts) listen, Stream Studio also keeps a secure connection open to Twitch's events
+  server (`eventsub.wss.twitch.tv`), and asks Twitch's API to send it only your own channel's follows,
+  subs, cheers, raids and the other kinds you turned on. It sends nothing else on that connection, and it
+  closes when alerts stop listening. Turning a kind off asks Twitch to stop sending it right away. Your
+  alert settings are saved in `studio.json`; viewers' names and messages are kept in memory only and never
+  written to a log.
+- Stream Studio only reads OBS's and Streamlabs' scene files when you copy or bring over your scenes,
+  and never changes them. It checks whether OBS or Streamlabs is open, to warn you before you go live,
+  and never closes them.
+- The video engine (or your own OBS) sends to Stream Studio on `127.0.0.1` (this PC only) and must use
+  your private publish key. With your own OBS, Settings → **Allow OBS on another PC** opens it to your
+  home network, but only your other PC (and this one) can send, and the key is still required. Your
+  picture and that key cross your network without a secure connection (and, when Stream Studio controls
+  OBS on that PC, so do your browser sources' web addresses, like Streamlabs widget links), so use it
+  only on a home network you trust.
+- Stream Studio talks to its video engine over a private connection on this PC that only your Windows
+  account can use.
+- The overlay server only listens on `127.0.0.1`, and its URL contains a secret token. If that URL ever
+  leaks (for example, on screen) while you use your own OBS, use **Reset overlay link** on the OBS setup
+  page, then set up OBS again.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| "Port 1935 is already used by another program" | Another RTMP server is running, often the Docker relay from `streaming/`. Stop it, or choose port 1936 in Settings (with your own OBS, set up OBS again afterwards). |
+| TikTok says the key was rejected | TikTok keys change every session. Paste the new key, then click **Apply now** (or it's used next time you go live). |
+| A platform keeps retrying | Open its card to see the reason. Check the key and server URL. Only one program can use a stream key at a time. |
+| "Couldn't make a secure connection to Twitch" (or another platform) | Stream Studio couldn't check that it was really talking to the platform, so it sent nothing, not even your key. Check that your PC's date, time and time zone are right (Windows Settings → Time & language → Date & time → **Sync now**). Some networks (often in hotels, cafés or schools) block secure connections: try another network. If you changed the platform's server, check it under **Advanced** on its card on Go Live (Twitch and YouTube have **Reset to default**). If the card says to close Stream Studio and open it again, Stream Studio couldn't get ready to check the platform (it saves a small file in its own folder for that): reopen it, and if it keeps happening, check that your disk isn't full. Stream Studio keeps trying by itself, and never sends your key without a secure connection. |
+| A platform's card says "This server isn't secure" | People on the same network could see your stream key. For Twitch or YouTube, click **Use the secure server**. For Kick, copy the Stream URL again from Kick's Creator Dashboard (it starts with `rtmps://`) and paste it under **Advanced** on Kick's card. |
+| A platform's card says "Your stream still uses the server that isn't secure" | You switched to the secure server while live. Click **Apply now** on that card: it reconnects that platform for a few seconds. Or leave it, and the secure server is used the next time you go live. |
+| A platform's card says "Remove the user name and password from the server address" | Stream Studio can't keep the connection secure with them in it, so it doesn't send anything to that server. Under **Advanced** on that card, delete the part before the `@` (and the `@` itself) from the server address. Twitch, YouTube and Kick never need them: your stream key is enough. |
+| OBS on another PC can't send to Stream Studio (My own OBS) | In Settings, check that **Allow OBS on another PC** is on and says **Only your other PC and this PC can send to Stream Studio.** If Stream Studio can't find your other PC by its name, type its address instead (one that looks like 192.168.1.20). In OBS on that PC, the Server must be the one Settings shows under **Server for OBS on your other PC**. If Windows asks about the firewall, allow Stream Studio. See [OBS on another PC](#obs-on-another-pc). |
+| TikTok looks choppy, or you see "Your PC can't keep up" | Choose **Light** vertical quality in Settings, make sure a graphics-card encoder is detected, or choose a lighter [Stream quality](#stream-quality). |
+| The stream stutters while you play, with **Sharp and smooth** | 1080p at 60 frames a second is a lot of work, especially when your processor (x264) makes the video. Pick **Recommended** or **Smooth motion** in [Stream quality](#stream-quality). |
+| The sidebar says **Video engine: Not working** | Click **Try again** on the banner or in Settings → **Video engine**. The message says what went wrong; for example, if the video engine's files are missing or damaged, download it again from Setup. If it keeps happening, the video engine's own log is `engine-YYYYMMDD.log` in `%LOCALAPPDATA%\StreamStudioData\logs` (crash details go in its `engine-crashes` folder). |
+| "Windows needs the latest Microsoft Visual C++ runtime for the video engine" | Install it from [aka.ms/vs/17/release/vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) (Microsoft's official download), then click **Try again**. |
+| "The video engine stopped unexpectedly and was restarted" | Stream Studio started it again by itself, with your scenes; if you were live, it went live again. Nothing else to do. If it keeps happening, see the row above. |
+| The video engine download fails | Check your internet connection and try again, or download `OBS-Studio-32.2.2-Windows-x64.zip` from [OBS's GitHub release](https://github.com/obsproject/obs-studio/releases/tag/32.2.2) on another PC and use **I already have the zip** in Settings → Streaming tools. |
+| A source says **Camera not found: pick your camera** | Stream Studio can't find that camera: it was unplugged, or another app is using it (close OBS, Zoom, Teams or your camera's own app). Click the note, pick your camera and click **Save**. With your own OBS, if you fixed it in OBS instead, the note goes away the next time you open Studio. |
+| A Stream Deck button does nothing | Use the Stream Deck's **Hotkey** action with a key that's set on the [Shortcuts](#shortcuts-and-stream-deck) page, and check that the page doesn't say another app or another shortcut already uses it. Scene and show-or-hide keys only work while the video engine (or your own OBS) is running. Sound keys only work while you're live, or while you test them (see [Sound keys](#sound-keys)). The Stream Deck's **OBS Studio** buttons only work with your own OBS. |
+| Stream Studio can't connect to OBS (My own OBS) | Click **Start OBS** if it's closed. Otherwise make sure OBS's WebSocket server is enabled (Tools → WebSocket Server Settings), the port is 4455 and the password is right, or click **Set up OBS for me** on the OBS page. |
+| OBS says "Authentication Failure: Failed to authenticate Twitch … error: 400" when it starts (My own OBS) | It's an old Twitch sign-in saved in OBS, and it doesn't affect your stream. Click **OK** on the popup, then on the OBS page click **Close OBS and fix it** under **Fix the OBS sign-in popup** (see [Fix the OBS sign-in popup](#fix-the-obs-sign-in-popup)). |
+| **Restart OBS** or a fix that closes OBS doesn't finish (My own OBS) | Stream Studio never forces OBS closed. If OBS is showing a message or a window like Settings, Stream Studio says which one and brings it to the front: click **OK** or close it, then try again. If it says more than one copy of OBS is open, close the extra one. Nothing closes OBS while you're streaming or recording. |
+| OBS is still open after you quit Stream Studio (My own OBS) | Stream Studio only closes the OBS it opened itself, and never while OBS is streaming, recording or waiting for an answer: it says why after it quits. Close OBS yourself. If OBS should have closed, check that **Close OBS when I quit Stream Studio** is on in Settings → **App**. |
+| Stream Studio keeps running after you close the window | **When I close the window** in Settings → **App** is set to **Keep it running in the tray**. Right-click the Stream Studio icon next to the clock and choose **Quit**, or change the setting to **Quit Stream Studio**. |
+| The chat window doesn't show over your game | Set the game's display mode to **Fullscreen (Windowed)** (or borderless) or **Windowed**: a game in exclusive full screen can cover it. If it's closed, click **Open chat window** on the chat in Studio or the **Chat overlay** page (**Ctrl+Alt+C** only works while it's open). |
+| **Ctrl+Alt+C** doesn't lock or unlock the chat window | The shortcut only works while the chat window is open. If it's open, open the **Shortcuts** page: if it says another app already uses that shortcut, pick another key for **Lock/unlock chat window**. You can also click **Unlock chat window** or **Lock chat window** on the chat in Studio or the **Chat overlay** page, or right-click the Stream Studio icon next to the clock. |
+| The mouse wheel doesn't scroll the chat window | Unlock it first (**Ctrl+Alt+C**, or **Unlock chat window** in Stream Studio): while it's locked, the wheel goes to your game. Then check that **Scroll inactive windows when I hover over them** is on in Windows Settings → Bluetooth & devices → Mouse. |
+| The chat window closed when you closed Stream Studio | Closing Stream Studio closes the chat window too. Minimize Stream Studio instead, or set **When I close the window** in Settings → **App** to **Keep it running in the tray**. The next time Stream Studio opens, the chat window opens again where you left it. |
+| The chat in Studio says viewers can see the chat window | A scene shows the whole screen the chat window is on (display capture), and Windows couldn't leave the chat window out. Move the chat window to another screen, or show your game with game capture or window capture instead. |
+| "Stream Studio is still closing from last time" | You opened Stream Studio while it was still closing. Click **Yes** to keep waiting: it opens as soon as the old copy has closed. If it keeps happening, restart your PC and send the logs from `%LOCALAPPDATA%\StreamStudioData\logs`. |
+| The stream quality buttons are greyed out | They only work while the video engine is running (or Stream Studio is connected to your own OBS on this PC), and never while you're streaming or recording. Stop first, then try again. |
+| There's no live picture, or Studio says "Your OBS can't …" | Check that the sidebar says **Video engine: Ready** (with your own OBS: that OBS is open and connected). The picture also pauses while Stream Studio is minimized or you're on another page. If Studio says your OBS can't do something, update OBS from [obsproject.com](https://obsproject.com) (Studio needs OBS 28 or newer). |
+| The sidebar says **Setup needed** after an update | Updates keep the streaming tools and video engine, so this only happens if they were removed or damaged. Click it, or click **Install streaming tools** on Go Live. |
+| A camera or capture card says **Camera in use** (or **Capture card in use**) | Another app is using it: only one app at a time can. Close the camera in that app, or close the app (OBS, Streamlabs, Zoom, Teams, Discord or the camera's own app), then click **Try again**. |
+| A game says **Game blocks capture** | The game (often its anti-cheat) doesn't let apps capture it this way. Click **Show the game's window instead** or **Show your whole screen instead**. |
+| A game shows up black | Check that it's on screen, and try **Any full-screen game** with the game in full screen. A few games that use Vulkan graphics show up black: add those with **A window or app** instead. |
+| Go Live says Streamlabs or OBS Studio is open | They can hold your camera and your graphics card's video encoder, which can make your stream stutter. Close them before you go live if you can. Stream Studio never closes them for you. |
+| Soundboard sounds aren't on stream | Check that the soundboard is set to **On stream**, that the scene has the **Stream Studio overlay**, and that the overlay isn't muted under **Sound** in Studio. With your own OBS, also check that the overlay browser source has **Control audio via OBS** ticked. |
+| A sound's key does nothing | Sound keys work while you're live, for a minute after your stream stops, and while you test them: click **Test keys** on the **Soundboard** page or in the pop-out soundboard to try them. If it still does nothing, open the sound's **✏️ Edit**: if it says another app or another shortcut already uses the key, pick another one, like Ctrl+Alt and a number. |
+| Your game doesn't get a key while you're live | One of your sounds uses that key, and while your sound keys are on, only Stream Studio gets it. Give that sound another key with **✏️ Edit**, like Ctrl+Alt and a number. |
+| The pop-out soundboard doesn't show over your game | Set the game's display mode to **Fullscreen (Windowed)** (or borderless) or **Windowed**: a game in exclusive full screen can cover it. If it's closed, click **Pop out** on the **Soundboard** page, or right-click the Stream Studio icon next to the clock and choose **Pop out soundboard**. |
+| The pop-out soundboard closed when you closed Stream Studio | Closing Stream Studio closes it too. Minimize Stream Studio instead, or set **When I close the window** in Settings → **App** to **Keep it running in the tray**. The next time Stream Studio opens, the pop-out soundboard opens again where you left it. |
+| Twitch's developer site won't let you register an app | Turn on two-step login on Twitch first ([twitch.tv/settings/security](https://www.twitch.tv/settings/security)), then reload the developer site. If it says the name is taken, add a number to it. |
+| The Twitch page says that isn't a Client ID, or Twitch doesn't know it | Press **Manage** next to your app on Twitch's developer site, copy the **Client ID** (not the Client Secret) and paste it again. |
+| The Twitch page says your app is set to "Confidential" | Twitch can't change that later. Register a new app with **Client Type** set to **Public**, and paste its Client ID. |
+| Go Live says **Connect Twitch again to see viewers** | Your Twitch sign-in ran out or was taken back. Open **Twitch** in the menu, click **Connect Twitch again** and approve the new code. You don't need a new Client ID. |
+| Go Live says **Twitch doesn't show you live yet** | You've been live for 5 minutes, but Twitch doesn't list your stream. Check that Twitch's card under **Platforms** on Go Live says **Live**, and that its stream key is right. |
+| The chat window doesn't show your viewer count | It only shows while you're live with Twitch connected, and only while Windows leaves the chat window out of screen captures. If Windows can't, your viewer count is still on Go Live and in the sidebar. |
+| The tools download fails | Check your internet connection and try again, or use **I already have the zip** in Settings → Streaming tools. |
+| Anything else | Settings → **Copy diagnostics** copies a report with every key masked. Logs are in `%LOCALAPPDATA%\StreamStudioData\logs`. |
+
+**Stream from a server instead** (My own OBS): if your home upload can't handle several platforms, run
+the Docker relay in [`streaming/`](../streaming) on a hosted server and point OBS at it. It forwards to
+the same platforms with the same copy and vertical modes. The built-in video engine only sends to
+Stream Studio on this PC.
+
+## For developers
+
+Stream Studio is a WPF app that hosts a Blazor Hybrid UI (Fluent UI Blazor) in WebView2, targeting
+.NET 10 (`net10.0-windows10.0.19041.0`). WPF gives it a real Windows app (tray icon, global hotkeys,
+file drops, single-instance), Blazor gives it a modern, accessible UI, and the same HTML/CSS renderer
+draws both the overlay viewers see and the in-app preview. A slim ASP.NET Core host in the same process
+serves the overlay on `127.0.0.1` and shares one set of services with the UI.
+
+| Project | What it does |
+|---|---|
+| `src/StreamStudio.App` | The WPF shell, Blazor pages, tray icon, hotkeys and app host, plus the chat window over a game (`GameChatWindow`, a plain WPF window with no web view, and `Shell/ChatWindowNative`) and the pop-out soundboard (`GameSoundboardWindow`, which shares `Shell/ChatWindowNative`). |
+| `src/StreamStudio.Core` | Settings, secrets (DPAPI), media library, studio model, tools download, relay engine (MediaMTX + one FFmpeg per platform), read-only chat (`Chat/`: `IChatFeed` merges every platform's chat into one list, each message tagged with its platform, with one connection per platform shared by the chat panel, the chat window over a game (`ChatWindow`, with its emote pictures in `EmoteImages`), the Chat overlay page and the overlay; Twitch, read anonymously in `TwitchChat/`, is its only source for now) and OBS: the WebSocket client, the Studio service (scenes, sources, layout, audio and live picture through `IObsStudio`, `IObsAudio` and `IObsPreview`), stream quality (`IObsQuality`), OBS's profile files (`IObsProfile`) and starting/closing OBS (`IObsProcess`). `Engine/` starts and watches the built-in video engine (`IEngineSupervisor`), reads its preview and keeps chat from other sites off TikTok's picture (`TikTokChatGuard`). Pages only talk to these interfaces and the presenters in `Presentation/`. |
+| `src/StreamStudio.Engine` | The built-in video engine: a windowless x64 process that runs libobs 32.2.2 (the engine inside OBS Studio) through P/Invoke, answers the app over a named pipe the way obs-websocket 5 would, streams to the relay's ingest and writes the live preview into shared memory. |
+| `src/StreamStudio.Engine.Contracts` | What the app and the engine share: the pipe protocol, the preview's shared-memory layout and the engine's exit codes. |
+| `src/StreamStudio.Overlay` | The overlay server (HTTP + WebSocket) and renderer, shown on stream as a browser source (in the video engine or OBS) and in the in-app preview. |
+| `tests/*` | Unit tests (`StreamStudio.Engine.Tests` checks the libobs bindings' struct layouts against the 32.2.2 headers, the pipe protocol and the request handlers), plus opt-in integration tests (real MediaMTX/FFmpeg, the real engine, Playwright with Microsoft Edge, and every way of quitting the built app). `StreamStudio.TestGame` is a tiny Direct3D 11 "game" for the game capture test, and `StreamStudio.VelopackUpdateTestApp` is a stand-in app for the update test. |
+
+It needs Windows and the .NET 10 SDK. Run these from the repo root:
+
+```powershell
+dotnet build desktop/StreamStudio.slnx
+dotnet test --solution desktop/StreamStudio.slnx
+dotnet run --project desktop/src/StreamStudio.App
+```
+
+- Set `STREAMSTUDIO_DATA_ROOT` to a scratch folder to run with separate settings and media (it also
+  skips the "Start with Windows" registry entry). A copy started like this shows no message boxes: they
+  only go to its log, because a message box's sound could be heard on a stream that's live on the same
+  PC. Velopack keeps its files (its log and downloaded updates) in that folder too, never with the
+  installed app's. It never looks for OBS in the registry or Program Files: it only uses the OBS folder
+  chosen in Settings (`Obs.ObsPath`), and it only edits OBS's settings when that OBS is portable (it has a
+  `portable_mode.txt` next to it). Point it at a portable OBS and set
+  `STREAMSTUDIO_OBS_EXTRA_ARGS=--portable --multi` (extra arguments, split on spaces) so testing never
+  touches the OBS you stream with. Give that OBS its own WebSocket port and password, and pick another
+  ingest port in Settings if 1935 is in use.
+- **The video engine.** A build copies `StreamStudio.Engine.exe` into the app's `engine\` folder (packaging
+  publishes it there as one self-contained file). libobs finds its plugins and data relative to the
+  program that loads it, so before each start the app copies the engine's own files (only
+  `StreamStudio.Engine*`) next to `obs.dll` in `tools\obs\32.2.2\bin\64bit` and runs it from there. It
+  runs with no window, inside a Job Object so it never outlives the app, and talks to the app over a
+  named pipe only the current user can open. It loads OBS's modules one by one from
+  `ToolManifest.EngineModules` (image-source, obs-browser, obs-ffmpeg, obs-filters, obs-nvenc,
+  obs-outputs, obs-text, obs-transitions, obs-x264, text-freetype2, win-capture, win-dshow and
+  win-wasapi), never obs-websocket, frontend-tools or scripting. The download unpacks only libobs, those
+  modules, the browser source's Chromium and game capture's eight helper files (`graphics-hook32/64.dll`,
+  `get-graphics-offsets32/64.exe`, `inject-helper32/64.exe` and `obs-vulkan32/64.json`, each pinned by
+  SHA-256 in `GameCaptureFilePins` and checked with Authenticode). OBS's own program, its UI plugins and
+  the virtual camera are left out. Engines installed by 0.3 don't have the helper files, so
+  `EngineSupervisor` fetches them (about 1 MB) from the same pinned zip with HTTP range requests
+  (`HttpRangeStream`) the next time the engine starts. Before win-capture loads, `GameCaptureHooks`
+  works out what OBS's own start-up code (`init_hook_files`) would do with the hook folder it shares
+  with OBS and Streamlabs, `C:\ProgramData\obs-studio-hook`. It lets that code run only when it would
+  leave the Khronos Vulkan registry keys alone (the layer is already registered) and never replace a
+  newer shared hook. Otherwise it keeps `obs-vulkanNN.json` aside, so win-capture leaves the shared
+  folder and the registry untouched, and game capture uses the engine's own copy of the hook. Stream
+  Studio never writes the Vulkan registry keys. Its log is `engine-*.log` in the logs folder.
+- **Where the tools live.** Tools, the engine, logs, the engine's cache and WebView2 data are in
+  `%LOCALAPPDATA%\StreamStudioData` (`AppPaths.LocalRoot`), outside the folder Velopack replaces.
+  Running a newer Setup.exe renames the old `%LOCALAPPDATA%\StreamStudio` to
+  `StreamStudio.<16 characters>` and installs fresh, so `ToolDataMigration` moves the old tools from
+  there in Velopack's after-install hook, without reading them (the hook only has 30 seconds). It moves
+  only folders that look like Stream Studio's own and never removes anything else. Uninstalling removes
+  `StreamStudioData`.
+- **The tools check when Stream Studio opens** (`ToolDataMigration.CheckAtStartup`). Only the copy that
+  holds the single-instance lock runs it, before it starts any tools. So opening Stream Studio again
+  while it's in the tray (even live) or still closing never moves, reads or deletes the tools the open
+  copy is using. The check moves anything left in the old place, then quickly checks each tools folder:
+  `installed.json` is for this version and download, and the files it lists are there. It doesn't read
+  those files; ToolsManager checks their fingerprints in the background and offers **Repair**. It
+  deletes a tools folder only when it definitely doesn't match and nothing is using it. The folder is
+  renamed to `*.ss-remove-*` first, and the next start finishes a deletion that didn't complete. If
+  something can't be read just then (a virus scan, say), it keeps the folder and logs a warning. It
+  reads whole files only before deleting an old copy that's still in the old place when the new place
+  already has the tools, which happens once at most. The log has what it did (moved, deleted, skipped,
+  failed, with paths only) on lines starting "Startup tools check".
+- Set `STREAMSTUDIO_OBS_CONFIG_DIR` to a folder laid out like `%APPDATA%\obs-studio` (scene collections in
+  `basic\scenes`, plus `global.ini` or `user.ini` naming the current one under `[Basic]
+  SceneCollectionFile`) to test **Copy my scenes** with made-up scenes. With `STREAMSTUDIO_DATA_ROOT` set,
+  the import never reads `%APPDATA%\obs-studio`: it only uses that folder or a portable OBS's.
+- The OBS tests talk to `FakeObsServer` (`tests/StreamStudio.Core.Tests/Obs`), an in-process
+  obs-websocket v5 server on `127.0.0.1`. It can behave like OBS 29.1.3 with obs-websocket 5.2.3 or like
+  OBS 31.1 with 5.6.2, and many Studio tests run against both. `SetInputSettingQuietly` changes a
+  source's settings the way OBS's own settings window does without announcing it, like OBS 29; tests
+  send `InputSettingsChanged` themselves to act like OBS 30.1 and newer.
+- The integration tests are skipped unless `STREAMSTUDIO_INTEGRATION=1`. The relay tests also need
+  `STREAMSTUDIO_TEST_MEDIAMTX`, `STREAMSTUDIO_TEST_FFMPEG` and `STREAMSTUDIO_TEST_FFPROBE` (paths to
+  `mediamtx.exe`, `ffmpeg.exe` and `ffprobe.exe`). The tools tests use `STREAMSTUDIO_TEST_MEDIAMTX_ZIP`
+  and `STREAMSTUDIO_TEST_FFMPEG_ZIP` (the official release zips), plus `STREAMSTUDIO_TEST_CUSTOM_FFMPEG`
+  if your `ffmpeg.exe` isn't next to the FFmpeg zip.
+- The built-in engine test (`Engine/BuiltInEngineIntegrationTests`) also needs `STREAMSTUDIO_TEST_OBS_ZIP`,
+  the official `OBS-Studio-32.2.2-Windows-x64.zip`, plus the MediaMTX and FFmpeg zips above. It installs
+  all three into a temporary folder and starts the engine with test sources only (no camera, microphone
+  or desktop audio). It then goes live with x264 through the relay to a local MediaMTX that stands in
+  for Twitch, and uses ffprobe to check the picture, the sound, the 2-second keyframes and the bitrate.
+  Finally it checks that the engine quits cleanly and that no stream key reaches the logs. It takes about
+  35 seconds.
+- The quit-path tests (`Shell/QuitPathsIntegrationTests`) check that every way of quitting closes
+  everything Stream Studio started, and nothing else. They cover the X (asked once, then remembered), the
+  X while live, the tray's Quit, the taskbar's Close window, Alt+F4, signing out of Windows while live,
+  Update and restart while live, starting again while the last copy is still closing, and starting again
+  after Task Manager ended it. They need the same three zips as the engine test and a Release build of the
+  app (or `STREAMSTUDIO_TEST_APP_DIR` set to a built app folder). Each test runs a copy of the app on a
+  hidden desktop, with its own data folder, profile folders and ports in `127.0.0.1:19500-19599`, so the
+  installed Stream Studio, OBS and Streamlabs are never touched. The own-OBS tests start small portable
+  OBS copies (OBS's websocket is played by `FakeObsServer`), plus stand-ins for an OBS you opened yourself
+  and for Streamlabs' `obs64.exe` and `obs-browser-page.exe`. They check that only the OBS Stream Studio
+  opened is closed, and never while it's streaming, recording or waiting for an answer. They take about
+  5 minutes. Set `STREAMSTUDIO_KEEP_E2E=1` to keep the test folder (logs and settings).
+- The integration tests run one at a time (the test assembly turns off xUnit parallelization) because
+  they start real MediaMTX, FFmpeg and Edge processes on local ports. A full run takes about a minute
+  and a half, plus about 5 minutes for the quit-path tests. The MediaMTX copies they start listen on
+  `127.0.0.1` only.
+- Set `STREAMSTUDIO_SHOTS_DIR` to a folder to keep the screenshots the Playwright overlay tests take
+  (they go in its `overlay` subfolder), the ones the quit-path tests take of the close questions and
+  Settings → App, and the screenshot tour's (below).
+- `STREAMSTUDIO_DEVTOOLS_PORT=<port>` opens the WebView2 DevTools protocol on that port so UI tests
+  can drive the app (for example with Playwright's `ConnectOverCDPAsync`). Only set it while testing:
+  while it's set, other programs on this PC can control the app.
+- Set `STREAMSTUDIO_SLOBS_CONFIG_DIR` to a folder laid out like `%APPDATA%\slobs-client` (a
+  `SceneCollections` folder with `manifest.json` and the collection files) to test **Copy from
+  Streamlabs** with made-up collections. With `STREAMSTUDIO_DATA_ROOT` set, it never reads the real
+  `%APPDATA%\slobs-client`. Stream Studio only ever reads OBS's and Streamlabs' files (shared, so they
+  can stay open) and never writes to them.
+- The 0.4 end-to-end tests (also opt-in with `STREAMSTUDIO_INTEGRATION=1`, and most need
+  `STREAMSTUDIO_TEST_OBS_ZIP`) only use ports on `127.0.0.1`, so Windows Firewall never asks:
+  19600-19699, or another block of 100 up to 19999 when `STREAMSTUDIO_TEST_PORT_BASE` moves a run
+  there (19700-19799 is the Twitch API and EventSub stand-ins' and 19800-19899 the chat stand-in's;
+  `STREAMSTUDIO_TEST_PORT_COUNT` narrows the range). They
+  never open a real camera, microphone or capture card:
+  - `Engine/GameCaptureE2ETests` builds `tests/StreamStudio.TestGame`, a tiny Direct3D 11 window that
+    draws known colours, and checks the captured picture pixel by pixel, 64-bit and (when a 32-bit
+    `dotnet.exe` is installed) 32-bit. It compares the shared hook folder (files, versions and
+    permissions) and the Vulkan and Run registry keys before and after. `MeasuresGameCaptureAt1440p60`
+    measures CPU and GPU use with `STREAMSTUDIO_PERF=1` (and writes them to `STREAMSTUDIO_PERF_OUT`).
+  - `Engine/BuiltInEffectsIntegrationTests` checks a green screen in the program output by pixel and
+    that it's saved.
+  - `Engine/ObsReimportE2ETests` brings over changes from a made-up OBS folder and checks that **Undo**
+    restores the scenes byte for byte. `Streamlabs/StreamlabsImportE2ETests` copies a made-up Streamlabs
+    collection with fake widget tokens into the real engine (without its devices), and checks the tokens
+    never reach the saved scenes or the notes, the app is only given the name "Streamlabs alert box",
+    and the Streamlabs folder isn't changed.
+  - `Engine/CameraBusyE2ETests` makes the engine report a busy camera (`STREAMSTUDIO_TEST_DSHOW_BUSY_HOOK`)
+    and checks the friendly message and **Try again**.
+  - `Tools/VelopackToolMigrationE2ETests` packs two versions of `tests/StreamStudio.VelopackUpdateTestApp`
+    with a separate package ID (`SSUpdateTest040`), installs the first into a temporary folder with fake
+    `APPDATA` and `LOCALAPPDATA`, runs the second's Setup.exe over it and checks the tools were moved to
+    `SSUpdateTest040Data` with their hashes intact. It also checks that the new version's first start
+    only checked the tools quickly (without reading them) and kept them, so nothing downloads again. It
+    uninstalls the test app at the end and deletes the log Velopack keeps for it in the real
+    `%LOCALAPPDATA%\velopack` (Velopack writes there even when `LOCALAPPDATA` is set to a test folder).
+  - `Shell/StartupToolsCheckE2ETests` opens the built app three times on a hidden desktop, with its own
+    data folder and the engine's capture, camera, sound-device and graphics-encoder plugins stubbed. A
+    copy opened while Stream Studio is open must close without touching the tools, and a copy opened
+    while it's closing must wait until it has finished closing before it checks them. It takes about
+    20 seconds and needs the three zips and a Release build of the app.
+  - `Engine/ObsReimportDryRunTests` and the Streamlabs dry run only run when `STREAMSTUDIO_DRYRUN_OBS_DIR`
+    or `STREAMSTUDIO_DRYRUN_SLOBS_DIR` points at a copy of real OBS or Streamlabs settings. They print
+    only counts and source types.
+- The 0.5 layout editor tests are opt-in the same way and use the same ports. They need the three zips
+  and the app built in the same configuration as the tests (or `STREAMSTUDIO_TEST_APP_DIR`):
+  - `Shell/LayoutEditorE2ETests` uses the mouse and the keyboard on the built app with the built-in
+    engine: dragging, snapping to the middle with its guide, Ctrl to drag without snapping, arrow-key
+    nudges, Ctrl+Z and Ctrl+Y, Ctrl+click to select two things and lining them up, and TikTok's own
+    picture (drag, undo, redo, hide, show and **Match Twitch**). It then runs the same editor against
+    `FakeObsServer` acting as OBS 29.1.3 (websocket 5.2.3) and OBS 32.2.2 (5.7.4), with front-to-back
+    order and the TikTok area. It logs how smoothly the editor drew each drag (frame times). It takes
+    about a minute.
+  - Two measurements also need `STREAMSTUDIO_PERF=1` (and add their numbers to `STREAMSTUDIO_PERF_OUT`).
+    Neither starts while anyone on the PC is live (an NVENC session, a connection to port 1935, or OBS,
+    Streamlabs, Stream Studio, ffmpeg or MediaMTX running):
+    - `Engine/LayoutEditorPerfTests.EditingWhileLiveDropsNoFrames` goes live with the built-in engine to
+      MediaMTX on `127.0.0.1` (Twitch 1920x1080 at 60 fps and 6000 kbps on NVENC, plus TikTok's own
+      720x1280 picture at 30 fps and 3000 kbps), with the live picture showing. It sits still, then
+      moves three things on Twitch's picture and then two on TikTok's picture 60 times a second, for
+      20 seconds each. It fails if the engine drops below 58 fps, if a single Twitch frame is lagged,
+      skipped or dropped, or if a move fails. It stops if someone goes live. It takes about 90 seconds.
+    - `LayoutEditorE2ETests.MeasuresDragSmoothnessAt1440p` opens the app maximized on a 2560x1440 screen
+      (or makes the page that size) with the engine at 60 fps. It sits still for 10 seconds, then drags
+      the logo around a circle three times, and reports the page's frame times, how often it told .NET,
+      the live picture's frame rate and the CPU and GPU use. It takes about 35 seconds.
+    - On the owner's PC in 0.5.0 (Ryzen 7 5700X, RTX 3090, a 2560x1440 screen at 150 %), both
+      passed. Live, the engine kept 60 fps, with no lagged, skipped or dropped frames while still or while
+      things moved, and used about 1 % of the PC. In the app, dragging drew every frame 16.7–16.8 ms apart
+      (60 fps), told .NET about 8 times a second, and used about 4 % of the PC (2.5 % sitting still). The
+      GPU readings are for the whole card: it idles at about 17 % in its lowest power state.
+  - `Shell/ScreenshotTourTests` takes the pull request's pictures at 1280x800 and 1920x1080 with
+    made-up OBS and Streamlabs files: the Studio, the layout editor (one thing selected, the exact
+    numbers, two things selected, the right-click menu and TikTok's picture), Effects, adding a game
+    and a camera, Settings, bringing things over and Welcome. Set `STREAMSTUDIO_SHOTS_DIR` to keep them.
+- The 0.6 chat tests never connect to Twitch. `FakeTwitchChatServer` (`tests/StreamStudio.IntegrationTests/Chat`)
+  stands in for Twitch chat on `127.0.0.1:19800-19899` and sends made-up messages, deletions, timeouts
+  and clears. These tests are opt-in with `STREAMSTUDIO_INTEGRATION=1`:
+  - `Overlay/OverlayPlaywrightTests.TwitchChatFromALocalStandInShowsWithItsLogoAndRemovalsApply` checks
+    in Edge that nothing connects until something shows chat, that chat is read anonymously and nothing
+    is ever sent, that each message shows with the Twitch logo (named "Twitch" for screen readers), its
+    badges, colour and emotes, that the logo can be turned off, that a deleted message, a timeout and a
+    cleared chat remove messages, and that turning the chat box off closes the connection.
+  - `Shell/ChatPanelE2ETests` opens the built app (it needs the three zips and a Release build, like the
+    0.5 tests) with TikTok and YouTube turned on, and checks the chat on the Studio page: the notes for
+    TikTok and YouTube, setting up the channel, messages with the Twitch logo, badges and name colours
+    (and that a screen reader hears each message's parts as separate words), holding still while
+    scrolled up with **3 new messages**, the keyboard, a moderator's removal, folding it away, a small
+    window, the Go Live rows about chat on TikTok, one shared connection, and that the connection closes
+    once nothing shows chat. It also checks that no page says "Something went wrong", even when it's left
+    straight away. It takes about a minute and a half. The test copy of the app is pointed at the stand-in
+    with `STREAMSTUDIO_TEST_TWITCH_CHAT_URL`, which only works in a copy with its own data folder
+    (`STREAMSTUDIO_DATA_ROOT`) and only for a `ws://` address at a loopback IP such as `127.0.0.1`.
+  - `Engine/TikTokChatMaskIntegrationTests` also needs `STREAMSTUDIO_TEST_OBS_ZIP`. It starts the real
+    engine with a red web page standing in for the overlay, and checks pixel by pixel that TikTok's
+    picture leaves out the chat box's area (in the middle, moved, turned, and in a scene shown inside
+    another scene), that **Also show on TikTok** brings it back, and that the Twitch picture doesn't
+    change. It takes about 15 seconds, and doesn't start while anyone on the PC is live (an NVENC
+    session or a connection to port 1935).
+- The 0.7 measurement, `Engine/LayoutEditorPerfTests.SharpAndSmoothDropsNoFrames`, is opt-in like the
+  0.5 measurements (`STREAMSTUDIO_INTEGRATION=1`, `STREAMSTUDIO_PERF=1` and the OBS and MediaMTX zips)
+  and doesn't start while anyone on the PC is live. It goes live the same way with **Sharp and smooth**
+  (Twitch 1920x1080 at 60 fps and 6000 kbps on NVENC) and TikTok's Best picture (1080x1920 at up to
+  60 fps and 6000 kbps). It also fails if, from going live to stopping, TikTok's stream lagged or dropped
+  a frame or an encoder fell behind (read from the engine's log). Both live measurements also report
+  how busy the graphics card's video encoder was. On the owner's PC in 0.7.0, run on
+  `127.0.0.1:19900-19999` (`STREAMSTUDIO_TEST_PORT_BASE=19900`), both passed with 2 encoding sessions,
+  60 fps and no lagged, skipped or dropped frames on either stream:
+  - Sharp and smooth with TikTok's Best picture: the engine used 1.6–2.0 % of the PC (0.25–0.31 of a
+    core), the GPU 16 % and its video encoder 64–65 %. Twitch's test server got 6076–6086 kbps and
+    TikTok's 6076–6079 kbps; TikTok's stream sent 60 frames a second.
+  - 0.5.0's test (TikTok's 720x1280 picture at 30 fps): the engine used 1.1 % of the PC (0.17–0.18 of
+    a core), the GPU 19–21 % and its video encoder 57–58 %.
+- `Shell/StreamQualityE2ETests` (0.7, opt-in with `STREAMSTUDIO_INTEGRATION=1` and the three zips, like
+  `Shell/ChatPanelE2ETests`) opens the built app's Settings with the built-in engine and checks
+  **Stream quality**. With the graphics card making the video (the engine's default when it finds one),
+  **Sharp and smooth** is marked **Best fit**, its list says only the frame rate changes (30 → 60),
+  **Cancel** changes nothing, **Apply** makes the engine send 1920x1080 at 60 fps and 6000 kbps, and
+  **Recommended** puts it back to 30. With the processor (x264), it says **Your PC may not keep up**, the
+  box that asks before changing adds a plain caution, the caution stays shown while it's in use, and
+  **Smooth motion** clears it. It never goes live, takes about 45 seconds and doesn't start while anyone
+  on the PC is live. Set `STREAMSTUDIO_SHOTS_DIR` to keep its pictures.
+- **Secure connections to the platforms (0.8).** The relay's FFmpeg (gyan.dev's 9.0.2 essentials build)
+  makes its secure connections with GnuTLS. For an `rtmps://` platform address, `FfmpegArgs` adds
+  `-tls_verify 1`, and right before each start the destination adds `-ca_file` with `trusted-roots.pem`
+  in `%LOCALAPPDATA%\StreamStudioData\runtime`. `WindowsTrustedRootsFile` rebuilds that file for each
+  start (so it includes a root Windows has just fetched) from the roots Windows trusts for websites
+  (current user and local machine, without distrusted, expired or not-for-websites ones). It never comes
+  with the app, so it can't go stale. Without `-ca_file`, GnuTLS would read Windows' store itself, but it
+  would then also trust the intermediate store and ignore Windows' distrusted list and usage limits
+  (GnuTLS's `lib/system/certs.c`), so every `rtmps://` output gets `-ca_file`, and FFmpeg isn't started
+  for that destination when it can't have one: when Windows lists no roots for websites, when Windows'
+  list can't be read or the file can't be written (an older file isn't used either), or when the file's
+  path can't be given to FFmpeg (see below). The destination then waits and tries again, and Go Live says
+  so (`RelayErrorMapper.TrustedListUnavailable`). GnuTLS opens the file with the ANSI functions, so when
+  its path isn't ASCII (some Windows user names), FFmpeg gets the bare file name, relative to its working
+  folder (the same runtime folder), and isn't started when that isn't possible
+  (`FfmpegArgs.TrustedRootsArgument`). Right before FFmpeg starts, `WindowsSecureConnectionCheck` makes a
+  secure connection with .NET's `SslStream` and Windows' own checks (which can fetch a missing root),
+  then closes it without sending anything. When Windows refuses the certificate, FFmpeg isn't started
+  and Go Live says what to try; when the check can't finish, FFmpeg still checks for itself.
+  `-tls_verify` and `-ca_file` are never added for the relay's own `rtmp://127.0.0.1` input or for
+  `rtmp://` targets, and nothing falls back to `rtmp://`. `DestinationUrl.Build` refuses an `rtmps://`
+  address with a user name or password in it (an `@` between `rtmps://` and the next `/` or `?`, where
+  FFmpeg's `av_url_split` looks for them) with `DestinationUrl.NameAndPasswordWarning`: with them,
+  FFmpeg's RTMP sign-in (Adobe or Limelight, `rtmpproto.c`) connects again after `av_opt_set_dict` has
+  used up `-ca_file` and `-tls_verify`, so that connection wouldn't be checked against the list.
+  `DestinationStatus.Secure` says whether the running FFmpeg sends securely: after a switch to a secure
+  server while live, Go Live keeps warning (`DestinationUrl.StillNotSecureWarning`) until **Apply now**
+  restarts that destination. Twitch's and YouTube's defaults are their official secure addresses
+  ([Twitch's ingest list](https://ingest.twitch.tv/ingests),
+  [YouTube Help](https://support.google.com/youtube/answer/10364924)). `SettingsService` moves servers
+  that are still exactly the old `rtmp://` defaults once (`SecureServersApplied`).
+- **Who may send to the relay (0.8).** `MediaMtxConfig` only lets `127.0.0.1` and `::1` publish to
+  `live` and `vertical`. With **Allow OBS on another PC** (own OBS only), MediaMTX listens on `0.0.0.0`,
+  `live` also takes her other PC's addresses (`LanIngest`: the OBS host Stream Studio controls, plus the
+  name or address in `Relay.LanPublisherAddress`, looked up again every 30 seconds) and has
+  `overridePublisher: false`, so nobody can push off a picture that's arriving. Only IPv4 addresses are
+  let in (IPv4-mapped ones are converted): on `0.0.0.0`, MediaMTX's RTMP server only listens on IPv4
+  (`internal/restrictnetwork/restrict_network.go` in MediaMTX 1.21.1), so Settings asks for an address
+  like 192.168.1.20 instead of an IPv6 one. When the addresses change while the relay runs,
+  `RelayEngine` rewrites the config and also sends the new `authInternalUsers` through MediaMTX's
+  control API on `127.0.0.1` (`MediaMtxApi.SetUsersAsync`, `PATCH /v3/config/global/patch`), because
+  MediaMTX's file watcher ignores a change that comes within a second of the previous one
+  (`internal/confwatcher`, `minInterval`). A change to the users only reloads them, without restarting
+  listeners or paths, so a picture that's arriving keeps going. Until MediaMTX takes the new list,
+  Settings keeps showing the old one, and it's sent again 5 seconds later. On this PC only, `live`
+  keeps MediaMTX's default (a reconnecting sender replaces its own stalled connection at once).
+  `vertical`, the reader and the API stay on this PC. `ObsWebSocketClient` never sends
+  `GetStreamServiceSettings` to OBS on another computer, alone or in a batch. OBS counts as on this PC
+  (`ObsProcessManager.IsLocalHost`) only when its host, read with `System.Uri` as `ConnectAsync` reads
+  it, is exactly `localhost` or a loopback IP: any user info (`127.0.0.1@example.com` connects to
+  example.com), port, path, query or fragment makes it another computer, so every rule for one applies.
+  Browser sources' settings (like Streamlabs widget links, with their tokens) still cross that `ws://`
+  connection (`GetInputSettings`, `CreateInput`, `SetInputSettings`, and the `InputCreated` and
+  `InputSettingsChanged` events), and Settings says so next to **Allow OBS on another PC**.
+- The 0.8 security tests (`Relay/RelaySecurityIntegrationTests`) are opt-in with
+  `STREAMSTUDIO_INTEGRATION=1` and need `STREAMSTUDIO_TEST_MEDIAMTX`, `STREAMSTUDIO_TEST_FFMPEG` and
+  `STREAMSTUDIO_TEST_FFPROBE`. They run MediaMTX on `127.0.0.1` (from the same port block as the other
+  tests) as a secure test server, with certificates made for the test and saved as files in its
+  temporary folder. Those are trusted only through FFmpeg's `-ca_file` and a custom trust list in .NET,
+  never added to Windows' certificate stores, and nothing connects to a real platform. They check that
+  FFmpeg and Windows' check refuse a server Windows doesn't trust, one signed by another authority, one
+  for another name and an expired one, and that the test server never sees those keys. They check that
+  only allowed addresses can send (her other PC is played by `127.0.0.3`, someone else's by
+  `127.0.0.2`), that a second sender is turned away, that a new one takes over after the first stops
+  (about 2 seconds) or stalls (about 10 seconds, MediaMTX's `readTimeout`; on this PC only, about 2
+  seconds), and that TikTok's own picture only comes from this PC. They check that a new address for her
+  other PC (`127.0.0.4`), sent through the control API, is let in without touching the config file,
+  while the picture that's arriving keeps going, and that the old address is then turned away. Finally,
+  the relay goes live to the secure test server, reconnects after it restarts and after FFmpeg is
+  killed, and never starts FFmpeg for a server Windows refuses. They take about 2 minutes.
+- **The chat window over a game (0.9).** `GameChatWindow` is a plain WPF window, not a web view (a
+  WebView2 doesn't draw inside a window with `AllowsTransparency`). It's a layered window
+  (`AllowsTransparency`, drawn with `UpdateLayeredWindow`), so the see-through background is per pixel.
+  `ChatWindowNative.WantedExStyle` gives it `WS_EX_TOOLWINDOW` (not in Alt+Tab or on the taskbar) and
+  `WS_EX_NOACTIVATE`, takes away `WS_EX_APPWINDOW`, and adds `WS_EX_TRANSPARENT` while it's locked, so
+  clicks and the mouse wheel go to the window underneath. It never becomes the active window, so the game
+  keeps the keyboard: it's shown with `ShowActivated="False"`, `WM_MOUSEACTIVATE` answers
+  `MA_NOACTIVATE`, every `WM_WINDOWPOSCHANGING` gets `SWP_NOACTIVATE`, `WM_STYLECHANGING` keeps its
+  extended style, and a `WM_ACTIVATE` would be logged as a warning. Windows' own move and resize loop
+  would activate it, so it moves itself: while the mouse button is down after a press on it, it follows
+  `GetCursorPos` every 15 ms (no timer runs otherwise). Its spot is kept in screen pixels
+  (`ChatWindow.Placement`) and set with `SetWindowPos`. `WindowPlacementMath.ChatWindow` puts it back
+  fully on the screen most of it was on, or at its default spot on the main screen (380x520 at that
+  screen's scaling, near the right edge, halfway down) when that screen is gone. `ChatWindowController`
+  (Core) holds one `IChatFeed.Watch()` lease while it's open, reopens it at start when `ChatWindow.Open`
+  was left true (`RestoreAtStart`), and leaves `Open` true when Stream Studio quits (`CloseForQuit`).
+  `ChatWindowFeed` redraws through `ChatRedraw` (at most every 250 ms), and `ChatWindowMessages` has the
+  rules: Twitch only, the newest 100, nothing fades, scrolled back holds still, removals go at once, and
+  locking goes back to the newest. Messages are `Run`s in a `TextBlock` (badges and emotes are
+  `InlineUIContainer`s): nothing is parsed as XAML or turned into a link, and no message text is logged.
+  `EmoteImages` fetches emote pictures with `EmoteImagePolicy`: only from
+  `https://static-cdn.jtvnw.net/emoticons/v2/` (that exact host, its default port, no user info, query
+  or fragment), always the `static` PNG (the first frame), with redirects off and the final address
+  checked again, no cookies, image content types only, at most 512 KB and 256x256 pixels (read from the
+  PNG's header before it's unpacked), 4 at a time, at most 32 waiting or loading (past that, a new emote
+  shows its words and is asked for again when its line is next drawn), 5 seconds each counted from when
+  it's asked for (waiting for a turn included), and 300 kept in memory. One that can't load or doesn't
+  arrive in time shows the emote's words, and is tried again after 5 minutes. `HotkeySettings.ChatWindow`
+  ("Ctrl+Alt+KeyC") is the only app-wide shortcut that has a default: `SettingsService` adds it once to
+  older settings files (`ChatWindowShortcutApplied`), unless another shortcut already uses Ctrl+Alt+C, so
+  a cleared shortcut stays cleared. It's only registered while the window is open:
+  `HotkeyBindingMapper.CreateBindings(..., chatWindowOpen)` adds it last, and `HotkeyCoordinator` applies
+  the bindings again when the window opens or closes. `WpfHotkeyService` registers only what changed
+  (`HotkeyRegistrationPlan`), so opening or closing the window never lets go of her other shortcuts, even
+  for a moment. While it's closed, the shortcut's action (`ChatWindowController.ToggleLock`) does nothing.
+  When the open window's shortcut can't be registered, `ChatShortcutWatch` has `HotkeyCoordinator` show a
+  tray balloon once each time the window opens (`ChatWindowPresenter.ShortcutProblem`, at most 255
+  characters, cut in the problem part, never in the way out), and the toolbar's hint
+  (`ChatWindowPresenter.LockHint`) says to unlock it from the tray or the chat in Studio, which both have a
+  Lock/Unlock button while it's open, as does the **Chat overlay** page. `ChatWindowNative.KeepOutOfCaptures` asks Windows for
+  `WDA_EXCLUDEFROMCAPTURE` once the window has a handle, again after it's shown if that didn't take, and
+  reads the answer back with `GetWindowDisplayAffinity`; only a read-back of `0x11` counts as left out.
+  On Windows older than 10 version 2004 (which Stream Studio doesn't support) captures would show an
+  empty box instead, so there it doesn't ask.
+  When the window isn't left out, `ChatWindowOnStream` (Core) works out whether a scene shows it. It looks
+  when the window opens, closes or moves to another screen, when the list of display captures that might
+  show it changes, and when a page with the note opens. A display capture (`ObsSourceKind.Screen`) might
+  show it when it's turned on in a scene, when it isn't in any scene's list (so it may be inside a group,
+  whose insides aren't listed), or, while any group is turned on, always. One that might show it counts as
+  showing the window when its `monitor_id` is the window's screen (OBS 32 matches the screen's device
+  path, then its `\\.\DISPLAYn` name), is blank, or can't be read: OBS answers with an error other than
+  "not found", or doesn't answer within 5 seconds. `DUMMY` (no screen picked) doesn't count, and neither
+  does one OBS says it can't find. Only the engine or OBS Stream Studio is connected to is looked at, and a
+  display capture switched to another screen is only noticed at the next of those moments. The tests are `Chat/ChatWindowControllerTests`,
+  `Chat/ChatWindowOnStreamTests`, `Chat/ChatShortcutWatchTests`, `Chat/EmoteImagesTests`,
+  `Hotkeys/HotkeyRegistrationPlanTests`, `Presentation/Chat/ChatWindowFeedTests`,
+  `Presentation/Chat/ChatWindowMessagesTests`,
+  `Presentation/Chat/ChatWindowPresenterTests`, `Settings/ChatWindowSettingsTests` and
+  `Shell/ChatWindowPlacementTests`. `Shell/ChatWindowE2ETests` (opt-in with `STREAMSTUDIO_INTEGRATION=1`
+  and the three zips, like `Shell/ChatPanelE2ETests`, with the same stand-in for Twitch chat) opens the
+  built app on a hidden desktop with Ctrl+Alt+C turned off. It pops the window out from the Studio page and
+  the Chat page and checks how it's set up (on top, never the active window, not in Alt+Tab or on the
+  taskbar, see-through, and clicks going through only while it's locked), that the **Lock chat window** and
+  **Unlock chat window** buttons on both pages lock and unlock it, the tip about closing Stream
+  Studio, that chat keeps coming over one connection while the panel is folded and another page is open,
+  that the connection closes after the window does, and that no message reaches the log. A second test
+  starts the app with the window left open and locked, half off the main screen, and checks that it opens
+  again fully on that screen, locked, with clicks going through, and is still remembered as open after
+  Stream Studio quits. They take about 4 minutes.
+- **The pop-out soundboard (0.10).** `GameSoundboardWindow` is a plain WPF window like `GameChatWindow`, and
+  uses the same `ChatWindowNative` code to stay out of the game's way: `WS_EX_TOOLWINDOW` and
+  `WS_EX_NOACTIVATE` without `WS_EX_APPWINDOW`, `ShowActivated="False"`, `MA_NOACTIVATE`, `SWP_NOACTIVATE` on
+  every `WM_WINDOWPOSCHANGING`, its extended style kept on `WM_STYLECHANGING`, and a `WM_ACTIVATE` logged as
+  a warning. She clicks it, so it never gets `WS_EX_TRANSPARENT` and has no lock. Nothing on it can take
+  focus (`Focusable="False"`, `IsTabStop="False"`). It moves and resizes itself while the mouse button is
+  down after a press on it (following `GetCursorPos` every 15 ms, only then), and when a move takes it onto a
+  screen with other scaling, it's resized for that screen straight away and put back under the mouse, as the
+  chat window is since 0.9. `ChatWindowNative.KeepOutOfCaptures` leaves it out of screen captures
+  (`WDA_EXCLUDEFROMCAPTURE`, read back). `WindowPlacementMath.SoundboardWindow` puts it back fully on the
+  screen most of it was on, or at its default spot (360x320 at the main screen's scaling, near the left
+  edge, halfway down, away from the chat window's) when it was never moved or that screen is gone.
+  `SoundboardWindowController` (Core) opens and closes it from the Soundboard page's **Pop out** button and
+  the tray, reopens it at start when `SoundboardWindow.Open` was left true, and leaves `Open` true when
+  Stream Studio quits. The window remembers its spot and board (`SoundboardWindowSettings`): `SettingsService`
+  drops a spot or size that isn't a number on a real desktop and a board id that can't be one, and a board
+  that's been deleted shows her first one. `SoundboardWindowModel` works out what to show only when her
+  sounds or her keys change, and the window redraws only when the result is different. Its only timers are
+  the drag's, the 350 ms "playing" light after a click, and a once-a-second countdown while she's testing her
+  keys. A click calls `IStudioEvents.PlaySound`, the same as the Soundboard page, so **On stream** and
+  **Only me** still apply. Sound names are `TextBlock` text and never logged.
+- **Sound keys only while she's live or testing them (0.10).** A sound's key (`SoundItem.Hotkey`) is only
+  registered while `ISoundKeys.State.On`: while she's live (`ObsStatus.Streaming`, or the relay is live: the
+  same test as the go-live shortcut), for a minute after the stream stops (`SoundKeys.ReconnectGrace`, so a
+  reconnect doesn't let go of them), and while she tests them (`StartTest`, for `SoundKeys.TestLength`, 10
+  minutes). A test is never saved, so it's off when Stream Studio starts, and going live ends it.
+  `HotkeyBindingMapper.CreateBindings(..., soundKeysOn)` still makes sounds' bindings while they're off, marked
+  `Standby`, so `MarkDuplicates` catches clashes all the time and the same shortcut wins a clash either way;
+  `HotkeyRegistrationPlan` and `WpfHotkeyService` let go of them (`HotkeyPlanAction.Standby`) without touching
+  her other shortcuts, which stay registered all the time. `HotkeyCoordinator` applies the bindings again on
+  `ISoundKeys.Changed`, ignores a sound's key pressed just after they switched off, and logs that a sound
+  key played without saying which. When some can't be registered as they switch on, `SoundKeysWatch` has it
+  show one tray balloon (`SoundKeysPresenter.KeysProblem`), and the log only says how many.
+  `HotkeyStatusKind.Standby` shows as `HotkeyBindingMapper.StandbyMessage` ("Works while you're live, or
+  while you test your keys."), not as a problem. `SoundKeysPresenter` has the status words for the
+  Soundboard page and the pop-out, and `KeyWarning`, which the sound editor's recorder (`HotkeyRecorder`
+  with `SoundKey`) shows for a key without Ctrl, Alt, Shift or Win. The tests are
+  `Hotkeys/SoundKeyBindingsTests`, `Hotkeys/SoundKeysTests`, `Hotkeys/SoundKeysWatchTests`,
+  `Presentation/Sounds/SoundKeysPresenterTests`, `Presentation/Sounds/SoundboardWindowPresenterTests`,
+  `Presentation/Shortcuts/ShortcutsPresenterTests`, `Settings/SoundboardWindowSettingsTests`,
+  `Shell/SoundboardWindowPlacementTests`, `Sounds/SoundboardWindowControllerTests` and
+  `Sounds/SoundboardWindowModelTests`. `Shell/SoundboardWindowE2ETests` (opt-in, like
+  `Shell/ChatWindowE2ETests`) opens the built app on a hidden desktop with silent sounds at volume 0 that
+  only play in the app, where the page's player is stood in for. It checks a click on the Soundboard page;
+  that the Soundboard and Shortcuts pages say the sound's key waits for her to go live or test; popping the
+  window out and closing it from the Soundboard page; how it's set up (on top, never the active window, not
+  in Alt+Tab or on the taskbar, and taking clicks); its default spot; that it's left out of screen captures
+  when Windows allows that on the hidden desktop; moving it onto a screen with other scaling and back; how
+  much processor time Stream Studio uses idle with it open (logged, not checked); that it's
+  only drawn when something changed; and that no sound name reaches the log. A second test starts the app
+  with the window left open, half off the main screen, on a board that's been deleted, and checks that it
+  opens again fully on that screen and is still remembered as open after Stream Studio quits. Global
+  shortcuts are shared with the real desktop, so they never go live or press **Test keys**. Each test's
+  copy of Stream Studio is ended, and the test fails, if it's still running 58 seconds after it started
+  (`AppTimeLimit` in `StudioAppTestBase`, off for the other tests). They take about 3 minutes.
+- **Viewer count and stream title (0.11).** The pages only know `IChannelPlatform` (`Platforms/ChannelPlatform.cs`:
+  a `ChannelStatus` with the connection and `ViewerCount`, `Changed`, `ReadTitleAsync` and `UpdateTitleAsync`),
+  so YouTube or Kick would be another one, registered in `PlatformRegistration`, without changing the pages.
+  Only Twitch is built. Everything goes through `TwitchApi`, to `https://id.twitch.tv` and
+  `https://api.twitch.tv` only, with Twitch's documented requests and nothing unofficial: its own
+  `SocketsHttpHandler` (no redirects, cookies or decompression, 64 KB of headers), 15 seconds per request
+  connection included, answers over 64 KB ignored, and Twitch's `Ratelimit-*` headers read.
+  `TwitchApiOptions.ForEnvironment` points it at `STREAMSTUDIO_TEST_TWITCH_API_URL` only with a test data root
+  and only for an `http://` loopback address, as `TwitchChatOptions` does for chat. `TwitchAccount` signs in
+  with Twitch's Device Code Grant Flow for a public client, with her own app's Client ID
+  (`TwitchClientId.Normalize` checks its shape before anything is sent) and no client secret, port or local
+  server. It asks for one scope, `channel:manage:broadcast`, polls at Twitch's interval (kept between 1 and 60
+  seconds, 5 seconds more on `slow_down`) until the code runs out (kept between a minute and an hour), and
+  handles `authorization_pending`, denied and expired codes. It saves her login and user ID from
+  `/oauth2/validate` (`TwitchAccountSettings`), keeps the tokens in `secrets.dat` (`twitch-access-token`,
+  `twitch-refresh-token`) registered with `ISecretMasker`, validates them at start and every hour, saves the
+  new one-time refresh token every time it refreshes, retries a request once after a 401 and a refresh, and
+  shows **Connect Twitch again** (`ChannelConnection.NeedsReconnect`) when a refresh fails. Disconnecting
+  revokes the token (`/oauth2/revoke`) and deletes it. Nothing is sent before she connects or after she
+  disconnects. `TwitchChannel` reads her viewer count (`GET /helix/streams`) only while
+  `ISoundKeys.State` is `Live` or `InGrace` (never `Testing`): every 60 seconds (`PollEvery`), every 30 while it
+  says **Starting…** (`PollWhileStarting`, for the first 5 minutes), doubling after errors up to 5 minutes
+  (`MaxWait`), shown as unavailable after 3 failures, and waiting for `Ratelimit-Reset` after a 429 or when
+  none are left. It reads and changes the title (`GET` and `PATCH /helix/channels`, the `PATCH` with only
+  `title`), then reads it back. `TitleText.Clean` makes a title plain text on one line, and Twitch takes 140
+  characters (`TitleText.TwitchMaxLength`), counted in UTF-16 units like the title box's `maxlength`, which
+  is never more than Twitch counts. Every word on the pages is in `Presentation/Platforms/ChannelWords`.
+  The pages are `TwitchConnect` (`/twitch`), and in `Components/Platforms` `ViewerCountLine` (Go Live),
+  `NavViewerCount` (the sidebar), `StreamTitleCard` and `StreamTitleBox`. `WpfChatWindowHost` hands the
+  chat window's words to `GameChatWindow.SetViewers` only when they change, and the window shows them in its
+  header only while it's left out of captures. The host logs when they start or stop showing, never the
+  number. The tests are
+  `Platforms/TwitchAccountTests`, `Platforms/TwitchApiTests`, `Platforms/TwitchChannelTests` and
+  `Platforms/ChannelWordsTests`, against `Platforms/TwitchFakes`, a stand-in that turns down any request whose
+  method, fields or headers aren't what Twitch's docs say (Helix needs both `Client-Id` and `Authorization:
+  Bearer`), and checks that no token, device code or Client ID reaches a log. `Shell/TwitchE2ETests` (opt-in,
+  like `Shell/ChatWindowE2ETests`) runs the built app on a hidden desktop against
+  `Platforms/FakeTwitchApiServer`, an equally strict stand-in on `127.0.0.1:19700-19799`: it connects with
+  a code, reads and changes the title, and goes live (to an address on `127.0.0.1`, never Twitch) to see the
+  viewer count on Go Live, in the sidebar and in the chat window. It never clicks the buttons that open a
+  browser.
+- **Alerts (0.12).** `StudioState.Alerts` (`AlertSettings`, one `AlertRule` per `AlertKind`) is checked by
+  `StudioService.NormalizeAlerts` (every kind once, numbers clamped, words on one line, only valid media ids),
+  and `MediaReferences` keeps alert sounds and pictures, also when a page deletes a file straight away
+  (`StageEditorMath.IsMediaReferenced` asks it too). `Alerts/AlertCatalog` has each kind's EventSub type
+  and version, the scope it needs, its default words and its minimum. `TwitchAccount` asks for
+  `channel:manage:broadcast` plus what `ITwitchScopeNeeds` (`AlertScopeNeeds`: the kinds that are on, only
+  while alerts are on) says, keeps the scopes `/oauth2/validate` returns (`ITwitchAccount.Scopes`), and while
+  connected `StartConnect` runs a second device-code sign-in (`TwitchAccountStatus.Approving`): the old one
+  keeps working until the new one is approved, and cancel, decline, expiry or a code approved on another
+  Twitch account (`TwitchConnectProblem.DifferentAccount`) leave it as it was; the hourly check changes
+  `Scopes` only while the sign-in it checked is still the current one.
+  `TwitchEventSub` is the WebSocket client for `wss://eventsub.wss.twitch.tv/ws` (only `ClientWebSocket`, no
+  new package): it waits 10 seconds for `session_welcome`, has the listener subscribe on its own task,
+  treats keepalive plus 5 seconds of quiet as lost, follows `session_reconnect` only to `wss://` on
+  `twitch.tv` (keeping the old socket until the new welcome, without subscribing again), drops repeated
+  `message_id`s, backs off from 1 second to a minute (reset after a minute connected), and sends nothing:
+  `KeepAliveInterval` is zero and .NET answers Twitch's pings. `TwitchEventSubOptions.ForEnvironment` points
+  it at `STREAMSTUDIO_TEST_TWITCH_EVENTSUB_URL` only with a test data root and only for a `ws://` loopback
+  address. `TwitchAlerts` listens only while alerts are on, Twitch is connected, the scopes are known and she
+  is live with Twitch turned on (`ISoundKeys` `Live` or `InGrace`, like the viewer count) or
+  `ListenWhenNotLive` is on; it subscribes the kinds that are on and approved
+  (`POST /helix/eventsub/subscriptions`, `TwitchApi.SubscribeEventAsync`; it keeps the subscription id Twitch
+  returns), subscribes newly turned-on kinds on the same session, and deletes a turned-off kind's
+  subscription (`DELETE /helix/eventsub/subscriptions?id=`, `TwitchApi.DeleteEventSubscriptionAsync`; a 404
+  counts as gone) so Twitch stops sending it at once. When the delete doesn't work (after the same three
+  tries as a subscribe) or the id isn't known (Twitch answered 409), the connection starts over with only
+  the kinds that are on; a kind turned back on waits for its delete to finish. A kind Twitch refuses is
+  asked again after a new sign-in or a change in the approved permissions (`TwitchAccount.SignIns` and the
+  scopes), when it is turned off and on, or on a new connection, never in a loop; when Twitch refuses every
+  kind it stops until her alerts or scopes change.
+  `TwitchEventSubParser` reads the frames and events (a `channel.subscribe` with `is_gift` is skipped: the
+  gift's own event counts it; a message whose `payload` is missing or isn't an object is skipped, never
+  thrown on). `AlertQueue` plays one alert at a time on an injected `TimeProvider`: her
+  words filled in once by `AlertText.Fill` (strangers' text cleaned by `AlertText.Clean`), the gap, skip,
+  pause, clear, at most 30 waiting and 15 follows a minute, and the last 20 in memory for Recent alerts. A
+  test or a replay goes ahead of the real alerts waiting (the oldest first, after the alert on stream and its
+  gap) and still plays while paused. `OverlayHub.ShowAlert` sends `{type:"alert"}` to the overlay page and
+  preview and routes the sound like a soundboard sound, under the alert's id; `EndAlert(id, stopSound)` takes
+  the popup off and, with `stopSound`, the sound too. The queue always asks for it, when an alert's time is
+  up and when she skips it, so a sound longer than the alert's seconds can't play into the gap or over the
+  next alert. The page script draws it with `textContent` only (`alerts.view` checks every
+  field). Words are in `Presentation/Alerts/AlertsWords`, the page is `Components/Pages/Alerts.razor`
+  (`/alerts`). Tests: `Alerts/AlertBasicsTests`, `Alerts/AlertQueueTests`, `Platforms/TwitchEventSubParserTests`,
+  `Platforms/TwitchEventSubTests` (against `Platforms/FakeEventSubServer`, a stand-in on `127.0.0.1` that
+  scripts welcomes, keepalives, moves, revocations, close codes and pings, and counts anything the client
+  sends), `Platforms/TwitchAlertsTests` and `Platforms/TwitchAccountAlertsTests` (with `TwitchFakes`, which
+  now checks EventSub subscriptions and deletes against Twitch's docs and refuses a type without its scope),
+  `Presentation/AlertsWordsTests`, `Overlay.Tests/OverlayAlertTests` and `Overlay/overlay-alert.test.mjs`.
+  `Shell/AlertsE2ETests` (opt-in, like `Shell/TwitchE2ETests`) runs the built app on a hidden desktop against
+  `Platforms/FakeTwitchApiServer` (which also takes EventSub subscriptions, checked like `TwitchFakes`, and
+  grants the scopes a test sets in `AskedScopes`) and `Platforms/FakeTwitchEventSubServer`, a stand-in for the
+  EventSub WebSocket in the same `127.0.0.1:19700-19799`. It sends a test alert to the stream overlay without
+  Twitch; connected with only the title's scope, it sees raids subscribed and the rest asked for, approves
+  the rest while she stays connected, sees every kind that's on subscribed on the same session, plays a
+  follow once (the same `message_id` again is skipped), and stops listening when she disconnects. The alert
+  sound is silent and the page's player is stood in for.
+- The page scripts have Node tests (`*.test.mjs` under `tests`, for example the chat panel's scrolling
+  in `ChatPanel/chat-panel.test.mjs` and the overlay's chat in `Overlay/overlay-chat.test.mjs`).
+  `Overlay/overlay-interop.test.mjs` and the first test in `StageEditor/stage-editor-math.test.mjs` check
+  that a preview or editor whose page was left before it started is skipped quietly. CI runs them all;
+  locally, run `node --test` with their paths from `desktop`.
+- `Core.Tests/BuiltInObsWordingGuardTests` fails if text shown with the built-in engine says "OBS",
+  except on an allowlist: copying from OBS, bringing changes over from OBS, **My own OBS (advanced)** and
+  the Go Live warning that names OBS Studio when it's open.
+- Don't add a project or solution file at the repo root: the website's CI runs `dotnet build` there.
+
+### Packaging
+
+```powershell
+pwsh desktop/build/package.ps1
+```
+
+This publishes a self-contained win-x64 build and packs it with [Velopack](https://velopack.io)
+(`vpk`, pinned in `desktop/.config/dotnet-tools.json`). The installer, portable zip and SHA-256 hashes
+end up in `desktop/artifacts/releases`. Pass `-SignParams` to code-sign with signtool.
+
+The installer puts the app in `%LOCALAPPDATA%\StreamStudio\current`, and the app keeps its downloaded
+tools, logs and browser data in `%LOCALAPPDATA%\StreamStudioData`, which updates leave alone. Next to
+the `current` folder, Velopack
+adds a small launcher named after the package title, `Stream Studio.exe` (with a space), which always
+starts the newest installed version. "Start with Windows" points at that launcher. If it isn't there
+(for example after a title change), it tries `StreamStudio.exe` in the same folder, then the app
+itself.
+
+The **Stream Studio (desktop app)** workflow (`.github/workflows/desktop.yml`) builds and tests pull
+requests that touch `desktop/`. Run it by hand (Actions → Stream Studio (desktop app) → Run workflow)
+to also build the installer; download it from the run's **StreamStudio-installer** artifact. The
+artifact is kept for 7 days, so download it within a week.
+
+### Licences
+
+Third-party components and their licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+FFmpeg, MediaMTX and the video engine (OBS Studio 32.2.2, including game capture's helper files) aren't
+included in the installer: the app downloads them on first run, and Settings → About shows their
+versions, licences and source links.
+
+**Sharing Stream Studio:** the video engine runs libobs, the engine inside OBS Studio, which is licensed
+under the GNU GPL, version 2 or later. That's fine for the owner's own use (this repository is private),
+but publishing Stream Studio or sharing it with anyone else would require releasing its source code
+under a GPL-compatible licence.

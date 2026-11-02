@@ -1,0 +1,63 @@
+.text-style {
+    display: grid;
+    gap: 14px;
+}
+
+.text-style-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(90px, 1fr) auto;
+    gap: 12px;
+    align-items: end;
+}
+
+.text-style-outline {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 12px 18px;
+    align-items: end;
+}
+
+.text-style-outline .ss-check {
+    padding-bottom: 8px;
+}
+
+.text-style-outline-size input[type="range"] {
+    width: 100%;
+    height: 34px;
+}
+
+.text-style-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 84px;
+    max-height: 180px;
+    padding: 14px;
+    overflow: hidden;
+    border-radius: 10px;
+    border: 1px solid var(--app-border);
+    background-color: #2a2a30;
+    background-image: linear-gradient(45deg, #34343b 25%, transparent 25%, transparent 75%, #34343b 75%),
+        linear-gradient(45deg, #34343b 25%, transparent 25%, transparent 75%, #34343b 75%);
+    background-size: 20px 20px;
+    background-position: 0 0, 10px 10px;
+}
+
+.text-style-preview span {
+    max-width: 100%;
+    line-height: 1.2;
+    text-align: center;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.text-style .ss-field-hint {
+    margin: 0;
+}
+
+@media (max-width: 560px) {
+    .text-style-row,
+    .text-style-outline {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

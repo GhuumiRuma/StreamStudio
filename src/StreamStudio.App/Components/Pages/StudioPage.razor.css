@@ -1,0 +1,51 @@
+.studio-notices { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.studio-notices:empty { display: none; }
+.studio-notices > .ss-note, .studio-notices > .ss-problem, .studio-notices > .ss-warning { align-items: center; flex-wrap: wrap; }
+.studio-notice-actions { display: inline-flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.studio-notices ::deep .studio-notice-button { margin-left: auto; }
+.studio-dismiss { margin-left: auto; border: 0; background: transparent; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; padding: 2px 8px; border-radius: 6px; }
+.studio-dismiss:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.studio-dismiss:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+
+.studio-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr); gap: var(--app-gap, 16px); align-items: start; }
+.studio-main, .studio-side { display: flex; flex-direction: column; gap: var(--app-gap, 16px); min-width: 0; }
+.studio-picture { display: flex; flex-direction: column; gap: 12px; }
+.studio-arrange-hint { margin: 0; font-size: 13px; }
+.studio-quality { margin-top: var(--app-gap, 16px); }
+
+/* Which picture "Move and resize" arranges: Twitch's, or TikTok's tall one (built-in engine only). */
+.studio-picture-choice { display: inline-flex; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-panel-2); }
+.studio-picture-choice-button {
+    min-height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--app-text);
+    font: inherit;
+    font-size: 13.5px;
+    cursor: pointer;
+}
+.studio-picture-choice-button + .studio-picture-choice-button { border-left: 1px solid var(--app-border); }
+.studio-picture-choice-button:first-child { border-radius: 7px 0 0 7px; }
+.studio-picture-choice-button:last-child { border-radius: 0 7px 7px 0; }
+.studio-picture-choice-button:hover { background: color-mix(in srgb, var(--app-accent) 10%, var(--app-panel-2)); }
+.studio-picture-choice-button[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 1px var(--app-accent);
+    background: color-mix(in srgb, var(--app-accent) 22%, var(--app-panel-2));
+    font-weight: 600;
+}
+.studio-picture-choice-button:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .studio-picture-choice-button { transition: background-color 120ms ease-out; }
+}
+
+@media (forced-colors: active) {
+    .studio-picture-choice { border-color: ButtonText; }
+    .studio-picture-choice-button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
+
+@media (max-width: 1100px) {
+    .studio-layout { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,0 +1,60 @@
+@* A plain pop-up window for the Studio: a title, a body that scrolls on small screens and buttons that always
+   stay visible. Escape, the × and a click outside close it, except while it's busy. *@
+
+@if (Open)
+{
+    <FluentDialog Hidden="false" Modal="true" TrapFocus="true" AriaLabelledby="@_titleId" Class="studio-dialog" Style="@DialogStyle" @ondialogdismiss="OnDismissAsync">
+        <div class="studio-dialog-inner">
+            <header class="studio-dialog-head">
+                <h2 class="studio-dialog-title" id="@_titleId">@Title</h2>
+                <button type="button" class="studio-dialog-close" aria-label="Close" title="Close" @onclick="CloseAsync" disabled="@Busy">×</button>
+            </header>
+            <div class="studio-dialog-body">@ChildContent</div>
+            @if (Footer is not null)
+            {
+                <footer class="studio-dialog-foot">@Footer</footer>
+            }
+        </div>
+    </FluentDialog>
+}
+
+@code {
+    private readonly string _titleId = "studio-dialog-" + Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter] public bool Open { get; set; }
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>A wider window (for the "Add a source" wizard).</summary>
+    [Parameter] public bool Wide { get; set; }
+
+    /// <summary>While true the window can't be closed (something is being saved).</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter] public RenderFragment? Footer { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    // FluentDialog adds its own width after ours, so ours is marked important.
+    private string DialogStyle => Wide
+        ? "--dialog-width: min(860px, 94vw) !important;"
+        : "--dialog-width: min(560px, 92vw) !important;";
+
+    private async Task OnDismissAsync(DialogEventArgs args)
+    {
+        if (args?.Reason == "dismiss")
+        {
+            await CloseAsync();
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (!Busy)
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+}

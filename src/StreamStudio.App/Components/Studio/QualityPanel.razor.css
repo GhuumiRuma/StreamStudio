@@ -1,0 +1,71 @@
+.quality-subtitle { margin: 0 0 6px; font-size: 15px; font-weight: 650; }
+
+.quality-now { margin: 0; padding-left: 20px; line-height: 1.55; }
+
+.quality-loading { display: flex; align-items: center; gap: 8px; margin: 0; }
+
+.quality-presets {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.quality-presets > li { display: flex; }
+
+.quality-preset {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-panel);
+    color: var(--app-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.quality-preset:hover:not(:disabled) { border-color: var(--app-accent); }
+.quality-preset:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.quality-preset:disabled { opacity: .6; cursor: not-allowed; }
+.quality-preset.in-use { border: 2px solid var(--app-accent); padding: 11px 13px; }
+
+.quality-preset-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 16px; font-weight: 650; }
+.quality-preset-short { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--app-accent); }
+.quality-preset-desc { font-size: 13px; line-height: 1.45; color: var(--app-muted); }
+
+.quality-in-use {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--app-accent);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.quality-best-fit,
+.quality-caution {
+    padding: 0 7px;
+    border: 1px solid;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.quality-best-fit { border-color: var(--app-accent); background: rgba(139,92,246,.12); color: var(--app-busy-text); }
+.quality-caution { border-color: rgba(245,165,36,.45); background: rgba(245,165,36,.14); color: var(--app-warn-text); }
+
+.quality-changes { margin: 0; padding-left: 20px; line-height: 1.55; }
+
+.quality-dismiss { margin-left: auto; border: 0; background: transparent; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; }
+
+@media (forced-colors: active) {
+    .quality-preset.in-use { border: 3px solid Highlight; }
+    .quality-in-use { border: 1px solid CanvasText; }
+    .quality-best-fit, .quality-caution { border-color: CanvasText; }
+}

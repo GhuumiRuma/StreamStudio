@@ -1,0 +1,61 @@
+@* The picture itself, in its own component so a new frame (2 to 5 times a second) only redraws the image,
+   never the editor or buttons drawn on top of it. *@
+@implements IDisposable
+
+@if (Feed?.Image is { } image && Show)
+{
+    <img class="live-picture-img" src="@image" alt="@Alt" draggable="false" />
+    @if (Feed.Problem is { } problem)
+    {
+        <div class="live-picture-problem" role="status">@StudioUi.Say(problem)</div>
+    }
+}
+else
+{
+    <div class="live-picture-placeholder" role="status">
+        <span class="live-picture-placeholder-icon" aria-hidden="true">📺</span>
+        <span>@StudioUi.Say(Show ? Feed?.Problem ?? Waiting : Waiting)</span>
+    </div>
+}
+
+@code {
+    private IObsPreviewFeed? _subscribed;
+
+    [Parameter] public IObsPreviewFeed? Feed { get; set; }
+
+    /// <summary>False shows <see cref="Waiting"/> instead of the (possibly old) picture.</summary>
+    [Parameter] public bool Show { get; set; } = true;
+
+    [Parameter] public string Alt { get; set; } = "";
+
+    [Parameter] public string Waiting { get; set; } = "Getting the picture from OBS…";
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_subscribed, Feed))
+        {
+            return;
+        }
+
+        if (_subscribed is not null)
+        {
+            _subscribed.Changed -= OnChanged;
+        }
+
+        _subscribed = Feed;
+        if (_subscribed is not null)
+        {
+            _subscribed.Changed += OnChanged;
+        }
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        if (_subscribed is not null)
+        {
+            _subscribed.Changed -= OnChanged;
+        }
+    }
+}

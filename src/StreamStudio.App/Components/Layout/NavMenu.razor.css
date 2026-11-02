@@ -1,0 +1,19 @@
+.status-pill, .status-pill:visited, .obs-pill, .obs-pill:visited { text-decoration: none; }
+.status-pill { display: flex; align-items: center; gap: 6px; }
+.pill-uptime { margin-left: auto; font-variant-numeric: tabular-nums; }
+.status-pill:focus-visible, .obs-pill:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.status-pill.ready, .obs-pill.connected { color: #0f5132; background: #d1e7dd; border-color: #74a88d; }
+.status-pill.setup, .status-pill.problem, .obs-pill.problem { color: #5c3900; background: #ffe8b5; border-color: #b7791f; }
+.status-pill.busy { color: #4c1d95; background: #ede9fe; border-color: #a78bfa; }
+.status-pill.live { color: #842029; background: #f8d7da; border-color: #d06b73; }
+.obs-pill.idle { background: color-mix(in srgb, var(--app-panel-2) 70%, transparent); color: var(--app-muted); }
+.theme-dark .status-pill.ready, .theme-dark .obs-pill.connected { color: #9ee6bd; background: rgba(48,164,108,.18); border-color: rgba(119,217,160,.45); }
+.theme-dark .status-pill.setup, .theme-dark .status-pill.problem, .theme-dark .obs-pill.problem { color: #ffd68a; background: rgba(245,165,36,.18); border-color: rgba(255,195,109,.55); }
+.theme-dark .status-pill.busy { color: #d4c4ff; background: rgba(139,92,246,.2); border-color: rgba(185,160,255,.5); }
+.theme-dark .status-pill.live { color: #ffb4b7; background: rgba(229,72,77,.18); border-color: rgba(255,140,144,.55); }
+@media (prefers-color-scheme: dark) {
+    .theme-system .status-pill.ready, .theme-system .obs-pill.connected { color: #9ee6bd; background: rgba(48,164,108,.18); border-color: rgba(119,217,160,.45); }
+    .theme-system .status-pill.setup, .theme-system .status-pill.problem, .theme-system .obs-pill.problem { color: #ffd68a; background: rgba(245,165,36,.18); border-color: rgba(255,195,109,.55); }
+    .theme-system .status-pill.busy { color: #d4c4ff; background: rgba(139,92,246,.2); border-color: rgba(185,160,255,.5); }
+    .theme-system .status-pill.live { color: #ffb4b7; background: rgba(229,72,77,.18); border-color: rgba(255,140,144,.55); }
+}

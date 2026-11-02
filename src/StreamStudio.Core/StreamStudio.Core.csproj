@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>StreamStudio.Core</RootNamespace>
+    <AssemblyName>StreamStudio.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Hosting, DI, logging and options come from the shared framework the app runs on (no version drift). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The pipe protocol and preview layout shared with the built-in video engine (StreamStudio.Engine). -->
+    <ProjectReference Include="..\StreamStudio.Engine.Contracts\StreamStudio.Engine.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="StreamStudio.Core.Tests" />
+    <InternalsVisibleTo Include="StreamStudio.IntegrationTests" />
+    <!-- So the engine's tests can check the engine reads what Core writes for it (e.g. the OBS import's settings). -->
+    <InternalsVisibleTo Include="StreamStudio.Engine.Tests" />
+  </ItemGroup>
+
+</Project>

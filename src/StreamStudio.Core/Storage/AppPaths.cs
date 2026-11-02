@@ -1,0 +1,85 @@
+namespace StreamStudio.Core.Storage;
+
+/// <summary>
+/// Where Stream Studio keeps its files.
+/// Roaming (%APPDATA%\StreamStudio): settings.json, studio.json, layouts.json, secrets.dat, media\, obs-backups\, obs-pictures\, engine\ (kept on uninstall).
+/// Local (%LOCALAPPDATA%\StreamStudioData): tools\, logs\, runtime\, webview\, engine\ (machine-specific, removed on uninstall).
+/// Set STREAMSTUDIO_DATA_ROOT to redirect both (tests, portable use): roaming = root\roaming, local = root\local.
+/// </summary>
+public sealed class AppPaths
+{
+    public const string DataRootVariable = "STREAMSTUDIO_DATA_ROOT";
+    public const string AppFolderName = "StreamStudio";
+    public const string LocalDataFolderName = "StreamStudioData";
+
+    public AppPaths(string roamingRoot, string localRoot, IReadOnlyList<string>? legacyLocalRoots = null)
+    {
+        RoamingRoot = roamingRoot;
+        LocalRoot = localRoot;
+        LegacyLocalRoots = legacyLocalRoots ?? [];
+    }
+
+    public string RoamingRoot { get; }
+    public string LocalRoot { get; }
+    public IReadOnlyList<string> LegacyLocalRoots { get; }
+
+    public string SettingsFile => Path.Combine(RoamingRoot, "settings.json");
+    public string StudioFile => Path.Combine(RoamingRoot, "studio.json");
+
+    /// <summary>"My layouts": arrangements saved in the layout editor, reusable in any scene.</summary>
+    public string LayoutsFile => Path.Combine(RoamingRoot, "layouts.json");
+    public string SecretsFile => Path.Combine(RoamingRoot, "secrets.dat");
+    public string MediaDir => Path.Combine(RoamingRoot, "media");
+
+    /// <summary>Copies of OBS's settings made before Stream Studio changes them (kept on uninstall, so they can always be restored).</summary>
+    public string ObsBackupsDir => Path.Combine(RoamingRoot, "obs-backups");
+
+    /// <summary>Copies of pictures put into OBS scenes from the media library, so deleting a sticker never breaks a scene.</summary>
+    public string ObsPicturesDir => Path.Combine(RoamingRoot, "obs-pictures");
+
+    /// <summary>The built-in video engine's scenes (in OBS's own JSON format), its settings and rolling backups.</summary>
+    public string EngineDir => Path.Combine(RoamingRoot, "engine");
+    public string EngineScenesFile => Path.Combine(EngineDir, "scenes.json");
+    public string EngineSettingsFile => Path.Combine(EngineDir, "engine-settings.json");
+    public string EngineBackupsDir => Path.Combine(EngineDir, "backups");
+
+    /// <summary>The engine's machine-specific working files: plugin settings and the browser sources' cache.</summary>
+    public string EngineCacheDir => Path.Combine(LocalRoot, "engine");
+    public string ToolsDir => Path.Combine(LocalRoot, "tools");
+    public string LogsDir => Path.Combine(LocalRoot, "logs");
+    public string RuntimeDir => Path.Combine(LocalRoot, "runtime");
+    public string WebViewDataDir => Path.Combine(LocalRoot, "webview");
+
+    public static AppPaths FromEnvironment()
+    {
+        var root = Environment.GetEnvironmentVariable(DataRootVariable);
+        if (!string.IsNullOrWhiteSpace(root))
+        {
+            return ForRoot(root);
+        }
+
+        return new AppPaths(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppFolderName),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), LocalDataFolderName),
+            [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppFolderName)]);
+    }
+
+    public static AppPaths ForRoot(string root) =>
+        new(Path.Combine(root, "roaming"), Path.Combine(root, "local"));
+
+    public static AppPaths ForVelopackRoot(string velopackRoot, string roamingRoot)
+    {
+        var fullRoot = Path.GetFullPath(velopackRoot);
+        var parent = Path.GetDirectoryName(fullRoot) ?? fullRoot;
+        var dataName = Path.GetFileName(fullRoot) + "Data";
+        return new AppPaths(roamingRoot, Path.Combine(parent, dataName), [fullRoot]);
+    }
+
+    public void EnsureCreated()
+    {
+        foreach (var dir in new[] { RoamingRoot, LocalRoot, MediaDir, EngineCacheDir, ToolsDir, LogsDir, RuntimeDir, WebViewDataDir })
+        {
+            Directory.CreateDirectory(dir);
+        }
+    }
+}

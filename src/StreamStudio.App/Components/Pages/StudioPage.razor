@@ -1,0 +1,568 @@
+@page "/studio"
+@* The Studio: the place to change the stream. What viewers see, the scenes, what's in the scene, moving and
+   resizing things on the picture, the sound and the stream quality. OBS does the work in the background. *@
+@implements IDisposable
+@inject IObsStudio ObsStudio
+@inject IObsPreview Preview
+@inject IObsProcess Process
+@inject ISettingsService Settings
+@inject IStreamingAppDetector StreamingApps
+@inject IToastService Toasts
+@inject IUndoService Undo
+@inject ILayoutHistory History
+@inject ITikTokLayout TikTok
+
+<PageTitle>Studio</PageTitle>
+
+<PageHeader Title="Studio">
+    <Description>Change what viewers see: switch scenes, add your camera or screen, move things around and set your sound.</Description>
+    <Actions>
+        @if (CanShowObs)
+        {
+            <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.WindowNew())" OnClick="ShowObsAsync" Disabled="@_showingObs"
+                          Title="Brings OBS to the front, for anything Stream Studio can't change yet">Open OBS</FluentButton>
+        }
+    </Actions>
+</PageHeader>
+
+<div class="studio-notices">
+    <ObsStatusBanner />
+
+    @if (_message is not null)
+    {
+        <div class="@(_messageIsProblem ? "ss-problem" : "ss-note")" role="@(_messageIsProblem ? "alert" : "status")">
+            <span>@_message</span>
+            <button type="button" class="studio-dismiss" aria-label="Dismiss" @onclick="() => _message = null">×</button>
+        </div>
+    }
+
+    @if (_state.Connected)
+    {
+        @if (_state.Error is { } error)
+        {
+            <div class="ss-problem" role="alert">
+                <span>@StudioUi.Say(error)</span>
+                <FluentButton Appearance="Appearance.Outline" Class="studio-notice-button" OnClick="RefreshAsync" Disabled="@_refreshing">Try again</FluentButton>
+            </div>
+        }
+
+        @foreach (var issue in _state.SourceIssues.Where(i => i.Kind == ObsSourceIssue.CameraBusy))
+        {
+            <div class="ss-problem" role="alert">
+                <span>@BusyMessage(issue)</span>
+                <FluentButton Appearance="Appearance.Outline" Class="studio-notice-button" OnClick="() => TrySourceAgainAsync(issue.SourceName)">Try again</FluentButton>
+            </div>
+        }
+
+        @foreach (var game in BlockedGames)
+        {
+            var knowsWindow = KnowsWindow(game);
+            <div class="ss-problem" role="alert">
+                <span>@StudioPresenter.GameBlockedMessage(game, knowsWindow)</span>
+                <span class="studio-notice-actions">
+                    @if (knowsWindow)
+                    {
+                        <FluentButton Appearance="Appearance.Outline" Disabled="@_swappingGame" OnClick="() => ShowGameAnotherWayAsync(game, ObsNewSourceType.Window)">Show the game's window instead</FluentButton>
+                    }
+                    <FluentButton Appearance="Appearance.Outline" Disabled="@_swappingGame" OnClick="() => ShowGameAnotherWayAsync(game, ObsNewSourceType.Screen)">Show your whole screen instead</FluentButton>
+                    <FluentButton Appearance="Appearance.Stealth" OnClick="() => DismissGame(game)">Not now</FluentButton>
+                </span>
+            </div>
+        }
+
+        @foreach (var missing in StudioPresenter.MissingFeatures(_state.Capabilities))
+        {
+            <div class="ss-note"><span>@StudioUi.Say(missing)</span></div>
+        }
+
+        @if (StudioPresenter.StudioModeNote(_state, BuiltIn) is { } studioModeNote)
+        {
+            <div class="ss-note"><span>@studioModeNote</span></div>
+        }
+
+        @if (StudioPresenter.OverlayOffer(_state, _dismissedOverlayScenes) is { } offer)
+        {
+            <div class="ss-note studio-overlay-offer" role="status">
+                <span>@offer.Message</span>
+                <span class="studio-notice-actions">
+                    <FluentButton Appearance="Appearance.Accent" OnClick="() => AddOverlayAsync(offer)" Disabled="@_addingOverlay">
+                        @(_addingOverlay ? "Adding…" : offer.ButtonText)
+                    </FluentButton>
+                    <FluentButton Appearance="Appearance.Stealth" OnClick="() => DismissOverlayOffer(offer)">Not now</FluentButton>
+                </span>
+            </div>
+        }
+    }
+
+    @if (!BuiltIn)
+    {
+        <TwitchFixCard Compact="true" />
+    }
+</div>
+
+<div class="studio-layout">
+    <div class="studio-main">
+        <div class="ss-card studio-picture">
+            <LivePicture SceneName="@PictureScene" TikTokScene="@(ArrangingTikTok ? EditingScene : null)">
+                <HeadContent>
+                    @if (CanArrange)
+                    {
+                        <FluentSwitch Value="@_arrange" ValueChanged="SetArrange" title="Drag things on the picture to move them, or drag a corner to resize them">Move and resize</FluentSwitch>
+                    }
+                    @if (_arrange && CanArrange && BuiltIn)
+                    {
+                        <div class="studio-picture-choice" role="group" aria-label="Which picture to arrange">
+                            <button type="button" class="studio-picture-choice-button" aria-pressed="@(_picture == LayoutPicture.Main ? "true" : "false")"
+                                    title="Arrange the picture Twitch viewers see" @onclick="() => SetPictureAsync(LayoutPicture.Main)">Twitch</button>
+                            <button type="button" class="studio-picture-choice-button" aria-pressed="@(_picture == LayoutPicture.TikTok ? "true" : "false")"
+                                    title="Arrange the tall picture TikTok viewers see. Twitch doesn't change." @onclick="() => SetPictureAsync(LayoutPicture.TikTok)">TikTok</button>
+                        </div>
+                    }
+                </HeadContent>
+                <ChildContent>
+                    @if (_arrange && CanArrange && EditingScene is { } editing)
+                    {
+                        <ArrangeLayer SceneName="@editing" Picture="@ArrangedPicture" Selection="@_selection" SelectionChanged="OnSelectionChanged"
+                                      ShowSafeZone="@(_safeZone && ArrangedPicture == LayoutPicture.Main)"
+                                      Snap="@Snap" SnapChanged="SetSnap" KeepShape="@KeepShape" OnError="ShowProblem" />
+                    }
+                </ChildContent>
+            </LivePicture>
+            @if (_arrange && CanArrange)
+            {
+                <ArrangeTools SceneName="@EditingScene" Picture="@ArrangedPicture" BuiltIn="@BuiltIn" Selection="@_selection" @bind-ShowSafeZone="_safeZone"
+                              Snap="@Snap" SnapChanged="SetSnap" KeepShape="@KeepShape" KeepShapeChanged="SetKeepShape" />
+            }
+            else if (CanArrange)
+            {
+                <p class="ss-muted studio-arrange-hint">To move or resize something, turn on “Move and resize”, or pick it under “What's in this scene”.@(BuiltIn ? " You can arrange Twitch's picture and TikTok's tall picture separately." : null)</p>
+            }
+        </div>
+
+        @if (_state.Connected)
+        {
+            <div class="ss-card">
+                <SceneSwitcher Editable="true" />
+            </div>
+        }
+    </div>
+
+    <div class="studio-side">
+        <ChatPanel />
+        @if (_state.Connected)
+        {
+            <div class="ss-card">
+                <SceneItems Selection="@_selection" SelectionChanged="OnItemPicked" />
+            </div>
+            <div class="ss-card">
+                <AudioMixer />
+            </div>
+        }
+    </div>
+</div>
+
+@if (_state.Connected)
+{
+    <div class="studio-quality">
+        <QualityPanel />
+    </div>
+}
+
+@code {
+    // "Not now" on the overlay offer lasts until Stream Studio restarts, and only for the scenes it named.
+    private static readonly HashSet<string> DismissedOverlayScenes = new(StringComparer.Ordinal);
+
+    // "Not now" on a blocked game lasts while that game is still blocked.
+    private static readonly HashSet<string> DismissedGames = new(StringComparer.Ordinal);
+
+    private readonly Dictionary<string, bool> _gameWindows = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _gameWindowsLoading = new(StringComparer.Ordinal);
+    private ObsStudioState _state = ObsStudioState.Disconnected("");
+    private IReadOnlyCollection<string> _dismissedOverlayScenes = [];
+    private IReadOnlyCollection<string> _dismissedGames = [];
+    private LayoutSelection _selection = LayoutSelection.None;
+    private bool _arrange;
+    private bool _safeZone;
+    private LayoutPicture _picture = LayoutPicture.Main;
+    private bool _addingOverlay;
+    private bool _swappingGame;
+    private bool _refreshing;
+    private bool _showingObs;
+    private string? _message;
+    private bool _messageIsProblem;
+
+    /// <summary>The scene being changed (the one viewers see unless she picked another one with the pencil).</summary>
+    private string? EditingScene => _state.Selected?.Name;
+
+    /// <summary>Null shows exactly what viewers see, which keeps up with scene switches made in OBS.</summary>
+    private string? PictureScene => _state.SelectedScene is { } selected && _state.FindScene(selected) is not null ? selected : null;
+
+    private bool CanArrange => _state.Connected && _state.Video is not null && _state.Capabilities.Supports("SetSceneItemTransform") && EditingScene is not null;
+
+    private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
+
+    /// <summary>The picture "Move and resize" arranges: TikTok's own only with the built-in engine, which draws it.</summary>
+    private LayoutPicture ArrangedPicture => _arrange && CanArrange && BuiltIn ? _picture : LayoutPicture.Main;
+
+    private bool ArrangingTikTok => ArrangedPicture == LayoutPicture.TikTok;
+
+    private bool CanShowObs => !BuiltIn && Process.Status.IsRunning && StudioPresenter.IsLocalObs(Settings.Current.Obs.Host);
+
+    /// <summary>"Snap into place" and "Keep its shape" are remembered between runs.</summary>
+    private bool Snap => Settings.Current.Editor.Snap;
+
+    private bool KeepShape => Settings.Current.Editor.KeepShape;
+
+    protected override void OnInitialized()
+    {
+        lock (DismissedOverlayScenes) _dismissedOverlayScenes = DismissedOverlayScenes.ToArray();
+        _state = ObsStudio.State;
+        SyncBlockedGames();
+        SyncHistoryScene();
+        ObsStudio.StateChanged += OnStudioChanged;
+        Process.StatusChanged += OnProcessChanged;
+        _ = RecheckCamerasAsync();
+    }
+
+    /// <summary>A camera fixed in OBS itself stops showing as missing when she comes back to Studio (OBS before 30.1 doesn't say).</summary>
+    private async Task RecheckCamerasAsync()
+    {
+        try
+        {
+            await ObsStudio.CheckCamerasAsync();
+        }
+        catch (Exception)
+        {
+            // The note just stays until the next check.
+        }
+    }
+
+    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        var before = EditingScene;
+        _state = ObsStudio.State;
+        SyncBlockedGames();
+        if (!CanArrange)
+        {
+            _arrange = false;
+        }
+
+        if (!_arrange || !BuiltIn)
+        {
+            _picture = LayoutPicture.Main;
+        }
+
+        if (!string.Equals(before, EditingScene, StringComparison.Ordinal))
+        {
+            _selection = LayoutSelection.None;
+        }
+        else if (!_selection.IsEmpty)
+        {
+            // Something picked may have been removed.
+            _selection = _state.FindScene(EditingScene) is { } scene ? _selection.Prune(scene.Items.Select(i => i.Id)) : LayoutSelection.None;
+        }
+
+        SyncHistoryScene();
+        StateHasChanged();
+        await SyncTikTokAsync();
+    });
+
+    private void OnProcessChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>Ctrl+Z and Ctrl+Y anywhere on this page undo and redo layout changes in the picture being arranged.</summary>
+    private void SyncHistoryScene()
+    {
+        History.ActiveScene = _state.Connected ? EditingScene : null;
+        History.ActivePicture = ArrangedPicture;
+    }
+
+    private async Task SetArrange(bool on)
+    {
+        _arrange = on && CanArrange;
+        if (!_arrange)
+        {
+            _safeZone = false;
+            _picture = LayoutPicture.Main;
+        }
+
+        SyncHistoryScene();
+        await SyncTikTokAsync();
+    }
+
+    /// <summary>Twitch or TikTok above the picture. What's picked stays picked: it's the same things in both.</summary>
+    private async Task SetPictureAsync(LayoutPicture picture)
+    {
+        if (picture == _picture)
+        {
+            return;
+        }
+
+        _picture = picture;
+        SyncHistoryScene();
+        await SyncTikTokAsync();
+    }
+
+    /// <summary>Has the engine draw TikTok's picture of the scene while she arranges it, and the normal picture otherwise.</summary>
+    private async Task SyncTikTokAsync()
+    {
+        var want = ArrangingTikTok ? EditingScene : null;
+        if (string.Equals(want, TikTok.Editing, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            await TikTok.EditAsync(want);
+        }
+        catch (Exception ex)
+        {
+            ShowProblem("Couldn't show TikTok's picture. " + StudioUi.Describe(ex));
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Leaving the page puts the normal picture back. The next engine starts with it anyway.</summary>
+    private static async Task StopTikTokAsync(ITikTokLayout tiktok)
+    {
+        try
+        {
+            await tiktok.EditAsync(null);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private void OnSelectionChanged(LayoutSelection selection) => _selection = selection;
+
+    /// <summary>Picking something under "What's in this scene" also shows it on the picture, ready to move.</summary>
+    private void OnItemPicked(LayoutSelection selection)
+    {
+        _selection = selection;
+        if (!selection.IsEmpty && CanArrange && !_arrange)
+        {
+            _arrange = true;
+            SyncHistoryScene();
+        }
+    }
+
+    private void SetSnap(bool on)
+    {
+        if (on != Snap) Settings.Update(s => s.Editor.Snap = on);
+    }
+
+    private void SetKeepShape(bool on)
+    {
+        if (on != KeepShape) Settings.Update(s => s.Editor.KeepShape = on);
+    }
+
+    private string BusyMessage(ObsSourceIssue issue)
+    {
+        return StudioPresenter.CameraBusyMessage(issue, StreamingApps.Detect());
+    }
+
+    private async Task TrySourceAgainAsync(string sourceName)
+    {
+        _refreshing = true;
+        try { await ObsStudio.TryReopenInputAsync(sourceName); }
+        catch (Exception ex) { ShowProblem("Couldn't try that camera again. " + StudioUi.Describe(ex)); }
+        finally { _refreshing = false; }
+    }
+
+    /// <summary>Games the game itself keeps out (usually anti-cheat) that are meant to be showing somewhere and weren't put off with "Not now".</summary>
+    private IEnumerable<string> BlockedGames => _state.SourceIssues
+        .Where(i => i.Kind == ObsSourceIssue.GameBlocked && !_dismissedGames.Contains(i.SourceName))
+        .Select(i => i.SourceName)
+        .Distinct(StringComparer.Ordinal)
+        .Where(name => _state.Scenes.Any(s => s.Items.Any(i => i.Enabled && string.Equals(i.SourceName, name, StringComparison.Ordinal))));
+
+    private bool KnowsWindow(string game) => _gameWindows.TryGetValue(game, out var knows) && knows;
+
+    /// <summary>Forgets games that aren't blocked any more, and finds out whether each blocked one is set to one window.</summary>
+    private void SyncBlockedGames()
+    {
+        var blocked = _state.SourceIssues.Where(i => i.Kind == ObsSourceIssue.GameBlocked).Select(i => i.SourceName).ToHashSet(StringComparer.Ordinal);
+        lock (DismissedGames)
+        {
+            DismissedGames.IntersectWith(blocked);
+            _dismissedGames = DismissedGames.ToArray();
+        }
+
+        foreach (var gone in _gameWindows.Keys.Where(k => !blocked.Contains(k)).ToArray())
+        {
+            _gameWindows.Remove(gone);
+        }
+
+        foreach (var game in blocked.Where(g => !_gameWindows.ContainsKey(g) && !_gameWindowsLoading.Contains(g)))
+        {
+            _ = LoadGameWindowAsync(game);
+        }
+    }
+
+    private async Task LoadGameWindowAsync(string game)
+    {
+        _gameWindowsLoading.Add(game);
+        try
+        {
+            var settings = await ObsStudio.GetInputSettingsAsync(game);
+            _gameWindows[game] = ObsSources.GameWindowTarget(settings) is not null;
+        }
+        catch (Exception)
+        {
+            // Without its settings only "Show your whole screen instead" is offered.
+            _gameWindows[game] = false;
+        }
+        finally
+        {
+            _gameWindowsLoading.Remove(game);
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task ShowGameAnotherWayAsync(string game, ObsNewSourceType instead)
+    {
+        if (_swappingGame)
+        {
+            return;
+        }
+
+        _swappingGame = true;
+        _message = null;
+        try
+        {
+            var fallback = await ObsStudio.ShowGameAnotherWayAsync(game, instead);
+            foreach (var scene in fallback.Places.Select(p => p.SceneName).Distinct(StringComparer.Ordinal))
+            {
+                Preview.InvalidateThumbnail(scene);
+            }
+
+            var done = instead == ObsNewSourceType.Window
+                ? $"Showing the game's window instead of “{game}”"
+                : $"Showing your whole screen instead of “{game}”";
+            StudioUi.OfferUndo(Undo, Toasts, done, () => ObsStudio.PutGameBackAsync(fallback));
+        }
+        catch (Exception ex)
+        {
+            ShowProblem((instead == ObsNewSourceType.Window ? "Couldn't show the game's window. " : "Couldn't show your whole screen. ") + StudioUi.Describe(ex));
+        }
+        finally
+        {
+            _swappingGame = false;
+        }
+    }
+
+    private void DismissGame(string game)
+    {
+        lock (DismissedGames)
+        {
+            DismissedGames.Add(game);
+            _dismissedGames = DismissedGames.ToArray();
+        }
+    }
+
+    private void ShowProblem(string message)
+    {
+        _message = message;
+        _messageIsProblem = true;
+    }
+
+    private async Task AddOverlayAsync(OverlayOfferView offer)
+    {
+        if (_addingOverlay)
+        {
+            return;
+        }
+
+        _addingOverlay = true;
+        _message = null;
+        try
+        {
+            var result = await ObsStudio.AddOverlayToScenesAsync(offer.Scenes);
+            foreach (var scene in offer.Scenes.Where(s => !result.Failed.Contains(s)))
+            {
+                Preview.InvalidateThumbnail(scene);
+            }
+
+            if (result.Failed.Count == 0)
+            {
+                Toasts.ShowSuccess(result.Added == 1 ? "Added the overlay to 1 scene." : $"Added the overlay to {result.Added} scenes.");
+            }
+            else
+            {
+                var failedScenes = string.Join(", ", result.Failed.Select(s => $"“{s}”"));
+                ShowProblem(BuiltIn
+                    ? $"Couldn't add the overlay to {failedScenes}. Check the scene isn't locked, then try again."
+                    : $"Couldn't add the overlay to {failedScenes}. Open that scene in OBS and check it isn't locked, then try again.");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowProblem("Couldn't add the overlay. " + StudioUi.Describe(ex));
+        }
+        finally
+        {
+            _addingOverlay = false;
+        }
+    }
+
+    private void DismissOverlayOffer(OverlayOfferView offer)
+    {
+        lock (DismissedOverlayScenes)
+        {
+            DismissedOverlayScenes.UnionWith(offer.Scenes);
+            _dismissedOverlayScenes = DismissedOverlayScenes.ToArray();
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        _refreshing = true;
+        try
+        {
+            await ObsStudio.RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowProblem(StudioUi.Say("Couldn't read your scenes from OBS. ") + StudioUi.Describe(ex));
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private async Task ShowObsAsync()
+    {
+        _showingObs = true;
+        try
+        {
+            var result = await Process.ShowAsync();
+            if (!result.Ok)
+            {
+                ShowProblem(result.Message);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowProblem("Couldn't bring OBS to the front. " + StudioUi.Describe(ex));
+        }
+        finally
+        {
+            _showingObs = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        ObsStudio.StateChanged -= OnStudioChanged;
+        Process.StatusChanged -= OnProcessChanged;
+        History.ActiveScene = null;
+        History.ActivePicture = LayoutPicture.Main;
+        if (TikTok.Editing is not null)
+        {
+            _ = StopTikTokAsync(TikTok);
+        }
+    }
+}

@@ -1,0 +1,40 @@
+@* The on/off switch for the live OBS picture behind the overlay editors. Only shown while OBS is connected. *@
+@implements IDisposable
+@inject IObsStudio ObsStudio
+@inject ISettingsService Settings
+
+@if (_connected)
+{
+    <FluentSwitch Value="@Settings.Current.Obs.ShowObsPictureInEditors" ValueChanged="Set" title="Shows what viewers see behind your overlay, so you can place things around your camera and game. Your overlay is part of that picture too, so a moved item can show twice for a moment.">Show what viewers see behind</FluentSwitch>
+}
+
+@code {
+    private bool _connected;
+
+    protected override void OnInitialized()
+    {
+        _connected = ObsStudio.State.Connected;
+        ObsStudio.StateChanged += OnStudioChanged;
+        Settings.Changed += OnSettingsChanged;
+    }
+
+    private void Set(bool on) => Settings.Update(s => s.Obs.ShowObsPictureInEditors = on);
+
+    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        var connected = ObsStudio.State.Connected;
+        if (connected != _connected)
+        {
+            _connected = connected;
+            StateHasChanged();
+        }
+    });
+
+    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        ObsStudio.StateChanged -= OnStudioChanged;
+        Settings.Changed -= OnSettingsChanged;
+    }
+}

@@ -1,0 +1,7 @@
+.twitch-fix-text { margin: 0; line-height: 1.5; }
+.twitch-fix-progress { display: flex; align-items: center; gap: 8px; margin: 0; }
+.twitch-fix-dismiss { margin-left: auto; border: 0; background: transparent; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; }
+.twitch-fix-compact { align-items: center; flex-wrap: wrap; }
+.twitch-fix-summary { flex: 1 1 320px; min-width: 0; }
+.twitch-fix-actions { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.twitch-fix-why { flex-basis: 100%; margin: 0; }

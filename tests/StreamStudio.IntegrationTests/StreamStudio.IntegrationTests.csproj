@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Opt-in end-to-end tests: real MediaMTX/FFmpeg relay runs, Playwright against the overlay and the app.
+       They skip themselves unless STREAMSTUDIO_INTEGRATION=1 (see desktop/README.md). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>StreamStudio.IntegrationTests</RootNamespace>
+    <NoWarn>$(NoWarn);xUnit1051;CS0067</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.Playwright" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\StreamStudio.Core\StreamStudio.Core.csproj" />
+    <ProjectReference Include="..\..\src\StreamStudio.Overlay\StreamStudio.Overlay.csproj" />
+  </ItemGroup>
+
+  <!-- The built-in engine test starts the real engine host, so it sits in an engine\ folder here like next to the app. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\StreamStudio.Engine\StreamStudio.Engine.csproj" ReferenceOutputAssembly="false" Private="false" OutputItemType="StreamStudioEngineOutput" />
+  </ItemGroup>
+
+  <Target Name="CopyEngineHost" AfterTargets="Build" Condition="'@(StreamStudioEngineOutput)' != ''">
+    <PropertyGroup>
+      <_StreamStudioEngineDir>@(StreamStudioEngineOutput->'%(RootDir)%(Directory)')</_StreamStudioEngineDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_StreamStudioEngineFile Include="$(_StreamStudioEngineDir)*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_StreamStudioEngineFile)" DestinationFolder="$(OutDir)engine" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- The game capture test hooks a tiny Direct3D 11 game, which sits in a testgame\ folder next to the tests. -->
+  <ItemGroup>
+    <ProjectReference Include="..\StreamStudio.TestGame\StreamStudio.TestGame.csproj" ReferenceOutputAssembly="false" Private="false" OutputItemType="StreamStudioTestGameOutput" />
+  </ItemGroup>
+
+  <Target Name="CopyTestGame" AfterTargets="Build" Condition="'@(StreamStudioTestGameOutput)' != ''">
+    <PropertyGroup>
+      <_StreamStudioTestGameDir>@(StreamStudioTestGameOutput->'%(RootDir)%(Directory)')</_StreamStudioTestGameDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_StreamStudioTestGameFile Include="$(_StreamStudioTestGameDir)*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_StreamStudioTestGameFile)" DestinationFolder="$(OutDir)testgame" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- The quit-paths test plays OBS's websocket for a portable OBS that has none. -->
+  <ItemGroup>
+    <Compile Include="..\StreamStudio.Core.Tests\Obs\FakeObsServer.cs" Link="Shell\FakeObsServer.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

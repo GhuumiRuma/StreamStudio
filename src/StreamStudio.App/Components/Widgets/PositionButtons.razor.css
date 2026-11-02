@@ -1,0 +1,3 @@
+.position-buttons { gap: 6px; }
+.mini-button { min-width: 30px; height: 30px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-panel-2); color: var(--app-text); }
+.mini-button:hover, .mini-button[aria-pressed="true"] { border-color: var(--app-accent); box-shadow: 0 0 0 2px rgba(139,92,246,.18); }

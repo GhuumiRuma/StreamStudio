@@ -1,0 +1,106 @@
+@implements IDisposable
+@inject IRelayEngine Relay
+@inject IObsController Obs
+@inject IToolsManager Tools
+@inject IEngineSupervisor Engine
+@inject ISettingsService Settings
+@inject TimeProvider TimeProvider
+
+<nav class="app-nav" aria-label="Main">
+    <div class="app-brand">
+        <span class="app-brand-mark" aria-hidden="true">●</span>
+        <span class="app-brand-name">Stream Studio</span>
+    </div>
+    @{ var pill = Pill; }
+    <a class="status-pill @pill.CssClass" href="@pill.Href" aria-label="@pill.AccessibleText"><span aria-hidden="true">@pill.Text</span>@if (pill.Uptime is not null)
+        {<span class="pill-uptime" aria-hidden="true">@pill.Uptime</span>}</a>
+    <span class="ss-visually-hidden" role="status" aria-live="polite">@Announcement(pill)</span>
+    <NavViewerCount />
+    @if (BuiltIn)
+    {
+        var engine = StudioPresenter.EnginePill(Engine.Status, Obs.Status, Tools.Status);
+        <a class="obs-pill @engine.CssClass" href="/studio" aria-label="@engine.AccessibleText">@engine.Text</a>
+    }
+    else
+    {
+        <a class="obs-pill @ObsClass" href="/studio" aria-label="@($"OBS: {ObsText}. Open Studio.")">OBS: @ObsText</a>
+    }
+    <FluentNavMenu Width="220" Collapsible="false" Title="Main menu">
+        <FluentNavLink Href="/" Match="NavLinkMatch.All" Icon="@(new Icons.Regular.Size20.Live())">Go Live</FluentNavLink>
+        <FluentNavLink Href="/studio" Icon="@(new Icons.Regular.Size20.Video())">Studio</FluentNavLink>
+        <FluentNavGroup Title="Stream tools" @bind-Expanded="_toolsExpanded" Icon="@(new Icons.Regular.Size20.Toolbox())">
+            <FluentNavLink Href="/soundboard" Icon="@(new Icons.Regular.Size20.MusicNote2())">Soundboard</FluentNavLink>
+            <FluentNavLink Href="/stickers" Icon="@(new Icons.Regular.Size20.Sticker())">Stickers</FluentNavLink>
+            <FluentNavLink Href="/goals" Icon="@(new Icons.Regular.Size20.Trophy())">Goals</FluentNavLink>
+            <FluentNavLink Href="/timers" Icon="@(new Icons.Regular.Size20.Timer())">Timers</FluentNavLink>
+            <FluentNavLink Href="/text" Icon="@(new Icons.Regular.Size20.TextFont())">Text &amp; banners</FluentNavLink>
+            <FluentNavLink Href="/screens" Icon="@(new Icons.Regular.Size20.SlideLayout())">Screens</FluentNavLink>
+            <FluentNavLink Href="/chat" Icon="@(new Icons.Regular.Size20.Chat())">Chat overlay</FluentNavLink>
+            <FluentNavLink Href="/alerts" Icon="@(new Icons.Regular.Size20.Alert())">Alerts</FluentNavLink>
+        </FluentNavGroup>
+        <FluentNavGroup Title="Setup" @bind-Expanded="_setupExpanded" Icon="@(new Icons.Regular.Size20.Wrench())">
+            @if (!BuiltIn)
+            {
+                <FluentNavLink Href="/obs" Icon="@(new Icons.Regular.Size20.PlugConnected())">OBS</FluentNavLink>
+            }
+            <FluentNavLink Href="/twitch" Icon="@(new Icons.Regular.Size20.People())">Twitch</FluentNavLink>
+            <FluentNavLink Href="/shortcuts" Icon="@(new Icons.Regular.Size20.Keyboard())">Shortcuts</FluentNavLink>
+            <FluentNavLink Href="/settings" Icon="@(new Icons.Regular.Size20.Settings())">Settings</FluentNavLink>
+            <FluentNavLink Href="/about" Icon="@(new Icons.Regular.Size20.Info())">About</FluentNavLink>
+        </FluentNavGroup>
+    </FluentNavMenu>
+</nav>
+
+@code {
+    private System.Threading.Timer? _liveTimer;
+    private bool _toolsExpanded = true;
+    private bool _setupExpanded = true;
+
+    private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
+
+    private NavPillView Pill => StudioPresenter.NavPill(Relay.Status, Tools.Status, TimeProvider, BuiltIn ? Engine.Status : null);
+
+    private string ObsClass => Obs.Status.State == ObsConnectionState.Connected ? "connected" : Obs.Status.State == ObsConnectionState.Failed ? "problem" : "idle";
+    private string ObsText => Obs.Status.State == ObsConnectionState.Connected ? "Connected" : Obs.Status.State == ObsConnectionState.Connecting ? "Connecting" : "Offline";
+
+    // Announced only when the words change, not every second with the clock.
+    private static string Announcement(NavPillView pill) => pill.Text.TrimStart('●', ' ');
+
+    protected override void OnInitialized()
+    {
+        Relay.StatusChanged += OnChanged;
+        Obs.StatusChanged += OnChanged;
+        Tools.Changed += OnChanged;
+        Engine.StatusChanged += OnChanged;
+        Settings.Changed += OnChanged;
+        UpdateLiveTimer();
+    }
+
+    private void OnChanged(object? sender, EventArgs e)
+    {
+        UpdateLiveTimer();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void UpdateLiveTimer()
+    {
+        if (Pill.Uptime is not null)
+        {
+            _liveTimer ??= new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+            return;
+        }
+
+        _liveTimer?.Dispose();
+        _liveTimer = null;
+    }
+
+    public void Dispose()
+    {
+        Relay.StatusChanged -= OnChanged;
+        Obs.StatusChanged -= OnChanged;
+        Tools.Changed -= OnChanged;
+        Engine.StatusChanged -= OnChanged;
+        Settings.Changed -= OnChanged;
+        _liveTimer?.Dispose();
+    }
+}

@@ -1,0 +1,70 @@
+@* Her viewer count on each platform while she's live (0.11.0), next to her live status on Go Live, or a small link to
+   connect the platform. Only in the app: never on stream. It isn't announced on every change (the hero around it is). *@
+@implements IDisposable
+@inject IEnumerable<IChannelPlatform> Channels
+@inject ISettingsService Settings
+
+@{ var rows = Rows(); }
+@if (rows.Count > 0)
+{
+    <div class="viewer-lines" aria-live="off">
+        @foreach (var row in rows)
+        {
+            if (row.Text is { } text)
+            {
+                <div class="viewer-line viewer-line-@row.Kind.ToString().ToLowerInvariant()" title="@row.Hint">
+                    <span class="viewer-glyph" aria-hidden="true"><FluentIcon Value="@(new Icons.Regular.Size16.Eye())" Color="Color.Custom" CustomColor="currentColor" /></span>
+                    <span>@text</span>
+                </div>
+            }
+            else if (row.Link is { } link)
+            {
+                <a class="viewer-connect" href="@row.Route">@link</a>
+            }
+        }
+    </div>
+}
+
+@code {
+    private IChannelPlatform[] _channels = [];
+
+    private sealed record Row(ViewerCountKind Kind, string? Text, string? Hint, string? Link, string Route);
+
+    protected override void OnInitialized()
+    {
+        _channels = [.. Channels];
+        foreach (var channel in _channels) channel.Changed += OnChanged;
+        Settings.Changed += OnChanged;
+    }
+
+    private List<Row> Rows()
+    {
+        var rows = new List<Row>();
+        var destinations = Settings.Current.Destinations ?? [];
+        foreach (var channel in _channels)
+        {
+            var status = channel.Status;
+            if (status.Connected)
+            {
+                if (ChannelWords.ViewerLine(channel.Name, status.Viewers) is { } text)
+                {
+                    rows.Add(new Row(status.Viewers.Kind, text, ChannelWords.ViewerHint(channel.Name, status.Viewers), null, channel.ConnectRoute));
+                }
+            }
+            else if (destinations.Any(d => d.Enabled && d.Id == channel.DestinationId) && ChannelWords.ConnectLink(channel.Name, status.Connection) is { } link)
+            {
+                rows.Add(new Row(ViewerCountKind.None, null, null, link, channel.ConnectRoute));
+            }
+        }
+
+        return rows;
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        foreach (var channel in _channels) channel.Changed -= OnChanged;
+        Settings.Changed -= OnChanged;
+    }
+}

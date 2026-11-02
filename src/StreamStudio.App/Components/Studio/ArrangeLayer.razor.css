@@ -1,0 +1,155 @@
+/* Covers LivePicture's frame exactly; positions are percentages of the picture. */
+.arrange-layer {
+    position: absolute;
+    inset: 0;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.arrange-layer:focus { outline: none; }
+
+/* The layer does the hit-testing (obs-arrange.js), so boxes never catch the pointer themselves. Nothing is outlined
+   until it's hovered or selected, so a busy scene stays readable. */
+.arrange-box {
+    position: absolute;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    pointer-events: none;
+    transform-origin: 50% 50%;
+    outline: 0 solid transparent;
+    outline-offset: -1px;
+}
+
+.arrange-box.is-hover:not(.is-selected) { outline: 1px solid rgba(255,255,255,.85); outline-offset: -1px; }
+
+.arrange-box.is-hidden {
+    outline: 2px dashed rgba(255,255,255,.6);
+    outline-offset: -2px;
+    background: repeating-linear-gradient(45deg, rgba(255,255,255,.08) 0 10px, transparent 10px 20px);
+}
+
+.arrange-box.is-selected {
+    outline: 2px solid var(--app-accent);
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 3px rgba(0,0,0,.45);
+}
+
+.arrange-box.is-selected.is-locked { outline-style: dashed; outline-color: #f5b041; }
+
+.arrange-box:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: -3px;
+    box-shadow: inset 0 0 0 5px var(--app-accent);
+}
+
+.arrange-label {
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    max-width: calc(100% - 12px);
+    padding: 1px 7px;
+    border-radius: 6px;
+    background: rgba(10,8,20,.85);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+}
+
+/* Outside the box when there's room (ArrangeLayer picks the side), so the name never covers the handles or the picture. */
+.arrange-label.is-above { left: 0; top: auto; bottom: calc(100% + 4px); max-width: 100%; }
+.arrange-label.is-below { left: 0; top: calc(100% + 4px); max-width: 100%; }
+
+/* Handles sit just inside the box, so the picture's rounded edge never clips them; the invisible ring around each one
+   makes it easier to grab. */
+.arrange-handle {
+    position: absolute;
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    background: #fff;
+    border: 2px solid var(--app-accent);
+    box-shadow: 0 1px 3px rgba(0,0,0,.6);
+    pointer-events: auto;
+    touch-action: none;
+}
+
+.arrange-handle::before {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    border-radius: 50%;
+}
+
+.arrange-handle.nw { left: 3px; top: 3px; cursor: nwse-resize; }
+.arrange-handle.n { left: calc(50% - 6px); top: 3px; cursor: ns-resize; }
+.arrange-handle.ne { right: 3px; top: 3px; cursor: nesw-resize; }
+.arrange-handle.e { right: 3px; top: calc(50% - 6px); cursor: ew-resize; }
+.arrange-handle.se { right: 3px; bottom: 3px; cursor: nwse-resize; }
+.arrange-handle.s { left: calc(50% - 6px); bottom: 3px; cursor: ns-resize; }
+.arrange-handle.sw { left: 3px; bottom: 3px; cursor: nesw-resize; }
+.arrange-handle.w { left: 3px; top: calc(50% - 6px); cursor: ew-resize; }
+
+.arrange-handle:hover { background: var(--app-accent); border-color: #fff; }
+
+.arrange-layer.is-dragging .arrange-label { opacity: .55; }
+
+/* The outline around everything selected, when more than one thing is (obs-arrange.js places it). */
+.arrange-group {
+    position: absolute;
+    display: none;
+    box-sizing: border-box;
+    outline: 1px dashed var(--app-accent);
+    outline-offset: 2px;
+    pointer-events: none;
+}
+
+.arrange-group.is-shown { display: block; }
+
+/* The part a vertical TikTok video keeps: everything outside it is dimmed. */
+.arrange-safe-zone {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-left: 2px dashed rgba(255,255,255,.85);
+    border-right: 2px dashed rgba(255,255,255,.85);
+    box-shadow: 0 0 0 100vmax rgba(0,0,0,.45);
+    pointer-events: none;
+}
+
+.arrange-safe-zone span {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(0,0,0,.75);
+    color: #fff;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.arrange-guides { position: absolute; inset: 0; pointer-events: none; }
+
+.arrange-guides ::deep .arrange-guide { position: absolute; background: #ff4fd8; box-shadow: 0 0 2px rgba(0,0,0,.6); }
+.arrange-guides ::deep .arrange-guide.vertical { top: 0; bottom: 0; width: 1px; }
+.arrange-guides ::deep .arrange-guide.horizontal { left: 0; right: 0; height: 1px; }
+
+@media (forced-colors: active) {
+    .arrange-box.is-hover:not(.is-selected) { outline-color: CanvasText; }
+    .arrange-box.is-selected, .arrange-group { outline-color: Highlight; }
+    .arrange-handle { background: Canvas; border-color: Highlight; }
+    .arrange-guides ::deep .arrange-guide { background: Highlight; }
+}

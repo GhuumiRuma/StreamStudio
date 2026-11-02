@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stream Studio</title>
+    <base href="/" />
+    <link rel="stylesheet" href="_content/Microsoft.FluentUI.AspNetCore.Components/css/reboot.css" />
+    <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="StreamStudio.styles.css" />
+    <link rel="stylesheet" href="_content/StreamStudio.Overlay/overlay.css" />
+</head>
+<body>
+    <div id="app">
+        <div class="app-loading" role="status">Starting Stream Studio…</div>
+    </div>
+
+    <div id="blazor-error-ui" role="alert">
+        Something went wrong in Stream Studio. <a href="" class="reload">Reload</a> <a class="dismiss" aria-label="Dismiss">✕</a>
+    </div>
+
+    <script src="_content/StreamStudio.Overlay/overlay-renderer.js"></script>
+    <script src="js/shell.js"></script>
+    <script src="_framework/blazor.webview.js" autostart="true"></script>
+</body>
+</html>

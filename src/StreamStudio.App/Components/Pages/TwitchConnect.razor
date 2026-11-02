@@ -1,0 +1,375 @@
+@page "/twitch"
+@using System.Globalization
+@using StreamStudio.Core.Presentation.Alerts
+@implements IDisposable
+@inject ITwitchAccount Account
+@inject ITwitchAlerts Alerts
+@inject IStudioStateProvider Studio
+@inject IShellService Shell
+@inject IClipboardService Clipboard
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+@inject ILogger<TwitchConnect> Logger
+
+@* Connect Twitch (0.11.0): register her own app on Twitch once (the steps walk her through it), then sign in with a code
+   she approves in her browser. No token, device code or Client ID is ever logged here. *@
+
+<PageTitle>Twitch</PageTitle>
+
+<PageHeader Title="Twitch">
+    <Description>Connect Twitch once to see your viewer count while you're live, to change your stream title from Go Live, and for alerts.</Description>
+</PageHeader>
+
+@{
+    var status = Account.Status;
+    var connection = status.Connection;
+    var alertsStatus = Alerts.Status;
+}
+<div class="twitch-page">
+    <section class="ss-card ss-stack" aria-labelledby="twitch-connection-title">
+        <div class="ss-row">
+            <h2 class="ss-card-title" id="twitch-connection-title">Your Twitch connection</h2>
+            <span class="ss-spacer"></span>
+            <StatusChip Kind="@Chip(connection)" Text="@ChipText(connection)" />
+        </div>
+        <p class="twitch-line" role="status">@ChannelWords.ConnectionLine(status)</p>
+        @if (ChannelWords.ConnectProblemText(status.Problem) is { } problem)
+        {
+            <div class="ss-problem" role="alert">⚠ <span>@problem</span></div>
+        }
+        @if (_disconnectFailed)
+        {
+            <div class="ss-problem" role="alert">⚠ <span>@ChannelWords.DisconnectProblem</span></div>
+        }
+        else if (_disconnected is { } takenBack && connection != ChannelConnection.Connected)
+        {
+            <div class="ss-note" role="status"><span aria-hidden="true">ℹ</span><span>@ChannelWords.DisconnectedText(takenBack)</span></div>
+        }
+
+        @if (connection == ChannelConnection.Connected && status.Approving)
+        {
+            <p class="ss-muted">@ChannelWords.ApprovingNote</p>
+            @if (status.UserCode is { Length: > 0 } approveCode)
+            {
+                @CodeSteps(approveCode, status.ActivateUri)
+                <div class="ss-row">
+                    <span class="ss-muted">@ChannelWords.CodeExpiryText(status.CodeExpiresAt, TimeZoneInfo.Local, CultureInfo.CurrentCulture)</span>
+                    <span class="ss-spacer"></span>
+                    <FluentButton Appearance="Appearance.Outline" OnClick="Cancel">Cancel</FluentButton>
+                </div>
+            }
+            else
+            {
+                <div class="ss-row">
+                    <FluentProgressRing Style="width: 16px; height: 16px;" />
+                    <span class="ss-spacer"></span>
+                    <FluentButton Appearance="Appearance.Outline" OnClick="Cancel">Cancel</FluentButton>
+                </div>
+            }
+        }
+        else if (connection == ChannelConnection.Connected)
+        {
+            @if (ChannelWords.ChatChannelNote(status.Login, Studio.Current.Chat.Channel) is { } chatNote)
+            {
+                <div class="ss-warning">⚠ <span>@chatNote</span></div>
+            }
+            @if (alertsStatus.Missing.Count > 0 || alertsStatus.Refused.Count > 0)
+            {
+                <div class="ss-warning">⚠ <span>@(alertsStatus.Missing.Count > 0 ? ChannelWords.AlertsNeedApproval : AlertsWords.RefusedText(alertsStatus.Refused))</span></div>
+                <div class="ss-row">
+                    <FluentButton Appearance="Appearance.Accent" OnClick="ConnectSaved">Connect Twitch again</FluentButton>
+                </div>
+            }
+            <p class="ss-muted">@ChannelWords.WhereItShows</p>
+            <div class="ss-row">
+                <FluentButton Appearance="Appearance.Accent" OnClick="GoToGoLive">Go to Go Live</FluentButton>
+                <FluentButton Appearance="Appearance.Outline" OnClick="DisconnectAsync" Disabled="@_disconnecting">@(_disconnecting ? "Disconnecting…" : "Disconnect Twitch")</FluentButton>
+            </div>
+        }
+        else if (connection == ChannelConnection.NeedsReconnect)
+        {
+            <div class="ss-row">
+                <FluentButton Appearance="Appearance.Accent" OnClick="ConnectSaved">Connect Twitch again</FluentButton>
+                <FluentButton Appearance="Appearance.Outline" OnClick="DisconnectAsync" Disabled="@_disconnecting"
+                              Title="Forget this Twitch account on this PC. Your Client ID stays saved.">@(_disconnecting ? "Disconnecting…" : "Disconnect Twitch")</FluentButton>
+            </div>
+        }
+        else if (connection == ChannelConnection.Connecting && status.UserCode is not { Length: > 0 })
+        {
+            <div class="ss-row">
+                <FluentProgressRing Style="width: 16px; height: 16px;" />
+                <span class="ss-spacer"></span>
+                <FluentButton Appearance="Appearance.Outline" OnClick="Cancel">Cancel</FluentButton>
+            </div>
+        }
+        else if (connection == ChannelConnection.Connecting && status.UserCode is { Length: > 0 } userCode)
+        {
+            @CodeSteps(userCode, status.ActivateUri)
+            <div class="ss-row">
+                <span class="ss-muted">@ChannelWords.CodeExpiryText(status.CodeExpiresAt, TimeZoneInfo.Local, CultureInfo.CurrentCulture)</span>
+                <span class="ss-spacer"></span>
+                <FluentButton Appearance="Appearance.Outline" OnClick="Cancel">Cancel</FluentButton>
+            </div>
+        }
+        else if (status.HasClientId)
+        {
+            <p class="ss-muted">Your app's Client ID is saved. Press Connect Twitch, and Stream Studio gives you a code to approve on Twitch.</p>
+            <div class="ss-row">
+                <FluentButton Appearance="Appearance.Accent" OnClick="ConnectSaved">Connect Twitch</FluentButton>
+            </div>
+            <details class="ss-details" open="@ClientIdTrouble(status.Problem)">
+                <summary>Use a different Client ID</summary>
+                @SetUpSteps
+            </details>
+        }
+        else
+        {
+            <p>@ChannelWords.SetUpIntro</p>
+            @SetUpSteps
+        }
+    </section>
+
+    <section class="ss-card ss-stack" aria-labelledby="twitch-about-title">
+        <h2 class="ss-card-title" id="twitch-about-title">What Stream Studio does with Twitch</h2>
+        <p class="ss-muted">@ChannelWords.WhatItCanDo</p>
+        <p class="ss-muted">You can disconnect here at any time. You can also remove it on Twitch, under Connections in your Twitch settings.</p>
+    </section>
+</div>
+
+@code {
+    private readonly string _id = "twitch-" + Guid.NewGuid().ToString("N")[..8];
+    private CancellationTokenSource? _copiedReset;
+    private string _clientId = string.Empty;
+    private bool _codeCopied;
+    private bool _disconnecting;
+    private bool _disconnectFailed;
+    private bool? _disconnected;
+    private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        Account.Changed += OnAccountChanged;
+        Studio.Changed += OnStudioChanged;
+        Alerts.Changed += OnAccountChanged;
+    }
+
+    // Approving a code on Twitch: the same steps whether she's connecting for the first time or approving more permissions.
+    private RenderFragment CodeSteps(string userCode, string? activateUri) => @<ol class="twitch-steps" aria-label="Approve the code on Twitch">
+            <li class="twitch-step">
+                <div class="twitch-step-title">Open Twitch in your browser</div>
+                @if (TwitchLinks.SafeActivateUri(activateUri) is { } activate)
+                {
+                    <div class="twitch-step-detail">Twitch opens with your code filled in. If Twitch asks you to sign in, sign in as your channel.</div>
+                    <div class="twitch-step-actions">
+                        <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size16.Open())" OnClick="() => OpenActivate(activate)">Open Twitch</FluentButton>
+                    </div>
+                }
+                else
+                {
+                    <div class="twitch-step-detail">Go to twitch.tv/activate in your browser and type the code below. If Twitch asks you to sign in, sign in as your channel.</div>
+                }
+            </li>
+            <li class="twitch-step">
+                <div class="twitch-step-title">Check that Twitch shows this code, then press Activate, then Authorize</div>
+                <div class="twitch-code-row">
+                    <span class="twitch-code" aria-label="@CodeForReaders(userCode)">@userCode</span>
+                    <FluentButton Appearance="Appearance.Outline" OnClick="() => CopyCodeAsync(userCode)"
+                                  IconStart="@(_codeCopied ? new Icons.Regular.Size16.Checkmark() : new Icons.Regular.Size16.Copy())">@(_codeCopied ? "Copied" : "Copy code")</FluentButton>
+                </div>
+                <span class="ss-visually-hidden" aria-live="polite">@(_codeCopied ? "Code copied" : null)</span>
+            </li>
+            <li class="twitch-step">
+                <div class="twitch-step-title">Come back here</div>
+                <div class="twitch-step-detail">Stream Studio connects by itself a few seconds after you approve it. You can leave this page open.</div>
+            </li>
+        </ol>;
+
+    // The one-time steps: register an app on Twitch's developer site, then paste its Client ID here.
+    private RenderFragment SetUpSteps => @<ol class="twitch-steps" aria-label="Register Stream Studio on Twitch">
+            <li class="twitch-step">
+                <div class="twitch-step-title">Turn on two-step login on Twitch, if it isn't on yet</div>
+                <div class="twitch-step-detail">Twitch needs it before you can register an app. If you turn it on now, reload the developer site afterwards.</div>
+                <div class="twitch-step-actions">
+                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Open())" OnClick="OpenSecurity">Open Twitch security settings</FluentButton>
+                </div>
+            </li>
+            <li class="twitch-step">
+                <div class="twitch-step-title">Open “Register Your Application” on Twitch's developer site</div>
+                <div class="twitch-step-detail">If it asks, log in with your Twitch account.</div>
+                <div class="twitch-step-actions">
+                    <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size16.Open())" OnClick="OpenRegister">Open the developer site</FluentButton>
+                </div>
+            </li>
+            <li class="twitch-step">
+                <div class="twitch-step-title">Fill in the form</div>
+                <div class="twitch-fields">
+                    <CopyField Label="Name" Value="@ChannelWords.SuggestedAppName(Account.Status.Login, Studio.Current.Chat.Channel)">
+                        <Hint>Any name works, but no other app on Twitch can have the same one. If Twitch says it's taken, add a number.</Hint>
+                    </CopyField>
+                    <CopyField Label="OAuth Redirect URL" Value="@TwitchLinks.RedirectUrl">
+                        <Hint>Paste it, then press Add. Twitch needs one, but this sign-in doesn't use it.</Hint>
+                    </CopyField>
+                    <div>
+                        <div class="ss-field-label">Category</div>
+                        <div class="twitch-field-value">Broadcaster Suite. If it isn't in the list, pick Other.</div>
+                    </div>
+                    <div>
+                        <div class="ss-field-label">Client Type</div>
+                        <div class="twitch-field-value"><strong>Public.</strong> This one matters: Twitch can't change it later.</div>
+                    </div>
+                </div>
+            </li>
+            <li class="twitch-step">
+                <div class="twitch-step-title">Tick “I'm not a robot”, then press Create</div>
+            </li>
+            <li class="twitch-step">
+                <div class="twitch-step-title">Press Manage next to your new app, and copy the Client ID</div>
+                <div class="twitch-step-detail">It's a long line of small letters and numbers. You don't need the Client Secret.</div>
+            </li>
+            <li class="twitch-step">
+                <label class="twitch-step-title" for="@(_id + "-client-id")">Paste the Client ID here</label>
+                <div class="twitch-client-id-row">
+                    <input id="@(_id + "-client-id")" class="ss-input ss-input-mono twitch-client-id" placeholder="Client ID" autocomplete="off" spellcheck="false"
+                           aria-describedby="@(_id + "-client-id-note")" @bind="_clientId" @bind:event="oninput" />
+                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.ClipboardPaste())" OnClick="PasteClientIdAsync">Paste</FluentButton>
+                </div>
+                <div class="ss-field-hint" id="@(_id + "-client-id-note")">@ChannelWords.ClientIdNote</div>
+                <div class="twitch-step-actions">
+                    <FluentButton Appearance="Appearance.Accent" OnClick="ConnectPasted" Disabled="@string.IsNullOrWhiteSpace(_clientId)">Connect Twitch</FluentButton>
+                </div>
+            </li>
+        </ol>;
+
+    private static ChipKind Chip(ChannelConnection connection) => connection switch
+    {
+        ChannelConnection.Connected => ChipKind.Ok,
+        ChannelConnection.Connecting => ChipKind.Busy,
+        ChannelConnection.NeedsReconnect => ChipKind.Warning,
+        _ => ChipKind.Neutral,
+    };
+
+    private static string ChipText(ChannelConnection connection) => connection switch
+    {
+        ChannelConnection.Connected => "Connected",
+        ChannelConnection.Connecting => "Connecting",
+        ChannelConnection.NeedsReconnect => "Connect again",
+        _ => "Not connected",
+    };
+
+    private static bool ClientIdTrouble(TwitchConnectProblem problem) =>
+        problem is TwitchConnectProblem.ClientIdFormat or TwitchConnectProblem.ClientIdRefused or TwitchConnectProblem.ConfidentialApp;
+
+    // Screen readers say the code letter by letter.
+    private static string CodeForReaders(string code) => "Your code: " + string.Join(" ", code.Select(static c => c.ToString()));
+
+    private void ConnectSaved()
+    {
+        ResetNotes();
+        Account.StartConnect();
+    }
+
+    private void ConnectPasted()
+    {
+        ResetNotes();
+        Account.StartConnect(_clientId);
+    }
+
+    private void Cancel() => Account.CancelConnect();
+
+    private void ResetNotes()
+    {
+        _disconnected = null;
+        _disconnectFailed = false;
+    }
+
+    private void OpenSecurity() => Shell.OpenExternal(TwitchLinks.Security);
+
+    private void OpenRegister() => Shell.OpenExternal(TwitchLinks.RegisterApp);
+
+    // Only ever an https address on twitch.tv or www.twitch.tv.
+    private void OpenActivate(string address)
+    {
+        if (TwitchLinks.SafeActivateUri(address) is { } safe) Shell.OpenExternal(safe);
+    }
+
+    private void GoToGoLive() => Navigation.NavigateTo("/");
+
+    private async Task PasteClientIdAsync()
+    {
+        try
+        {
+            _clientId = (await Clipboard.GetTextAsync())?.Trim() ?? string.Empty;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Couldn't paste into the Client ID box.");
+        }
+    }
+
+    private async Task CopyCodeAsync(string code)
+    {
+        try
+        {
+            await Clipboard.SetTextAsync(code);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Couldn't copy the Twitch code.");
+            return;
+        }
+
+        _codeCopied = true;
+        _copiedReset?.Cancel();
+        _copiedReset = new CancellationTokenSource();
+        var token = _copiedReset.Token;
+        _ = Task.Delay(TimeSpan.FromSeconds(2), token).ContinueWith(_ => InvokeAsync(() => { _codeCopied = false; StateHasChanged(); }), token, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+    }
+
+    private async Task DisconnectAsync()
+    {
+        if (_disconnecting) return;
+        var sure = await StudioUi.ConfirmAsync(Dialogs, new ConfirmView(
+            "Disconnect Twitch?",
+            "Stream Studio stops showing your viewer count and can't change your title until you connect again. Your Client ID stays saved, so connecting again only takes a code.",
+            "Disconnect"));
+        if (!sure || _disposed) return;
+
+        _disconnecting = true;
+        ResetNotes();
+        StateHasChanged();
+        try
+        {
+            _disconnected = await Account.DisconnectAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Couldn't disconnect Twitch.");
+            _disconnectFailed = true;
+        }
+        finally
+        {
+            _disconnecting = false;
+        }
+    }
+
+    private void OnAccountChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        if (Account.Status.Connection == ChannelConnection.Connected) _clientId = string.Empty;
+        StateHasChanged();
+    });
+
+    private void OnStudioChanged(object? sender, StudioChangedEventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (!_disposed) StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Account.Changed -= OnAccountChanged;
+        Studio.Changed -= OnStudioChanged;
+        Alerts.Changed -= OnAccountChanged;
+        _copiedReset?.Cancel();
+    }
+}

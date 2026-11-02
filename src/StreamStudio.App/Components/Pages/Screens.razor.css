@@ -1,0 +1,13 @@
+.tools-page { display: flex; flex-direction: column; gap: var(--app-gap); }
+.on-stream { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-color: rgba(229,72,77,.55); background: rgba(229,72,77,.14); }
+.screen-preview { max-width: 960px; }
+.screen-preview ::deep .streamstudio-stage-preview-frame { width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; }
+.screen-card, .editor-card { display: flex; flex-direction: column; gap: 12px; }
+.screen-card.is-selected { border-color: color-mix(in srgb, var(--app-accent) 70%, white); box-shadow: 0 0 0 3px rgba(139,92,246,.18); }
+.screen-thumb { aspect-ratio: 16 / 9; border-radius: 14px; border: 1px solid var(--app-border); display: grid; place-items: center; padding: 18px; text-align: center; color: white; overflow: hidden; }
+.screen-thumb strong { font-size: clamp(20px, 3vw, 42px); text-shadow: 0 2px 12px rgba(0,0,0,.5); }
+.screen-thumb span { color: rgba(255,255,255,.84); }
+.edit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.media-drops { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.editor-card label { display: flex; flex-direction: column; gap: 5px; color: var(--app-muted); }
+

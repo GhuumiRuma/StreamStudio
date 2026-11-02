@@ -1,0 +1,30 @@
+.live-picture-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    user-select: none;
+    visibility: hidden;
+}
+
+.live-picture-canvas.has-frame { visibility: visible; }
+
+.live-picture-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 16px;
+    text-align: center;
+    color: #c9c1d9;
+    font-size: 14.5px;
+    line-height: 1.45;
+}
+
+.live-picture-canvas.has-frame + .live-picture-placeholder { display: none; }
+
+.live-picture-placeholder-icon { font-size: 34px; line-height: 1; }

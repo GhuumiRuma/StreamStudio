@@ -1,0 +1,260 @@
+@page "/timers"
+@using StreamStudio.App.Components.Tools
+@using StreamStudio.App.Components.Widgets
+@using StreamStudio.Core.Presentation.Tools
+@using StreamStudio.Core.Presentation.Widgets
+@implements IDisposable
+@inject IStudioService Studio
+@inject IStudioEvents StudioEvents
+@inject IOverlayInfo OverlayInfo
+@inject IRelayEngine Relay
+@inject IMediaLibrary MediaLibrary
+@inject IUndoService Undo
+@inject TimeProvider Clock
+
+<PageTitle>Timers</PageTitle>
+
+<PageHeader Title="Timers"><Description>Countdowns, stopwatches, target-time timers, and stream uptime for your overlay.</Description>
+    <Actions>
+        <OverlayStatus />
+        <FluentButton Appearance="Appearance.Accent" Title="Start from a duration like 10 minutes." OnClick="@(() => AddTimer(TimerKind.Countdown))">Countdown</FluentButton>
+        <FluentButton Title="End at a specific local date and time." OnClick="@(() => AddTimer(TimerKind.CountdownTo))">Count down to a time</FluentButton>
+        <FluentButton Title="Count up from zero." OnClick="@(() => AddTimer(TimerKind.Stopwatch))">Stopwatch</FluentButton>
+        <FluentButton Title="Shows how long you have been live." OnClick="@(() => AddTimer(TimerKind.StreamUptime))">Stream uptime</FluentButton>
+    </Actions>
+</PageHeader>
+
+@if (!string.IsNullOrWhiteSpace(_pageProblem))
+{
+    <div class="ss-problem" aria-live="polite">@_pageProblem</div>
+}
+
+<div class="tools-page widgets-page">
+    <StageEditor EditableKinds="@TimerKinds" @bind-Selected="_selected" OnDeleteRequested="DeleteFromStage" Class="widgets-stage" />
+
+    <section class="ss-stack">
+        @if (TimerItems.Count == 0)
+        {
+            <EmptyState Title="Add your first timer" Emoji="⏱️"><ChildContent><p>Put a countdown, stopwatch, or live uptime clock on your stream.</p></ChildContent><Actions><FluentButton Appearance="Appearance.Accent" OnClick="@(() => AddTimer(TimerKind.Countdown))">Add a countdown</FluentButton></Actions>
+            </EmptyState>
+        }
+        else
+        {
+            <div class="ss-grid">
+                @foreach (var timer in TimerItems)
+                {
+                    var now = _now;
+                    var isSelected = _selected?.Kind == StageItemKind.Timer && _selected.Value.Id == timer.Id;
+                    var usedBy = TimerPresentation.ScreenNamesUsingTimer(Studio.Current, timer.Id);
+                    <article class="ss-card widget-card @(isSelected ? "is-selected" : null)" @onclick="@(() => SelectTimer(timer.Id))">
+                        <div class="ss-row">
+                            <input class="ss-input title-input" value="@timer.Name" aria-label="Timer name" @onchange="e => UpdateTimer(timer.Id, t => t.Name = Value(e, t.Name))" />
+                            <StatusChip Kind="@TimerChip(timer, now)" Text="@TimerPresentation.StateText(timer, now)" />
+                            <StatusChip Kind="@(timer.Visible ? ChipKind.Ok : ChipKind.Neutral)" Text="@(timer.Visible ? "On stream" : "Hidden")" />
+                        </div>
+                        <div class="timer-display" aria-live="polite">@TimerPresentation.Display(timer, now, Relay.Status.LiveSince)</div>
+                        <div class="ss-muted">@KindDescription(timer)</div>
+
+                        <div class="ss-row compact-row">
+                            @if (timer.State == TimerRunState.Running)
+                            {
+                                <FluentButton OnClick="@(() => PauseTimer(timer.Id))">Pause</FluentButton>
+                            }
+                            else
+                            {
+                                <FluentButton Appearance="Appearance.Accent" OnClick="@(() => StartTimer(timer.Id))">@(timer.State == TimerRunState.Paused ? "Resume" : "Start")</FluentButton>
+                            }
+                            <FluentButton OnClick="@(() => ResetTimer(timer.Id))">Reset</FluentButton>
+                            @if (timer.Kind is TimerKind.Countdown or TimerKind.CountdownTo)
+                            {
+                                <FluentButton OnClick="@(() => AddTime(timer.Id, TimeSpan.FromMinutes(1)))">+1 min</FluentButton>
+                                <FluentButton OnClick="@(() => AddTime(timer.Id, TimeSpan.FromMinutes(5)))">+5 min</FluentButton>
+                                <FluentButton OnClick="@(() => AddTime(timer.Id, TimeSpan.FromMinutes(-1)))">−1 min</FluentButton>
+                            }
+                        </div>
+                        @if (timer.Kind == TimerKind.Countdown)
+                        {
+                            <div class="ss-row compact-row">
+                                @foreach (var minutes in new[] { 1, 3, 5, 10, 15, 30 })
+                                {
+                                    <FluentButton Appearance="Appearance.Outline" OnClick="@(() => SetDuration(timer.Id, TimeSpan.FromMinutes(minutes)))">@minutes min</FluentButton>
+                                }
+                            </div>
+                            <label class="field duration-field">Custom duration
+                                <input class="ss-input tiny" placeholder="h:mm:ss" value="@DurationText(timer.DurationMs)" @onchange="e => SetDurationText(timer.Id, Value(e, null))" />
+                            </label>
+                            <div class="ss-field-hint">Subathon hint: add time while the countdown is running.</div>
+                        }
+                        @if (timer.Kind == TimerKind.CountdownTo)
+                        {
+                            <label class="field">End time
+                                <input class="ss-input" type="datetime-local" value="@LocalDateTimeValue(timer.TargetTime)" @onchange="e => SetTargetTime(timer.Id, Value(e, null))" />
+                            </label>
+                        }
+
+                        <div class="form-grid">
+                            <label>Label <input class="ss-input" value="@timer.Label" @onchange="e => UpdateTimer(timer.Id, t => t.Label = Value(e, t.Label))" /></label>
+                            <label>End text <input class="ss-input" value="@timer.EndText" @onchange="e => UpdateTimer(timer.Id, t => t.EndText = EmptyToNull(Value(e, null)))" /></label>
+                            <label>Font size <input class="ss-input" type="range" min="24" max="140" value="@timer.Style.FontSize" @onchange="e => UpdateTimer(timer.Id, t => t.Style.FontSize = Number(e, t.Style.FontSize, 12))" /></label>
+                            <label>Text colour <input class="ss-input color" type="color" value="@timer.Style.Color" @onchange="e => UpdateTimer(timer.Id, t => t.Style.Color = Value(e, t.Style.Color))" /></label>
+                            <label>Background colour <input class="ss-input color" type="color" value="@WidgetStyle.ColorFromCss(timer.Style.Background)" @onchange="e => UpdateTimer(timer.Id, t => t.Style.Background = MakeBackground(e, timer.Style.Background))" /></label>
+                            <label>Background opacity <input class="ss-input" type="range" min="0" max="1" step="0.05" value="@WidgetStyle.OpacityFromCss(timer.Style.Background)" @onchange="e => UpdateTimer(timer.Id, t => t.Style.Background = MakeBackground(e, timer.Style.Background, opacityChange: true))" /></label>
+                            <label class="ss-check"><input type="checkbox" checked="@IsNoBackground(timer.Style.Background)" @onchange="e => UpdateTimer(timer.Id, t => t.Style.Background = ToggleBackground(e, 0.55))" /> No background</label>
+                            <label>End sound
+                                <select class="ss-input" value="@timer.EndSoundMediaId" @onchange="e => UpdateTimer(timer.Id, t => t.EndSoundMediaId = EmptyToNull(Value(e, null)))">
+                                    <option value="">No sound</option>
+                                    @foreach (var sound in Sounds) { <option value="@sound.MediaId">@sound.Name</option> }
+                                </select>
+                            </label>
+                        </div>
+                        <div class="ss-row compact-row">
+                            <label class="ss-check"><input type="checkbox" checked="@timer.Visible" @onchange="e => UpdateTimer(timer.Id, t => t.Visible = Checked(e))" /> Show on stream</label>
+                            <label class="ss-check"><input type="checkbox" checked="@timer.HideWhenDone" @onchange="e => UpdateTimer(timer.Id, t => t.HideWhenDone = Checked(e))" /> Hide 5 seconds after it ends</label>
+                            <FluentButton OnClick="@(() => TestEndSound(timer.EndSoundMediaId))">Test sound</FluentButton>
+                        </div>
+                        @if (usedBy.Count > 0)
+                        {
+                            <div class="ss-warning">Used by the @string.Join(", ", usedBy) screen. Delete will clear the screen link; Undo restores it.</div>
+                        }
+                        <DropZone ZoneId="@($"timer-audio-{timer.Id}")" Title="Drop an end sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" OnFiles="@(paths => ImportEndSound(timer.Id, paths))" />
+                        @if (_problems.TryGetValue(timer.Id, out var problem)) { <div class="ss-problem">@problem</div> }
+                        <div class="ss-row compact-row">
+                            <PositionButtons Current="@CurrentPosition(timer.Box)" OnPlace="@(pos => Place(StageItemKind.Timer, timer.Id, timer.Box, pos))" />
+                            <FluentButton OnClick="@(() => DuplicateTimer(timer.Id))">Duplicate</FluentButton>
+                            <FluentButton Appearance="Appearance.Outline" OnClick="@(() => DeleteTimer(timer.Id))">Delete</FluentButton>
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private static readonly IReadOnlyCollection<StageItemKind> TimerKinds = [StageItemKind.Timer];
+    private StageItemRef? _selected;
+    private DateTimeOffset _now;
+    private ITimer? _tick;
+    private string? _pageProblem;
+    private readonly Dictionary<string, string> _problems = [];
+
+    private IReadOnlyList<StreamTimer> TimerItems => Studio.Current.Timers;
+    private IEnumerable<SoundItem> Sounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => !string.IsNullOrWhiteSpace(s.MediaId));
+
+    protected override void OnInitialized()
+    {
+        _now = Clock.GetUtcNow();
+        _tick = Clock.CreateTimer(_ => _ = InvokeAsync(() => { _now = Clock.GetUtcNow(); StateHasChanged(); }), null, TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(500));
+        Studio.Changed += OnStudioChanged;
+        OverlayInfo.Changed += OnOverlayChanged;
+        Relay.StatusChanged += OnRelayChanged;
+    }
+
+    private void OnStudioChanged(object? sender, StudioChangedEventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void OnOverlayChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void OnRelayChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private void AddTimer(TimerKind kind) => Studio.Update(StudioAreas.Timers, state =>
+    {
+        var timer = TimerPresentation.Create(kind, Clock.GetUtcNow(), state.OccupiedBoxes());
+        timer.Box.Z = StageItems.NextZ(state);
+        state.Timers.Add(timer);
+        _selected = new StageItemRef(StageItemKind.Timer, timer.Id);
+    });
+
+    private void SelectTimer(string id) => _selected = new StageItemRef(StageItemKind.Timer, id);
+    private void UpdateTimer(string id, Action<StreamTimer> mutate) => Studio.Update(StudioAreas.Timers, state => { var timer = state.Timers.FirstOrDefault(t => t.Id == id); if (timer is not null) mutate(timer); });
+    private void StartTimer(string id) => Studio.Update(StudioAreas.Timers, state => StudioActions.StartTimer(state, id, Clock.GetUtcNow()));
+    private void PauseTimer(string id) => Studio.Update(StudioAreas.Timers, state => StudioActions.PauseTimer(state, id, Clock.GetUtcNow()));
+    private void ResetTimer(string id) => Studio.Update(StudioAreas.Timers, state => StudioActions.ResetTimer(state, id));
+    private void AddTime(string id, TimeSpan amount) => Studio.Update(StudioAreas.Timers, state => StudioActions.AddTimerTime(state, id, (long)amount.TotalMilliseconds, Clock.GetUtcNow()));
+    private void SetDuration(string id, TimeSpan duration) => UpdateTimer(id, t => { t.DurationMs = (long)duration.TotalMilliseconds; t.AddedMs = 0; });
+
+    private void SetDurationText(string id, string text)
+    {
+        if (!TimerPresentation.TryParseDuration(text, out var ms)) { _problems[id] = "Use h:mm:ss, m:ss, or minutes like 5."; return; }
+        _problems.Remove(id);
+        UpdateTimer(id, t => { t.DurationMs = ms; t.AddedMs = 0; });
+    }
+
+    private void SetTargetTime(string id, string value)
+    {
+        if (!DateTime.TryParse(value, out var local)) { _problems[id] = "Choose a date and time."; return; }
+        var target = new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Local)).ToUniversalTime();
+        if (TimerPresentation.IsPastTarget(target, Clock.GetUtcNow())) { _problems[id] = "Pick a future time."; return; }
+        _problems.Remove(id);
+        UpdateTimer(id, t => t.TargetTime = target);
+    }
+
+    private void TestEndSound(string? mediaId)
+    {
+        var sound = Studio.Current.Soundboards.SelectMany(b => b.Sounds).FirstOrDefault(s => s.MediaId == mediaId);
+        if (sound is not null) StudioEvents.PreviewSound(sound.Id); else _pageProblem = string.IsNullOrWhiteSpace(mediaId) ? "Choose a sound first." : "Imported timer sounds play on stream when the timer ends.";
+    }
+
+    private async Task ImportEndSound(string id, IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return;
+        var result = await MediaLibrary.ImportFileAsync(paths[0], MediaKind.Audio);
+        if (!result.Success) { _problems[id] = result.Error ?? "That sound could not be added."; return; }
+        _problems.Remove(id);
+        UpdateTimer(id, t => t.EndSoundMediaId = result.MediaId);
+    }
+
+    private void DuplicateTimer(string id) => Studio.Update(StudioAreas.Timers, state =>
+    {
+        var timer = state.Timers.FirstOrDefault(t => t.Id == id); if (timer is null) return;
+        var copy = StudioJson.DeepClone(timer); copy.Id = StudioIds.New(); copy.Name = timer.Name + " copy"; copy.State = TimerRunState.Stopped; copy.RunningSince = null; copy.ElapsedMsBeforeRun = 0; copy.Box = LayoutBox.FreeSpotInSafeZone(timer.Box.Width, timer.Box.Height, timer.Box.Y, state.OccupiedBoxes()); copy.Box.Z = StageItems.NextZ(state); state.Timers.Add(copy); _selected = new StageItemRef(StageItemKind.Timer, copy.Id);
+    });
+
+    private void DeleteTimer(string id)
+    {
+        var snapshot = Studio.Current; var index = snapshot.Timers.FindIndex(t => t.Id == id); if (index < 0) return;
+        var removed = StudioJson.DeepClone(snapshot.Timers[index]);
+        var linked = snapshot.Screens.Where(s => s.TimerId == id).Select(s => s.Id).ToList();
+        Studio.Update(StudioAreas.All, state => { state.Timers.RemoveAll(t => t.Id == id); foreach (var screen in state.Screens.Where(s => linked.Contains(s.Id))) screen.TimerId = null; });
+        if (_selected?.Id == id) _selected = null;
+        Undo.Offer($"Deleted “{removed.Name}”", () => Studio.Update(StudioAreas.All, state => { state.Timers.Insert(Math.Min(index, state.Timers.Count), StudioJson.DeepClone(removed)); foreach (var screen in state.Screens.Where(s => linked.Contains(s.Id))) screen.TimerId = id; }));
+    }
+
+    private Task DeleteFromStage(StageItemRef item) { if (item.Kind == StageItemKind.Timer) DeleteTimer(item.Id); return Task.CompletedTask; }
+    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)));
+    private static string KindDescription(StreamTimer timer) => timer.Kind switch { TimerKind.Countdown => "Counts down from a duration.", TimerKind.CountdownTo => timer.TargetTime is null ? "Choose an end time." : $"Ends {timer.TargetTime.Value.LocalDateTime:g}.", TimerKind.Stopwatch => "Counts up until you pause or reset.", TimerKind.StreamUptime => "Starts when you go live.", _ => string.Empty };
+    private static ChipKind TimerChip(StreamTimer timer, DateTimeOffset now) => TimerMath.IsDone(timer, now) ? ChipKind.Live : timer.State switch { TimerRunState.Running => ChipKind.Busy, TimerRunState.Paused => ChipKind.Warning, _ => ChipKind.Neutral };
+    private static string DurationText(long ms) => TimeSpan.FromMilliseconds(ms).TotalHours >= 1 ? TimeSpan.FromMilliseconds(ms).ToString(@"h\:mm\:ss") : TimeSpan.FromMilliseconds(ms).ToString(@"m\:ss");
+    private static string LocalDateTimeValue(DateTimeOffset? value) => value is null ? string.Empty : value.Value.LocalDateTime.ToString("yyyy-MM-ddTHH:mm");
+    private static string Value(ChangeEventArgs e, string? fallback) => e.Value?.ToString() ?? fallback ?? string.Empty;
+    private static string? EmptyToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
+    private static double Number(ChangeEventArgs e, double fallback, double min = double.MinValue) => double.TryParse(e.Value?.ToString(), out var value) ? Math.Max(min, value) : fallback;
+    private static bool IsNoBackground(string current) => string.Equals(current, "transparent", StringComparison.OrdinalIgnoreCase);
+    private static string ToggleBackground(ChangeEventArgs e, double opacity) => Checked(e) ? "transparent" : WidgetStyle.Background("#000000", opacity);
+    private static string MakeBackground(ChangeEventArgs e, string current, bool opacityChange = false)
+    {
+        var color = opacityChange ? WidgetStyle.ColorFromCss(current) : Value(e, WidgetStyle.ColorFromCss(current));
+        var opacity = opacityChange && double.TryParse(e.Value?.ToString(), out var parsed) ? parsed : WidgetStyle.OpacityFromCss(current);
+        return WidgetStyle.Background(color, opacity);
+    }
+
+
+    private static StagePosition? CurrentPosition(LayoutBox box)
+    {
+        foreach (var position in Enum.GetValues<StagePosition>())
+        {
+            var placed = StagePlacement.Place(box, position);
+            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
+        }
+        return null;
+    }
+
+    public void Dispose()
+    {
+        _tick?.Dispose(); Studio.Changed -= OnStudioChanged; OverlayInfo.Changed -= OnOverlayChanged; Relay.StatusChanged -= OnRelayChanged;
+    }
+}
+
+
+
+
+
+

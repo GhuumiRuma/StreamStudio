@@ -1,0 +1,392 @@
+@* "What's in this scene": everything in the scene being changed, front first. Each row can be shown or hidden
+   and locked; the selected row can be moved, renamed, set up or removed (with Undo). New things are added here. *@
+@implements IDisposable
+@inject IObsStudio ObsStudio
+@inject IObsAudio Audio
+@inject IDialogService Dialogs
+@inject IUndoService Undo
+@inject IToastService Toasts
+@inject ILayoutHistory History
+
+@if (_state.Connected && _state.Selected is { } scene)
+{
+    <section class="scene-items" aria-labelledby="@_headingId">
+        <div class="scene-items-head">
+            <h2 class="scene-items-title" id="@_headingId">What's in “@scene.Name”</h2>
+            <HelpTip Topic="what's in a scene">Things higher in this list are in front of things lower down. Select one to move it on the picture, or use the buttons under it. Ctrl+click or Shift+click selects more than one. The eye shows or hides it; the lock stops it being moved by accident.</HelpTip>
+        </div>
+
+        <div class="scene-items-add">
+            <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size20.Add())" OnClick="() => _addOpen = true">Add a source</FluentButton>
+            @if (ExistingCandidates(scene).Count > 0)
+            {
+                <FluentButton Appearance="Appearance.Outline" OnClick="() => _existingOpen = true">Add something you already have</FluentButton>
+            }
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="ss-problem scene-items-error" role="alert">
+                <span>@StudioUi.Say(_error)</span>
+                <button type="button" class="scene-items-dismiss" aria-label="Dismiss" @onclick="() => _error = null">×</button>
+            </div>
+        }
+
+        @{
+            var items = _state.ItemsShown(scene);
+        }
+        @if (items.Count == 0)
+        {
+            <p class="scene-items-empty">This scene is empty. Use “Add a source” to put your camera, your screen, a picture or some text in it.</p>
+        }
+        else
+        {
+            <ul class="item-list" role="list">
+                @for (var position = 0; position < items.Count; position++)
+                {
+                    var item = items[position];
+                    var isSelected = Current.Contains(item.Id);
+                    var showActions = Current.Single == item.Id;
+                    var isFirst = position == 0;
+                    var isLast = position == items.Count - 1;
+                    var description = StudioPresenter.ItemDescription(_state, item);
+                    <li class="item @(isSelected ? "is-selected" : null) @(item.Enabled ? null : "is-hidden")" @key="item.Id">
+                        <div class="item-row">
+                            <button type="button" class="item-main" aria-pressed="@(isSelected ? "true" : "false")"
+                                    aria-label="@ItemLabel(item, description)" @onclick="e => SelectAsync(items, item.Id, e)">
+                                <span class="item-icon" aria-hidden="true"><FluentIcon Value="@StudioUi.KindIcon(item.Kind)" Color="Color.Custom" CustomColor="currentColor" /></span>
+                                <span class="item-text">
+                                    <span class="item-name">@item.SourceName</span>
+                                    <span class="item-desc">@description</span>
+                                </span>
+                            </button>
+                            <button type="button" class="item-toggle @(item.Enabled ? null : "is-off")" title="@(item.Enabled ? "Showing. Click to hide it." : "Hidden. Click to show it.")"
+                                    aria-label="@(item.Enabled ? $"Hide {item.SourceName}" : $"Show {item.SourceName}")" disabled="@_busy" @onclick="() => ToggleEnabledAsync(scene.Name, item)">
+                                <FluentIcon Value="@(item.Enabled ? EyeIcon : EyeOffIcon)" Color="Color.Custom" CustomColor="currentColor" />
+                            </button>
+                            <button type="button" class="item-toggle @(item.Locked ? "is-on" : null)" title="@(item.Locked ? "Locked so it can't be moved by accident. Click to unlock." : "Click to lock it in place.")"
+                                    aria-label="@(item.Locked ? $"Unlock {item.SourceName}" : $"Lock {item.SourceName} in place")" disabled="@_busy" @onclick="() => ToggleLockedAsync(scene.Name, item)">
+                                <FluentIcon Value="@(item.Locked ? LockIcon : UnlockIcon)" Color="Color.Custom" CustomColor="currentColor" />
+                            </button>
+                            <span class="item-badges">
+                                @foreach (var badge in StudioPresenter.ItemBadges(_state, item))
+                                {
+                                    if (badge.Action == "pick-camera")
+                                    {
+                                        <button type="button" class="item-badge-button" @onclick="() => OpenSettings(item)">@badge.Text</button>
+                                    }
+                                    else if (badge.Action == "camera-busy")
+                                    {
+                                        <button type="button" class="item-badge-button" @onclick="() => TryAgainAsync(item.SourceName)">@badge.Text: Try again</button>
+                                    }
+                                    else if (badge.Tone != StudioTone.Neutral)
+                                    {
+                                        <StatusChip Kind="@StudioUi.Chip(badge.Tone)" Text="@badge.Text" />
+                                    }
+                                }
+                            </span>
+                        </div>
+                        @if (showActions)
+                        {
+                            <div class="item-actions" role="group" aria-label="@($"Change {item.SourceName}")">
+                                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.ArrowUp())" Disabled="@(_busy || isFirst)" OnClick="() => MoveAsync(scene.Name, item, 1)" Title="Put it in front of the thing above it">Move up</FluentButton>
+                                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.ArrowDown())" Disabled="@(_busy || isLast)" OnClick="() => MoveAsync(scene.Name, item, -1)" Title="Put it behind the thing below it">Move down</FluentButton>
+                                @if (CanRename(item))
+                                {
+                                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Rename())" Disabled="@_busy" OnClick="() => _renaming = item">Rename</FluentButton>
+                                }
+                                @if (CanOpenSettings(item))
+                                {
+                                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Settings())" Disabled="@_busy" OnClick="() => OpenSettings(item)">Settings</FluentButton>
+                                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Wand())" Disabled="@_busy" OnClick="() => OpenEffects(item)">Effects…</FluentButton>
+                                }
+                                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Delete())" Disabled="@_busy" OnClick="() => RemoveAsync(scene.Name, item)">Remove</FluentButton>
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <NameDialog Open="@(_renaming is not null)" Title="@($"Rename “{_renaming?.SourceName}”")" Label="New name"
+                Intro="The new name shows in every scene that uses it."
+                InitialName="@(_renaming?.SourceName ?? "")" CurrentName="@_renaming?.SourceName" ConfirmText="Rename"
+                ExistingNames="@StudioUi.AllNames(_state)" Submit="RenameAsync" OnClose="() => _renaming = null" />
+
+    <StudioDialog Open="@_existingOpen" Title="Add something you already have" OnClose="() => _existingOpen = false">
+        <ChildContent>
+            <p class="ss-muted existing-intro">These are already in your other scenes. Adding one here shares it: changing its settings changes it everywhere.</p>
+            <ul class="existing-list" role="list">
+                @foreach (var input in ExistingCandidates(scene))
+                {
+                    var uses = _state.UsageCount(input.Name);
+                    <li @key="input.Name">
+                        <button type="button" class="existing-choice" disabled="@_busy" @onclick="() => AddExistingAsync(scene.Name, input.Name)">
+                            <span class="item-icon" aria-hidden="true"><FluentIcon Value="@StudioUi.KindIcon(input.SourceKind)" Color="Color.Custom" CustomColor="currentColor" /></span>
+                            <span class="item-text">
+                                <span class="item-name">@input.Name</span>
+                                <span class="item-desc">@ObsSources.FriendlyKind(input.SourceKind)@(uses > 0 ? $" · in {uses} {(uses == 1 ? "scene" : "scenes")}" : null)</span>
+                            </span>
+                        </button>
+                    </li>
+                }
+            </ul>
+        </ChildContent>
+        <Footer>
+            <FluentButton Appearance="Appearance.Outline" OnClick="() => _existingOpen = false">Close</FluentButton>
+        </Footer>
+    </StudioDialog>
+
+    <AddSourceDialog Open="@_addOpen" SceneName="@scene.Name" OnClose="() => _addOpen = false" OnAdded="OnSourceAddedAsync" OnFixCamera="OnFixCamera" />
+
+    <SourceSettingsDialog Open="@(_settingsFor is not null)" InputName="@_settingsFor?.Name" Kind="@(_settingsFor?.Kind ?? ObsSourceKind.Other)" SceneName="@scene.Name" OnClose="() => _settingsFor = null" />
+    <EffectsDialog Open="@(_effectsFor is not null)" SourceName="@_effectsFor?.Name" Kind="@(_effectsFor?.Kind ?? ObsSourceKind.Other)" OnClose="() => _effectsFor = null" />
+}
+
+@code {
+    private static readonly Icon EyeIcon = new Icons.Regular.Size20.Eye();
+    private static readonly Icon EyeOffIcon = new Icons.Regular.Size20.EyeOff();
+    private static readonly Icon LockIcon = new Icons.Regular.Size20.LockClosed();
+    private static readonly Icon UnlockIcon = new Icons.Regular.Size20.LockOpen();
+
+    private readonly string _headingId = "scene-items-" + Guid.NewGuid().ToString("N")[..8];
+    private ObsStudioState _state = ObsStudioState.Disconnected("");
+    private string? _sceneName;
+    private bool _busy;
+    private string? _error;
+    private bool _addOpen;
+    private bool _existingOpen;
+    private ObsSceneItem? _renaming;
+    private (string Name, ObsSourceKind Kind)? _settingsFor;
+    private (string Name, ObsSourceKind Kind)? _effectsFor;
+
+    /// <summary>What's selected here and on the picture (shared with the arrange tools). The last one picked is the main one.</summary>
+    [Parameter] public LayoutSelection Selection { get; set; } = LayoutSelection.None;
+
+    [Parameter] public EventCallback<LayoutSelection> SelectionChanged { get; set; }
+
+    private LayoutSelection Current => Selection ?? LayoutSelection.None;
+
+    protected override void OnInitialized()
+    {
+        _state = ObsStudio.State;
+        _sceneName = _state.Selected?.Name;
+        ObsStudio.StateChanged += OnStudioChanged;
+        Audio.StateChanged += OnAudioChanged;
+    }
+
+    private static string ItemLabel(ObsSceneItem item, string description)
+    {
+        var label = $"{item.SourceName}, {description}";
+        if (!item.Enabled) label += ", hidden";
+        if (item.Locked) label += ", locked";
+        return label;
+    }
+
+    private bool CanRename(ObsSceneItem item) => !item.IsGroup && item.Kind != ObsSourceKind.Overlay;
+
+    private static bool CanOpenSettings(ObsSceneItem item) => item.Kind is not (ObsSourceKind.Scene or ObsSourceKind.Group);
+
+    /// <summary>Sources from other scenes that could be shared into this one (not the always-on desktop audio and mic).</summary>
+    private IReadOnlyList<ObsInputInfo> ExistingCandidates(ObsScene scene)
+    {
+        var global = Audio.State.Channels.Where(c => c.IsGlobal).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        return _state.Inputs
+            .Where(i => !scene.Contains(i.Name) && !global.Contains(i.Name) && !_state.IsDraft(i.Name))
+            .Where(i => !(ObsSources.IsAudioOnly(i.SourceKind) && _state.UsageCount(i.Name) == 0))
+            .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
+    }
+
+    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        _state = ObsStudio.State;
+        var scene = _state.Selected;
+        if (!string.Equals(scene?.Name, _sceneName, StringComparison.Ordinal))
+        {
+            _sceneName = scene?.Name;
+            _renaming = null;
+            if (!Current.IsEmpty) await SelectionChanged.InvokeAsync(LayoutSelection.None);
+        }
+        else if (!Current.IsEmpty && scene is not null && Current.Ids.All(id => scene.Items.All(i => i.Id != id)))
+        {
+            // Everything picked was removed. (The page drops a removed one from a bigger selection.)
+            await SelectionChanged.InvokeAsync(LayoutSelection.None);
+        }
+
+        StateHasChanged();
+    });
+
+    private void OnAudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>A click picks one thing; Ctrl+click adds or removes one; Shift+click picks everything from the main one to this one.</summary>
+    private Task SelectAsync(IReadOnlyList<ObsSceneItem> items, int itemId, MouseEventArgs e)
+    {
+        var current = Current;
+        LayoutSelection next;
+        if (e.CtrlKey || e.MetaKey)
+        {
+            next = current.Toggle(itemId);
+        }
+        else if (e.ShiftKey && current.Primary is { } anchor && FindPosition(items, anchor) is { } from && FindPosition(items, itemId) is { } to)
+        {
+            var range = from <= to ? items.Skip(from).Take(to - from + 1) : items.Skip(to).Take(from - to + 1).Reverse();
+            next = LayoutSelection.Of(range.Select(i => i.Id).Where(id => id != itemId).Append(itemId));
+        }
+        else
+        {
+            next = LayoutSelection.One(itemId);
+        }
+
+        return next == current ? Task.CompletedTask : SelectionChanged.InvokeAsync(next);
+    }
+
+    private static int? FindPosition(IReadOnlyList<ObsSceneItem> items, int itemId)
+    {
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (items[i].Id == itemId) return i;
+        }
+
+        return null;
+    }
+
+    private void OpenSettings(ObsSceneItem item)
+    {
+        _error = null;
+        _settingsFor = (item.SourceName, item.Kind);
+    }
+
+    private void OpenEffects(ObsSceneItem item)
+    {
+        _error = null;
+        _effectsFor = (item.SourceName, item.Kind);
+    }
+
+    /// <summary>"Fix that camera" in the wizard: a camera source already exists, so its settings open instead.</summary>
+    private void OnFixCamera(string inputName)
+    {
+        _addOpen = false;
+        _error = null;
+        _settingsFor = (inputName, _state.FindInput(inputName)?.SourceKind ?? ObsSourceKind.Camera);
+    }
+
+    private async Task RunAsync(string failure, Func<Task> action)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            _error = $"{failure} {StudioUi.Describe(ex)}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task ToggleEnabledAsync(string sceneName, ObsSceneItem item) =>
+        RunAsync(item.Enabled ? "Couldn't hide it." : "Couldn't show it.", () => ObsStudio.SetItemEnabledAsync(sceneName, item.Id, !item.Enabled));
+
+    private Task ToggleLockedAsync(string sceneName, ObsSceneItem item) =>
+        RunAsync(item.Locked ? "Couldn't unlock it." : "Couldn't lock it.", () => ObsStudio.SetItemLockedAsync(sceneName, item.Id, !item.Locked));
+
+    // Through the layout history, so Undo (Ctrl+Z) puts it back. Locked things can still change places front to back.
+    private Task MoveAsync(string sceneName, ObsSceneItem item, int steps) =>
+        RunAsync("Couldn't move it.", async () =>
+        {
+            var state = ObsStudio.State;
+            var scene = state.FindScene(sceneName);
+            var command = steps > 0 ? ArrangeCommand.BringForward : ArrangeCommand.SendBackward;
+            if (ArrangePresenter.Plan(command, scene, LayoutSelection.One(item.Id), ArrangePresenter.ContextFor(state, scene, keepOverlayOnTop: false)) is { } change)
+            {
+                await History.ChangeAsync(change);
+            }
+        });
+
+    private async Task<string?> RenameAsync(string newName)
+    {
+        var item = _renaming;
+        if (item is null)
+        {
+            return null;
+        }
+
+        var oldName = item.SourceName;
+        if (string.Equals(oldName, newName, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        try
+        {
+            await ObsStudio.RenameSourceAsync(oldName, newName);
+            StudioUi.OfferUndo(Undo, Toasts, $"Renamed “{oldName}” to “{newName}”", () => ObsStudio.RenameSourceAsync(newName, oldName));
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return StudioUi.Describe(ex);
+        }
+    }
+
+    private async Task RemoveAsync(string sceneName, ObsSceneItem item)
+    {
+        _error = null;
+        if (!await StudioUi.ConfirmAsync(Dialogs, StudioPresenter.RemoveItem(_state, sceneName, item, StudioUi.BuiltInEngine())))
+        {
+            return;
+        }
+
+        await RunAsync("Couldn't remove it.", async () =>
+        {
+            var recipe = await ObsStudio.RemoveItemAsync(sceneName, item.Id);
+            await SelectionChanged.InvokeAsync(Current.Without(item.Id));
+            StudioUi.OfferUndo(Undo, Toasts, $"Removed “{item.SourceName}”", () => ObsStudio.RestoreItemAsync(recipe));
+        });
+    }
+
+    private async Task TryAgainAsync(string sourceName)
+    {
+        await RunAsync("Couldn't try that camera again.", () => ObsStudio.TryReopenInputAsync(sourceName));
+    }
+
+    private async Task AddExistingAsync(string sceneName, string sourceName)
+    {
+        await RunAsync("Couldn't add it.", async () =>
+        {
+            var id = await ObsStudio.AddExistingSourceAsync(sceneName, sourceName);
+            _existingOpen = false;
+            if (id > 0)
+            {
+                await SelectionChanged.InvokeAsync(LayoutSelection.One(id));
+                StudioUi.OfferUndo(Undo, Toasts, $"Added “{sourceName}”", () => ObsStudio.RemoveItemAsync(sceneName, id));
+            }
+        });
+    }
+
+    private async Task OnSourceAddedAsync(int itemId)
+    {
+        _addOpen = false;
+        if (itemId > 0)
+        {
+            await SelectionChanged.InvokeAsync(LayoutSelection.One(itemId));
+        }
+    }
+
+    public void Dispose()
+    {
+        ObsStudio.StateChanged -= OnStudioChanged;
+        Audio.StateChanged -= OnAudioChanged;
+    }
+}

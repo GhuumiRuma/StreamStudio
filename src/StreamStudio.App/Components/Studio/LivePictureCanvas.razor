@@ -1,0 +1,79 @@
+@* The built-in engine's own live picture, about 30 a second. The page draws it on this canvas straight from memory
+   the engine shares (wwwroot/js/engine-preview.js), so Blazor never redraws anything per picture. The placeholder
+   underneath shows until the first picture arrives. *@
+@implements IAsyncDisposable
+@inject IEnginePreview EnginePreview
+@inject IJSRuntime JS
+
+<canvas class="live-picture-canvas" @ref="_canvas" role="img" aria-label="@Alt"></canvas>
+<div class="live-picture-placeholder" role="status">
+    <span class="live-picture-placeholder-icon" aria-hidden="true">📺</span>
+    <span>@Waiting</span>
+</div>
+
+@code {
+    private ElementReference _canvas;
+    private IJSObjectReference? _module;
+    private IDisposable? _lease;
+    private bool _attached;
+    private bool _disposed;
+
+    [Parameter] public string Alt { get; set; } = "";
+
+    [Parameter] public string Waiting { get; set; } = "Getting the picture…";
+
+    protected override void OnInitialized() => _lease = EnginePreview.Show();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/engine-preview.js");
+            if (_disposed)
+            {
+                return;
+            }
+
+            await _module.InvokeVoidAsync("attach", _canvas);
+            _attached = true;
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _lease?.Dispose();
+        _lease = null;
+        if (_module is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_attached)
+            {
+                await _module.InvokeVoidAsync("detach", _canvas);
+            }
+
+            await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException)
+        {
+        }
+    }
+}

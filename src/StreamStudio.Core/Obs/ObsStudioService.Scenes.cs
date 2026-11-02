@@ -1,0 +1,279 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
+
+namespace StreamStudio.Core.Obs;
+
+internal sealed partial class ObsStudioService
+{
+    public async Task SwitchToSceneAsync(string sceneName, CancellationToken cancellationToken = default)
+    {
+        RequireConnected();
+        // In Studio Mode, obs-websocket transitions the program straight to this scene (the preview stays as it was).
+        await _obs.RequestAsync("SetCurrentProgramScene", new JsonObject { ["sceneName"] = sceneName }, cancellationToken).ConfigureAwait(false);
+        Update(s => s with { ProgramScene = sceneName, SelectedScene = null, FollowProgram = true });
+    }
+
+    public async Task SetStudioModeAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        RequireConnected();
+        await _obs.RequestAsync("SetStudioModeEnabled", new JsonObject { ["studioModeEnabled"] = enabled }, cancellationToken).ConfigureAwait(false);
+        Update(s => s with { StudioMode = enabled, PreviewScene = enabled ? s.PreviewScene : null });
+        ScheduleRefresh();
+    }
+
+    public async Task<string> AddSceneAsync(string sceneName, bool includeOverlay, CancellationToken cancellationToken = default)
+    {
+        RequireConnected();
+        var name = ValidateNewName(sceneName);
+        await _obs.RequestAsync("CreateScene", new JsonObject { ["sceneName"] = name }, cancellationToken).ConfigureAwait(false);
+        if (includeOverlay)
+        {
+            try
+            {
+                await AddOverlayItemAsync(name, State.OverlayExists, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ObsRequestException ex)
+            {
+                _logger.LogInformation("Couldn't add the overlay to the new scene: {Message}", ex.Message);
+            }
+        }
+
+        await RefreshAfterChangeAsync(cancellationToken).ConfigureAwait(false);
+        return name;
+    }
+
+    public async Task RenameSceneAsync(string sceneName, string newName, CancellationToken cancellationToken = default)
+    {
+        RequireConnected();
+        var name = ValidateNewName(newName, sceneName);
+        if (string.Equals(name, sceneName, StringComparison.Ordinal)) return;
+        await _obs.RequestAsync("SetSceneName", new JsonObject { ["sceneName"] = sceneName, ["newSceneName"] = name }, cancellationToken).ConfigureAwait(false);
+        Update(s => string.Equals(s.SelectedScene, sceneName, StringComparison.Ordinal) ? s with { SelectedScene = name } : s);
+        ScheduleRefresh();
+    }
+
+    public async Task<string> DuplicateSceneAsync(string sceneName, string newName, CancellationToken cancellationToken = default)
+    {
+        RequireConnected();
+        var source = State.FindScene(sceneName) ?? throw new InvalidOperationException("That scene isn't in OBS any more.");
+        var name = ValidateNewName(newName);
+        await _obs.RequestAsync("CreateScene", new JsonObject { ["sceneName"] = name }, cancellationToken).ConfigureAwait(false);
+
+        // Bottom first: each copy lands on top, so the stacking order stays the same. The copies show the same
+        // sources (a camera stays one camera); DuplicateSceneItem keeps position, size, crop and show/hide.
+        foreach (var item in source.Items.OrderBy(i => i.Index))
+        {
+            if (item.IsGroup) continue;
+            try
+            {
+                var copy = await _obs.RequestAsync("DuplicateSceneItem", new JsonObject
+                {
+                    ["sceneName"] = sceneName,
+                    ["sceneItemId"] = item.Id,
+                    ["destinationSceneName"] = name,
+                }, cancellationToken).ConfigureAwait(false);
+                if (item.Locked && ObsSources.ReadInt(copy, "sceneItemId") is { } copyId)
+                {
+                    await _obs.RequestAsync("SetSceneItemLocked", new JsonObject { ["sceneName"] = name, ["sceneItemId"] = copyId, ["sceneItemLocked"] = true }, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (ObsRequestException ex)
+            {
+                _logger.LogInformation("Couldn't copy one source into the duplicated scene: {Message}", ex.Message);
+            }
+        }
+
+        await RefreshAfterChangeAsync(cancellationToken).ConfigureAwait(false);
+        return name;
+    }
+
+    public async Task<ObsSceneRecipe> RemoveSceneAsync(string sceneName, CancellationToken cancellationToken = default)
+    {
+        RequireConnected();
+        var state = State;
+        var scene = state.FindScene(sceneName) ?? throw new InvalidOperationException("That scene isn't in OBS any more.");
+        if (state.Scenes.Count <= 1) throw new InvalidOperationException("You need at least one scene, so this one can't be deleted.");
+        if (string.Equals(state.ProgramScene, sceneName, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Viewers are seeing this scene right now. Switch to another scene first, then delete it.");
+        }
+
+        var recipe = await CaptureSceneAsync(state, scene, cancellationToken).ConfigureAwait(false);
+        await _obs.RequestAsync("RemoveScene", new JsonObject { ["sceneName"] = sceneName }, cancellationToken).ConfigureAwait(false);
+        Update(s => s with
+        {
+            Scenes = s.Scenes.Where(x => !string.Equals(x.Name, sceneName, StringComparison.Ordinal)).ToArray(),
+            SelectedScene = string.Equals(s.SelectedScene, sceneName, StringComparison.Ordinal) ? null : s.SelectedScene,
+            FollowProgram = string.Equals(s.SelectedScene, sceneName, StringComparison.Ordinal) || s.FollowProgram,
+        });
+        ScheduleRefresh();
+        return recipe;
+    }
+
+    public async Task RestoreSceneAsync(ObsSceneRecipe recipe, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        RequireConnected();
+        var name = AllNames(State).Contains(recipe.Name) ? ObsSources.UniqueName(recipe.Name, AllNames(State)) : recipe.Name;
+        await _obs.RequestAsync("CreateScene", new JsonObject { ["sceneName"] = name }, cancellationToken).ConfigureAwait(false);
+        foreach (var item in recipe.Items)
+        {
+            try
+            {
+                await RestoreItemCoreAsync(item with { SceneName = name }, setIndex: false, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ObsRequestException ex)
+            {
+                _logger.LogInformation("Couldn't put one source back into the restored scene: {Message}", ex.Message);
+            }
+        }
+
+        await RefreshAfterChangeAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ObsSceneRecipe> CaptureSceneAsync(ObsStudioState state, ObsScene scene, CancellationToken cancellationToken)
+    {
+        var bottomFirst = scene.Items.OrderBy(i => i.Index).ToArray();
+        var orphans = bottomFirst
+            .Where(i => !i.IsGroup && state.FindInput(i.SourceName) is not null && state.UsageCount(i.SourceName) <= scene.Items.Count(x => x.SourceName == i.SourceName))
+            .Select(i => i.SourceName)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var inputs = await CaptureInputsAsync(orphans, cancellationToken).ConfigureAwait(false);
+        var restored = new HashSet<string>(StringComparer.Ordinal);
+        var items = new List<ObsItemRecipe>();
+        var skipped = new List<string>();
+        foreach (var item in bottomFirst)
+        {
+            if (item.IsGroup)
+            {
+                skipped.Add(item.SourceName);
+                continue;
+            }
+
+            // Only the first copy recreates a deleted input; later copies reference it.
+            var input = restored.Add(item.SourceName) ? inputs.GetValueOrDefault(item.SourceName) : null;
+            items.Add(new ObsItemRecipe(scene.Name, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, input));
+        }
+
+        return new ObsSceneRecipe(scene.Name, items, skipped);
+    }
+
+    /// <summary>Kind, settings, filters and audio of inputs OBS is about to delete, so undo can recreate them.</summary>
+    private async Task<Dictionary<string, ObsInputRecipe>> CaptureInputsAsync(IReadOnlyList<string> inputNames, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<string, ObsInputRecipe>(StringComparer.Ordinal);
+        if (inputNames.Count == 0) return result;
+        var requests = new List<ObsBatchRequest>(inputNames.Count * 5);
+        foreach (var name in inputNames)
+        {
+            requests.Add(new("GetInputSettings", new JsonObject { ["inputName"] = name }));
+            requests.Add(new("GetSourceFilterList", new JsonObject { ["sourceName"] = name }));
+            requests.Add(new("GetInputVolume", new JsonObject { ["inputName"] = name }));
+            requests.Add(new("GetInputMute", new JsonObject { ["inputName"] = name }));
+            requests.Add(new("GetInputAudioMonitorType", new JsonObject { ["inputName"] = name }));
+        }
+
+        var results = await _obs.RequestBatchAsync(requests, false, cancellationToken).ConfigureAwait(false);
+        for (var i = 0; i < inputNames.Count; i++)
+        {
+            var at = i * 5;
+            if (at + 4 >= results.Count || !results[at].Success) continue;
+            var settingsResponse = results[at].ResponseData;
+            var kind = ObsSources.ReadString(settingsResponse, "inputKind") ?? State.FindInput(inputNames[i])?.Kind;
+            if (string.IsNullOrEmpty(kind)) continue;
+            var settings = settingsResponse.TryGetProperty("inputSettings", out var s) ? s.Clone() : JsonSerializer.SerializeToElement(new JsonObject());
+            var filters = new List<ObsFilterRecipe>();
+            if (results[at + 1].Success && results[at + 1].ResponseData.TryGetProperty("filters", out var list) && list.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var filter in list.EnumerateArray())
+                {
+                    var filterName = ObsSources.ReadString(filter, "filterName");
+                    var filterKind = ObsSources.ReadString(filter, "filterKind");
+                    if (filterName is null || filterKind is null) continue;
+                    var filterSettings = filter.TryGetProperty("filterSettings", out var fs) ? fs.Clone() : JsonSerializer.SerializeToElement(new JsonObject());
+                    filters.Add(new ObsFilterRecipe(filterName, filterKind, ObsSources.ReadBool(filter, "filterEnabled") ?? true, filterSettings));
+                }
+            }
+
+            result[inputNames[i]] = new ObsInputRecipe(
+                inputNames[i],
+                kind,
+                settings,
+                filters,
+                results[at + 2].Success ? ObsSources.ReadDouble(results[at + 2].ResponseData, "inputVolumeMul") : null,
+                results[at + 3].Success ? ObsSources.ReadBool(results[at + 3].ResponseData, "inputMuted") : null,
+                results[at + 4].Success ? ObsSources.ReadString(results[at + 4].ResponseData, "monitorType") : null);
+        }
+
+        return result;
+    }
+
+    private async Task<int> RestoreItemCoreAsync(ObsItemRecipe recipe, bool setIndex, CancellationToken cancellationToken)
+    {
+        int itemId;
+        if (recipe.Input is { } input && State.FindInput(recipe.SourceName) is null)
+        {
+            var created = await _obs.RequestAsync("CreateInput", new JsonObject
+            {
+                ["sceneName"] = recipe.SceneName,
+                ["inputName"] = input.Name,
+                ["inputKind"] = input.Kind,
+                ["inputSettings"] = ToNode(input.Settings),
+                ["sceneItemEnabled"] = recipe.Enabled,
+            }, cancellationToken).ConfigureAwait(false);
+            itemId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
+
+            var extras = new List<ObsBatchRequest>();
+            foreach (var filter in input.Filters)
+            {
+                extras.Add(new("CreateSourceFilter", new JsonObject { ["sourceName"] = input.Name, ["filterName"] = filter.Name, ["filterKind"] = filter.Kind, ["filterSettings"] = ToNode(filter.Settings) }));
+                if (!filter.Enabled) extras.Add(new("SetSourceFilterEnabled", new JsonObject { ["sourceName"] = input.Name, ["filterName"] = filter.Name, ["filterEnabled"] = false }));
+            }
+
+            if (input.VolumeMul is { } volume) extras.Add(new("SetInputVolume", new JsonObject { ["inputName"] = input.Name, ["inputVolumeMul"] = Math.Clamp(volume, 0, 20) }));
+            if (input.Muted is { } muted) extras.Add(new("SetInputMute", new JsonObject { ["inputName"] = input.Name, ["inputMuted"] = muted }));
+            if (!string.IsNullOrEmpty(input.MonitorType)) extras.Add(new("SetInputAudioMonitorType", new JsonObject { ["inputName"] = input.Name, ["monitorType"] = input.MonitorType }));
+            if (extras.Count > 0) await _obs.RequestBatchAsync(extras, false, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            var created = await _obs.RequestAsync("CreateSceneItem", new JsonObject
+            {
+                ["sceneName"] = recipe.SceneName,
+                ["sourceName"] = recipe.SourceName,
+                ["sceneItemEnabled"] = recipe.Enabled,
+            }, cancellationToken).ConfigureAwait(false);
+            itemId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
+        }
+
+        var follow = new List<ObsBatchRequest>
+        {
+            new("SetSceneItemTransform", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemTransform"] = recipe.Transform.ToRequestJson() }),
+        };
+        if (setIndex) follow.Add(new("SetSceneItemIndex", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemIndex"] = Math.Max(0, recipe.Index) }));
+        if (recipe.Locked) follow.Add(new("SetSceneItemLocked", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemLocked"] = true }));
+        await _obs.RequestBatchAsync(follow, false, cancellationToken).ConfigureAwait(false);
+        return itemId;
+    }
+
+    private static JsonNode? ToNode(JsonElement element) =>
+        element.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? new JsonObject() : JsonNode.Parse(element.GetRawText());
+
+    private static HashSet<string> AllNames(ObsStudioState state)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var scene in state.Scenes) names.Add(scene.Name);
+        foreach (var input in state.Inputs) names.Add(input.Name);
+        return names;
+    }
+
+    /// <summary>The trimmed name, or a friendly <see cref="InvalidOperationException"/> when it can't be used.</summary>
+    private string ValidateNewName(string? name, string? currentName = null)
+    {
+        var problem = ObsSources.NameProblem(name, AllNames(State), currentName);
+        if (problem is not null) throw new InvalidOperationException(problem);
+        return name!.Trim();
+    }
+}

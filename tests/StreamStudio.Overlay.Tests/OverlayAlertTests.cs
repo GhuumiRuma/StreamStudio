@@ -1,0 +1,146 @@
+using System.Net.WebSockets;
+using System.Text.Json;
+using StreamStudio.Core.Alerts;
+using StreamStudio.Core.Studio;
+
+namespace StreamStudio.Overlay.Tests.Overlay;
+
+/// <summary>
+/// Alerts on the overlay (0.12.0): the popup goes to the stream page and the in-app preview; the sound goes where
+/// soundboard sounds go (on stream, or only in the app), under the alert's id so skipping it stops it.
+/// </summary>
+public sealed class OverlayAlertTests
+{
+    private const string Sound = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3";
+    private const string Picture = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.gif";
+    private const string Id = "abc123def456";
+
+    [Fact]
+    public async Task The_popup_goes_on_stream_and_into_the_preview_and_the_sound_plays_on_stream()
+    {
+        using var fx = new OverlayFixture();
+        var preview = new List<string>();
+        var audio = new List<string>();
+        using var previewSub = fx.Feed.SubscribePreview(m => { lock (preview) preview.Add(m); return ValueTask.CompletedTask; });
+        using var audioSub = fx.Feed.SubscribePreviewAudio(m => { lock (audio) audio.Add(m); return ValueTask.CompletedTask; });
+        await using var page = new TestWebSocket();
+        var run = fx.Hub.AcceptWebSocketAsync(page, CancellationToken.None);
+        await UntilAsync(() => page.Sent.Count > 0);
+
+        fx.Events.ShowAlert(Show(popup: true, sound: Sound, picture: Picture));
+        await UntilAsync(() => Of(page.Sent, "alert").Count == 1 && Of(page.Sent, "sound").Count == 1);
+
+        var popup = Json(Of(page.Sent, "alert").Single());
+        Assert.Equal(Id, popup.GetProperty("id").GetString());
+        Assert.Equal("cheer", popup.GetProperty("kind").GetString());
+        Assert.Equal("Ann cheered 100 bits!", popup.GetProperty("text").GetString());
+        Assert.Equal("great stream", popup.GetProperty("message").GetString());
+        Assert.Equal(Picture, popup.GetProperty("mediaId").GetString());
+        Assert.Equal("image", popup.GetProperty("mediaKind").GetString());
+        Assert.Equal(6000, popup.GetProperty("durationMs").GetInt64());
+        var box = popup.GetProperty("box");
+        Assert.Equal((40d, 50d, 600d, 230d), (box.GetProperty("x").GetDouble(), box.GetProperty("y").GetDouble(), box.GetProperty("width").GetDouble(), box.GetProperty("height").GetDouble()));
+
+        var sound = Json(Of(page.Sent, "sound").Single());
+        Assert.Equal(Id, sound.GetProperty("playId").GetString());
+        Assert.Equal(Sound, sound.GetProperty("mediaId").GetString());
+        Assert.Equal(0.4, sound.GetProperty("volume").GetDouble(), 6);
+
+        lock (preview)
+        {
+            Assert.Single(Of(preview, "alert"));
+            Assert.Empty(Of(preview, "sound"));
+        }
+
+        lock (audio) Assert.Empty(audio);
+
+        fx.Events.EndAlert(Id, stopSound: true);
+        await UntilAsync(() => Of(page.Sent, "alertEnd").Count == 1);
+        var end = Json(Of(page.Sent, "alertEnd").Single());
+        Assert.Equal(Id, end.GetProperty("id").GetString());
+        Assert.True(end.GetProperty("stopSound").GetBoolean());
+        lock (preview) Assert.Single(Of(preview, "alertEnd"));
+        lock (audio) Assert.Single(Of(audio, "alertEnd"));
+
+        await page.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        await run.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public void With_sounds_only_in_her_headphones_the_sound_plays_in_the_app_and_the_popup_still_goes_on_stream()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = false);
+        var preview = new List<string>();
+        var audio = new List<string>();
+        using var previewSub = fx.Feed.SubscribePreview(m => { lock (preview) preview.Add(m); return ValueTask.CompletedTask; });
+        using var audioSub = fx.Feed.SubscribePreviewAudio(m => { lock (audio) audio.Add(m); return ValueTask.CompletedTask; });
+
+        fx.Events.ShowAlert(Show(popup: true, sound: Sound, picture: null));
+
+        lock (audio) Assert.Equal(Id, Json(Of(audio, "sound").Single()).GetProperty("playId").GetString());
+        lock (preview)
+        {
+            var popup = Json(Of(preview, "alert").Single());
+            Assert.Equal(JsonValueKind.Null, popup.GetProperty("mediaId").ValueKind);
+            Assert.Equal(JsonValueKind.Null, popup.GetProperty("mediaKind").ValueKind);
+        }
+
+        // Ending only the popup (stopSound false) leaves the sound to play to its end. The alert queue always stops the
+        // sound too, whether the alert's time ran out or she skipped it.
+        fx.Events.EndAlert(Id, stopSound: false);
+        lock (preview) Assert.Single(Of(preview, "alertEnd"));
+        lock (audio) Assert.Empty(Of(audio, "alertEnd"));
+    }
+
+    [Fact]
+    public void A_sound_only_alert_has_no_popup_and_a_popup_only_alert_has_no_sound()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = false);
+        var preview = new List<string>();
+        var audio = new List<string>();
+        using var previewSub = fx.Feed.SubscribePreview(m => { lock (preview) preview.Add(m); return ValueTask.CompletedTask; });
+        using var audioSub = fx.Feed.SubscribePreviewAudio(m => { lock (audio) audio.Add(m); return ValueTask.CompletedTask; });
+
+        fx.Events.ShowAlert(Show(popup: false, sound: Sound, picture: Picture));
+        lock (preview) Assert.Empty(Of(preview, "alert"));
+        lock (audio) Assert.Single(Of(audio, "sound"));
+
+        fx.Events.ShowAlert(Show(popup: true, sound: null, picture: null));
+        lock (preview) Assert.Single(Of(preview, "alert"));
+        lock (audio) Assert.Single(Of(audio, "sound"));
+    }
+
+    private static AlertShow Show(bool popup, string? sound, string? picture) => new(
+        Id,
+        AlertKind.Cheer,
+        popup,
+        "Ann cheered 100 bits!",
+        "great stream",
+        picture,
+        MediaKind.Image,
+        sound,
+        0.4,
+        new LayoutBox { X = 40, Y = 50, Width = 600, Height = 230 },
+        TimeSpan.FromSeconds(6),
+        false);
+
+    private static List<string> Of(IEnumerable<string> messages, string type)
+    {
+        var marker = "\"type\":\"" + type + "\"";
+        lock (messages) return messages.Where(m => m.Contains(marker, StringComparison.Ordinal)).ToList();
+    }
+
+    private static JsonElement Json(string message) => JsonDocument.Parse(message).RootElement.Clone();
+
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        var until = DateTimeOffset.UtcNow.AddSeconds(3);
+        while (!condition())
+        {
+            if (DateTimeOffset.UtcNow > until) Assert.True(condition());
+            await Task.Delay(20);
+        }
+    }
+}

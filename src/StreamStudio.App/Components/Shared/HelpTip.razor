@@ -1,0 +1,12 @@
+@* A round "?" button that explains something in plain words. The tip shows on hover and on keyboard focus. *@
+<button type="button" class="ss-helptip" id="@_id" aria-label="@("More about " + Topic)">?</button>
+<FluentTooltip Anchor="@_id" MaxWidth="340px" Position="TooltipPosition.Top">@ChildContent</FluentTooltip>
+
+@code {
+    private readonly string _id = "help-" + Guid.NewGuid().ToString("N")[..10];
+
+    /// <summary>What the tip is about, for screen readers ("More about stream keys").</summary>
+    [Parameter, EditorRequired] public string Topic { get; set; } = "";
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

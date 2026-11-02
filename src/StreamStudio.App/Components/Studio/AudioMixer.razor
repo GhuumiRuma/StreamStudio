@@ -1,0 +1,369 @@
+@* The sound mixer: a live level bar, volume, mute and "hear it in my headphones" for every sound source, plus
+   one-click mic clean-up. On Go Live (Compact) it shows only what viewers hear, with mute and levels. *@
+@implements IDisposable
+@inject IObsAudio Audio
+@inject ISettingsService Settings
+
+@if (_state.Connected)
+{
+    var channels = Visible();
+    <section class="audio-mixer @(Compact ? "is-compact" : null)" aria-labelledby="@_headingId">
+        <div class="audio-mixer-head">
+            <h2 class="audio-mixer-title" id="@_headingId">Sound</h2>
+            @if (!Compact)
+            {
+                <HelpTip Topic="the sound mixer">The bars show how loud each sound is right now. Keep your voice mostly in the green and yellow: red means it's too loud and may crackle. Drag a slider to make something quieter, or press Mute to switch it off for viewers.</HelpTip>
+            }
+            <span class="ss-spacer"></span>
+            @if (!Compact)
+            {
+                <span class="audio-mixer-shortcut">
+                    @if (string.IsNullOrWhiteSpace(Settings.Current.Hotkeys.MuteMic))
+                    {
+                        <a href="shortcuts">Set a mic mute shortcut</a>
+                    }
+                    else
+                    {
+                        <span class="ss-muted">Mic mute shortcut:</span> <span class="ss-kbd">@Settings.Current.Hotkeys.MuteMic</span>
+                    }
+                </span>
+            }
+            @HeadContent
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="ss-problem audio-mixer-error" role="alert">
+                <span>@StudioUi.Say(_error)</span>
+                <button type="button" class="audio-mixer-dismiss" aria-label="Dismiss" @onclick="() => _error = null">×</button>
+            </div>
+        }
+
+        @if (channels.Count == 0)
+        {
+            <p class="ss-muted">
+                @if (_state.Loading)
+                {
+                    <text>Loading your sound…</text>
+                }
+                else if (_state.Channels.Count == 0)
+                {
+                    <text>@StudioUi.Say("OBS has no sound yet. Add a microphone or your desktop audio with “Add a source” on the Studio page.")</text>
+                }
+                else
+                {
+                    <text>Viewers can't hear anything in this scene. </text><a href="studio">Open the sound mixer</a>
+                }
+            </p>
+        }
+        else
+        {
+            <ul class="mixer-list" role="list">
+                @for (var i = 0; i < channels.Count; i++)
+                {
+                    var channel = channels[i];
+                    var name = channel.Name;
+                    var rowId = _headingId + "-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    var busy = _busy.Contains(name);
+                    <li class="mixer-row @(channel.Muted ? "is-muted" : null)" @key="name">
+                        <div class="mixer-row-main" role="group" aria-labelledby="@(rowId + "-name")">
+                            <span class="mixer-icon" aria-hidden="true">
+                                <FluentIcon Value="@StudioUi.KindIcon(channel.Kind)" Color="Color.Custom" CustomColor="currentColor" />
+                            </span>
+                            <span class="mixer-name-wrap">
+                                <span class="mixer-name" id="@(rowId + "-name")">@name</span>
+                                @if (channel.IsMainMic && !Compact && MicCount > 1)
+                                {
+                                    <span class="mixer-tag" title="The mic shortcut mutes this mic.">Main mic</span>
+                                }
+                                else if (channel.IsMicrophone && !Compact && MicCount > 1)
+                                {
+                                    <button type="button" class="mixer-make-main" disabled="@busy" @onclick="() => MakeMainMic(name)">
+                                        Use for the mic shortcut<span class="ss-visually-hidden"> (@name)</span>
+                                    </button>
+                                }
+                                @if (!channel.Heard && !Compact)
+                                {
+                                    <span class="mixer-tag is-quiet" title="It isn't in the scene viewers see right now, so they can't hear it.">Not on stream now</span>
+                                }
+                            </span>
+                            @if (Compact)
+                            {
+                                <LevelMeter Name="@name" Muted="@channel.Muted" Compact="true" />
+                            }
+                            else if (ObsSources.DevicePropertyNames(channel.Kind).Count > 0)
+                            {
+                                <button type="button" class="mixer-mute mixer-settings" disabled="@busy"
+                                        aria-label="@($"Settings for “{name}”")" title="@DeviceTip(channel.Kind)"
+                                        @onclick="() => _settingsFor = (name, channel.Kind)">
+                                    <FluentIcon Value="@(new Icons.Regular.Size20.Settings())" Color="Color.Custom" CustomColor="currentColor" />
+                                </button>
+                            }
+                            @if (!Compact)
+                            {
+                                <button type="button" class="mixer-mute mixer-settings" disabled="@busy"
+                                        aria-label="@($"Effects for “{name}”")" title="Effects"
+                                        @onclick="() => _effectsFor = (name, channel.Kind)">
+                                    <FluentIcon Value="@(new Icons.Regular.Size20.Wand())" Color="Color.Custom" CustomColor="currentColor" />
+                                </button>
+                            }
+                            <button type="button" class="mixer-mute @(channel.Muted ? "is-muted" : null)" disabled="@busy"
+                                    aria-label="@(MuteLabel(channel))" title="@(channel.Muted ? "Viewers can't hear this. Press to unmute." : null)"
+                                    @onclick="() => ToggleMuteAsync(channel)">
+                                <FluentIcon Value="@MuteIcon(channel)" Color="Color.Custom" CustomColor="currentColor" />
+                                <span>@(channel.Muted ? "Unmute" : "Mute")</span>
+                            </button>
+                        </div>
+
+                        @if (channel.OnlyInHeadphones)
+                        {
+                            <div class="mixer-warning">
+                                <span class="mixer-warning-icon" aria-hidden="true">
+                                    <FluentIcon Value="@(new Icons.Regular.Size20.Warning())" Color="Color.Custom" CustomColor="currentColor" />
+                                </span>
+                                <span class="mixer-warning-text">@HeadphonesOnlyText</span>
+                                <button type="button" class="mixer-fix" disabled="@busy" @onclick="() => LetViewersHearAsync(name)">
+                                    Let viewers hear it too<span class="ss-visually-hidden"> (@name)</span>
+                                </button>
+                            </div>
+                        }
+
+                        @if (!Compact)
+                        {
+                            <LevelMeter Name="@name" Muted="@channel.Muted" />
+                            <div class="mixer-volume">
+                                <label class="mixer-volume-label" for="@(rowId + "-volume")">Volume<span class="ss-visually-hidden"> of “@name”</span></label>
+                                <input id="@(rowId + "-volume")" type="range" min="0" max="100" step="1"
+                                       aria-valuetext="@VolumeText(channel)" title="@ObsAudioMath.FormatDb(channel.VolumeDb)"
+                                       @bind:get="SliderValue(channel)" @bind:set="position => OnSlide(name, position)" @bind:event="oninput"
+                                       @onchange="e => OnSlideEndAsync(name, e)" />
+                                <span class="mixer-volume-value" aria-hidden="true">@PercentText(channel)</span>
+                            </div>
+
+                            var showMonitor = channel.Monitoring || (channel.Kind is not ObsSourceKind.DesktopAudio and not ObsSourceKind.AppAudio);
+                            var hasCleanUp = channel.NoiseSuppression is not null || channel.NoiseGate is not null;
+                            @if (showMonitor || hasCleanUp)
+                            {
+                                <div class="mixer-options">
+                                    @if (showMonitor)
+                                    {
+                                        <FluentSwitch Value="@channel.Monitoring" ValueChanged="@(v => SetAsync(name, () => Audio.SetMonitoringAsync(name, v)))" Disabled="@busy">
+                                            Hear it in my headphones<span class="ss-visually-hidden"> (@name)</span>
+                                        </FluentSwitch>
+                                    }
+                                    @if (channel.NoiseSuppression is bool suppression)
+                                    {
+                                        <FluentSwitch Value="@suppression" ValueChanged="@(v => SetAsync(name, () => Audio.SetNoiseSuppressionAsync(name, v)))" Disabled="@busy">
+                                            Remove background noise<span class="ss-visually-hidden"> (@name)</span>
+                                        </FluentSwitch>
+                                    }
+                                    @if (channel.NoiseGate is bool gate)
+                                    {
+                                        <FluentSwitch Value="@gate" ValueChanged="@(v => SetAsync(name, () => Audio.SetNoiseGateAsync(name, v)))" Disabled="@busy">
+                                            Cut out quiet sounds<span class="ss-visually-hidden"> (@name)</span>
+                                        </FluentSwitch>
+                                    }
+                                    @if (hasCleanUp)
+                                    {
+                                        <HelpTip Topic="mic clean-up">“Remove background noise” filters out fans, keyboard clicks and hum. “Cut out quiet sounds” switches your mic off while you aren't talking, so viewers don't hear breathing or the room. Turning them off never deletes anything.</HelpTip>
+                                    }
+                                </div>
+                                @if (channel.Monitoring && channel.IsMicrophone)
+                                {
+                                    <p class="mixer-hint">You'll hear yourself with a small delay. Turn this off if it's distracting.</p>
+                                }
+                            }
+                        }
+                    </li>
+                }
+            </ul>
+
+            @if (Compact && _state.Channels.Count > channels.Count)
+            {
+                <a class="audio-mixer-more" href="studio">All sound settings</a>
+            }
+        }
+
+        @if (!Compact)
+        {
+            @if (StudioUi.BuiltInEngine())
+            {
+                <HeadphonesPicker />
+            }
+
+            <SourceSettingsDialog Open="@(_settingsFor is not null)" InputName="@_settingsFor?.Name" Kind="@(_settingsFor?.Kind ?? ObsSourceKind.Other)"
+                                  SceneName="@null" OnClose="() => _settingsFor = null" />
+            <EffectsDialog Open="@(_effectsFor is not null)" SourceName="@_effectsFor?.Name" Kind="@(_effectsFor?.Kind ?? ObsSourceKind.Other)"
+                           OnClose="() => _effectsFor = null" />
+        }
+    </section>
+}
+
+@code {
+    private const int CompactLimit = 4;
+
+    private readonly string _headingId = "sound-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly HashSet<string> _busy = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _sliding = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _slideRuns = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LatestValueSender<double>> _senders = new(StringComparer.Ordinal);
+    private ObsAudioState _state = ObsAudioState.Disconnected;
+    private IDisposable? _levels;
+    private string? _error;
+    private (string Name, ObsSourceKind Kind)? _settingsFor;
+    private (string Name, ObsSourceKind Kind)? _effectsFor;
+
+    /// <summary>The small version for Go Live: only what viewers hear, with mute and levels.</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    [Parameter] public RenderFragment? HeadContent { get; set; }
+
+    private int MicCount => _state.Channels.Count(c => c.IsMicrophone);
+
+    private string HeadphonesOnlyText => StudioUi.BuiltInEngine()
+        ? "Viewers can't hear this. Stream Studio only plays it in your headphones."
+        : "Viewers can't hear this. OBS only plays it in your headphones.";
+
+    protected override void OnInitialized()
+    {
+        _state = Audio.State;
+        Audio.StateChanged += OnStateChanged;
+        Settings.Changed += OnSettingsChanged;
+        _levels = Audio.WatchLevels();
+    }
+
+    private IReadOnlyList<ObsAudioChannel> Visible()
+    {
+        if (!Compact) return _state.Channels;
+        return _state.Channels.Where(c => c.IsMainMic || c.Heard).Take(CompactLimit).ToList();
+    }
+
+    private int SliderValue(ObsAudioChannel channel) =>
+        _sliding.TryGetValue(channel.Name, out var position) ? position : (int)Math.Round(ObsAudioMath.DbToSlider(channel.VolumeDb) * 100);
+
+    private string PercentText(ObsAudioChannel channel)
+    {
+        var position = SliderValue(channel);
+        return position <= 0 ? "Silent" : position.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+    }
+
+    private string VolumeText(ObsAudioChannel channel)
+    {
+        var percent = PercentText(channel);
+        var db = _sliding.TryGetValue(channel.Name, out var position) ? ObsAudioMath.SliderToDb(position / 100.0) : channel.VolumeDb;
+        return percent == "Silent" ? percent : percent + " (" + ObsAudioMath.FormatDb(db) + ")";
+    }
+
+    private static string MuteLabel(ObsAudioChannel channel) => (channel.Muted ? "Unmute “" : "Mute “") + channel.Name + "”";
+
+    private static string DeviceTip(ObsSourceKind kind) => kind switch
+    {
+        ObsSourceKind.Microphone => "Pick which microphone",
+        ObsSourceKind.DesktopAudio => "Pick which speakers or headphones it takes sound from",
+        ObsSourceKind.AppAudio => "Pick which app it takes sound from",
+        ObsSourceKind.Camera => "Pick which camera",
+        ObsSourceKind.Window => "Pick which window",
+        ObsSourceKind.Game => "Pick which game",
+        _ => "Settings",
+    };
+
+    private static Icon MuteIcon(ObsAudioChannel channel) => channel.IsMicrophone
+        ? (channel.Muted ? new Icons.Regular.Size20.MicOff() : new Icons.Regular.Size20.Mic())
+        : (channel.Muted ? new Icons.Regular.Size20.SpeakerMute() : new Icons.Regular.Size20.Speaker2());
+
+    // The slider is bound (bind:get/bind:set) rather than value= with oninput, so Blazor keeps it in step with the
+    // screen: holding an arrow key or dragging fast never jumps back and loses steps.
+    private void OnSlide(string name, int position)
+    {
+        position = Math.Clamp(position, 0, 100);
+        _sliding[name] = position;
+        _slideRuns[name] = _slideRuns.GetValueOrDefault(name) + 1;
+        Sender(name).Post(ObsAudioMath.SliderToDb(position / 100.0));
+    }
+
+    private async Task OnSlideEndAsync(string name, ChangeEventArgs e)
+    {
+        // The input event normally sent this value already; only send it when it's new.
+        if (TryReadPosition(e, out var position) && (!_sliding.TryGetValue(name, out var shown) || shown != position))
+        {
+            OnSlide(name, position);
+        }
+
+        var run = _slideRuns.GetValueOrDefault(name);
+        await Sender(name).FlushAsync();
+
+        // Keep showing her value until OBS has it, unless she has started dragging again meanwhile.
+        if (_slideRuns.GetValueOrDefault(name) == run)
+        {
+            _sliding.Remove(name);
+        }
+    }
+
+    private static bool TryReadPosition(ChangeEventArgs e, out int position)
+    {
+        position = 0;
+        if (!double.TryParse(Convert.ToString(e.Value, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value)) return false;
+        position = (int)Math.Clamp(Math.Round(value), 0, 100);
+        return true;
+    }
+
+    private LatestValueSender<double> Sender(string name)
+    {
+        if (!_senders.TryGetValue(name, out var sender))
+        {
+            sender = new LatestValueSender<double>(db => Audio.SetVolumeDbAsync(name, db), ex => ShowError("Couldn't change the volume. ", ex));
+            _senders[name] = sender;
+        }
+
+        return sender;
+    }
+
+    private Task ToggleMuteAsync(ObsAudioChannel channel) =>
+        SetAsync(channel.Name, () => Audio.SetMutedAsync(channel.Name, !channel.Muted));
+
+    // "Hear it in my headphones" plus the stream: she keeps hearing it, and viewers hear it again.
+    private Task LetViewersHearAsync(string name) =>
+        SetAsync(name, () => Audio.SetMonitoringAsync(name, true));
+
+    private void MakeMainMic(string name) => Settings.Update(s => s.Obs.MicInputName = name);
+
+    private async Task SetAsync(string name, Func<Task> change)
+    {
+        if (!_busy.Add(name)) return;
+        _error = null;
+        try
+        {
+            await change();
+        }
+        catch (Exception ex)
+        {
+            _error = StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _busy.Remove(name);
+        }
+    }
+
+    private void ShowError(string prefix, Exception ex) => _ = InvokeAsync(() =>
+    {
+        _error = prefix + StudioUi.Describe(ex);
+        StateHasChanged();
+    });
+
+    private void OnStateChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        _state = Audio.State;
+        StateHasChanged();
+    });
+
+    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Audio.StateChanged -= OnStateChanged;
+        Settings.Changed -= OnSettingsChanged;
+        _levels?.Dispose();
+        _levels = null;
+    }
+}

@@ -1,0 +1,785 @@
+(function () {
+  'use strict';
+
+  var STAGE_W = 1920;
+  var STAGE_H = 1080;
+  var SAFE_L = 656.25;
+  var SAFE_R = 1263.75;
+  var MAX_AUDIO = 16;
+  // Recent chat kept for the chat box (it shows at most 30), so a long stream doesn't build up memory.
+  var MAX_CHAT = 100;
+  var LOGO_FILE = /^platform-[a-z0-9-]+\.svg$/;
+  // Platform logos sit next to this script: /overlay/assets/ on stream, _content/StreamStudio.Overlay/ in the app.
+  var ASSET_BASE = (function () {
+    var script = typeof document !== 'undefined' ? document.currentScript : null;
+    var src = script && script.src ? String(script.src) : '';
+    var slash = src.lastIndexOf('/');
+    return slash >= 0 ? src.slice(0, slash + 1) : '';
+  })();
+
+  function clamp(value, min, max) { return Math.min(max, Math.max(min, value)); }
+  function pick(value, fallback) { return value === undefined || value === null ? fallback : value; }
+  function nowMs(ctx) { return Date.now() + ctx.serverOffset; }
+  function parseTime(value) { var t = value ? Date.parse(value) : NaN; return isNaN(t) ? null : t; }
+  function color(value, fallback) { return typeof value === 'string' && value ? value : fallback; }
+  function text(parent, value) { parent.textContent = value === undefined || value === null ? '' : String(value); }
+
+  function applyBox(el, box) {
+    box = box || {};
+    el.style.left = pick(box.x, 0) + 'px';
+    el.style.top = pick(box.y, 0) + 'px';
+    el.style.width = pick(box.width, 100) + 'px';
+    el.style.height = pick(box.height, 100) + 'px';
+    el.style.zIndex = String(pick(box.z, 0));
+    el.style.transform = 'rotate(' + pick(box.rotation, 0) + 'deg)';
+  }
+
+  function innerOf(el) {
+    var inner = el.firstElementChild;
+    if (!inner || !inner.classList.contains('ss-item-inner')) {
+      el.textContent = '';
+      inner = document.createElement('div');
+      inner.className = 'ss-item-inner';
+      el.appendChild(inner);
+    }
+    return inner;
+  }
+
+  function clearMissing(container) {
+    delete container.dataset.missing;
+    container.classList.remove('ss-media-missing');
+    var ph = container.querySelector('.ss-missing-placeholder');
+    if (ph) { ph.parentNode.removeChild(ph); }
+  }
+
+  function markMissing(ctx, outer, container, media) {
+    container.dataset.missing = '1';
+    if (media) { media.style.display = 'none'; }
+    if (!ctx.options.showHidden) { outer.style.display = 'none'; return; }
+    outer.style.display = '';
+    container.classList.add('ss-media-missing');
+    if (!container.querySelector('.ss-missing-placeholder')) {
+      var placeholder = document.createElement('div');
+      placeholder.className = 'ss-missing-placeholder';
+      placeholder.textContent = 'File missing';
+      container.appendChild(placeholder);
+    }
+  }
+
+  function mediaLoaded(outer, container, media) {
+    if (media) { media.dataset.loadSeq = ''; }
+    outer.style.display = '';
+    if (media) { media.style.display = ''; }
+    clearMissing(container);
+  }
+
+  function scheduleMissingFallback(ctx, outer, container, media, url) {
+    var seq = String(Date.now()) + Math.random();
+    media.dataset.loadSeq = seq;
+    window.setTimeout(function () {
+      if (media.dataset.loadSeq !== seq || media.getAttribute('src') !== url) { return; }
+      if (!media.complete || media.naturalWidth > 0 || media.readyState >= 2) { return; }
+      markMissing(ctx, outer, container, media);
+    }, 750);
+  }
+
+  function applyTextStyle(el, style) {
+    style = style || {};
+    el.style.fontFamily = pick(style.fontFamily, 'Segoe UI');
+    el.style.fontSize = pick(style.fontSize, 48) + 'px';
+    el.style.fontWeight = style.bold === false ? '500' : '800';
+    el.style.color = color(style.color, '#fff');
+    el.style.background = color(style.background, 'rgba(0,0,0,.55)');
+    el.style.textAlign = pick(style.align, 'center');
+    var outline = pick(style.outlineWidth, 0);
+    if (outline > 0) {
+      var oc = color(style.outlineColor, '#000');
+      el.style.textShadow = '0 0 ' + outline + 'px ' + oc + ', 0 2px ' + (outline + 2) + 'px ' + oc;
+    } else {
+      el.style.textShadow = '0 3px 16px rgba(0,0,0,.45)';
+    }
+  }
+
+  function mediaUrl(ctx, id) {
+    if (!id) { return ''; }
+    if (ctx.options.mediaUrl) { return ctx.options.mediaUrl(id); }
+    var base = ctx.options.mediaBaseUrl || '/media/';
+    var query = ctx.options.mediaQuery || '';
+    return base + encodeURIComponent(id) + query;
+  }
+
+  function createLayer(ctx, name) {
+    var el = document.createElement('div');
+    el.className = 'ss-layer ss-' + name;
+    ctx.stage.appendChild(el);
+    return el;
+  }
+
+  function create(root, options) {
+    options = options || {};
+    root.classList.add('ss-root');
+    root.textContent = '';
+    var viewport = document.createElement('div');
+    viewport.className = 'ss-viewport';
+    var stage = document.createElement('div');
+    stage.className = 'ss-stage';
+    viewport.appendChild(stage);
+    root.appendChild(viewport);
+
+    var ctx = {
+      root: root,
+      viewport: viewport,
+      stage: stage,
+      options: {
+        audio: !!options.audio,
+        showSafeZone: !!options.showSafeZone,
+        showHidden: !!options.showHidden,
+        animations: options.animations !== false,
+        version: options.version || '1',
+        mediaUrl: options.mediaUrl,
+        mediaBaseUrl: options.mediaBaseUrl,
+        mediaQuery: options.mediaQuery || '',
+        assetBaseUrl: typeof options.assetBaseUrl === 'string' ? options.assetBaseUrl : ASSET_BASE,
+        previewScreenId: options.previewScreenId || null
+      },
+      serverOffset: 0,
+      liveSince: null,
+      state: null,
+      nodes: {},
+      chatMessages: [],
+      alerts: {},
+      audio: {},
+      music: null,
+      musicId: null,
+      timerHandle: 0,
+      resizeHandle: 0,
+      layers: {}
+    };
+
+    ctx.layers.safe = createLayer(ctx, 'safe-zone');
+    ctx.layers.items = createLayer(ctx, 'items');
+    ctx.layers.chat = createLayer(ctx, 'chat-layer');
+    ctx.layers.screen = createLayer(ctx, 'screen-layer');
+    ctx.layers.fx = createLayer(ctx, 'fx');
+
+    resize(ctx);
+    window.addEventListener('resize', function () { resize(ctx); });
+    ctx.timerHandle = window.setInterval(function () { updateTimers(ctx); fitBanners(ctx); updateChatFade(ctx); }, 250);
+    drawSafeZone(ctx);
+
+    return {
+      handleMessage: function (message) { handleMessage(ctx, message); },
+      setOptions: function (partial) {
+        partial = partial || {};
+        for (var k in partial) { if (Object.prototype.hasOwnProperty.call(partial, k)) { ctx.options[k] = partial[k]; } }
+        window.StreamStudioOverlayAnimations = ctx.options.animations;
+        drawSafeZone(ctx);
+        render(ctx);
+      },
+      getStageTransform: function () { return getTransform(ctx); },
+      destroy: function () {
+        window.clearInterval(ctx.timerHandle);
+        endAlert(ctx, null, false);
+        stopAllAudio(ctx);
+        root.textContent = '';
+      }
+    };
+  }
+
+  function getTransform(ctx) {
+    var vw = ctx.viewport.clientWidth || 1;
+    var vh = ctx.viewport.clientHeight || 1;
+    var scale = Math.min(vw / STAGE_W, vh / STAGE_H);
+    return { scale: scale, offsetX: (vw - STAGE_W * scale) / 2, offsetY: (vh - STAGE_H * scale) / 2 };
+  }
+
+  function resize(ctx) {
+    var t = getTransform(ctx);
+    ctx.stage.style.transform = 'translate(' + t.offsetX + 'px,' + t.offsetY + 'px) scale(' + t.scale + ')';
+  }
+
+  function handleMessage(ctx, message) {
+    if (typeof message === 'string') { message = JSON.parse(message); }
+    if (!message || !message.type) { return; }
+    if (message.type === 'state') {
+      ctx.state = message.state || {};
+      ctx.serverOffset = parseTime(message.serverTime) === null ? 0 : parseTime(message.serverTime) - Date.now();
+      ctx.liveSince = parseTime(message.liveSince);
+      render(ctx);
+    } else if (message.type === 'sound') {
+      playSound(ctx, message);
+    } else if (message.type === 'stopSounds') {
+      stopAllAudio(ctx);
+    } else if (message.type === 'celebrate') {
+      celebrate(ctx, message.title || 'Goal', message.goalId);
+    } else if (message.type === 'alert') {
+      showAlert(ctx, message);
+    } else if (message.type === 'alertEnd') {
+      endAlert(ctx, typeof message.id === 'string' ? message.id : '', !!message.stopSound);
+    } else if (message.type === 'chat') {
+      addChat(ctx, message.message);
+    } else if (message.type === 'chatDelete') {
+      deleteChat(ctx, message.deletion || {});
+    } else if (message.type === 'chatHistory') {
+      ctx.chatMessages = keepRecent((message.messages || []).slice(0));
+      renderChat(ctx);
+    }
+  }
+
+  function render(ctx) {
+    resize(ctx);
+    drawSafeZone(ctx);
+    if (!ctx.state) { return; }
+    renderItems(ctx, ctx.state.stickers || [], 'sticker', renderSticker);
+    renderItems(ctx, ctx.state.goals || [], 'goal', renderGoal);
+    renderItems(ctx, ctx.state.timers || [], 'timer', renderTimer);
+    renderItems(ctx, ctx.state.texts || [], 'text', renderTextItem);
+    renderChat(ctx);
+    renderScreen(ctx);
+    updateTimers(ctx);
+  }
+
+  function renderItems(ctx, items, kind, renderer) {
+    var live = {};
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      if (!item || !item.id) { continue; }
+      var key = kind + ':' + item.id;
+      var el = ctx.nodes[key];
+      if (!item.visible && !ctx.options.showHidden) {
+        if (el) { beginExit(ctx, key, el); }
+        continue;
+      }
+      live[key] = true;
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'ss-item ss-' + kind;
+        el.dataset.itemId = item.id;
+        el.dataset.itemKind = kind;
+        ctx.layers.items.appendChild(el);
+        ctx.nodes[key] = el;
+        innerOf(el);
+      }
+      el.style.display = '';
+      el.classList.remove('ss-exiting');
+      innerOf(el).classList.remove('ss-exit');
+      el.dataset.animations = ctx.options.animations ? '1' : '0';
+      el.classList.toggle('ss-hidden-ghost', !item.visible);
+      renderer(ctx, el, item);
+    }
+    for (var nodeKey in ctx.nodes) {
+      if (nodeKey.indexOf(kind + ':') === 0 && !live[nodeKey]) {
+        beginExit(ctx, nodeKey, ctx.nodes[nodeKey]);
+      }
+    }
+  }
+
+  function beginExit(ctx, key, el) {
+    if (!el || el.classList.contains('ss-exiting')) { return; }
+    if (!ctx.options.animations) { removeNode(ctx, key, el); return; }
+    el.classList.add('ss-exiting');
+    innerOf(el).classList.add('ss-exit');
+    window.setTimeout(function () { removeNode(ctx, key, el); }, 260);
+  }
+
+  function removeNode(ctx, key, el) {
+    if (el && el.parentNode) { el.parentNode.removeChild(el); }
+    if (ctx.nodes[key] === el) { delete ctx.nodes[key]; }
+  }
+
+  function animate(el, item) {
+    var target = innerOf(el);
+    var stamp = item.shownAt || '';
+    target.classList.remove('ss-exit');
+    if (!ctxAnimationsEnabled(el) || !item.visible) { return; }
+    if (el.dataset.shownAt !== stamp && stamp) {
+      el.dataset.shownAt = stamp;
+      target.classList.remove('ss-anim-fade', 'ss-anim-pop', 'ss-anim-slide', 'ss-anim-bounce');
+      if (item.animation && item.animation !== 'none') {
+        void target.offsetWidth;
+        target.classList.add('ss-anim-' + item.animation);
+      }
+    }
+  }
+
+  function ctxAnimationsEnabled(el) {
+    return el.dataset.animations !== '0';
+  }
+
+  function renderSticker(ctx, el, item) {
+    applyBox(el, item.box);
+    el.style.opacity = pick(item.opacity, 1);
+    var inner = innerOf(el);
+    animate(el, item);
+    var tag = item.kind === 'video' ? 'VIDEO' : 'IMG';
+    var media = inner.querySelector('.ss-media');
+    if (!media || media.tagName !== tag) {
+      inner.textContent = '';
+      media = document.createElement(tag.toLowerCase());
+      media.className = 'ss-media';
+      if (tag === 'VIDEO') { media.autoplay = true; media.loop = true; media.muted = true; media.playsInline = true; }
+      media.onerror = function () { markMissing(ctx, el, inner, media); };
+      media.onload = function () { mediaLoaded(el, inner, media); };
+      media.oncanplay = function () { mediaLoaded(el, inner, media); };
+      inner.appendChild(media);
+    }
+    var url = mediaUrl(ctx, item.mediaId);
+    if (media.getAttribute('src') !== url) { clearMissing(inner); media.style.display = ''; media.setAttribute('src', url); scheduleMissingFallback(ctx, el, inner, media, url); }
+    else if (inner.dataset.missing === '1') { markMissing(ctx, el, inner, media); }
+  }
+
+  function renderGoal(ctx, el, item) {
+    applyBox(el, item.box);
+    var inner = innerOf(el);
+    var pct = item.target > 0 ? clamp(item.current / item.target, 0, 1) : 0;
+    if (!inner.querySelector('.ss-goal-card')) {
+      inner.textContent = '';
+      var wrap = document.createElement('div');
+      wrap.className = 'ss-goal-card';
+      var label = document.createElement('div'); label.className = 'ss-goal-label';
+      var track = document.createElement('div'); track.className = 'ss-goal-track';
+      var fill = document.createElement('div'); fill.className = 'ss-goal-fill';
+      var ring = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); ring.setAttribute('viewBox', '0 0 100 100'); ring.classList.add('ss-goal-ring');
+      var ringTrack = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); ringTrack.setAttribute('class', 'ss-goal-ring-track'); ringTrack.setAttribute('cx', '50'); ringTrack.setAttribute('cy', '50'); ringTrack.setAttribute('r', '42');
+      var circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); circle.setAttribute('class', 'ss-goal-ring-fill'); circle.setAttribute('cx', '50'); circle.setAttribute('cy', '50'); circle.setAttribute('r', '42');
+      ring.appendChild(ringTrack); ring.appendChild(circle);
+      track.appendChild(fill); wrap.appendChild(label); wrap.appendChild(track); wrap.appendChild(ring); inner.appendChild(wrap);
+    }
+    var suffix = item.currency || item.unit || '';
+    text(inner.querySelector('.ss-goal-label'), item.title + '  ' + item.current + ' / ' + item.target + (suffix ? ' ' + suffix : ''));
+    inner.querySelector('.ss-goal-fill').style.width = (pct * 100) + '%';
+    inner.querySelector('.ss-goal-fill').style.background = item.color && item.color !== '#22C55E' ? item.color : 'linear-gradient(90deg, #8B5CF6, #EC4899)';
+    var ringCircle = inner.querySelector('.ss-goal-ring-fill');
+    ringCircle.style.stroke = color(item.color, '#22c55e');
+    ringCircle.style.strokeDasharray = (pct * 264) + ' 264';
+    ringCircle.style.opacity = pct > 0 ? '1' : '0';
+    el.classList.toggle('ss-goal-as-ring', item.style === 'ring');
+    el.classList.toggle('ss-goal-as-text', item.style === 'text');
+  }
+
+  function renderTimer(ctx, el, item) {
+    applyBox(el, item.box);
+    var inner = innerOf(el);
+    if (!inner.querySelector('.ss-timer-label')) {
+      inner.textContent = '';
+      var label = document.createElement('div'); label.className = 'ss-timer-label';
+      var value = document.createElement('div'); value.className = 'ss-timer-value';
+      inner.appendChild(label); inner.appendChild(value);
+    }
+    applyTextStyle(inner, item.style);
+    inner.dataset.baseFont = String(pick(item.style && item.style.fontSize, 48));
+    delete inner.dataset.fitKey;
+    text(inner.querySelector('.ss-timer-label'), item.label || item.name || '');
+    el.dataset.timer = JSON.stringify(item);
+  }
+
+  // Shrinks the timer's font (never grows it) so the label and time always fit the item's box.
+  function fitTimer(inner) {
+    var base = parseFloat(inner.dataset.baseFont || '0');
+    var width = inner.clientWidth, height = inner.clientHeight;
+    if (!(base > 0) || !width || !height) { return; }
+    var key = width + 'x' + height + '|' + base + '|' + inner.textContent;
+    if (inner.dataset.fitKey === key) { return; }
+    inner.dataset.fitKey = key;
+    inner.style.fontSize = base + 'px';
+    var label = inner.querySelector('.ss-timer-label'), value = inner.querySelector('.ss-timer-value');
+    var cs = window.getComputedStyle(inner);
+    var availW = width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    var availH = height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    var needW = value.offsetWidth;
+    var needH = label.offsetHeight + (parseFloat(window.getComputedStyle(label).marginBottom) || 0) + value.offsetHeight;
+    var scale = Math.min(1, needW > 0 ? availW / needW : 1, needH > 0 ? availH / needH : 1);
+    if (scale < 1) { inner.style.fontSize = Math.max(10, Math.floor(base * scale * 0.97)) + 'px'; }
+  }
+
+  function updateTimers(ctx) {
+    var timers = ctx.layers.items.querySelectorAll('.ss-timer');
+    for (var i = 0; i < timers.length; i++) {
+      var el = timers[i];
+      var item;
+      try { item = JSON.parse(el.dataset.timer || '{}'); } catch (e) { item = {}; }
+      var ms = displayMs(item, nowMs(ctx), ctx.liveSince);
+      var done = (item.kind === 'countdown' || item.kind === 'countdownTo') && ms <= 0;
+      text(el.querySelector('.ss-timer-value'), done && item.endText ? item.endText : formatMs(ms, item.kind === 'countdown' || item.kind === 'countdownTo'));
+      fitTimer(innerOf(el));
+    }
+    var screenTimer = ctx.layers.screen.querySelector('[data-screen-timer]');
+    if (screenTimer && ctx.state) {
+      var id = screenTimer.getAttribute('data-screen-timer');
+      var t = findById(ctx.state.timers || [], id);
+      if (t) { text(screenTimer, formatMs(displayMs(t, nowMs(ctx), ctx.liveSince), t.kind === 'countdown' || t.kind === 'countdownTo')); }
+    }
+  }
+
+  function displayMs(t, now, liveSince) {
+    var elapsed = pick(t.elapsedMsBeforeRun, 0);
+    var runningSince = parseTime(t.runningSince);
+    if (t.state === 'running' && runningSince !== null) { elapsed += Math.max(0, now - runningSince); }
+    if (t.kind === 'countdown') { return Math.max(0, pick(t.durationMs, 0) + pick(t.addedMs, 0) - elapsed); }
+    if (t.kind === 'countdownTo') { var target = parseTime(t.targetTime); return target === null ? 0 : Math.max(0, target - now); }
+    if (t.kind === 'streamUptime') { return liveSince === null ? 0 : Math.max(0, now - liveSince); }
+    return Math.max(0, elapsed);
+  }
+
+  function formatMs(ms, roundUp) {
+    var total = roundUp ? Math.ceil(ms / 1000) : Math.floor(ms / 1000);
+    var s = total % 60;
+    var m = Math.floor(total / 60) % 60;
+    var h = Math.floor(total / 3600);
+    function pad(n) { return n < 10 ? '0' + n : String(n); }
+    return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : pad(m) + ':' + pad(s);
+  }
+
+  function renderTextItem(ctx, el, item) {
+    applyBox(el, item.box);
+    el.classList.toggle('ss-lower-third', item.kind === 'lowerThird');
+    el.classList.toggle('ss-banner', item.kind === 'banner');
+    el.classList.toggle('ss-ticker', item.kind === 'ticker');
+    el.style.setProperty('--ss-accent', item.style && validHex(item.style.color) && item.style.color !== '#FFFFFF' ? item.style.color : '#8B5CF6');
+    var inner = innerOf(el);
+    applyTextStyle(inner, item.style);
+    animate(el, item);
+    if (item.kind === 'lowerThird') {
+      if (!inner.querySelector('small')) { inner.textContent = ''; inner.appendChild(document.createElement('div')); inner.appendChild(document.createElement('small')); }
+      text(inner.childNodes[0], item.text || ''); text(inner.childNodes[1], item.subtitle || '');
+    } else if (item.kind === 'ticker') {
+      if (!inner.querySelector('.ss-ticker-text')) { inner.textContent = ''; var span = document.createElement('span'); span.className = 'ss-ticker-text'; inner.appendChild(span); }
+      text(inner.firstChild, item.text || '');
+      inner.firstChild.style.animationDuration = Math.max(6, (inner.firstChild.offsetWidth + pick(item.box && item.box.width, 600)) / Math.max(20, pick(item.tickerSpeed, 120))) + 's';
+    } else {
+      if (!inner.querySelector('.ss-banner-text')) { inner.textContent = ''; var banner = document.createElement('div'); banner.className = 'ss-banner-text'; inner.appendChild(banner); }
+      text(inner.firstChild, item.text || '');
+      inner.dataset.baseFont = String(pick(item.style && item.style.fontSize, 48));
+      delete inner.dataset.fitKey;
+      fitBanner(inner);
+    }
+  }
+
+  // Shrinks a banner's font (never grows it, and never below half size) so its line fits the box; longer text gets an ellipsis.
+  function fitBanner(inner) {
+    var line = inner.querySelector('.ss-banner-text');
+    var base = parseFloat(inner.dataset.baseFont || '0');
+    var width = inner.clientWidth, height = inner.clientHeight;
+    if (!line || !(base > 0) || !width || !height) { return; }
+    var key = width + 'x' + height + '|' + base + '|' + line.textContent;
+    if (inner.dataset.fitKey === key) { return; }
+    inner.dataset.fitKey = key;
+    inner.style.fontSize = base + 'px';
+    var cs = window.getComputedStyle(inner);
+    var availW = width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    var availH = height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    var scale = Math.min(1, line.scrollWidth > 0 ? availW / line.scrollWidth : 1, line.offsetHeight > 0 ? availH / line.offsetHeight : 1);
+    if (scale < 1) { inner.style.fontSize = Math.max(Math.ceil(base / 2), Math.floor(base * scale * 0.97)) + 'px'; }
+  }
+
+  function fitBanners(ctx) {
+    var banners = ctx.layers.items.querySelectorAll('.ss-banner');
+    for (var i = 0; i < banners.length; i++) { fitBanner(innerOf(banners[i])); }
+  }
+
+  function renderChat(ctx) {
+    var chat = ctx.state && ctx.state.chat ? ctx.state.chat : {};
+    var layer = ctx.layers.chat;
+    layer.textContent = '';
+    if (!chat.enabled || !chat.visible) { return; }
+    applyBox(layer, chat.box);
+    layer.style.fontSize = pick(chat.fontSize, 26) + 'px';
+    layer.style.background = color(chat.background, 'rgba(0,0,0,.35)');
+    var max = pick(chat.maxMessages, 12);
+    var messages = ctx.chatMessages.slice(Math.max(0, ctx.chatMessages.length - max));
+    for (var i = 0; i < messages.length; i++) { layer.appendChild(renderChatMessage(ctx, messages[i], chat)); }
+  }
+
+  function renderChatMessage(ctx, msg, chat) {
+    var row = document.createElement('div'); row.className = 'ss-chat-message'; row.dataset.messageId = msg.id || '';
+    var platform = platformInfo(msg, ctx.options.assetBaseUrl);
+    row.dataset.platform = platform.slug;
+    if (chat.showPlatformLogos !== false) { row.appendChild(platformMark(platform)); }
+    var name = document.createElement('span'); name.className = 'ss-chat-name'; name.style.color = validHex(msg.color) ? msg.color : palette(msg.userLogin || msg.displayName || 'viewer'); text(name, msg.displayName || msg.userLogin || 'viewer');
+    if (chat.showBadges !== false) {
+      var badges = msg.badges || [];
+      for (var b = 0; b < badges.length; b++) { var info = badgeInfo(badges[b]); if (!info) { continue; } var badge = document.createElement('span'); badge.className = 'ss-chat-badge ss-chat-badge-' + info.kind; text(badge, info.label); row.appendChild(badge); }
+    }
+    row.appendChild(name);
+    var body = document.createElement('span'); body.className = msg.isAction ? 'ss-chat-body ss-chat-action' : 'ss-chat-body';
+    var parts = msg.fragments || [{ text: msg.plainText || '' }];
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].emoteUrl) { var img = document.createElement('img'); img.className = 'ss-chat-emote'; img.onerror = function () { this.style.display = 'none'; }; img.src = parts[i].emoteUrl; img.alt = parts[i].text || ''; body.appendChild(img); }
+      else { body.appendChild(document.createTextNode(parts[i].text || '')); }
+    }
+    row.appendChild(body);
+    row.dataset.timestamp = String(parseTime(msg.timestamp) || Date.now());
+    return row;
+  }
+
+  // Which platform a message came from: its name (the logo's label) and its logo, when it has one we serve.
+  // Messages from before platforms existed are Twitch's.
+  function platformInfo(msg, assetBase) {
+    var slug = msg && typeof msg.platform === 'string' && /^[a-z0-9-]+$/.test(msg.platform) ? msg.platform : 'twitch';
+    var name = msg && typeof msg.platformName === 'string' && msg.platformName ? msg.platformName : (slug === 'twitch' ? 'Twitch' : slug);
+    var logo = msg && typeof msg.platformLogo === 'string' && LOGO_FILE.test(msg.platformLogo) ? msg.platformLogo : null;
+    return { slug: slug, name: name, logoUrl: logo ? (assetBase || '') + logo : null };
+  }
+
+  function platformMark(platform) {
+    var label = document.createElement('span'); label.className = 'ss-chat-platform-text'; text(label, platform.name);
+    if (!platform.logoUrl) { return label; }
+    var logo = document.createElement('img'); logo.className = 'ss-chat-platform'; logo.alt = platform.name; logo.title = platform.name;
+    logo.onerror = function () { if (this.parentNode) { this.parentNode.replaceChild(label, this); } };
+    logo.src = platform.logoUrl;
+    return logo;
+  }
+
+  // A removal only ever applies to messages from its own platform: message ids and names are only unique there.
+  function removesChat(del, msg) {
+    if (!del || !msg) { return false; }
+    if ((msg.platform || 'twitch') !== (del.platform || 'twitch')) { return false; }
+    if (del.all) { return true; }
+    if (del.messageId) { return msg.id === del.messageId; }
+    if (del.userLogin) { return String(msg.userLogin || '').toLowerCase() === String(del.userLogin).toLowerCase(); }
+    return false;
+  }
+
+  function keepRecent(messages) { return messages.length > MAX_CHAT ? messages.slice(messages.length - MAX_CHAT) : messages; }
+
+  function addChat(ctx, msg) { if (!msg) { return; } ctx.chatMessages.push(msg); ctx.chatMessages = keepRecent(ctx.chatMessages); renderChat(ctx); }
+  function deleteChat(ctx, del) {
+    ctx.chatMessages = ctx.chatMessages.filter(function (m) { return !removesChat(del, m); });
+    renderChat(ctx);
+  }
+  function updateChatFade(ctx) {
+    var chat = ctx.state && ctx.state.chat ? ctx.state.chat : null;
+    if (!chat || !chat.fadeAfterSeconds) { return; }
+    var rows = ctx.layers.chat.querySelectorAll('.ss-chat-message');
+    var cutoff = Date.now() - chat.fadeAfterSeconds * 1000;
+    for (var i = 0; i < rows.length; i++) { rows[i].classList.toggle('ss-chat-faded', Number(rows[i].dataset.timestamp) < cutoff); }
+  }
+
+  function renderScreen(ctx) {
+    var layer = ctx.layers.screen;
+    var activeId = ctx.options.previewScreenId || (ctx.state ? ctx.state.activeScreenId : null);
+    var active = ctx.state ? findById(ctx.state.screens || [], activeId) : null;
+    if (!active) { layer.textContent = ''; layer.style.background = 'transparent'; stopMusic(ctx); return; }
+    if (!layer.firstChild) {
+      var card = document.createElement('div'); card.className = 'ss-screen-card';
+      var title = document.createElement('div'); title.className = 'ss-screen-title';
+      var sub = document.createElement('div'); sub.className = 'ss-screen-subtitle';
+      var timer = document.createElement('div'); timer.className = 'ss-screen-timer';
+      card.appendChild(title); card.appendChild(sub); card.appendChild(timer); layer.appendChild(card);
+    }
+    var bg = active.background || {};
+    layer.style.background = bg.kind === 'media' && bg.mediaId ? 'transparent' : (bg.kind === 'color' ? color(bg.color1, '#111827') : 'linear-gradient(135deg,' + color(bg.color1, '#1e1b4b') + ',' + color(bg.color2, '#7c3aed') + ')');
+    var media = layer.querySelector('.ss-screen-media');
+    if (bg.kind === 'media' && bg.mediaId) {
+      if (!media) { media = document.createElement('img'); media.className = 'ss-screen-media'; media.onerror = function () { markScreenMissing(ctx, layer, media); }; media.onload = function () { screenMediaLoaded(layer, media); }; layer.insertBefore(media, layer.firstChild); }
+      if (media.getAttribute('src') !== mediaUrl(ctx, bg.mediaId)) { media.style.display = ''; clearScreenMissing(layer); media.src = mediaUrl(ctx, bg.mediaId); }
+    } else if (media) { media.parentNode.removeChild(media); }
+    applyTextStyle(layer.querySelector('.ss-screen-title'), active.titleStyle);
+    text(layer.querySelector('.ss-screen-title'), active.title || ''); text(layer.querySelector('.ss-screen-subtitle'), active.subtitle || '');
+    var timerEl = layer.querySelector('.ss-screen-timer');
+    if (active.timerId) { timerEl.setAttribute('data-screen-timer', active.timerId); timerEl.style.display = ''; } else { timerEl.removeAttribute('data-screen-timer'); timerEl.style.display = 'none'; }
+    playMusic(ctx, active);
+  }
+
+  function markScreenMissing(ctx, layer, media) {
+    layer.dataset.missing = '1';
+    if (media) { media.style.display = 'none'; }
+    if (!ctx.options.showHidden) { return; }
+    layer.classList.add('ss-media-missing');
+    if (!layer.querySelector('.ss-missing-placeholder')) {
+      var placeholder = document.createElement('div');
+      placeholder.className = 'ss-missing-placeholder';
+      placeholder.textContent = 'File missing';
+      layer.appendChild(placeholder);
+    }
+  }
+
+  function clearScreenMissing(layer) {
+    delete layer.dataset.missing;
+    layer.classList.remove('ss-media-missing');
+    var ph = layer.querySelector('.ss-missing-placeholder');
+    if (ph) { ph.parentNode.removeChild(ph); }
+  }
+
+  function screenMediaLoaded(layer, media) {
+    if (media) { media.style.display = ''; }
+    clearScreenMissing(layer);
+  }
+
+  function findById(items, id) { for (var i = 0; i < items.length; i++) { if (items[i].id === id) { return items[i]; } } return null; }
+  function badgeInfo(value) {
+    var v = String(value || '').toLowerCase();
+    if (v === 'broadcaster') { return { kind: 'streamer', label: 'STREAMER' }; }
+    if (v === 'moderator') { return { kind: 'mod', label: 'MOD' }; }
+    if (v === 'vip') { return { kind: 'vip', label: 'VIP' }; }
+    if (v === 'subscriber' || v === 'founder') { return { kind: 'sub', label: 'SUB' }; }
+    return null;
+  }
+
+  function validHex(value) { return /^#[0-9a-fA-F]{6}$/.test(value || ''); }
+  function palette(seed) { var colors = ['#f472b6', '#60a5fa', '#34d399', '#fbbf24', '#a78bfa']; var sum = 0; for (var i = 0; i < seed.length; i++) { sum += seed.charCodeAt(i); } return colors[sum % colors.length]; }
+
+  function drawSafeZone(ctx) {
+    var layer = ctx.layers.safe;
+    layer.textContent = '';
+    if (!ctx.options.showSafeZone) { return; }
+    var left = document.createElement('div'); left.className = 'ss-safe-dim'; left.style.left = '0'; left.style.width = SAFE_L + 'px';
+    var right = document.createElement('div'); right.className = 'ss-safe-dim'; right.style.left = SAFE_R + 'px'; right.style.width = (STAGE_W - SAFE_R) + 'px';
+    var outline = document.createElement('div'); outline.className = 'ss-safe-outline'; outline.style.left = SAFE_L + 'px'; outline.style.width = (SAFE_R - SAFE_L) + 'px';
+    var label = document.createElement('div'); label.className = 'ss-safe-label'; label.style.left = (SAFE_L + 90) + 'px'; label.style.width = (SAFE_R - SAFE_L - 180) + 'px'; text(label, 'TikTok vertical crop area');
+    layer.appendChild(left); layer.appendChild(right); layer.appendChild(outline); layer.appendChild(label);
+  }
+
+  function playSound(ctx, msg) {
+    if (!ctx.options.audio || !msg.mediaId) { return; }
+    var keys = Object.keys(ctx.audio);
+    if (keys.length >= MAX_AUDIO) { stopAudio(ctx, keys[0]); }
+    try {
+      var audio = new Audio(mediaUrl(ctx, msg.mediaId));
+      audio.volume = clamp(pick(msg.volume, 1), 0, 1);
+      var id = msg.playId || String(Date.now());
+      ctx.audio[id] = audio;
+      audio.onended = function () { delete ctx.audio[id]; };
+      var p = audio.play();
+      if (p && p.catch) { p.catch(function () { delete ctx.audio[id]; }); }
+    } catch (e) { }
+  }
+  function stopAudio(ctx, id) { var a = ctx.audio[id]; if (a) { try { a.pause(); a.currentTime = 0; } catch (e) { } delete ctx.audio[id]; } }
+  function stopAllAudio(ctx) { var keys = Object.keys(ctx.audio); for (var i = 0; i < keys.length; i++) { stopAudio(ctx, keys[i]); } stopMusic(ctx); }
+  function playMusic(ctx, screen) {
+    if (!ctx.options.audio || !screen.musicMediaId) { stopMusic(ctx); return; }
+    if (ctx.musicId === screen.musicMediaId && ctx.music) { ctx.music.volume = clamp(pick(screen.musicVolume, .4), 0, 1); return; }
+    stopMusic(ctx);
+    try { ctx.music = new Audio(mediaUrl(ctx, screen.musicMediaId)); ctx.music.loop = true; ctx.music.volume = clamp(pick(screen.musicVolume, .4), 0, 1); ctx.musicId = screen.musicMediaId; var p = ctx.music.play(); if (p && p.catch) { p.catch(function () { }); } } catch (e) { }
+  }
+  function stopMusic(ctx) { if (ctx.music) { try { ctx.music.pause(); } catch (e) { } } ctx.music = null; ctx.musicId = null; }
+
+  function celebrate(ctx, title, goalId) {
+    var banner = document.createElement('div'); banner.className = 'ss-celebration'; text(banner, '🎉 ' + title + ' reached!'); ctx.layers.fx.appendChild(banner);
+    var goal = goalId ? ctx.nodes['goal:' + goalId] : null;
+    if (goal) {
+      var box = goal.getBoundingClientRect();
+      var stage = ctx.stage.getBoundingClientRect();
+      var scale = stage.width / STAGE_W || 1;
+      var left = (box.left - stage.left) / scale;
+      var top = (box.bottom - stage.top) / scale + 18;
+      var width = box.width / scale;
+      banner.style.left = left + 'px';
+      banner.style.top = top + 'px';
+      banner.style.width = width + 'px';
+      goal.classList.add('ss-goal-pulse');
+    }
+    var canvas = document.createElement('canvas'); canvas.className = 'ss-confetti'; canvas.width = STAGE_W; canvas.height = STAGE_H; ctx.layers.fx.appendChild(canvas);
+    var g = canvas.getContext('2d'); var pieces = [];
+    for (var i = 0; i < 80; i++) { pieces.push({ x: SAFE_L + Math.random() * (SAFE_R - SAFE_L), y: 80 + Math.random() * 120, vx: -4 + Math.random() * 8, vy: Math.random() * 7, c: palette(String(i)), r: 4 + Math.random() * 7 }); }
+    var start = Date.now();
+    function frame() {
+      var age = Date.now() - start;
+      g.clearRect(0, 0, STAGE_W, STAGE_H);
+      for (var j = 0; j < pieces.length; j++) { var p = pieces[j]; p.x += p.vx; p.y += p.vy; p.vy += .18; g.fillStyle = p.c; g.fillRect(p.x, p.y, p.r, p.r); }
+      if (age < 2600) { window.requestAnimationFrame(frame); } else { if (canvas.parentNode) { canvas.parentNode.removeChild(canvas); } if (banner.parentNode) { banner.parentNode.removeChild(banner); } if (goal) { goal.classList.remove('ss-goal-pulse'); } }
+    }
+    frame();
+  }
+
+  // Alerts (0.12.0). The app has already filled in and checked the words; this only draws them, as text, never as HTML.
+  var ALERT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+  var ALERT_MEDIA = /^[A-Za-z0-9_-]{1,80}\.[a-z0-9]{2,5}$/;
+  var ALERT_TEXT_MAX = 220;
+  var ALERT_MESSAGE_MAX = 200;
+
+  function cut(value, max) {
+    var s = typeof value === 'string' ? value : '';
+    return s.length > max ? s.slice(0, max - 1) + '…' : s;
+  }
+
+  function finite(value, fallback) { return typeof value === 'number' && isFinite(value) ? value : fallback; }
+
+  // What an alert message asks to draw, checked: a known id, plain words cut to size, a media file name or nothing,
+  // a box kept on the stage, and a time between 1 and 60 seconds. Null when it can't be drawn.
+  function alertView(msg) {
+    if (!msg || typeof msg.id !== 'string' || !ALERT_ID.test(msg.id)) { return null; }
+    var box = msg.box || {};
+    var width = clamp(finite(box.width, 600), 40, STAGE_W);
+    var height = clamp(finite(box.height, 230), 40, STAGE_H);
+    var media = typeof msg.mediaId === 'string' && ALERT_MEDIA.test(msg.mediaId) ? msg.mediaId : null;
+    return {
+      id: msg.id,
+      kind: typeof msg.kind === 'string' && /^[a-zA-Z]{1,30}$/.test(msg.kind) ? msg.kind : 'alert',
+      text: cut(msg.text, ALERT_TEXT_MAX),
+      message: cut(msg.message, ALERT_MESSAGE_MAX) || null,
+      mediaId: media,
+      mediaKind: media && msg.mediaKind === 'video' ? 'video' : (media ? 'image' : null),
+      box: { x: clamp(finite(box.x, 0), 0, STAGE_W - width), y: clamp(finite(box.y, 0), 0, STAGE_H - height), width: width, height: height },
+      durationMs: clamp(finite(msg.durationMs, 6000), 1000, 60000)
+    };
+  }
+
+  function showAlert(ctx, msg) {
+    var view = alertView(msg);
+    if (!view) { return; }
+    // One alert at a time: anything still up (its end message was lost) makes way.
+    endAlert(ctx, null, false);
+    var el = document.createElement('div');
+    el.className = 'ss-alert ss-alert-' + view.kind;
+    el.dataset.alertId = view.id;
+    el.style.left = view.box.x + 'px';
+    el.style.top = view.box.y + 'px';
+    el.style.width = view.box.width + 'px';
+    el.style.height = view.box.height + 'px';
+    var card = document.createElement('div');
+    card.className = ctx.options.animations ? 'ss-alert-card ss-alert-in' : 'ss-alert-card';
+    if (view.mediaId) {
+      var media = document.createElement(view.mediaKind === 'video' ? 'video' : 'img');
+      media.className = 'ss-alert-media';
+      if (view.mediaKind === 'video') { media.autoplay = true; media.loop = true; media.muted = true; media.playsInline = true; }
+      media.onerror = function () { if (media.parentNode) { media.parentNode.removeChild(media); } };
+      media.setAttribute('src', mediaUrl(ctx, view.mediaId));
+      card.appendChild(media);
+    }
+    var line = document.createElement('div');
+    line.className = 'ss-alert-text';
+    text(line, view.text);
+    card.appendChild(line);
+    if (view.message) {
+      var words = document.createElement('div');
+      words.className = 'ss-alert-message';
+      text(words, view.message);
+      card.appendChild(words);
+    }
+    el.appendChild(card);
+    ctx.layers.fx.appendChild(el);
+    // If the end message never comes (the app closed), it goes by itself a little after its time.
+    var timer = window.setTimeout(function () { endAlert(ctx, view.id, false); }, view.durationMs + 2000);
+    ctx.alerts[view.id] = { el: el, timer: timer };
+  }
+
+  // Takes an alert off (all of them when id is null). Skipped: its sound stops too.
+  function endAlert(ctx, id, stopSound) {
+    var ids = Object.keys(ctx.alerts);
+    for (var i = 0; i < ids.length; i++) {
+      if (id && ids[i] !== id) { continue; }
+      var shown = ctx.alerts[ids[i]];
+      delete ctx.alerts[ids[i]];
+      window.clearTimeout(shown.timer);
+      removeAlertNode(ctx, shown.el);
+    }
+    if (stopSound && id) { stopAudio(ctx, id); }
+  }
+
+  function removeAlertNode(ctx, el) {
+    if (!el || !el.parentNode) { return; }
+    if (!ctx.options.animations) { el.parentNode.removeChild(el); return; }
+    el.classList.add('ss-exit');
+    window.setTimeout(function () { if (el.parentNode) { el.parentNode.removeChild(el); } }, 260);
+  }
+
+  window.StreamStudioOverlay = {
+    version: '1.0.0',
+    create: create,
+    // Pure chat helpers, for the page-script tests.
+    chat: { platformInfo: platformInfo, removesChat: removesChat, keepRecent: keepRecent, badgeInfo: badgeInfo, maxMessages: MAX_CHAT },
+    // Pure alert helper, for the page-script tests.
+    alerts: { view: alertView, textMax: ALERT_TEXT_MAX, messageMax: ALERT_MESSAGE_MAX }
+  };
+})();

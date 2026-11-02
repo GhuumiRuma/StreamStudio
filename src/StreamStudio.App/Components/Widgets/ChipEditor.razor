@@ -1,0 +1,37 @@
+@namespace StreamStudio.App.Components.Widgets
+
+<div class="ss-stack">
+    <label class="ss-field-label">@Title</label>
+    <div class="chip-list">
+        @foreach (var value in Values)
+        {
+            <span class="name-chip">@value <button type="button" title="Remove @value" aria-label="Remove @value" @onclick="@(() => OnRemove.InvokeAsync(value))">×</button></span>
+        }
+    </div>
+    <div class="ss-row">
+        <input class="ss-input" placeholder="@Placeholder" @bind="_draft" @onkeydown="OnKeyDown" />
+        <FluentButton OnClick="AddAsync">Add</FluentButton>
+    </div>
+</div>
+
+@code {
+    private string _draft = string.Empty;
+    [Parameter] public string Title { get; set; } = "Names";
+    [Parameter] public IReadOnlyList<string> Values { get; set; } = [];
+    [Parameter] public string Placeholder { get; set; } = "name";
+    [Parameter] public EventCallback<string> OnAdd { get; set; }
+    [Parameter] public EventCallback<string> OnRemove { get; set; }
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_draft)) return;
+        var value = _draft;
+        _draft = string.Empty;
+        await OnAdd.InvokeAsync(value);
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await AddAsync();
+    }
+}

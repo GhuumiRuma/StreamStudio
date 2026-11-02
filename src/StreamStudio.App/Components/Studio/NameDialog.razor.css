@@ -1,0 +1,6 @@
+.name-dialog { gap: 8px; }
+.name-dialog-intro { margin: 0 0 4px; line-height: 1.45; }
+.name-dialog-problem { min-height: 1.35em; margin: 0; color: var(--app-error-text); font-size: 13.5px; }
+.name-dialog-problem:empty { min-height: 1.35em; }
+.name-dialog-note { margin: -4px 0 0; }
+.name-dialog-note:empty { margin: 0; }

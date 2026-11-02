@@ -1,0 +1,41 @@
+@* Whether a destination's server keeps the stream key private on the way, with a one-click switch when it could. *@
+@{
+    var security = DestinationUrl.CheckSecurity(Destination.ServerUrl, Destination.Kind, RunningIsSecure);
+}
+@if (security.Warning is { } warning)
+{
+    <div class="ss-warning server-security" role="status">
+        <span aria-hidden="true">⚠</span>
+        <div class="server-security-text">
+            <span>@warning</span>
+            @if (security.SecureServer is { } secure)
+            {
+                <div><FluentButton Appearance="Appearance.Outline" OnClick="() => UseSecure.InvokeAsync(secure)">Use the secure server</FluentButton></div>
+            }
+        </div>
+    </div>
+}
+else if (security.IsSecure)
+{
+    <div class="ss-muted secure-mark"><span aria-hidden="true">🔒</span> Secure connection</div>
+}
+else if (ExplainTikTok && Destination.Kind == DestinationKind.TikTok)
+{
+    <div class="ss-muted secure-mark">TikTok doesn't offer a secure connection, so Stream Studio sends to TikTok the same way other streaming apps do.</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public DestinationSettings Destination { get; set; } = new();
+
+    /// <summary>Switches the destination to the platform's secure server.</summary>
+    [Parameter] public EventCallback<string> UseSecure { get; set; }
+
+    /// <summary>
+    /// While live: whether the connection that's running now is secure. It keeps its server until Apply now, so a secure
+    /// server saved meanwhile isn't marked secure yet.
+    /// </summary>
+    [Parameter] public bool? RunningIsSecure { get; set; }
+
+    /// <summary>Explains in one quiet line why TikTok has no secure connection mark.</summary>
+    [Parameter] public bool ExplainTikTok { get; set; }
+}

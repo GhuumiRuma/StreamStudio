@@ -1,0 +1,98 @@
+@* Pick a picture: one from Stream Studio's media (your stickers) or a file on the PC. *@
+@inject IStudioStateProvider StudioState
+@inject IMediaLibrary Media
+@inject IFilePickerService FilePicker
+
+<fieldset class="picture-picker">
+    <legend class="ss-field-label">@Label</legend>
+    @if (Pictures.Count > 0)
+    {
+        <ul class="picture-picker-list" role="list" aria-label="Pictures in your media">
+            @foreach (var sticker in Pictures)
+            {
+                var picked = string.Equals(MediaId, sticker.MediaId, StringComparison.Ordinal);
+                <li @key="sticker.MediaId">
+                    <button type="button" class="picture-picker-item @(picked ? "is-picked" : null)" aria-pressed="@(picked ? "true" : "false")"
+                            disabled="@Disabled" @onclick="() => PickStickerAsync(sticker)">
+                        <img src="@(MediaUrls.PreviewBaseUrl + sticker.MediaId)" alt="" loading="lazy" />
+                        <span>@StickerName(sticker)</span>
+                    </button>
+                </li>
+            }
+        </ul>
+    }
+    else
+    {
+        <p class="ss-field-hint picture-picker-tight">Pictures you add on the Stickers page show up here too.</p>
+    }
+
+    <div class="ss-row">
+        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.FolderOpen())" Disabled="@Disabled" OnClick="PickFileAsync">Choose a picture on your PC…</FluentButton>
+        @if (MediaId is null && !string.IsNullOrEmpty(FilePath))
+        {
+            <span class="picture-picker-file" title="@FilePath">@System.IO.Path.GetFileName(FilePath)</span>
+        }
+    </div>
+
+    @if (_error is not null)
+    {
+        <p class="ss-problem" role="alert">@_error</p>
+    }
+</fieldset>
+
+@code {
+    private const string PictureFilter = "Pictures (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp";
+
+    private string? _error;
+
+    [Parameter] public string Label { get; set; } = "Which picture";
+
+    /// <summary>The media picture picked, or null.</summary>
+    [Parameter] public string? MediaId { get; set; }
+
+    /// <summary>The file picked (shown when no media picture is picked).</summary>
+    [Parameter] public string? FilePath { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public EventCallback<PicturePick> OnPicked { get; set; }
+
+    private IReadOnlyList<Sticker> Pictures =>
+        StudioState.Current.Stickers
+            .Where(s => s.Kind == MediaKind.Image && IsPictureFile(s.MediaId))
+            .DistinctBy(s => s.MediaId)
+            .Where(s => Media.GetPath(s.MediaId) is not null)
+            .ToArray();
+
+    // A visual sticker can also be a WebM video; OBS's picture source only shows pictures.
+    private static bool IsPictureFile(string? mediaId) =>
+        System.IO.Path.GetExtension(mediaId ?? "").ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp";
+
+    private static string StickerName(Sticker sticker) => string.IsNullOrWhiteSpace(sticker.Name) ? "Picture" : sticker.Name.Trim();
+
+    private Task PickStickerAsync(Sticker sticker)
+    {
+        _error = null;
+        return OnPicked.InvokeAsync(new PicturePick(sticker.MediaId, null, StickerName(sticker)));
+    }
+
+    private async Task PickFileAsync()
+    {
+        _error = null;
+        IReadOnlyList<string> files;
+        try
+        {
+            files = await FilePicker.PickFilesAsync("Choose a picture", PictureFilter, false);
+        }
+        catch (Exception)
+        {
+            _error = "Couldn't open the file picker. Try again.";
+            return;
+        }
+
+        if (files.Count > 0)
+        {
+            await OnPicked.InvokeAsync(new PicturePick(null, files[0], System.IO.Path.GetFileNameWithoutExtension(files[0])));
+        }
+    }
+}

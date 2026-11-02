@@ -1,0 +1,50 @@
+@* A live sound level bar for one source. It redraws only itself (at most about 12 times a second), never the mixer
+   around it. When the source is muted it shows, in grey, the sound it's picking up that viewers don't hear. *@
+@implements IDisposable
+@inject IObsAudio Audio
+
+<div class="level-meter @(Muted ? "is-muted" : null) @(Compact ? "is-compact" : null)" aria-hidden="true">
+    <div class="level-meter-fill" style="@_style"></div>
+</div>
+
+@code {
+    private string _style = "clip-path:inset(0 100% 0 0)";
+    private int _shown = -1;
+    private bool _shownMuted;
+
+    /// <summary>The OBS source.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    [Parameter] public bool Muted { get; set; }
+
+    [Parameter] public bool Compact { get; set; }
+
+    protected override void OnInitialized() => Audio.LevelsChanged += OnLevels;
+
+    protected override void OnParametersSet() => Read();
+
+    private bool Read()
+    {
+        var db = Audio.Levels.TryGetValue(Name, out var level) ? (Muted ? level.InputPeakDb : level.PeakDb) : double.NegativeInfinity;
+        var percent = (int)Math.Round(ObsAudioMath.MeterFraction(db) * 100);
+        if (percent == _shown && Muted == _shownMuted)
+        {
+            return false;
+        }
+
+        _shown = percent;
+        _shownMuted = Muted;
+        _style = FormattableString.Invariant($"clip-path:inset(0 {100 - percent}% 0 0)");
+        return true;
+    }
+
+    private void OnLevels(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (Read())
+        {
+            StateHasChanged();
+        }
+    });
+
+    public void Dispose() => Audio.LevelsChanged -= OnLevels;
+}
