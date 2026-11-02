@@ -135,7 +135,7 @@
                         </span>
                     </label>
                 </div>
-                <DropZone ZoneId="@($"alert-sound-{kind}")" Title="Drop a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose an alert sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" OnFiles="@(paths => ImportSound(kind, paths))" />
+                <DropZone ZoneId="@($"alert-sound-{kind}")" Title="Drop a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose an alert sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportSound(kind, paths))" />
 
                 <label class="ss-check"><input type="checkbox" checked="@rule.ShowPopup" @onchange="e => UpdateRule(kind, r => r.ShowPopup = Checked(e))" /> Show a popup on stream</label>
                 @if (rule.ShowPopup)

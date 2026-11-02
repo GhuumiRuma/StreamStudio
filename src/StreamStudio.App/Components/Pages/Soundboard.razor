@@ -65,7 +65,7 @@
         @if (SelectedBoard is { } board)
         {
             <section class="ss-card">
-                <div class="ss-row"><label>Board name <input class="ss-input" value="@board.Name" @onchange="e => RenameBoard(board.Id, e.Value?.ToString())" /></label><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteBoard(board.Id)" Disabled="@(State.Soundboards.Count <= 1)">Delete board</FluentButton><DropZone ZoneId="@($"sounds:{board.Id}")" Compact="true" Title="Drop mp3, wav or ogg sounds" Hint="20 MB max" Emoji="🔊" BrowseText="Add sounds" PickerTitle="Choose sounds" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="true" OnFiles="ImportSoundsAsync" /></div>
+                <div class="ss-row"><label>Board name <input class="ss-input" value="@board.Name" @onchange="e => RenameBoard(board.Id, e.Value?.ToString())" /></label><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteBoard(board.Id)" Disabled="@(State.Soundboards.Count <= 1)">Delete board</FluentButton><DropZone ZoneId="@($"sounds:{board.Id}")" Compact="true" Title="Drop mp3, wav or ogg sounds" Hint="20 MB max" Emoji="🔊" BrowseText="Add sounds" PickerTitle="Choose sounds" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="true" Recordable="true" Class="ss-dropzone-fit" OnFiles="ImportSoundsAsync" /></div>
             </section>
             @if (board.Sounds.Count == 0)
             {
@@ -100,7 +100,7 @@
             <label>Colour <input type="color" value="@editing.Color" @onchange="e => UpdateSound(editing.Id, s => s.Color = e.Value?.ToString() ?? s.Color)" /></label>
             <label>Volume <input type="range" min="0" max="1" step="0.05" value="@editing.Volume" @oninput="e => UpdateSound(editing.Id, s => s.Volume = ReadDouble(e.Value, s.Volume))" /> @Math.Round(editing.Volume * 100)%</label>
             <HotkeyRecorder Label="Sound shortcut" BindingId="@HotkeyBindingMapper.SoundBindingId(editing.Id)" Value="@editing.Hotkey" ValueChanged="v => UpdateSound(editing.Id, s => s.Hotkey = v)" SoundKey="true" />
-            <div class="ss-row"><FluentButton OnClick="() => Preview(editing.Id)">Preview in my headphones</FluentButton><DropZone ZoneId="@($"replace:{editing.Id}")" Compact="true" Title="Replace file" BrowseText="Replace file" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" OnFiles="ReplaceSoundAsync" /><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteSound(editing.Id)">Delete</FluentButton></div>
+            <div class="ss-row"><FluentButton OnClick="() => Preview(editing.Id)">Preview in my headphones</FluentButton><DropZone ZoneId="@($"replace:{editing.Id}")" Compact="true" Title="Replace file" BrowseText="Replace file" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Recordable="true" OnFiles="ReplaceSoundAsync" /><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteSound(editing.Id)">Delete</FluentButton></div>
             <label>Move to board <select class="ss-input" @onchange="e => MoveSoundToBoard(editing.Id, e.Value?.ToString())"><option value="">Choose…</option>@foreach (var b in State.Soundboards) { <option value="@b.Id">@b.Name</option> }</select></label>
         </section>
     }

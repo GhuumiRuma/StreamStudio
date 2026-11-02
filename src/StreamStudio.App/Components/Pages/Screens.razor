@@ -75,7 +75,7 @@
             </div>
             <div class="media-drops">
                 <DropZone ZoneId="@($"screen-bg:{edit.Id}")" Compact="true" Title="Background image or WebM" Hint="@(edit.Background.Kind == BackgroundKind.Media && edit.Background.MediaId is not null ? "Background added. Choose again to replace it." : "Shows instead of the colours.")" BrowseText="Choose background" PickerFilter="Pictures and videos (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.webm)|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.webm" Multiple="false" OnFiles="ImportBackgroundAsync" />
-                <DropZone ZoneId="@($"screen-music:{edit.Id}")" Compact="true" Emoji="🎵" Title="Music" Hint="@(edit.MusicMediaId is null ? "Plays while this screen is showing." : "Music added. Choose again to replace it.")" BrowseText="Choose music" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" OnFiles="ImportMusicAsync" />
+                <DropZone ZoneId="@($"screen-music:{edit.Id}")" Compact="true" Emoji="🎵" Title="Music" Hint="@(edit.MusicMediaId is null ? "Plays while this screen is showing." : "Music added. Choose again to replace it.")" BrowseText="Choose music" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Recordable="true" OnFiles="ImportMusicAsync" />
             </div>
             @if (edit.MusicMediaId is not null)
             {

@@ -1,9 +1,11 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using StreamStudio.App.Recording;
 using StreamStudio.App.Shell;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds;
 
 namespace StreamStudio.App.Hosting;
@@ -33,6 +35,24 @@ public static class ShellRegistration
         services.AddSingleton<ISoundboardWindowHost>(sp => sp.GetRequiredService<WpfSoundboardWindowHost>());
         services.AddSingleton<SoundboardWindowController>();
         services.AddSingleton<ISoundboardWindow>(sp => sp.GetRequiredService<SoundboardWindowController>());
+        if (FakeAudioDevices.Enabled(Environment.GetEnvironmentVariable))
+        {
+            // Only for the checks that run the real app: pretend devices that play known tones, so nothing real is listened to.
+            services.AddSingleton<FakeAudioDevices>();
+            services.AddSingleton<IAudioDeviceCatalog>(sp => sp.GetRequiredService<FakeAudioDevices>());
+            services.AddSingleton<IAudioInputFactory>(sp => sp.GetRequiredService<FakeAudioDevices>());
+        }
+        else
+        {
+            services.AddSingleton<NAudioAudioDevices>();
+            services.AddSingleton<IAudioDeviceCatalog>(sp => sp.GetRequiredService<NAudioAudioDevices>());
+            services.AddSingleton<IAudioInputFactory>(sp => sp.GetRequiredService<NAudioAudioDevices>());
+        }
+
+        services.AddSingleton<WpfRecorderWindowHost>();
+        services.AddSingleton<IRecorderWindowHost>(sp => sp.GetRequiredService<WpfRecorderWindowHost>());
+        services.AddSingleton<SoundRecorder>();
+        services.AddSingleton<ISoundRecorder>(sp => sp.GetRequiredService<SoundRecorder>());
         services.AddSingleton<TrayIconService>();
         services.AddHostedService(sp => sp.GetRequiredService<TrayIconService>());
         services.AddSingleton<CloseQuestions>();

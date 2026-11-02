@@ -65,6 +65,7 @@ internal sealed class SettingsService : ISettingsService
         settings.ChatPanel.DismissedNotes = (settings.ChatPanel.DismissedNotes ?? []).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.Ordinal).ToList();
         settings.ChatWindow = NormalizeChatWindow(settings.ChatWindow);
         settings.SoundboardWindow = NormalizeSoundboardWindow(settings.SoundboardWindow);
+        settings.Recorder = NormalizeRecorder(settings.Recorder);
         settings.Hotkeys.Scenes = Shortcuts(settings.Hotkeys.Scenes);
         settings.Hotkeys.Sources = (settings.Hotkeys.Sources ?? [])
             .Where(scene => !string.IsNullOrEmpty(scene.Key))
@@ -153,6 +154,24 @@ internal sealed class SettingsService : ISettingsService
         }
 
         return window;
+    }
+
+    /// <summary>
+    /// The sound recorder's settings: a device id that can't be one is dropped, so the recorder uses the device Windows
+    /// uses instead of looking for something that isn't there.
+    /// </summary>
+    private static RecorderSettings NormalizeRecorder(RecorderSettings? recorder)
+    {
+        recorder ??= new RecorderSettings();
+        recorder.MicrophoneId = NormalizeDeviceId(recorder.MicrophoneId);
+        recorder.SpeakersId = NormalizeDeviceId(recorder.SpeakersId);
+        return recorder;
+    }
+
+    private static string? NormalizeDeviceId(string? id)
+    {
+        var trimmed = id?.Trim();
+        return string.IsNullOrEmpty(trimmed) || trimmed.Length > RecorderSettings.MaxDeviceIdLength || trimmed.Any(char.IsControl) ? null : trimmed;
     }
 
     /// <summary>

@@ -300,15 +300,16 @@ public abstract class StudioAppTestBase
     }
 
     /// <summary>
-    /// Takes the picture at each size, after checking the screen has nothing private on it. <paramref name="stage"/> runs
-    /// at each size after scrolling, for something that has to be set up again once the page changes size (a menu opened at a point).
+    /// Takes the picture at each size (1280x800 and 1920x1080, or <paramref name="sizes"/>), after checking the screen has nothing
+    /// private on it. <paramref name="stage"/> runs at each size after scrolling, for something that has to be set up again once
+    /// the page changes size (a menu opened at a point), or for measuring the page at that size.
     /// </summary>
-    protected async Task ShootAsync(string name, CancellationToken ct, string? scrollTo = null, string? settle = null, string scrollBlock = "center", Func<Task>? stage = null)
+    protected async Task ShootAsync(string name, CancellationToken ct, string? scrollTo = null, string? settle = null, string scrollBlock = "center", Func<Task>? stage = null, (int Width, int Height)[]? sizes = null)
     {
         var session = await Page.Context.NewCDPSessionAsync(Page);
         try
         {
-            foreach (var (width, height) in Sizes)
+            foreach (var (width, height) in sizes ?? Sizes)
             {
                 await session.SendAsync("Emulation.setDeviceMetricsOverride", new Dictionary<string, object> { ["width"] = width, ["height"] = height, ["deviceScaleFactor"] = 1, ["mobile"] = false });
                 await Task.Delay(800, ct);

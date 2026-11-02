@@ -9,11 +9,13 @@ drive that instead.) Stream Studio sends your stream to Twitch, TikTok, YouTube,
 custom RTMP/RTMPS platforms at the same time. It shows your chat while you're live, with the logo of
 the platform each message came from, and it adds on-stream tools: soundboards, stickers, goals,
 timers, text and banners, Starting soon/BRB/Ending screens, a chat overlay and sound alerts for Twitch
-follows, subs, cheers and raids.
+follows, subs, cheers and raids. When you need a new sound, you can record it in the app, from your
+microphone, your speakers or both.
 
 It's completely separate from the website at the repo root. The website build ignores `desktop/`, and
 the production deploy never builds or ships it.
 
+- [What's new in 0.13.0](#whats-new-in-0130)
 - [What's new in 0.12.0](#whats-new-in-0120)
 - [What's new in 0.11.1](#whats-new-in-0111)
 - [What's new in 0.11.0](#whats-new-in-0110)
@@ -41,6 +43,30 @@ the production deploy never builds or ships it.
 - [Your data and privacy](#your-data-and-privacy)
 - [Troubleshooting](#troubleshooting)
 - [For developers](#for-developers)
+
+## What's new in 0.13.0
+
+Record a sound: wherever you can add a sound, a **Record** button now opens a small window that records your
+microphone, your speakers or both, so you can make a sound without another program. See
+[Record a sound](#record-a-sound).
+
+- **A Record button next to Browse** in every place that takes a sound: **Add sounds** and **Replace file**
+  on the Soundboard, each alert's sound on Alerts, a goal's sound on Goals, a timer's sound on Timers and a
+  screen's music on Screens.
+- **One small window for what you say and what you hear.** It stays on top, so you can keep your game or
+  video up. It records your **microphone (input)** and your **speakers or headphones (output)** at the same
+  time, so a sound from a video or a game and your voice over it can be one recording. Tick either one off, or
+  pick other devices from the lists. A bar beside each one moves when it hears something, before you start.
+- **Check it before you keep it.** After you stop, Stream Studio cuts the quiet at the start and the end, draws
+  what you recorded and lets you drag **Start** and **End**, press **Play** and name it. Nothing is saved until
+  you press **Save sound**, and **Record again** starts over.
+- **It's added like a file from Browse.** The new sound shows up exactly where a file would: as a new button
+  on the Soundboard, as an alert's sound, and so on.
+- **Up to 1 minute**, saved as a normal sound file (WAV). If the sound would be too loud, the whole thing is
+  turned down a little so it can't crackle. A quiet one is never turned up.
+- **Private.** The microphone is only open while the recorder's window is, nothing is kept until you press
+  **Save sound**, and the sound never leaves your PC. Viewers don't see the window either (see
+  [Record a sound](#record-a-sound)).
 
 ## What's new in 0.12.0
 
@@ -1459,8 +1485,9 @@ Every tool draws on a transparent 1920×1080 page, the **Stream Studio overlay**
 as a web page source. Changes appear on stream instantly, and the preview inside Stream Studio shows
 exactly what the overlay shows.
 
-- **Soundboard:** make as many boards as you like and drag in MP3, WAV or OGG files (up to 20 MB each).
-  Give each sound a name, emoji, colour, volume and a key that works while you're live (see
+- **Soundboard:** make as many boards as you like and drag in MP3, WAV or OGG files (up to 20 MB each), or
+  click **Record** to make a sound yourself (see [Record a sound](#record-a-sound)). Give each sound a
+  name, emoji, colour, volume and a key that works while you're live (see
   [Sound keys](#sound-keys)). Switch between **On stream** and **Only me** (plays in the app, not on
   stream), and use **Stop all sounds** at any time. **Pop out** puts your sound buttons in a small window
   over your game (see [Soundboard over your game](#soundboard-over-your-game)).
@@ -1641,6 +1668,60 @@ that sound with **✏️ Edit**.
 
 [Stream Deck](#use-them-from-a-stream-deck) keys for sounds follow the same rule.
 
+### Record a sound
+
+Make a sound without another program. Wherever Stream Studio asks for a sound, there's a **Record** button
+next to **Browse**:
+
+| Page | Where the Record button is |
+|---|---|
+| Soundboard | **Add sounds**, and **Replace file** when you edit a sound |
+| Alerts | each alert's sound |
+| Goals | a goal's sound |
+| Timers | a timer's sound |
+| Screens | a screen's music |
+
+**Record** opens a small window, **Record a sound**, that stays on top. Drag it by its title to move it.
+
+1. **Choose what to record.** **Microphone (input)** is what you say. **Speakers or headphones (output)** is
+   everything your PC plays, like a video, a game or a song. Both are on to start with, and they're mixed into
+   one sound. Untick one to leave it out, or pick another device from its list: **Default** is the one Windows
+   uses now. A bar under each one moves when that device hears something, so you can check it before you
+   start. Stream Studio remembers your choices for next time.
+2. **Press Record**, make your sound, then press **Stop**. The clock shows how long you've gone, out of 1
+   minute: at 1 minute it stops by itself.
+3. **Check it.** Stream Studio cuts the quiet at the start and the end, and tells you when it did. Drag
+   **Start** and **End** to keep more or less, and press **Play** to hear what you'd keep. The line beside
+   **Play** says how long that is.
+4. **Name it and press Save sound** (or press **Enter** in the name box). The sound is added where you
+   clicked **Record**, the same as a file from **Browse**.
+
+**Record again** starts over. **Discard**, **Esc** and the **×** close the window without saving: if you've
+recorded a second or more, Stream Studio asks **Throw this recording away?** first. Tab moves between the
+buttons.
+
+**Good to know**
+
+- **Use headphones.** With speakers, your microphone hears them too, and the recording echoes. Use
+  headphones, or untick one of the two.
+- **It listens while it's open.** From when the window opens until you close it, Stream Studio listens to the
+  devices that are ticked, so the bars can move. Nothing is kept until you press **Record**, and Windows may
+  show its microphone icon while the window is open. Closing the window lets go of the devices.
+- **Nothing is saved until you press Save sound.** Going to another page in Stream Studio, or closing or
+  quitting it, closes the recorder, and a recording you haven't saved is gone.
+- **Viewers don't see it.** Game capture and window capture only show that game or window, never windows on
+  top of it. Stream Studio also asks Windows to leave the recorder out of captures of your whole screen
+  (display capture) and out of screenshots, like the [pop-out soundboard](#soundboard-over-your-game).
+- **Your game keeps the keyboard** while you click the recorder to start or stop: a game that pauses when it
+  loses the keyboard keeps running. While you check and name a recording, it's an ordinary window.
+- **A sound from your speakers can lose its first moment.** Sound that starts in the first fraction of a
+  second after you press **Record** can be missed. Press **Record**, then start the sound.
+- **Two sounds, one recording.** If the microphone and the speakers together would be too loud, the whole
+  recording is turned down a little so it can't crackle. A quiet one is never turned up.
+- **Only one recorder at a time.** **Record** while it's open brings the open one to the front.
+- **If a device doesn't work**, its row says why, with **Try again**, and for the microphone **Open Windows
+  settings** when Windows is blocking it. See [Troubleshooting](#troubleshooting).
+
 ## How Stream Studio keeps your keys safe
 
 Anyone with your stream key can stream to your channel, so Stream Studio guards it all the way.
@@ -1705,6 +1786,13 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
   closes when alerts stop listening. Turning a kind off asks Twitch to stop sending it right away. Your
   alert settings are saved in `studio.json`; viewers' names and messages are kept in memory only and never
   written to a log.
+- The [recorder](#record-a-sound) only listens to your microphone and your speakers while its window is
+  open, and only keeps the part you press **Record** for. That stays in memory until you press **Save
+  sound**. Saving makes a temporary copy in `%LOCALAPPDATA%\StreamStudioData\runtime\recordings`, adds it to
+  your sounds in `media\` and deletes the copy straight away. If a crash ever leaves one behind, the recorder
+  deletes it the next time it opens, once it's a day old. The devices you chose are saved in `settings.json`.
+  Nothing you record goes online, and the logs only say when the recorder opened, closed and moved on to its
+  next step, never anything it heard.
 - Stream Studio only reads OBS's and Streamlabs' scene files when you copy or bring over your scenes,
   and never changes them. It checks whether OBS or Streamlabs is open, to warn you before you go live,
   and never closes them.
@@ -1763,6 +1851,10 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
 | Your game doesn't get a key while you're live | One of your sounds uses that key, and while your sound keys are on, only Stream Studio gets it. Give that sound another key with **✏️ Edit**, like Ctrl+Alt and a number. |
 | The pop-out soundboard doesn't show over your game | Set the game's display mode to **Fullscreen (Windowed)** (or borderless) or **Windowed**: a game in exclusive full screen can cover it. If it's closed, click **Pop out** on the **Soundboard** page, or right-click the Stream Studio icon next to the clock and choose **Pop out soundboard**. |
 | The pop-out soundboard closed when you closed Stream Studio | Closing Stream Studio closes it too. Minimize Stream Studio instead, or set **When I close the window** in Settings → **App** to **Keep it running in the tray**. The next time Stream Studio opens, the pop-out soundboard opens again where you left it. |
+| Nothing new opens when you click **Record** | Only one recorder can be open at a time, so **Record** brings the open one to the front. Look for **Record a sound** on top of your other windows, or close it with **×**. |
+| The recorder says **I didn't hear anything** | Check that the devices you want are ticked and that their bars move when you make a sound. If the microphone's bar stays still, check that it isn't muted, and that Windows lets desktop apps use it: the recorder's **Open Windows settings** button opens that page. Then record again. |
+| The recorder says **Another app is using this device on its own** | That app has taken the device for itself, so Stream Studio can't listen to it. Close that app, or pick another device in the list. |
+| Your recording has an echo | The microphone is hearing your speakers. Use headphones, or untick **Microphone (input)** or **Speakers or headphones (output)**. |
 | Twitch's developer site won't let you register an app | Turn on two-step login on Twitch first ([twitch.tv/settings/security](https://www.twitch.tv/settings/security)), then reload the developer site. If it says the name is taken, add a number to it. |
 | The Twitch page says that isn't a Client ID, or Twitch doesn't know it | Press **Manage** next to your app on Twitch's developer site, copy the **Client ID** (not the Client Secret) and paste it again. |
 | The Twitch page says your app is set to "Confidential" | Twitch can't change that later. Register a new app with **Client Type** set to **Public**, and paste its Client ID. |
@@ -2304,6 +2396,45 @@ dotnet run --project desktop/src/StreamStudio.App
   the rest while she stays connected, sees every kind that's on subscribed on the same session, plays a
   follow once (the same `message_id` again is skipped), and stops listening when she disconnects. The alert
   sound is silent and the page's player is stood in for.
+- Recorder (0.13): `DropZone` has an opt-in `Recordable` parameter. Where it's set, which is every place a sound
+  is added (Soundboard add and replace, Alerts, Goals, Timers and Screens), **Record** sits next to **Browse**
+  in `.ss-dropzone-actions`, calls `ISoundRecorder.RecordAsync` and hands the file it saved to the zone's
+  `OnFiles`, the path a Browse pick takes, so each page imports it like any other file. The zone then calls
+  `RecordedSound.Discard`, which deletes the temporary WAV and its folder, even when the import failed, and
+  leaving the page cancels the recorder. `SoundRecorder` allows one window at a time (asking again brings it
+  to the front and returns null), keeps the devices she chose in `AppSettings.Recorder`, deletes recordings a
+  crash left behind (older than a day) when it opens, and shows the window through `IRecorderWindowHost`
+  (`WpfRecorderWindowHost` posts every call to the screen's thread, because WPF refuses to show or close a
+  window while it's closing). `RecorderSession` is everything the window does apart from drawing it, with no
+  WPF and no real devices: `RecorderPhase` (Ready, Recording, Review, Saving, Done), the question before a
+  recording is thrown away, the trim, the name, the save and the clock (an injected `TimeProvider`). It
+  reaches devices only through `IAudioDeviceCatalog`, `IAudioInputFactory` and `IAudioInput`, whose packets are
+  stamped in 100 ns units. `AudioConverter` makes stereo decimals of what a device sends, `AudioResampler`
+  brings them to 48 kHz, and `RecordingTimeline` puts each source's packets where they happened and mixes them
+  (a source whose stamp jumps ahead of its sound by more than 0.1 s, or 10 ms when the device flags a glitch,
+  is put back where it belongs, so a stall doesn't shift it). `TrimSuggestion` and `Waveform` (in
+  `RecordingReview`) pick the quiet to cut and draw the picture, `WavFile` writes the 48 kHz stereo 16-bit file
+  (it only turns a recording down, to a peak of 0.98, and never up) and `RecordingNames` cleans the name.
+  `RecorderPresenter.View` turns a `RecorderState` into the `RecorderView` the window shows and holds every
+  word on it. `NAudioAudioDevices` (NAudio.Wasapi 3.3.0, in the app only) opens a microphone, or a playback
+  device's loopback for the speakers. Loopback packets come stamped ahead of the clock (about 160 ms on the PC
+  it was measured on), and every second `DataAvailable` call hands over an empty buffer, which it skips.
+  `RecorderWindow` is borderless and on top, is left out of screen captures the way the pop-out soundboard is,
+  and answers `WM_MOUSEACTIVATE` with `MA_NOACTIVATE` while it waits and records, so a click never takes the
+  keyboard from a game. `RecorderSourceRow`, `LevelMeter`, `WaveformControl` and `RecorderStyles.xaml` draw the
+  rest, and `App.HideWindowForQuit` closes it without asking (`ISoundRecorder.CloseForQuit`). With
+  `STREAMSTUDIO_TEST_FAKE_AUDIO=1` and a `STREAMSTUDIO_DATA_ROOT` (a test copy only), `FakeAudioDevices`
+  stands in for the real ones: a microphone that plays 440 Hz, a second one that plays 660 Hz and speakers
+  that play 880 Hz after a silent second, so a test can tell which was recorded; it says so in the log.
+  Tests: `Core.Tests/Recording/`, `Core.Tests/Presentation/Recording/` and `Core.Tests/Settings/RecorderSettingsTests`.
+  `Shell/RecorderE2ETests` (opt-in, like `Shell/AlertsE2ETests`) runs the built app on a hidden desktop with
+  those devices and drives the window with posted keys (`E2ENative`). It checks that the window is on top, all
+  on its screen and (where Windows allows it) left out of captures, that a click leaves the keyboard alone
+  while it waits and records but not while she checks the recording, that pressing **Record** twice opens one
+  window, that Esc closes it, that a recording of both devices is named, saved and added as a sound whose file
+  holds 440 Hz and 880 Hz and no 660 Hz, that nothing is left in `runtime\recordings`, that quitting while it
+  records closes it without asking, and that **Record** is next to **Browse** in every sound zone and in no
+  other.
 - The page scripts have Node tests (`*.test.mjs` under `tests`, for example the chat panel's scrolling
   in `ChatPanel/chat-panel.test.mjs` and the overlay's chat in `Overlay/overlay-chat.test.mjs`).
   `Overlay/overlay-interop.test.mjs` and the first test in `StageEditor/stage-editor-math.test.mjs` check

@@ -21,6 +21,24 @@ internal static unsafe partial class E2ENative
     public const uint WmSysCommand = 0x0112;
     public const nint ScClose = 0xF060;
     public const nint VkF4 = 0x73;
+
+    // Keys the recorder window test presses, as the keyboard sends them.
+    public const uint WmSetFocus = 0x0007;
+    public const uint WmKeyDown = 0x0100;
+    public const uint WmKeyUp = 0x0101;
+    public const uint WmChar = 0x0102;
+    public const nint VkTab = 0x09;
+    public const nint VkReturn = 0x0D;
+    public const nint VkEscape = 0x1B;
+    public const nint VkSpace = 0x20;
+
+    // What a window answers when a click is about to make it the active window (WM_MOUSEACTIVATE).
+    public const uint WmMouseActivate = 0x0021;
+    public const nint MaActivate = 1;
+    public const nint MaNoActivate = 3;
+    private const int HitTestClient = 1;
+    private const int WmLeftButtonDown = 0x0201;
+    private const uint MapVkToScanCode = 0;
     public static readonly nint EndSessionLogoff = unchecked((nint)0x80000000L);
     public const uint SmtoAbortIfHung = 0x0002;
     private const uint GwOwner = 4;
@@ -174,6 +192,51 @@ internal static unsafe partial class E2ENative
 
     public static bool HasOwner(nint window) => GetWindow(window, GwOwner) != 0;
 
+    /// <summary>
+    /// A key pressed and let go, posted to a window the way the keyboard sends it (call it from a thread on the window's
+    /// desktop). Posting never changes what Windows thinks Shift, Ctrl and Alt are doing, so a key is never part of a chord.
+    /// </summary>
+    public static bool PostKey(nint window, nint virtualKey)
+    {
+        var scanCode = (long)MapVirtualKeyW((uint)virtualKey, MapVkToScanCode) << 16;
+        var down = 1L | scanCode;
+        var up = down | (1L << 30) | (1L << 31);
+        return PostMessageW(window, WmKeyDown, virtualKey, (nint)down) && PostMessageW(window, WmKeyUp, virtualKey, (nint)up);
+    }
+
+    /// <summary>Characters typed into the box a window has focused, as the keyboard sends them (call it from a thread on the window's desktop).</summary>
+    public static bool PostText(nint window, string text)
+    {
+        foreach (var character in text)
+        {
+            if (!PostMessageW(window, WmChar, character, 1))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>What a click on a window's inside would make of the window (<see cref="MaActivate"/> or <see cref="MaNoActivate"/>); null when it didn't answer (call it from a thread on the window's desktop).</summary>
+    public static nint? MouseActivateAnswer(nint window)
+    {
+        var lParam = (nint)(HitTestClient | (WmLeftButtonDown << 16));
+        return SendMessageTimeoutW(window, WmMouseActivate, window, lParam, SmtoAbortIfHung, 3000, out var answer) != 0 ? answer : null;
+    }
+
+    /// <summary>Which windows hold the keyboard: the foreground window, and the active and focused window of the thread that owns another.</summary>
+    public readonly record struct InputOwners(nint Foreground, nint Active, nint Focus);
+
+    /// <summary>Who holds the keyboard for the thread that owns <paramref name="window"/> (call it from a thread on the window's desktop).</summary>
+    public static InputOwners InputOwnersOf(nint window)
+    {
+        var info = default(GuiThreadInfo);
+        info.Size = (uint)sizeof(GuiThreadInfo);
+        var found = GetGUIThreadInfo(GetWindowThreadProcessId(window, out _), &info);
+        return new InputOwners(GetForegroundWindow(), found ? info.Active : 0, found ? info.Focus : 0);
+    }
+
     /// <summary>Starts a program suspended on <paramref name="desktop"/>; the caller puts it in a job and then resumes it.</summary>
     public static (int ProcessId, nint Process, nint Thread) StartSuspended(string exe, string commandLine, string workingDirectory, string desktop, string environment, uint extraFlags)
     {
@@ -254,6 +317,30 @@ internal static unsafe partial class E2ENative
         public NativeRect Work;
         public uint Flags;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public uint Size;
+        public uint Flags;
+        public nint Active;
+        public nint Focus;
+        public nint Capture;
+        public nint MenuOwner;
+        public nint MoveSize;
+        public nint Caret;
+        public NativeRect CaretRect;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetGUIThreadInfo(uint thread, GuiThreadInfo* info);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial uint MapVirtualKeyW(uint code, uint mapType);
 
     [LibraryImport("user32.dll")]
     private static partial nint GetWindowLongPtrW(nint window, int index);

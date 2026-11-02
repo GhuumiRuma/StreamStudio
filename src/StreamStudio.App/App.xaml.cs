@@ -11,6 +11,7 @@ using StreamStudio.Core.Engine;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Processes;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Shell;
 using StreamStudio.Core.Sounds;
@@ -237,6 +238,7 @@ public partial class App : Application
     {
         CloseChatWindowForQuit();
         CloseSoundboardWindowForQuit();
+        CloseRecorderForQuit();
         try
         {
             if (MainWindow is StreamStudio.App.MainWindow main)
@@ -304,6 +306,19 @@ public partial class App : Application
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "Couldn't close the soundboard window");
+        }
+    }
+
+    /// <summary>The recorder closes with the main window; a recording that wasn't saved is let go.</summary>
+    private void CloseRecorderForQuit()
+    {
+        try
+        {
+            _host?.Services.GetService<ISoundRecorder>()?.CloseForQuit();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Couldn't close the recorder");
         }
     }
 

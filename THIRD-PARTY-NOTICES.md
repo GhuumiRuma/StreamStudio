@@ -65,6 +65,7 @@ loads OBS's libobs.
 | System.Security.Cryptography.ProtectedData | 10.0.9 | MIT | .NET Foundation and Contributors | https://github.com/dotnet/runtime |
 | Fluent UI Blazor components and icons | 4.14.4 | MIT | Microsoft Corporation | https://github.com/microsoft/fluentui-blazor |
 | Velopack (installer and updates) | 1.2.158 | MIT | Velopack Ltd. | https://github.com/velopack/velopack |
+| NAudio.Wasapi and NAudio.Core (the sound recorder listens to the microphone and speakers with them) | 3.3.0 | MIT | Mark Heath | https://github.com/naudio/NAudio |
 | Microsoft.Web.WebView2 (SDK) | 1.0.3179.45 | BSD-style (below) | Microsoft Corporation | https://aka.ms/webview |
 | Simple Icons: the Twitch logo shape (`platform-twitch.svg`, see Platform logos below) | 16.35.0 | CC0-1.0 (public domain) | Simple Icons contributors | https://github.com/simple-icons/simple-icons |
 

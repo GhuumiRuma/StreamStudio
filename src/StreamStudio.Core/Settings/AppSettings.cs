@@ -106,6 +106,7 @@ public sealed class AppSettings
     public ChatPanelSettings ChatPanel { get; set; } = new();
     public ChatWindowSettings ChatWindow { get; set; } = new();
     public SoundboardWindowSettings SoundboardWindow { get; set; } = new();
+    public RecorderSettings Recorder { get; set; } = new();
 
     /// <summary>Last main window position/size (restored on start), or null for the default.</summary>
     public WindowPlacement? Window { get; set; }
@@ -177,6 +178,26 @@ public sealed class SoundboardWindowSettings
 
     /// <summary>Where it was, in screen pixels, or null for the default spot on the main screen.</summary>
     public WindowPlacement? Placement { get; set; }
+}
+
+/// <summary>
+/// The sound recorder (0.13.0). Remembered between runs: which microphone and which speakers it listens to, and whether
+/// each is on. What she recorded is never saved here.
+/// </summary>
+public sealed class RecorderSettings
+{
+    /// <summary>Device ids from Windows are long, but a longer one in the file is damage, and the default device is used.</summary>
+    public const int MaxDeviceIdLength = 512;
+
+    /// <summary>The microphone to listen to, or null for the one Windows uses.</summary>
+    public string? MicrophoneId { get; set; }
+
+    /// <summary>The speakers or headphones to listen to, or null for the ones Windows plays on.</summary>
+    public string? SpeakersId { get; set; }
+
+    public bool UseMicrophone { get; set; } = true;
+
+    public bool UseSpeakers { get; set; } = true;
 }
 
 /// <summary>App-wide global hotkeys ("Ctrl+Alt+S" style), or null for none. Per-item hotkeys live on the studio items.</summary>

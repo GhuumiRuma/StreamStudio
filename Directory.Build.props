@@ -13,7 +13,7 @@
     <Product>Stream Studio</Product>
     <Company>Stream Studio</Company>
     <Copyright>Copyright (c) Stream Studio contributors</Copyright>
-    <Version>0.12.0</Version>
+    <Version>0.13.0</Version>
     <Deterministic>true</Deterministic>
     <IsPackable>false</IsPackable>
     <!-- For [LibraryImport] P/Invoke (Job Objects, power requests, hotkeys, DWM). -->

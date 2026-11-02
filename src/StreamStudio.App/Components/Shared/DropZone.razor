@@ -1,8 +1,14 @@
 @* Drag-and-drop target plus a Browse button. Files dropped anywhere inside arrive through the WPF shell
-   (data-drop-zone → IFileDropService) as real file paths, so validation happens in C#. *@
+   (data-drop-zone → IFileDropService) as real file paths, so validation happens in C#. A zone that takes sounds can
+   also offer a Record button: the recording is handed to OnFiles as a file, just like a picked one. *@
+@using StreamStudio.Core.Presentation.Recording
+@using StreamStudio.Core.Recording
 @implements IDisposable
 @inject IFileDropService Drops
 @inject IFilePickerService Picker
+@inject ISoundRecorder Recorder
+@inject IToastService Toasts
+@inject ILogger<DropZone> Logger
 
 <div class="ss-dropzone @(Compact ? "is-compact" : null) @(Disabled ? "is-disabled" : null) @Class" data-drop-zone="@(Disabled ? null : ZoneId)">
     @if (ChildContent is not null)
@@ -20,9 +26,20 @@
             }
         </div>
     }
-    <FluentButton Appearance="Appearance.Outline" OnClick="BrowseAsync" Disabled="@Disabled" IconStart="@(new Icons.Regular.Size16.FolderOpen())">
-        @BrowseText
-    </FluentButton>
+    @* One group, so Browse and Record always wrap together instead of Record dropping on its own. *@
+    <div class="ss-dropzone-actions">
+        <FluentButton Appearance="Appearance.Outline" OnClick="BrowseAsync" Disabled="@Disabled" IconStart="@(new Icons.Regular.Size16.FolderOpen())">
+            @BrowseText
+        </FluentButton>
+        @if (Recordable)
+        {
+            @* Stays clickable while the recorder is open: a second click just brings its window to the front. *@
+            <FluentButton Appearance="Appearance.Outline" OnClick="RecordAsync" Disabled="@Disabled" IconStart="@(new Icons.Regular.Size16.Mic())"
+                          Title="@(Recorder.IsOpen ? RecorderPresenter.ButtonBusyHint : RecorderPresenter.ButtonHint)">
+                @RecorderPresenter.ButtonLabel
+            </FluentButton>
+        }
+    </div>
 </div>
 
 @code {
@@ -48,6 +65,9 @@
 
     [Parameter] public bool Disabled { get; set; }
 
+    /// <summary>Adds a Record button next to Browse. Only for zones that take a sound.</summary>
+    [Parameter] public bool Recordable { get; set; }
+
     [Parameter] public EventCallback<IReadOnlyList<string>> OnFiles { get; set; }
 
     /// <summary>Replaces the default icon and text (the Browse button stays).</summary>
@@ -55,7 +75,14 @@
 
     [Parameter] public string? Class { get; set; }
 
-    protected override void OnInitialized() => Drops.FilesDropped += OnDropped;
+    // Cancelled when this zone goes away (for example the page is left), which closes a recorder opened from it.
+    private readonly CancellationTokenSource _gone = new();
+
+    protected override void OnInitialized()
+    {
+        Drops.FilesDropped += OnDropped;
+        Recorder.Changed += OnRecorderChanged;
+    }
 
     private void OnDropped(object? sender, FilesDroppedEventArgs e)
     {
@@ -70,5 +97,40 @@
         if (files.Count > 0) await OnFiles.InvokeAsync(files);
     }
 
-    public void Dispose() => Drops.FilesDropped -= OnDropped;
+    /// <summary>Opens the recorder and, if she saves a sound, hands it to OnFiles. The recording file is removed afterwards.</summary>
+    private async Task RecordAsync()
+    {
+        RecordedSound? sound;
+        try
+        {
+            sound = await Recorder.RecordAsync(_gone.Token);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The recorder couldn't open");
+            Toasts.ShowError(RecorderPresenter.OpenFailed);
+            return;
+        }
+
+        if (sound is null) return;
+        try
+        {
+            await OnFiles.InvokeAsync([sound.FilePath]);
+        }
+        finally
+        {
+            sound.Discard();
+        }
+    }
+
+    // The recorder can open or close at any time, from any thread; the button's hint follows it.
+    private void OnRecorderChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Drops.FilesDropped -= OnDropped;
+        Recorder.Changed -= OnRecorderChanged;
+        _gone.Cancel();
+        _gone.Dispose();
+    }
 }
