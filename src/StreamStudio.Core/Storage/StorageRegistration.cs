@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using StreamStudio.Core.Layouts;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
@@ -9,7 +10,7 @@ namespace StreamStudio.Core.Storage;
 
 public static class StorageRegistration
 {
-    /// <summary>Registers settings, studio, saved layouts, secret store and media library services.</summary>
+    /// <summary>Registers settings, studio, saved layouts, secret store, media library and "My recordings" services.</summary>
     public static IServiceCollection AddStreamStudioStorage(this IServiceCollection services)
     {
         services.AddSingleton<SettingsService>();
@@ -32,6 +33,12 @@ public static class StorageRegistration
             sp.GetRequiredService<AppPaths>(),
             sp.GetRequiredService<IStudioService>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<MediaCleanupHostedService>>()));
+
+        // One shared "My recordings" for the whole app: the recorder saves into it and every Record area reads from it.
+        services.AddSingleton<RecordingLibrary>();
+        services.AddSingleton<IRecordingLibrary>(sp => sp.GetRequiredService<RecordingLibrary>());
+        services.AddSingleton<SoundboardImporter>();
+        services.AddSingleton<ISoundboardImporter>(sp => sp.GetRequiredService<SoundboardImporter>());
 
         return services;
     }

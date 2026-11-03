@@ -26,6 +26,93 @@ public static class WavFile
     /// <summary>How big the file is for <paramref name="frames"/> frames, in bytes.</summary>
     public static long SizeOf(int frames) => HeaderBytes + (long)frames * 4;
 
+    /// <summary>
+    /// True when <paramref name="header"/>, the start of a file that is <paramref name="fileLength"/> bytes long, is
+    /// exactly what the recorder writes (48,000 a second, stereo, 16 bits) and has sound in it. Anything after the
+    /// sound is allowed; anything missing is not.
+    /// </summary>
+    public static bool TryGetFrames(ReadOnlySpan<byte> header, long fileLength, out int frames)
+    {
+        frames = 0;
+        if (header.Length < HeaderBytes ||
+            !header[..4].SequenceEqual("RIFF"u8) ||
+            !header.Slice(8, 8).SequenceEqual("WAVEfmt "u8) ||
+            BinaryPrimitives.ReadInt32LittleEndian(header[16..]) != 16 ||
+            BinaryPrimitives.ReadInt16LittleEndian(header[20..]) != 1 ||
+            BinaryPrimitives.ReadInt16LittleEndian(header[22..]) != 2 ||
+            BinaryPrimitives.ReadInt32LittleEndian(header[24..]) != Rate ||
+            BinaryPrimitives.ReadInt32LittleEndian(header[28..]) != Rate * 4 ||
+            BinaryPrimitives.ReadInt16LittleEndian(header[32..]) != 4 ||
+            BinaryPrimitives.ReadInt16LittleEndian(header[34..]) != 16 ||
+            !header.Slice(36, 4).SequenceEqual("data"u8))
+        {
+            return false;
+        }
+
+        var dataBytes = BinaryPrimitives.ReadInt32LittleEndian(header[40..]);
+        if (dataBytes <= 0 || dataBytes % 4 != 0 || fileLength - HeaderBytes < dataBytes)
+        {
+            return false;
+        }
+
+        frames = dataBytes / 4;
+        return true;
+    }
+
+    /// <summary>
+    /// How long a WAV file plays, in milliseconds, worked out from <paramref name="bytes"/> (the start of the file,
+    /// which is <paramref name="fileLength"/> bytes long). Reads any ordinary WAV file, not only the recorder's.
+    /// False when it can't be worked out, and never trusts a size it is given.
+    /// </summary>
+    public static bool TryGetDuration(ReadOnlySpan<byte> bytes, long fileLength, out int durationMs)
+    {
+        durationMs = 0;
+        if (bytes.Length < 12 || !bytes[..4].SequenceEqual("RIFF"u8) || !bytes.Slice(8, 4).SequenceEqual("WAVE"u8))
+        {
+            return false;
+        }
+
+        long byteRate = 0;
+        long offset = 12;
+        while (offset + 8 <= bytes.Length)
+        {
+            var at = (int)offset;
+            var id = bytes.Slice(at, 4);
+            var size = (long)BinaryPrimitives.ReadUInt32LittleEndian(bytes[(at + 4)..]);
+            var body = offset + 8;
+            if (id.SequenceEqual("fmt "u8))
+            {
+                if (size < 16 || body + 16 > bytes.Length)
+                {
+                    return false;
+                }
+
+                byteRate = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(int)(body + 8)..]);
+            }
+            else if (id.SequenceEqual("data"u8))
+            {
+                if (byteRate <= 0)
+                {
+                    return false;
+                }
+
+                var dataBytes = Math.Min(size, Math.Max(0, fileLength - body));
+                var milliseconds = dataBytes * 1000 / byteRate;
+                if (milliseconds > int.MaxValue)
+                {
+                    return false;
+                }
+
+                durationMs = (int)milliseconds;
+                return true;
+            }
+
+            offset = body + size + (size & 1);
+        }
+
+        return false;
+    }
+
     /// <summary>Writes the frames of <paramref name="stereo"/> from <paramref name="startFrame"/> up to, not including, <paramref name="endFrame"/>.</summary>
     public static void Write(Stream output, ReadOnlySpan<float> stereo, int startFrame, int endFrame)
     {

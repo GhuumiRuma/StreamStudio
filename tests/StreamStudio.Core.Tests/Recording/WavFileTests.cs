@@ -182,4 +182,228 @@ public sealed class WavFileTests
     [Fact]
     public void A_missing_stream_is_refused() =>
         Assert.Throws<ArgumentNullException>(() => WavFile.Write(null!, Tone.Silence(10), 0, 10));
+
+    [Fact]
+    public void A_file_the_recorder_made_is_known_by_its_start_and_gives_its_frames()
+    {
+        var wav = TestSounds.Wav(0.5);
+
+        Assert.True(WavFile.TryGetFrames(wav.AsSpan(0, WavFile.HeaderBytes), wav.Length, out var frames));
+        Assert.Equal(Rate / 2, frames);
+    }
+
+    [Fact]
+    public void Anything_after_the_sound_is_allowed_but_anything_missing_is_not()
+    {
+        var wav = TestSounds.Wav(0.5);
+        var start = wav.AsSpan(0, WavFile.HeaderBytes);
+
+        Assert.True(WavFile.TryGetFrames(start, wav.Length + 100, out var withExtra));
+        Assert.Equal(Rate / 2, withExtra);
+
+        Assert.False(WavFile.TryGetFrames(start, wav.Length - 4, out var cutShort));
+        Assert.Equal(0, cutShort);
+        Assert.False(WavFile.TryGetFrames(start, WavFile.HeaderBytes, out _));
+    }
+
+    [Fact]
+    public void A_start_that_is_too_short_to_tell_is_refused()
+    {
+        var wav = TestSounds.Wav(0.1);
+
+        Assert.False(WavFile.TryGetFrames(wav.AsSpan(0, WavFile.HeaderBytes - 1), wav.Length, out var frames));
+        Assert.Equal(0, frames);
+        Assert.False(WavFile.TryGetFrames(ReadOnlySpan<byte>.Empty, 0, out _));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(36)]
+    public void A_file_with_a_wrong_tag_is_refused(int offset)
+    {
+        var wav = TestSounds.Wav(0.1);
+        wav[offset] = (byte)'X';
+
+        Assert.False(WavFile.TryGetFrames(wav, wav.Length, out var frames));
+        Assert.Equal(0, frames);
+    }
+
+    [Theory]
+    [InlineData(16, 4, 18)]
+    [InlineData(20, 2, 3)]
+    [InlineData(22, 2, 1)]
+    [InlineData(24, 4, 44_100)]
+    [InlineData(28, 4, 176_400)]
+    [InlineData(32, 2, 2)]
+    [InlineData(34, 2, 24)]
+    [InlineData(40, 4, 0)]
+    [InlineData(40, 4, -4)]
+    [InlineData(40, 4, 6)]
+    [InlineData(40, 4, int.MaxValue - 3)]
+    public void A_file_that_is_not_what_the_recorder_writes_is_refused(int offset, int size, int value)
+    {
+        var wav = TestSounds.Wav(0.1);
+        if (size == 2)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(wav.AsSpan(offset), (short)value);
+        }
+        else
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(offset), value);
+        }
+
+        Assert.False(WavFile.TryGetFrames(wav, wav.Length, out var frames));
+        Assert.Equal(0, frames);
+    }
+
+    [Fact]
+    public void The_length_of_a_recorders_file_comes_from_its_size()
+    {
+        var wav = TestSounds.Wav(0.5);
+
+        Assert.True(WavFile.TryGetDuration(wav, wav.Length, out var milliseconds));
+        Assert.Equal(500, milliseconds);
+    }
+
+    [Fact]
+    public void Only_the_start_of_the_file_is_needed_for_its_length()
+    {
+        var wav = TestSounds.Wav(2);
+
+        Assert.True(WavFile.TryGetDuration(wav.AsSpan(0, 100), wav.Length, out var milliseconds));
+        Assert.Equal(2000, milliseconds);
+    }
+
+    [Fact]
+    public void Files_from_other_programs_work_too_even_with_other_chunks_before_the_sound()
+    {
+        var mono = TestSounds.OtherWav(44_100, 1, 44_100);
+        var stereo = TestSounds.OtherWav(22_050, 2, 11_025);
+
+        Assert.True(WavFile.TryGetDuration(mono, mono.Length, out var monoMilliseconds));
+        Assert.True(WavFile.TryGetDuration(stereo, stereo.Length, out var stereoMilliseconds));
+        Assert.Equal(1000, monoMilliseconds);
+        Assert.Equal(500, stereoMilliseconds);
+    }
+
+    [Fact]
+    public void A_chunk_with_an_odd_size_is_followed_by_one_spare_byte()
+    {
+        var wav = Riff(FormatChunk(), Chunk("junk", [1, 2, 3, 0], declaredSize: 3), Chunk("data", new byte[Rate * 4]));
+
+        Assert.True(WavFile.TryGetDuration(wav, wav.Length, out var milliseconds));
+        Assert.Equal(1000, milliseconds);
+    }
+
+    [Fact]
+    public void A_format_chunk_that_is_longer_than_usual_is_fine()
+    {
+        var wav = Riff(FormatChunk(extraBytes: 2), Chunk("data", new byte[Rate * 4]));
+
+        Assert.True(WavFile.TryGetDuration(wav, wav.Length, out var milliseconds));
+        Assert.Equal(1000, milliseconds);
+    }
+
+    [Fact]
+    public void A_size_that_is_bigger_than_the_file_is_cut_down_to_what_is_really_there()
+    {
+        var wav = Riff(FormatChunk(), Chunk("data", new byte[1920], declaredSize: 4_000_000_000));
+
+        Assert.True(WavFile.TryGetDuration(wav, wav.Length, out var milliseconds));
+        Assert.Equal(10, milliseconds);
+    }
+
+    [Fact]
+    public void A_size_that_is_enormous_is_walked_past_without_crashing()
+    {
+        var wav = Riff(FormatChunk(), Chunk("junk", [1, 2, 3, 4], declaredSize: uint.MaxValue), Chunk("data", new byte[64]));
+
+        Assert.False(WavFile.TryGetDuration(wav, wav.Length, out var milliseconds));
+        Assert.Equal(0, milliseconds);
+    }
+
+    [Fact]
+    public void A_file_without_the_needed_chunks_has_no_length()
+    {
+        var noSound = Riff(FormatChunk());
+        var soundFirst = Riff(Chunk("data", new byte[100]), FormatChunk());
+        var noRate = Riff(FormatChunk(byteRate: 0), Chunk("data", new byte[100]));
+        var tinyFormat = Riff(Chunk("fmt ", new byte[8]), Chunk("data", new byte[100]));
+
+        foreach (var wav in new[] { noSound, soundFirst, noRate, tinyFormat })
+        {
+            Assert.False(WavFile.TryGetDuration(wav, wav.Length, out var milliseconds));
+            Assert.Equal(0, milliseconds);
+        }
+    }
+
+    [Fact]
+    public void A_start_that_ends_in_the_middle_of_the_format_has_no_length()
+    {
+        var wav = Riff(FormatChunk(), Chunk("data", new byte[100]));
+
+        Assert.False(WavFile.TryGetDuration(wav.AsSpan(0, 30), wav.Length, out var milliseconds));
+        Assert.Equal(0, milliseconds);
+    }
+
+    [Fact]
+    public void A_length_too_long_to_count_in_milliseconds_is_refused()
+    {
+        var wav = Riff(FormatChunk(byteRate: 1), Chunk("data", new byte[8], declaredSize: 2_000_000_000));
+
+        Assert.False(WavFile.TryGetDuration(wav, 3_000_000_000, out var milliseconds));
+        Assert.Equal(0, milliseconds);
+    }
+
+    [Fact]
+    public void Things_that_are_not_wav_files_have_no_length()
+    {
+        var notWave = TestSounds.Wav(0.1);
+        notWave[8] = (byte)'X';
+        var words = TestSounds.Words();
+
+        Assert.False(WavFile.TryGetDuration(TestSounds.Mp3(), 256, out _));
+        Assert.False(WavFile.TryGetDuration(TestSounds.Ogg(), 256, out _));
+        Assert.False(WavFile.TryGetDuration(words, words.Length, out _));
+        Assert.False(WavFile.TryGetDuration(notWave, notWave.Length, out _));
+        Assert.False(WavFile.TryGetDuration("RIFF"u8, 4, out _));
+        Assert.False(WavFile.TryGetDuration(ReadOnlySpan<byte>.Empty, 0, out _));
+    }
+
+    private static byte[] Riff(params byte[][] chunks)
+    {
+        using var memory = new MemoryStream();
+        memory.Write("RIFF"u8);
+        memory.Write(new byte[4]); // the size after RIFF is left at 0: nothing reads it
+        memory.Write("WAVE"u8);
+        foreach (var chunk in chunks)
+        {
+            memory.Write(chunk);
+        }
+
+        return memory.ToArray();
+    }
+
+    private static byte[] FormatChunk(int byteRate = Rate * 4, int extraBytes = 0)
+    {
+        var body = new byte[16 + extraBytes];
+        BinaryPrimitives.WriteInt16LittleEndian(body, 1);
+        BinaryPrimitives.WriteInt16LittleEndian(body.AsSpan(2), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(4), Rate);
+        BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(8), byteRate);
+        BinaryPrimitives.WriteInt16LittleEndian(body.AsSpan(12), 4);
+        BinaryPrimitives.WriteInt16LittleEndian(body.AsSpan(14), 16);
+        return Chunk("fmt ", body);
+    }
+
+    private static byte[] Chunk(string id, byte[] body, uint? declaredSize = null)
+    {
+        var chunk = new byte[8 + body.Length];
+        Encoding.ASCII.GetBytes(id).CopyTo(chunk, 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(chunk.AsSpan(4), declaredSize ?? (uint)body.Length);
+        body.CopyTo(chunk, 8);
+        return chunk;
+    }
 }

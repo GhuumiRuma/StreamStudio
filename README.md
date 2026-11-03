@@ -10,11 +10,13 @@ custom RTMP/RTMPS platforms at the same time. It shows your chat while you're li
 the platform each message came from, and it adds on-stream tools: soundboards, stickers, goals,
 timers, text and banners, Starting soon/BRB/Ending screens, a chat overlay and sound alerts for Twitch
 follows, subs, cheers and raids. When you need a new sound, you can record it in the app, from your
-microphone, your speakers or both.
+microphone, your speakers or both, and every recording is kept in one place, **My recordings**, to use
+again anywhere you add a sound.
 
 This repository holds only Stream Studio. Its history up to 0.12.0 is in the `desktop/` folder of the
 `onlyfriendspassthru` repository, which also has the website, the blog and the Docker relay.
 
+- [What's new in 0.14.0](#whats-new-in-0140)
 - [What's new in 0.13.0](#whats-new-in-0130)
 - [What's new in 0.12.0](#whats-new-in-0120)
 - [What's new in 0.11.1](#whats-new-in-0111)
@@ -43,6 +45,38 @@ This repository holds only Stream Studio. Its history up to 0.12.0 is in the `de
 - [Your data and privacy](#your-data-and-privacy)
 - [Troubleshooting](#troubleshooting)
 - [For developers](#for-developers)
+
+## What's new in 0.14.0
+
+My recordings: every sound you record is now kept in one place, and every **Record** button has a **My
+recordings** button beside it, so a sound you recorded for one page can be used on any other. See
+[My recordings](#my-recordings).
+
+- **One place for every recording.** When you press **Save sound** in the recorder, the sound is added where
+  you clicked **Record**, as before, and a copy is kept in **My recordings**, whichever page you were on.
+- **A My recordings button next to Record** in every place that takes a sound: **Add sounds** and **Replace
+  file** on the Soundboard, each alert's sound on Alerts, a goal's sound on Goals, a timer's sound on Timers
+  and a screen's music on Screens. It counts your recordings, like **My recordings (3)**.
+- **Use any recording, anywhere.** Press **Use** and the recording is added exactly like a file from
+  **Browse**. Where a place takes several sounds (**Add sounds** on the Soundboard), tick as many as you like
+  and use them all at once.
+- **Play, rename and delete.** **Play** lets you hear a recording first, **Rename** changes its name and
+  **Delete** removes it, after asking. Each recording shows how long it is and how much room it takes, and the
+  top of the list shows the total, so you can see what's using your drive. Stream Studio never deletes a
+  recording by itself.
+- **Bring in your soundboard's sounds.** **Import from soundboard** copies the sounds that are already on your
+  soundboards, including any you recorded with 0.13.0, into My recordings under the names they have there.
+  Press it as often as you like: a sound that's already in My recordings isn't added again, and one that
+  can't be read is skipped and counted. Nothing is brought in until you press it.
+- **Your soundboard works as it did in 0.13.0.** Nothing about your soundboards or the sounds on them
+  changes: no file is moved, renamed or deleted, and importing only reads them. Only the soundboard is
+  brought in. Sounds you added to Alerts, Goals, Timers or Screens, including ones you recorded with 0.13.0,
+  aren't in My recordings, because Stream Studio can't tell them from the other files you added there.
+- **Kept on your PC for good.** Recordings are in `%APPDATA%\StreamStudio\recordings`, which is kept when you
+  update or uninstall and is never cleaned up for you. A minute of sound takes about 11 MB, so delete the ones
+  you don't need if your drive is getting full. They never leave your PC.
+- **A full drive doesn't lose your sound.** If a new recording can't be kept in My recordings, it's still
+  added where you clicked **Record**, and a message says it wasn't kept.
 
 ## What's new in 0.13.0
 
@@ -1485,9 +1519,10 @@ Every tool draws on a transparent 1920×1080 page, the **Stream Studio overlay**
 as a web page source. Changes appear on stream instantly, and the preview inside Stream Studio shows
 exactly what the overlay shows.
 
-- **Soundboard:** make as many boards as you like and drag in MP3, WAV or OGG files (up to 20 MB each), or
-  click **Record** to make a sound yourself (see [Record a sound](#record-a-sound)). Give each sound a
-  name, emoji, colour, volume and a key that works while you're live (see
+- **Soundboard:** make as many boards as you like and drag in MP3, WAV or OGG files (up to 20 MB each),
+  click **Record** to make a sound yourself (see [Record a sound](#record-a-sound)), or click **My
+  recordings** to use one you've recorded or brought in before (see [My recordings](#my-recordings)).
+  Give each sound a name, emoji, colour, volume and a key that works while you're live (see
   [Sound keys](#sound-keys)). Switch between **On stream** and **Only me** (plays in the app, not on
   stream), and use **Stop all sounds** at any time. **Pop out** puts your sound buttons in a small window
   over your game (see [Soundboard over your game](#soundboard-over-your-game)).
@@ -1671,7 +1706,7 @@ that sound with **✏️ Edit**.
 ### Record a sound
 
 Make a sound without another program. Wherever Stream Studio asks for a sound, there's a **Record** button
-next to **Browse**:
+next to **Browse**, and a **My recordings** button next to that (see [My recordings](#my-recordings)):
 
 | Page | Where the Record button is |
 |---|---|
@@ -1694,7 +1729,8 @@ next to **Browse**:
    **Start** and **End** to keep more or less, and press **Play** to hear what you'd keep. The line beside
    **Play** says how long that is.
 4. **Name it and press Save sound** (or press **Enter** in the name box). The sound is added where you
-   clicked **Record**, the same as a file from **Browse**.
+   clicked **Record**, the same as a file from **Browse**, and a copy is kept in
+   [My recordings](#my-recordings) so you can use it again anywhere.
 
 **Record again** starts over. **Discard**, **Esc** and the **×** close the window without saving: if you've
 recorded a second or more, Stream Studio asks **Throw this recording away?** first. Tab moves between the
@@ -1721,6 +1757,58 @@ buttons.
 - **Only one recorder at a time.** **Record** while it's open brings the open one to the front.
 - **If a device doesn't work**, its row says why, with **Try again**, and for the microphone **Open Windows
   settings** when Windows is blocking it. See [Troubleshooting](#troubleshooting).
+
+### My recordings
+
+Every sound you save in the recorder is kept in **My recordings**: one list for the whole of Stream Studio, so
+a sound you recorded for one page can be used on any other. Wherever there's a **Record** button, the **My
+recordings** button beside it says how many you have, like **My recordings (3)**.
+
+1. **Press My recordings.** A list opens with your newest recording first. Each one shows its name, how long it
+   is, how much room it takes and when you made it, and the top of the list shows the total.
+2. **Press Use** beside the one you want. It's added where you clicked, the same as a file from **Browse**: as a
+   new button on the Soundboard, as an alert's sound, and so on, named after the recording. Where a place takes
+   several sounds (**Add sounds** on the Soundboard), tick the ones you want and press **Use 3 recordings**.
+
+**Close** or **Esc** closes the list and puts you back on the **My recordings** button. Tab moves between the
+buttons. Each recording also has:
+
+| Button | What it does |
+|---|---|
+| **Play** / **Stop** | Plays the recording so you can hear it before you use it. While it plays, the recording says **Playing** and its button says **Stop**. |
+| **Rename** | Changes its name. Press **Save** (or **Enter**), or **Cancel** to leave it as it was. **Esc** closes the whole list, not just the rename. |
+| **Delete** | Asks **Delete this recording? Sounds you've already added keep working.** **Delete** removes it from My recordings, and **Keep it** doesn't. |
+
+**Import from soundboard**, at the top, copies the sounds that are on your soundboards into My recordings, under
+the names they have there, and says what it did, like **Added 5 sounds from your soundboard. 2 were already in
+My recordings.** Press it whenever you like:
+
+- A sound that's already in My recordings isn't added again, whatever it's called.
+- A sound that can't be read, because its file is missing or damaged, is skipped, and the message says how many.
+- Your soundboard isn't changed: nothing on it is moved, renamed or deleted, and every sound keeps working.
+- It only brings in the soundboard. Sounds you added to Alerts, Goals, Timers or Screens, including ones you
+  recorded with 0.13.0, aren't brought in.
+- Nothing is brought in until you press it.
+
+**Good to know**
+
+- **Using a recording adds a copy.** The sound you add is its own copy, so deleting a recording from My
+  recordings never takes away a sound you've already added, and deleting that sound never takes away the
+  recording.
+- **Play uses your PC's sound.** It plays on the speakers or headphones Windows uses now, the way the recorder's
+  **Play** does, so if your stream shares **Desktop audio**, viewers hear it too. It stops when you close My
+  recordings, leave the page, play another recording or quit Stream Studio. Only WAV sounds can be played here:
+  an MP3 or OGG sound from your soundboard says **No preview**, and **Use** still works for it.
+- **Nothing is deleted for you.** A minute of recording takes about 11 MB, and the top of the list shows the
+  total, so you can delete what you don't need when your drive is getting full. My recordings holds up to 2,000.
+- **A full drive doesn't lose your sound.** If a new recording can't be kept in My recordings, it's still added
+  where you clicked **Record**, and a message says it wasn't kept.
+- **Names are for you.** A recording's file is named by a code, not by its name, so renaming it only changes
+  what you see. Names are made safe to use as a file name: at most 60 characters, and a blank one becomes
+  **My recording**.
+- **If the list is damaged**, Stream Studio keeps the damaged file, finds the sounds in the folder again and
+  lists them as **Recovered sound**, so no sound is lost, only its name. Rename them to tell them apart.
+- **Where they are.** `%APPDATA%\StreamStudio\recordings` (see [Your data and privacy](#your-data-and-privacy)).
 
 ## How Stream Studio keeps your keys safe
 
@@ -1762,7 +1850,7 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
 
 | Folder | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your tools), `media\` (your sounds and images), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key and your Twitch sign-in, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
+| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your tools), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key and your Twitch sign-in, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
 | `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |
@@ -1788,11 +1876,24 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
   written to a log.
 - The [recorder](#record-a-sound) only listens to your microphone and your speakers while its window is
   open, and only keeps the part you press **Record** for. That stays in memory until you press **Save
-  sound**. Saving makes a temporary copy in `%LOCALAPPDATA%\StreamStudioData\runtime\recordings`, adds it to
-  your sounds in `media\` and deletes the copy straight away. If a crash ever leaves one behind, the recorder
-  deletes it the next time it opens, once it's a day old. The devices you chose are saved in `settings.json`.
-  Nothing you record goes online, and the logs only say when the recorder opened, closed and moved on to its
-  next step, never anything it heard.
+  sound**. Saving keeps a copy in [My recordings](#my-recordings) (next point), makes a temporary copy in
+  `%LOCALAPPDATA%\StreamStudioData\runtime\recordings`, adds that to your sounds in `media\` and deletes the
+  temporary copy straight away. If a crash ever leaves one behind, the recorder deletes it the next time it
+  opens, once it's a day old. The devices you chose are saved in `settings.json`. Nothing you record goes
+  online, and the logs only say when the recorder opened, closed and moved on to its next step, never
+  anything it heard.
+- [My recordings](#my-recordings) keeps each recording you save, and each sound you bring in from your
+  soundboard, as a sound file in `%APPDATA%\StreamStudio\recordings`, named by a code rather than by its
+  name, next to `library.json`, the list of their names. It's kept when you update or uninstall, and
+  Stream Studio never deletes a recording by itself: only **Delete** in My recordings does, and it only
+  removes that one recording's file. A minute of sound takes about 11 MB. Using a recording makes a temporary
+  copy in `%LOCALAPPDATA%\StreamStudioData\runtime\recordings` and adds that to your sounds in `media\`, the
+  same way a file from **Browse** is added, so the recording itself is never touched by the page that uses it
+  (a temporary copy a crash leaves behind is deleted the same way). Playing a recording plays it from memory
+  and writes nothing. **Import from soundboard** only reads `studio.json` and `media\`, and changes neither.
+  A damaged `library.json` is kept next to the original while the sounds are found again from the files.
+  Nothing goes online, and the logs only say that a recording was kept, renamed or deleted, and how many,
+  never a name or anything a recording holds.
 - Stream Studio only reads OBS's and Streamlabs' scene files when you copy or bring over your scenes,
   and never changes them. It checks whether OBS or Streamlabs is open, to warn you before you go live,
   and never closes them.
@@ -1855,6 +1956,11 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
 | The recorder says **I didn't hear anything** | Check that the devices you want are ticked and that their bars move when you make a sound. If the microphone's bar stays still, check that it isn't muted, and that Windows lets desktop apps use it: the recorder's **Open Windows settings** button opens that page. Then record again. |
 | The recorder says **Another app is using this device on its own** | That app has taken the device for itself, so Stream Studio can't listen to it. Close that app, or pick another device in the list. |
 | Your recording has an echo | The microphone is hearing your speakers. Use headphones, or untick **Microphone (input)** or **Speakers or headphones (output)**. |
+| **My recordings** has nothing in it | Only recordings you save from 0.14.0 on are added by themselves. To bring in the sounds that are already on your soundboard, open **My recordings** and press **Import from soundboard**. Sounds on Alerts, Goals, Timers and Screens aren't brought in. |
+| **Import from soundboard** says some sounds were skipped | Their sound files are missing or can't be read, for example because a file in `%APPDATA%\StreamStudio\media` was removed or damaged. The ones that could be read are in My recordings, and nothing on your soundboard was changed. |
+| My recordings says **There isn't enough room on the drive** | A recording takes about 11 MB a minute. Free some room on the drive that holds your `%APPDATA%` folder (usually C:), or **Delete** recordings you don't need in My recordings: Stream Studio never deletes them for you. |
+| A message says a recording **couldn't be saved in My recordings** | The sound was still added where you pressed **Record**. Free some room, or check that Windows lets Stream Studio use `%APPDATA%\StreamStudio\recordings`, then record it again. |
+| A recording says **No preview**, or **Play** makes no sound | Only WAV sounds can be played in My recordings: an MP3 or OGG sound from your soundboard says **No preview**, but **Use** still adds it. Otherwise, **Play** uses the speakers or headphones Windows uses now, so check that's where you're listening and that the volume is up. |
 | Twitch's developer site won't let you register an app | Turn on two-step login on Twitch first ([twitch.tv/settings/security](https://www.twitch.tv/settings/security)), then reload the developer site. If it says the name is taken, add a number to it. |
 | The Twitch page says that isn't a Client ID, or Twitch doesn't know it | Press **Manage** next to your app on Twitch's developer site, copy the **Client ID** (not the Client Secret) and paste it again. |
 | The Twitch page says your app is set to "Confidential" | Twitch can't change that later. Register a new app with **Client Type** set to **Public**, and paste its Client ID. |
@@ -2403,8 +2509,8 @@ dotnet run --project src/StreamStudio.App
   `OnFiles`, the path a Browse pick takes, so each page imports it like any other file. The zone then calls
   `RecordedSound.Discard`, which deletes the temporary WAV and its folder, even when the import failed, and
   leaving the page cancels the recorder. `SoundRecorder` allows one window at a time (asking again brings it
-  to the front and returns null), keeps the devices she chose in `AppSettings.Recorder`, deletes recordings a
-  crash left behind (older than a day) when it opens, and shows the window through `IRecorderWindowHost`
+  to the front and returns null), keeps the devices she chose in `AppSettings.Recorder`, deletes the sound files
+  a crash left behind (older than a day) in `runtime\recordings` when it opens, and shows the window through `IRecorderWindowHost`
   (`WpfRecorderWindowHost` posts every call to the screen's thread, because WPF refuses to show or close a
   window while it's closing). `RecorderSession` is everything the window does apart from drawing it, with no
   WPF and no real devices: `RecorderPhase` (Ready, Recording, Review, Saving, Done), the question before a
@@ -2434,8 +2540,51 @@ dotnet run --project src/StreamStudio.App
   while it waits and records but not while she checks the recording, that pressing **Record** twice opens one
   window, that Esc closes it, that a recording of both devices is named, saved and added as a sound whose file
   holds 440 Hz and 880 Hz and no 660 Hz, that nothing is left in `runtime\recordings`, that quitting while it
-  records closes it without asking, and that **Record** is next to **Browse** in every sound zone and in no
-  other.
+  records closes it without asking, that **Record** and then **My recordings** come after **Browse** in every
+  sound zone and in no other, and that a saved recording is kept in the library folder and counted on the **My
+  recordings** button (0.14).
+- My recordings (0.14), the library: `IRecordingLibrary` is one library for every recording. It's a singleton
+  (`RecordingLibrary`, registered in `StorageRegistration` like `IMediaLibrary`) rather than a static class, so
+  tests can fake it and it can say when it changes. `SoundRecorder.KeepCopyAsync` calls `AddAsync` before the page
+  gets the file, so a new **Record** button can't forget to keep it. If keeping fails the sound still goes to the
+  page as before, `RecordedSound.LibraryProblem` says why (`DropZone` shows it in a toast) and the log only says
+  that a recording couldn't be kept. A sound is stored as `<32 lowercase hex id>.<wav|mp3|ogg>` in
+  `AppPaths.RecordingLibraryDir` (`%APPDATA%\StreamStudio\recordings`, not in `media\`, which
+  `MediaCleanupHostedService` empties of anything unreferenced at start-up, and not in `runtime\recordings`,
+  which is cleaned after a day). The names, dates, lengths and SHA-256 hashes are in `library.json`
+  (`AppPaths.RecordingLibraryIndexFile`, written with `JsonFile`), so a rename only changes the index. Every
+  call returns a `RecordingResult`, `RecordingUse`, `RecordingAudio` or `ImportOutcome` carrying a
+  `RecordingProblem`, and none throws: one lock guards the list, the file work runs on the thread pool, and
+  `Changed` is raised after the lock is let go, on whatever thread made the change, so a listener marshals to
+  its own thread (`DropZone` uses `InvokeAsync`). The index is untrusted. A path is only built from an id that
+  is 32 lowercase hex characters and one of the three formats, never from anything the file says, a name goes
+  through `RecordingNames.Sanitize`, and delete only touches the file of the entry it was asked about. Loading
+  drops entries whose file is missing or empty, adopts a sound file it doesn't know (`MediaSniffer` has to agree
+  it's a sound) as **Recovered sound**, deletes half-written `<id>.tmp` files, and moves a damaged list, or one
+  from a newer version, aside (`library.json.corrupt-<stamp>` from `JsonFile`, or `library.json.keep-<stamp>`)
+  before it writes anything. A load that fails reports `CouldNotAccess`, logs once and tries again after 5
+  seconds. It only loads when a `Recordable` zone shows (`PrepareAsync`) or a recording is saved, never at
+  start-up, and it holds up to 2,000 sounds (`LibraryFull`). Logs say that a recording was kept, renamed or
+  deleted and how many, never a name or a path.
+- My recordings (0.14), using, importing and playing: **Use** is `OpenForUseAsync`, which copies the master to
+  `AppPaths.RecordingTempDir\<new 32-hex id>\<cleaned name>.<format>` and returns it as a `RecordedSound`.
+  `DropZone.UseRecordingsAsync` hands those paths to `OnFiles`, the way a Browse pick goes, and calls `Discard`
+  on each in a `finally`, so the six pages don't change and never see the master (a copy a crash leaves behind
+  is cleaned up with the recorder's, which now also removes `.mp3` and `.ogg`). `SoundboardImporter` is
+  **Import from soundboard**. It only reads the soundboards through `IStudioStateProvider` and the files in
+  `media\`, whose media id has to be valid and whose path has to stay inside `AppPaths.MediaDir`, and names
+  each sound from the soundboard (`SoundItem.Name`, else its original file name, else **Soundboard sound**).
+  `ImportFilesAsync` skips what's already in the library by content hash, counts what couldn't be read and
+  raises one `Changed`. `IRecordingPlayer` (`RecordingPlayer`) plays one recording at a time through
+  `IRecordingOutput`: `SoundPlayerOutput` in the app, which plays a WAV from memory with `System.Media.SoundPlayer`
+  so the sound goes to Windows' default output, or `SilentRecordingOutput` with `STREAMSTUDIO_TEST_FAKE_AUDIO=1`.
+  It works out when a sound has ended from its length (an injected `TimeProvider`) and stops it when another
+  starts, when the picker is disposed (it closes, or the page is left) and at quit
+  (`App.StopRecordingPlaybackForQuit`). `RecordingsPickerPresenter` holds every word and format, `DropZone` draws
+  the **My recordings** button and `RecordingsPicker.razor` the list. Tests: `Core.Tests/Recording/`
+  (`RecordingLibraryTests`, `RecordingLibraryRecoveryTests`, `RecordingLibraryImportTests`,
+  `RecordingFilesTests`, `SoundboardImporterTests`, `RecordingPlayerTests`, `SoundRecorderTests`),
+  `Core.Tests/Presentation/Recording/RecordingsPickerPresenterTests` and `Core.Tests/Storage/AppPathsTests`.
 - The page scripts have Node tests (`*.test.mjs` under `tests`, for example the chat panel's scrolling
   in `ChatPanel/chat-panel.test.mjs` and the overlay's chat in `Overlay/overlay-chat.test.mjs`).
   `Overlay/overlay-interop.test.mjs` and the first test in `StageEditor/stage-editor-math.test.mjs` check

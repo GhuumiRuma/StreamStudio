@@ -239,6 +239,7 @@ public partial class App : Application
         CloseChatWindowForQuit();
         CloseSoundboardWindowForQuit();
         CloseRecorderForQuit();
+        StopRecordingPlaybackForQuit();
         try
         {
             if (MainWindow is StreamStudio.App.MainWindow main)
@@ -319,6 +320,19 @@ public partial class App : Application
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "Couldn't close the recorder");
+        }
+    }
+
+    /// <summary>A recording being played from My recordings stops with the main window.</summary>
+    private void StopRecordingPlaybackForQuit()
+    {
+        try
+        {
+            _host?.Services.GetService<IRecordingPlayer>()?.Stop();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning("Couldn't stop the recording that was playing ({Problem})", ex.GetType().Name);
         }
     }
 

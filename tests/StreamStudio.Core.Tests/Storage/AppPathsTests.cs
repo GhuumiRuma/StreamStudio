@@ -40,6 +40,56 @@ public sealed class AppPathsTests : IDisposable
         Assert.True(Directory.Exists(paths.LogsDir));
         Assert.True(Directory.Exists(paths.RuntimeDir));
         Assert.True(Directory.Exists(paths.WebViewDataDir));
+        Assert.True(Directory.Exists(paths.RecordingLibraryDir));
+    }
+
+    [Fact]
+    public void MyRecordingsIsKeptInTheRoamingFolderAwayFromEverythingThatIsCleanedUp()
+    {
+        var paths = AppPaths.ForRoot(_root);
+
+        Assert.Equal(Path.Combine(_root, "roaming", "recordings"), paths.RecordingLibraryDir);
+        Assert.Equal(Path.Combine(_root, "roaming", "recordings", "library.json"), paths.RecordingLibraryIndexFile);
+        Assert.Equal(Path.Combine(_root, "local", "runtime", "recordings"), paths.RecordingTempDir);
+
+        Assert.False(IsInside(paths.RecordingLibraryDir, paths.MediaDir));
+        Assert.False(IsInside(paths.MediaDir, paths.RecordingLibraryDir));
+        Assert.False(IsInside(paths.RecordingLibraryDir, paths.RuntimeDir));
+        Assert.False(IsInside(paths.RecordingTempDir, paths.RecordingLibraryDir));
+        Assert.True(IsInside(paths.RecordingTempDir, paths.RuntimeDir));
+    }
+
+    [Fact]
+    public void MyRecordingsStaysWithHerOtherDataWhenTheAppIsInstalledOrUpdated()
+    {
+        var roaming = Path.Combine(_root, "roaming");
+        var paths = AppPaths.ForVelopackRoot(Path.Combine(_root, "StreamStudio"), roaming);
+
+        Assert.Equal(Path.Combine(roaming, "recordings"), paths.RecordingLibraryDir);
+        Assert.False(IsInside(paths.RecordingLibraryDir, paths.LocalRoot));
+        Assert.False(IsInside(paths.RecordingLibraryDir, paths.LegacyLocalRoots[0]));
+        Assert.Equal(Path.Combine(_root, "StreamStudioData", "runtime", "recordings"), paths.RecordingTempDir);
+    }
+
+    [Fact]
+    public void EnsureCreatedLeavesWhatIsAlreadyInMyRecordingsAlone()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        Directory.CreateDirectory(paths.RecordingLibraryDir);
+        var file = Path.Combine(paths.RecordingLibraryDir, "library.json");
+        File.WriteAllText(file, "{}");
+
+        paths.EnsureCreated();
+        paths.EnsureCreated();
+
+        Assert.Equal("{}", File.ReadAllText(file));
+    }
+
+    private static bool IsInside(string path, string folder)
+    {
+        var inner = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var outer = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return inner.StartsWith(outer, StringComparison.OrdinalIgnoreCase);
     }
 
     public void Dispose()

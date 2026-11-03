@@ -22,8 +22,9 @@ namespace StreamStudio.IntegrationTests.Shell;
 /// folder; that the name she typed never reaches the log; and that quitting Stream Studio while it records closes the
 /// recorder without asking about the recording. A third test visits every place that adds a sound (the Soundboard's
 /// “Add sounds” and “Replace file”, the Alerts, Goals, Timers and Screens) and the places that add pictures: only the
-/// sound zones have a Record button, and it sits next to Browse inside the zone at the window's smallest size and at
-/// two bigger ones.
+/// sound zones have a Record button and a My recordings button (0.14.0), and they sit next to Browse inside the zone at
+/// the window's smallest size and at two bigger ones. The recording made in the first test must also be kept in My
+/// recordings under the name she typed, and the My recordings button must count it.
 /// </summary>
 public sealed class RecorderE2ETests : StudioAppTestBase
 {
@@ -280,6 +281,12 @@ public sealed class RecorderE2ETests : StudioAppTestBase
         Assert.True(settings.Recorder.UseMicrophone && settings.Recorder.UseSpeakers, "Both devices should still be on.");
         Log("The recordings folder is empty: the recording was copied into the sounds, then thrown away.");
 
+        // It's kept in My recordings too, under the name she typed, and the button beside Record counts it.
+        Assert.Single(Directory.GetFiles(Paths.RecordingLibraryDir, "*.wav"));
+        Assert.Contains(TypedName, QuitPathsFixture.ReadShared(Paths.RecordingLibraryIndexFile), StringComparison.Ordinal);
+        await WaitForAsync(ButtonShownScript, TimeSpan.FromSeconds(20), "the My recordings button to count the new recording", ct, new object?[] { DropZoneScope, RecordingsPickerPresenter.ButtonText(1) });
+        Log("The recording is in My recordings too, and the button beside Record counts it.");
+
         // The log says what the recorder did, never a name, and nothing went wrong.
         var log = AppLogText();
         Assert.Contains(FakeDevicesLogLine, log, StringComparison.Ordinal);
@@ -335,7 +342,7 @@ public sealed class RecorderE2ETests : StudioAppTestBase
         Assert.Equal(0, Count(log, "Recorder opened"));
         Assert.Empty(RecorderProblems(log));
         Assert.Empty(PageErrors());
-        Log($"Every place that adds a sound has a Record button next to its Browse button, at {SizesToCheck.Length} window sizes; no place for pictures has one.");
+        Log($"Every place that adds a sound has a Record button and a My recordings button next to its Browse button, at {SizesToCheck.Length} window sizes; no place for pictures has either.");
     }
 
     /// <summary>Waits for the zones on a page, then measures them and takes the pictures at each size.</summary>
@@ -352,7 +359,7 @@ public sealed class RecorderE2ETests : StudioAppTestBase
             var page = JsonSerializer.Deserialize<ZoneList>(await Page.EvaluateAsync<string>(ZonesScript), PageJson)
                 ?? throw new InvalidDataException("The page's drop zones came back empty.");
             var sounds = page.Zones.Where(IsSoundZone).ToArray();
-            var stacked = sounds.Count(zone => zone.Buttons.Length == 2 && zone.Buttons[1].Box.Top >= zone.Buttons[0].Box.Bottom - 1);
+            var stacked = sounds.Count(zone => zone.Buttons.Length == 3 && zone.Buttons[1].Box.Top >= zone.Buttons[0].Box.Bottom - 1);
             Log($"{place.Name} at {page.Width:0} px wide: {sounds.Length} zone(s) for sounds and {page.Zones.Length - sounds.Length} for other files; Record sits beside Browse in {sounds.Length - stacked} and under it in {stacked}.");
             problems.AddRange(ZoneProblems(page, place).Select(problem => $"{place.Name} at {page.Width:0} px wide: {problem}"));
         });
@@ -372,19 +379,21 @@ public sealed class RecorderE2ETests : StudioAppTestBase
         foreach (var zone in page.Zones)
         {
             var records = zone.Buttons.Count(button => button.Text == RecorderPresenter.ButtonLabel);
+            var libraries = zone.Buttons.Count(IsMyRecordings);
             if (!IsSoundZone(zone))
             {
                 if (records > 0) problems.Add($"“{zone.Id}” takes no sound, but has a Record button");
+                if (libraries > 0) problems.Add($"“{zone.Id}” takes no sound, but has a My recordings button");
                 continue;
             }
 
-            if (zone.Buttons.Length != 2 || records != 1 || zone.Buttons[1].Text != RecorderPresenter.ButtonLabel)
+            if (zone.Buttons.Length != 3 || records != 1 || libraries != 1 || zone.Buttons[1].Text != RecorderPresenter.ButtonLabel || !IsMyRecordings(zone.Buttons[2]))
             {
-                problems.Add($"“{zone.Id}” should have Browse, then Record, but has: {string.Join(", ", zone.Buttons.Select(button => $"“{button.Text}”"))}");
+                problems.Add($"“{zone.Id}” should have Browse, then Record, then My recordings, but has: {string.Join(", ", zone.Buttons.Select(button => $"“{button.Text}”"))}");
                 continue;
             }
 
-            var (browse, record) = (zone.Buttons[0], zone.Buttons[1]);
+            var (browse, record, mine) = (zone.Buttons[0], zone.Buttons[1], zone.Buttons[2]);
             foreach (var button in zone.Buttons)
             {
                 if (button.Disabled) problems.Add($"“{zone.Id}”: “{button.Text}” is turned off");
@@ -393,7 +402,9 @@ public sealed class RecorderE2ETests : StudioAppTestBase
             }
 
             if (browse.Box.Overlaps(record.Box)) problems.Add($"“{zone.Id}”: Browse and Record are on top of each other");
+            if (mine.Box.Overlaps(browse.Box) || mine.Box.Overlaps(record.Box)) problems.Add($"“{zone.Id}”: My recordings is on top of another button");
             if (record.Box.Top < browse.Box.Top - 1 || (record.Box.Top <= browse.Box.Top + 1 && record.Box.Left <= browse.Box.Left)) problems.Add($"“{zone.Id}”: Record comes before Browse");
+            if (mine.Box.Top < record.Box.Top - 1 || (mine.Box.Top <= record.Box.Top + 1 && mine.Box.Left <= record.Box.Left)) problems.Add($"“{zone.Id}”: My recordings comes before Record");
             if (zone.Spills) problems.Add($"“{zone.Id}” holds more than fits in it");
             if (zone.Box.Left < -1 || zone.Box.Right > page.Width + 1) problems.Add($"“{zone.Id}” sticks out of the window");
             if (zone.Card is { } card && !card.Holds(zone.Box)) problems.Add($"“{zone.Id}” sticks out of its card");
@@ -401,6 +412,9 @@ public sealed class RecorderE2ETests : StudioAppTestBase
 
         return problems;
     }
+
+    /// <summary>The button that opens My recordings says so, with the number of recordings after it once there are some.</summary>
+    private static bool IsMyRecordings(ZoneButton button) => button.Text.StartsWith(RecordingsPickerPresenter.Title, StringComparison.Ordinal);
 
     /// <summary>The test's settings, a scene and an empty Soundboard, and the made-up devices. <paramref name="seed"/> adds to what she has.</summary>
     private void Prepare(Action<StudioState>? seed = null)

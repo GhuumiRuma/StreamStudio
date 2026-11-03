@@ -41,18 +41,23 @@ public static class ShellRegistration
             services.AddSingleton<FakeAudioDevices>();
             services.AddSingleton<IAudioDeviceCatalog>(sp => sp.GetRequiredService<FakeAudioDevices>());
             services.AddSingleton<IAudioInputFactory>(sp => sp.GetRequiredService<FakeAudioDevices>());
+            // The same copy plays nothing when Play is pressed in My recordings.
+            services.AddSingleton<IRecordingOutput, SilentRecordingOutput>();
         }
         else
         {
             services.AddSingleton<NAudioAudioDevices>();
             services.AddSingleton<IAudioDeviceCatalog>(sp => sp.GetRequiredService<NAudioAudioDevices>());
             services.AddSingleton<IAudioInputFactory>(sp => sp.GetRequiredService<NAudioAudioDevices>());
+            services.AddSingleton<IRecordingOutput, SoundPlayerOutput>();
         }
 
         services.AddSingleton<WpfRecorderWindowHost>();
         services.AddSingleton<IRecorderWindowHost>(sp => sp.GetRequiredService<WpfRecorderWindowHost>());
         services.AddSingleton<SoundRecorder>();
         services.AddSingleton<ISoundRecorder>(sp => sp.GetRequiredService<SoundRecorder>());
+        services.AddSingleton<RecordingPlayer>();
+        services.AddSingleton<IRecordingPlayer>(sp => sp.GetRequiredService<RecordingPlayer>());
         services.AddSingleton<TrayIconService>();
         services.AddHostedService(sp => sp.GetRequiredService<TrayIconService>());
         services.AddSingleton<CloseQuestions>();

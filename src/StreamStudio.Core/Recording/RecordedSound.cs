@@ -4,6 +4,11 @@ namespace StreamStudio.Core.Recording;
 /// A sound she recorded and saved: a WAV file in a temporary folder, waiting to be imported (which copies it into her
 /// library). Call <see cref="Discard"/> once it has been imported, or if it isn't going to be.
 /// </summary>
+/// <remarks>
+/// The recorder has already kept a copy in My recordings by the time it hands this over, and says so in
+/// <see cref="LibraryProblem"/> when it couldn't. The same type is used for a recording picked out of My recordings: a
+/// temporary copy, named after it, so a page treats it just like a file from Browse.
+/// </remarks>
 public sealed class RecordedSound
 {
     private readonly string? _ownedFolder;
@@ -21,6 +26,12 @@ public sealed class RecordedSound
 
     /// <summary>What she called it, made safe to use as a file name. The file is called this too.</summary>
     public string Name { get; }
+
+    /// <summary>
+    /// Null when a copy was kept in My recordings. Otherwise why it wasn't. The sound itself is just as good either way:
+    /// it still goes to the page that asked for it.
+    /// </summary>
+    public RecordingProblem? LibraryProblem { get; internal set; }
 
     /// <summary>
     /// Deletes the file, and the folder it was made in once that's empty. Nothing else is touched (the folder is never

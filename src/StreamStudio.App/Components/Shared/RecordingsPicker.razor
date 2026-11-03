@@ -1,0 +1,480 @@
+@* My recordings: every sound recorded in Stream Studio, in one list that the Record button on every page can use. DropZone
+   shows this only while it's open. A recording can be played, renamed, deleted or used; a zone that takes several sounds can
+   use several at once. "Use" hands the zone a temporary copy (DropZone makes it), which goes to the page exactly like a file
+   from Browse, so a page never sees the original. Nothing in here throws: a problem is shown in plain words. *@
+@using StreamStudio.Core.Presentation.Recording
+@using StreamStudio.Core.Recording
+@implements IDisposable
+@inject IRecordingLibrary Library
+@inject IRecordingPlayer Player
+@inject ISoundboardImporter Importer
+@inject IJSRuntime JS
+@inject ILogger<RecordingsPicker> Logger
+
+<StudioDialog Open="true" Title="@RecordingsPickerPresenter.Title" Wide="true" Busy="@_busy" OnClose="CloseAsync">
+    <ChildContent>
+        <div class="rp">
+            @* Read out by a screen reader when a recording starts playing and when the soundboard has been brought in. *@
+            <p class="ss-visually-hidden" role="status">@PlayingText</p>
+            <p class="ss-visually-hidden" role="status">@_importNote</p>
+
+            @if (_loading)
+            {
+                <p class="ss-muted" role="status">@RecordingsPickerPresenter.Loading</p>
+            }
+            else
+            {
+                <div class="rp-top">
+                    <div class="rp-toolbar">
+                        @if (_items.Count > 0)
+                        {
+                            <p class="ss-muted rp-summary" id="@_summaryId" tabindex="-1">@RecordingsPickerPresenter.Summary(_items)</p>
+                        }
+                        <button type="button" class="rp-btn rp-import" aria-describedby="@_hintId" aria-busy="@(_importing ? "true" : null)" @onclick="ImportAsync">
+                            @(_importing ? RecordingsPickerPresenter.ImportingLabel : RecordingsPickerPresenter.ImportLabel)
+                        </button>
+                    </div>
+                    <p class="ss-field-hint rp-hint" id="@_hintId">@RecordingsPickerPresenter.ImportHint</p>
+                </div>
+
+                @if (_items.Count == 0)
+                {
+                    <div class="rp-empty" id="@_emptyId" tabindex="-1">
+                        <p>@RecordingsPickerPresenter.EmptyText</p>
+                        <p class="ss-muted">@RecordingsPickerPresenter.EmptyImportHint</p>
+                    </div>
+                }
+                else
+                {
+                    <ul class="rp-list" role="list" aria-label="@RecordingsPickerPresenter.Title">
+                        @foreach (var item in _items)
+                        {
+                            var playable = Player.CanPlay(item);
+                            var playing = string.Equals(Player.PlayingId, item.Id, StringComparison.Ordinal);
+                            <li @key="item.Id" class="rp-item @(playing ? "is-playing" : null)">
+                                @if (Multiple)
+                                {
+                                    <input type="checkbox" class="rp-check" checked="@(_chosen.Contains(item.Id))"
+                                           aria-label="@(RecordingsPickerPresenter.ChooseName(item.Name))" @onchange="e => ToggleChosen(item.Id, e.Value)" />
+                                }
+
+                                @if (string.Equals(_renamingId, item.Id, StringComparison.Ordinal))
+                                {
+                                    <form class="rp-rename" @onsubmit="() => SaveRenameAsync(item)" @onsubmit:preventDefault="true">
+                                        <label class="ss-visually-hidden" for="@_renameInputId">@RecordingsPickerPresenter.NewNameLabel</label>
+                                        <input id="@_renameInputId" @ref="_renameInput" class="ss-input rp-rename-input" @bind:get="_renameText" @bind:set="OnRenameEdited"
+                                               @bind:event="oninput" maxlength="@RecordingNames.MaxLength" autocomplete="off" spellcheck="false" />
+                                        <button type="submit" class="rp-btn rp-btn-main">@RecordingsPickerPresenter.SaveLabel</button>
+                                        <button type="button" class="rp-btn" @onclick="() => CancelRename(item)">@RecordingsPickerPresenter.CancelLabel</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <div class="rp-text">
+                                        <strong class="rp-name">@item.Name</strong>
+                                        <span class="rp-details">@RecordingsPickerPresenter.Details(item, playable)</span>
+                                        @if (playing)
+                                        {
+                                            <span class="rp-now">@RecordingsPickerPresenter.PlayingLabel</span>
+                                        }
+                                    </div>
+
+                                    @if (string.Equals(_confirmingId, item.Id, StringComparison.Ordinal))
+                                    {
+                                        <div class="rp-confirm" role="group" aria-label="@(RecordingsPickerPresenter.DeleteName(item.Name))">
+                                            <p class="rp-question" id="@QuestionId(item.Id)">@RecordingsPickerPresenter.DeleteQuestion</p>
+                                            <button type="button" id="@KeepId(item.Id)" class="rp-btn rp-btn-main" aria-describedby="@QuestionId(item.Id)"
+                                                    @onclick="() => CancelDelete(item)">@RecordingsPickerPresenter.KeepItLabel</button>
+                                            <button type="button" class="rp-btn rp-btn-danger" aria-describedby="@QuestionId(item.Id)"
+                                                    @onclick="() => DeleteAsync(item)">@RecordingsPickerPresenter.DeleteLabel</button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="rp-actions">
+                                            @if (playable)
+                                            {
+                                                @* One button that changes its words, so keyboard focus stays on it when it starts or stops. *@
+                                                <button type="button" class="rp-btn"
+                                                        aria-label="@(playing ? RecordingsPickerPresenter.StopName(item.Name) : RecordingsPickerPresenter.PlayName(item.Name))"
+                                                        @onclick="() => TogglePlayAsync(item)">@(playing ? RecordingsPickerPresenter.StopLabel : RecordingsPickerPresenter.PlayLabel)</button>
+                                            }
+                                            <button type="button" id="@RenameId(item.Id)" class="rp-btn" aria-label="@(RecordingsPickerPresenter.RenameName(item.Name))"
+                                                    @onclick="() => StartRename(item)">@RecordingsPickerPresenter.RenameLabel</button>
+                                            <button type="button" id="@DeleteId(item.Id)" class="rp-btn" aria-label="@(RecordingsPickerPresenter.DeleteName(item.Name))"
+                                                    @onclick="() => AskDelete(item)">@RecordingsPickerPresenter.DeleteLabel</button>
+                                            <button type="button" class="rp-btn rp-btn-main" aria-label="@(RecordingsPickerPresenter.UseName(item.Name))"
+                                                    @onclick="() => UseOneAsync(item)">@RecordingsPickerPresenter.UseLabel</button>
+                                        </div>
+                                    }
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        @* In the footer so a message is always in view, even when the list is long and scrolled. *@
+        @if (_problem is not null)
+        {
+            <p class="ss-problem rp-message" role="alert">@_problem</p>
+        }
+        @if (_importNote is not null)
+        {
+            <p class="ss-note rp-message" aria-hidden="true">@_importNote</p>
+        }
+        @if (Multiple)
+        {
+            <FluentButton Appearance="Appearance.Accent" Disabled="@(_chosen.Count == 0)" OnClick="UseChosenAsync">@RecordingsPickerPresenter.UseSelectedLabel(_chosen.Count)</FluentButton>
+        }
+        <FluentButton Appearance="Appearance.Outline" OnClick="CloseAsync">@RecordingsPickerPresenter.CloseLabel</FluentButton>
+    </Footer>
+</StudioDialog>
+
+@code {
+    private readonly string _summaryId = "rp-summary-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _hintId = "rp-hint-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _emptyId = "rp-empty-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _renameInputId = "rp-rename-input-" + Guid.NewGuid().ToString("N")[..8];
+
+    // The ticked recordings, for a zone that takes several sounds.
+    private readonly HashSet<string> _chosen = new(StringComparer.Ordinal);
+
+    private IReadOnlyList<SavedRecording> _items = Array.Empty<SavedRecording>();
+    private ElementReference _renameInput;
+    private string? _problem;
+    private string? _importNote;
+    private string? _renamingId;
+    private string _renameText = "";
+    private string? _confirmingId;
+    private string? _focus;
+    private bool _focusRename;
+    private bool _loading;
+    private bool _busy;
+    private bool _importing;
+    private bool _disposed;
+
+    /// <summary>True for a zone that takes several sounds: recordings can be ticked and used together.</summary>
+    [Parameter] public bool Multiple { get; set; }
+
+    /// <summary>Hands the chosen recordings (by id) to the zone's page. Returns null when that worked, or a plain message to show.</summary>
+    [Parameter, EditorRequired] public Func<IReadOnlyList<string>, Task<string?>> Use { get; set; } = default!;
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private static string RenameId(string id) => "rp-rename-" + id;
+
+    private static string DeleteId(string id) => "rp-delete-" + id;
+
+    private static string KeepId(string id) => "rp-keep-" + id;
+
+    private static string QuestionId(string id) => "rp-question-" + id;
+
+    // Read out when a recording starts playing; empty (so nothing is said) when nothing plays.
+    private string PlayingText
+    {
+        get
+        {
+            var id = Player.PlayingId;
+            var playing = id is null ? null : _items.FirstOrDefault(item => string.Equals(item.Id, id, StringComparison.Ordinal));
+            return playing is null ? "" : RecordingsPickerPresenter.PlayingAnnouncement(playing.Name);
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Library.Changed += OnLibraryChanged;
+        Player.Changed += OnPlayerChanged;
+        _loading = !Library.IsLoaded;
+        Refresh();
+
+        if (_loading)
+        {
+            try
+            {
+                await Library.PrepareAsync();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("My recordings couldn't be opened ({ErrorType})", ex.GetType().Name);
+            }
+
+            _loading = false;
+            Refresh();
+        }
+
+        if (!Library.IsLoaded)
+        {
+            _problem = RecordingsPickerPresenter.ProblemText(RecordingProblem.CouldNotAccess);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var focusRename = _focusRename;
+        var selector = _focus;
+        if (!focusRename && selector is null)
+        {
+            return;
+        }
+
+        _focusRename = false;
+        _focus = null;
+        try
+        {
+            if (focusRename)
+            {
+                await _renameInput.FocusAsync();
+            }
+            else if (selector is not null)
+            {
+                await using var ui = await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
+                await ui.InvokeVoidAsync("focusElement", selector);
+            }
+        }
+        catch (Exception)
+        {
+            // The window closed meanwhile: there is nothing left to focus.
+        }
+    }
+
+    // Reads the list again and lets go of anything that was about to happen to a recording that's gone (deleted from
+    // another window, say). Only ever called on the page's own thread.
+    private void Refresh()
+    {
+        _items = Library.List();
+        if (_chosen.Count == 0 && _renamingId is null && _confirmingId is null)
+        {
+            return;
+        }
+
+        var present = new HashSet<string>(_items.Select(item => item.Id), StringComparer.Ordinal);
+        _chosen.RemoveWhere(id => !present.Contains(id));
+        if (_renamingId is not null && !present.Contains(_renamingId))
+        {
+            _renamingId = null;
+        }
+
+        if (_confirmingId is not null && !present.Contains(_confirmingId))
+        {
+            _confirmingId = null;
+        }
+    }
+
+    // A recording was kept, renamed, deleted or brought in, from any thread.
+    private void OnLibraryChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        Refresh();
+        StateHasChanged();
+    });
+
+    // A recording started or stopped playing (it can also end by itself), from any thread.
+    private void OnPlayerChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (!_disposed)
+        {
+            StateHasChanged();
+        }
+    });
+
+    // Does the work for a button that changes things, one at a time. A problem is shown instead of being thrown.
+    private async Task RunAsync(Func<Task> work)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _problem = null;
+        _importNote = null;
+        try
+        {
+            await work();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning("A My recordings action didn't finish ({ErrorType})", ex.GetType().Name);
+            _problem = RecordingsPickerPresenter.Unexpected;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task CloseAsync() => _busy ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private void ToggleChosen(string id, object? value)
+    {
+        var ticked = value is bool isTicked ? isTicked : string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        if (ticked)
+        {
+            _chosen.Add(id);
+        }
+        else
+        {
+            _chosen.Remove(id);
+        }
+    }
+
+    private Task UseOneAsync(SavedRecording item) => UseAsync(new[] { item.Id });
+
+    private Task UseChosenAsync() =>
+        UseAsync(_items.Where(item => _chosen.Contains(item.Id)).Select(item => item.Id).ToArray());
+
+    private Task UseAsync(IReadOnlyList<string> ids) => RunAsync(async () =>
+    {
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        var problem = await Use(ids);
+        if (problem is not null)
+        {
+            _problem = problem;
+            return;
+        }
+
+        await OnClose.InvokeAsync();
+    });
+
+    private async Task TogglePlayAsync(SavedRecording item)
+    {
+        _problem = null;
+        try
+        {
+            if (string.Equals(Player.PlayingId, item.Id, StringComparison.Ordinal))
+            {
+                Player.Stop();
+                return;
+            }
+
+            var result = await Player.PlayAsync(item.Id);
+            if (result.Problem is { } problem)
+            {
+                _problem = RecordingsPickerPresenter.ProblemText(problem);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning("A recording couldn't be played ({ErrorType})", ex.GetType().Name);
+            _problem = RecordingsPickerPresenter.Unexpected;
+        }
+    }
+
+    private void StartRename(SavedRecording item)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _problem = null;
+        _importNote = null;
+        _confirmingId = null;
+        _renamingId = item.Id;
+        _renameText = item.Name;
+        _focusRename = true;
+    }
+
+    private void OnRenameEdited(string? name) => _renameText = name ?? "";
+
+    private void CancelRename(SavedRecording item)
+    {
+        _renamingId = null;
+        _focus = "#" + RenameId(item.Id);
+    }
+
+    private Task SaveRenameAsync(SavedRecording item) => RunAsync(async () =>
+    {
+        var result = await Library.RenameAsync(item.Id, _renameText);
+        if (result.Problem is { } problem)
+        {
+            _problem = RecordingsPickerPresenter.ProblemText(problem);
+            return;
+        }
+
+        _renamingId = null;
+        Refresh();
+        _focus = "#" + RenameId(item.Id);
+    });
+
+    private void AskDelete(SavedRecording item)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _problem = null;
+        _importNote = null;
+        _renamingId = null;
+        _confirmingId = item.Id;
+        _focus = "#" + KeepId(item.Id);
+    }
+
+    private void CancelDelete(SavedRecording item)
+    {
+        _confirmingId = null;
+        _focus = "#" + DeleteId(item.Id);
+    }
+
+    private Task DeleteAsync(SavedRecording item) => RunAsync(async () =>
+    {
+        if (string.Equals(Player.PlayingId, item.Id, StringComparison.Ordinal))
+        {
+            Player.Stop();
+        }
+
+        var result = await Library.DeleteAsync(item.Id);
+        _confirmingId = null;
+        if (result.Problem is { } problem && problem != RecordingProblem.NotFound)
+        {
+            _problem = RecordingsPickerPresenter.ProblemText(problem);
+            _focus = "#" + DeleteId(item.Id);
+            return;
+        }
+
+        _chosen.Remove(item.Id);
+        Refresh();
+        _focus = "#" + (_items.Count == 0 ? _emptyId : _summaryId);
+    });
+
+    private Task ImportAsync() => RunAsync(async () =>
+    {
+        _importing = true;
+        try
+        {
+            var outcome = await Importer.ImportAsync();
+            _importNote = RecordingsPickerPresenter.ImportText(outcome);
+        }
+        finally
+        {
+            _importing = false;
+        }
+
+        Refresh();
+    });
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Library.Changed -= OnLibraryChanged;
+        Player.Changed -= OnPlayerChanged;
+        Player.Stop();
+    }
+}

@@ -21,6 +21,11 @@ public interface ISoundRecorder
     /// when done with it), or null when she closed it without saving, it was already open (it's brought to the front), or
     /// <paramref name="cancellationToken"/> was cancelled. Throws when the window couldn't be opened.
     /// </summary>
+    /// <remarks>
+    /// A copy of what she saved is kept in My recordings (<see cref="IRecordingLibrary"/>) before this returns, so a sound
+    /// recorded from any page can be used from every other. When that fails the sound is returned all the same, with the
+    /// reason in <see cref="RecordedSound.LibraryProblem"/>.
+    /// </remarks>
     Task<RecordedSound?> RecordAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Stream Studio is quitting: the recorder closes straight away and nothing is saved.</summary>
@@ -46,17 +51,19 @@ public interface IRecorderWindowHost
 
 /// <summary>
 /// The recorder: one window at a time, listening to the devices she chose last time. What she records is kept in a
-/// temporary folder until the page has added it to her library.
+/// temporary folder until the page has added it to her library, and a copy is kept in My recordings for good (0.14.0).
 /// </summary>
 public sealed class SoundRecorder : ISoundRecorder
 {
     private static readonly TimeSpan LeftoverAge = TimeSpan.FromDays(1);
+    private static readonly string[] LeftoverPatterns = ["*.wav", "*.mp3", "*.ogg"];
 
     private readonly IAudioInputFactory _factory;
     private readonly IAudioDeviceCatalog _catalog;
     private readonly IRecorderWindowHost _host;
     private readonly ISettingsService _settings;
     private readonly AppPaths _paths;
+    private readonly IRecordingLibrary _library;
     private readonly TimeProvider _time;
     private readonly ILogger<SoundRecorder> _logger;
     private readonly object _gate = new();
@@ -69,6 +76,7 @@ public sealed class SoundRecorder : ISoundRecorder
         IRecorderWindowHost host,
         ISettingsService settings,
         AppPaths paths,
+        IRecordingLibrary library,
         TimeProvider time,
         ILogger<SoundRecorder> logger)
     {
@@ -77,6 +85,7 @@ public sealed class SoundRecorder : ISoundRecorder
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
         _factory = factory;
@@ -84,12 +93,13 @@ public sealed class SoundRecorder : ISoundRecorder
         _host = host;
         _settings = settings;
         _paths = paths;
+        _library = library;
         _time = time;
         _logger = logger;
     }
 
     /// <summary>Where recordings wait to be added to her library. Each one has a folder of its own in here.</summary>
-    public string RecordingsFolder => Path.Combine(_paths.RuntimeDir, "recordings");
+    public string RecordingsFolder => _paths.RecordingTempDir;
 
     public bool IsOpen
     {
@@ -139,6 +149,7 @@ public sealed class SoundRecorder : ISoundRecorder
             return null;
         }
 
+        RecordedSound? sound;
         try
         {
             using var registration = cancellationToken.Register(session.Cancel);
@@ -147,7 +158,7 @@ public sealed class SoundRecorder : ISoundRecorder
             Changed?.Invoke(this, EventArgs.Empty);
             _host.Open(session);
             _ = StartAsync(session);
-            return await session.Completion.ConfigureAwait(false);
+            sound = await session.Completion.ConfigureAwait(false);
         }
         finally
         {
@@ -173,6 +184,13 @@ public sealed class SoundRecorder : ISoundRecorder
             _logger.LogInformation("Recorder closed");
             Changed?.Invoke(this, EventArgs.Empty);
         }
+
+        if (sound is not null)
+        {
+            await KeepCopyAsync(sound).ConfigureAwait(false);
+        }
+
+        return sound;
     }
 
     public void CloseForQuit()
@@ -240,9 +258,32 @@ public sealed class SoundRecorder : ISoundRecorder
     }
 
     /// <summary>
+    /// Keeps a copy of what she saved in My recordings, so a Record button on any page can use it again. Whatever goes
+    /// wrong here the sound still goes to the page as it always has: the reason is only noted on the sound, and nothing
+    /// that is logged says what the sound is called.
+    /// </summary>
+    private async Task KeepCopyAsync(RecordedSound sound)
+    {
+        try
+        {
+            var result = await _library.AddAsync(sound.FilePath, sound.Name).ConfigureAwait(false);
+            if (!result.Ok)
+            {
+                sound.LibraryProblem = result.Problem;
+                _logger.LogWarning("A recording couldn't be kept in My recordings ({Problem}).", result.Problem);
+            }
+        }
+        catch (Exception ex)
+        {
+            sound.LibraryProblem = RecordingProblem.CouldNotAccess;
+            _logger.LogWarning("A recording couldn't be kept in My recordings ({Problem}).", RecordingFiles.Describe(ex));
+        }
+    }
+
+    /// <summary>
     /// A recording is deleted as soon as the page has added it, so only ones left behind by Stream Studio stopping in the
-    /// middle are still here after a day. Only folders this recorder made are looked at, and only their .wav files are
-    /// removed.
+    /// middle are still here after a day. Only folders this recorder made are looked at, and only their sound files
+    /// (.wav, and the .mp3 and .ogg copies of sounds picked from My recordings) are removed.
     /// </summary>
     private void CleanUpOldRecordings()
     {
@@ -263,9 +304,12 @@ public sealed class SoundRecorder : ISoundRecorder
 
                 try
                 {
-                    foreach (var file in Directory.EnumerateFiles(folder, "*.wav"))
+                    foreach (var pattern in LeftoverPatterns)
                     {
-                        File.Delete(file);
+                        foreach (var file in Directory.EnumerateFiles(folder, pattern))
+                        {
+                            File.Delete(file);
+                        }
                     }
 
                     Directory.Delete(folder, recursive: false);
