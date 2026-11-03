@@ -370,7 +370,7 @@ public sealed class RecordingLibraryRecoveryTests : IDisposable
         Assert.Equal(RecordingProblem.CouldNotAccess, result.Problem);
         Assert.Equal(0, _rig.Library.Count);
         Assert.Empty(Directory.GetFiles(_rig.Folder, "*.wav"));
-        Assert.Empty(Directory.GetFiles(_rig.Folder, "*.tmp").Where(file => RecordingFiles.IsValidId(Path.GetFileNameWithoutExtension(file))));
+        Assert.DoesNotContain(Directory.GetFiles(_rig.Folder, "*.tmp"), file => RecordingFiles.IsValidId(Path.GetFileNameWithoutExtension(file)));
         Assert.Contains("couldn't be saved", _rig.Log.AllText, StringComparison.Ordinal);
 
         Directory.Delete(_rig.Index);

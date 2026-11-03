@@ -234,7 +234,7 @@ public sealed class RecordingLibraryImportTests : IDisposable
         Assert.Equal(new ImportOutcome(11, 1, 0, 10), outcome);
         Assert.Equal(new[] { "Good" }, LibraryRig.Names(_rig.Library));
         Assert.Single(MasterFiles());
-        Assert.Empty(Directory.GetFiles(_rig.Folder, "*.tmp").Where(file => RecordingFiles.IsValidId(Path.GetFileNameWithoutExtension(file))));
+        Assert.DoesNotContain(Directory.GetFiles(_rig.Folder, "*.tmp"), file => RecordingFiles.IsValidId(Path.GetFileNameWithoutExtension(file)));
     }
 
     [Fact]
