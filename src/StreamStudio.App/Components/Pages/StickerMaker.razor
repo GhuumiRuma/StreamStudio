@@ -1,0 +1,287 @@
+@page "/sticker-maker"
+@* Turns a picture (from a file or a moment grabbed from the stream) into a sticker, a Twitch emote, or both.
+   Cropping, clearing the background and shaping happen in the page (js/sticker-maker.js); saving goes through the
+   media library (stickers) and IEmoteExporter (emote files). *@
+@using System.IO
+@using StreamStudio.Core.Presentation.Tools
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject IObsPreview Preview
+@inject IMediaLibrary Media
+@inject IStudioService Studio
+@inject IEmoteExporter Emotes
+@inject IShellService Shell
+
+<PageTitle>Sticker maker</PageTitle>
+
+<PageHeader Title="Sticker maker">
+    <Description>Grab a picture from your stream or drop one in, choose the part you want, then make a sticker, Twitch emote files, or both.</Description>
+    <Actions>
+        <FluentAnchor Href="/stickers">Stickers</FluentAnchor>
+    </Actions>
+</PageHeader>
+
+<div class="tools-page sticker-maker">
+    <section class="ss-card" aria-label="Pick a picture">
+        <h2 class="ss-card-title">1. Pick a picture</h2>
+        <div class="ss-row">
+            <DropZone ZoneId="sticker-maker:file" Compact="true" Title="Drop a picture" Hint="PNG, JPG, GIF or WebP" Emoji="🖼️" BrowseText="Choose a picture" PickerTitle="Choose a picture" PickerFilter="Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.webp" Multiple="false" OnFiles="OpenFileAsync" />
+            <FluentButton Appearance="@(_feed is null ? Appearance.Outline : Appearance.Accent)" OnClick="ToggleFeed">@(_feed is null ? "Grab from the stream" : "Close the stream picture")</FluentButton>
+        </div>
+        @if (_feed is not null)
+        {
+            <div class="sticker-maker-feed">
+                <LivePictureImage Feed="_feed" Alt="What viewers see right now" Waiting="Getting the stream picture…" />
+            </div>
+            <FluentButton Appearance="Appearance.Accent" OnClick="GrabAsync" Disabled="@(_feed.Image is null)">Use this moment</FluentButton>
+        }
+    </section>
+
+    @if (_error is not null)
+    {
+        <div class="ss-problem" role="alert"><span>⚠️</span><div>@_error</div></div>
+    }
+
+    <section class="ss-card" aria-label="Choose the part to keep" hidden="@(!_hasPicture)">
+        <h2 class="ss-card-title">2. Choose the part to keep</h2>
+        <p class="ss-muted">Drag on the picture to choose an area. Drag inside it to move it, or drag a corner to resize it.</p>
+        <div class="sticker-maker-stage">
+            <canvas @ref="_canvas" class="sticker-maker-canvas" aria-label="Picture to crop"></canvas>
+            <div class="sticker-maker-preview-wrap">
+                <span class="ss-muted">Result</span>
+                <canvas @ref="_preview" class="sticker-maker-preview" aria-label="Preview of the result"></canvas>
+            </div>
+        </div>
+
+        <div class="sticker-maker-options">
+            <label>Shape for emotes
+                <select class="ss-input" value="@(_square ? "square" : "free")" @onchange="e => SetSquare(e.Value?.ToString())">
+                    <option value="free">Any shape (stickers)</option>
+                    <option value="square">Square (emotes)</option>
+                </select>
+            </label>
+            <label>Outline
+                <select class="ss-input" value="@_shape" @onchange="e => SetShape(e.Value?.ToString())">
+                    <option value="none">Plain rectangle</option>
+                    <option value="rounded">Rounded corners</option>
+                    <option value="circle">Circle</option>
+                </select>
+            </label>
+            <FluentSwitch Value="@_clearBackground" ValueChanged="SetClearBackground">Clear the background</FluentSwitch>
+            @if (_clearBackground)
+            {
+                <div class="ss-row">
+                    <span class="sticker-maker-swatch" style="background:@_backgroundColor" aria-label="Background colour @_backgroundColor"></span>
+                    <FluentButton Appearance="Appearance.Outline" OnClick="PickBackgroundAsync">Pick the background colour</FluentButton>
+                </div>
+                <label>How much to clear
+                    <input type="range" min="4" max="120" step="2" value="@_tolerance" @oninput="e => SetTolerance(e.Value)" /> @_tolerance
+                </label>
+            }
+        </div>
+    </section>
+
+    <section class="ss-card" aria-label="Save" hidden="@(!_hasPicture)">
+        <h2 class="ss-card-title">3. Save it</h2>
+        <label>Name <input class="ss-input" value="@_name" maxlength="40" @onchange="e => _name = e.Value?.ToString() ?? string.Empty" /></label>
+        <div class="ss-row">
+            <FluentButton Appearance="Appearance.Accent" OnClick="MakeStickerAsync" Disabled="@_busy">Make a sticker</FluentButton>
+            <FluentButton Appearance="Appearance.Accent" OnClick="MakeEmoteAsync" Disabled="@(_busy || !_square)" Title="@(_square ? null : "Choose the square shape first, so the emote isn't squashed")">Save emote files</FluentButton>
+        </div>
+        <p class="ss-muted">Emotes are saved as 28, 56 and 112 pixel PNGs, the sizes Twitch asks for. You upload them in your Twitch Creator Dashboard.</p>
+        @if (_emoteFolder is not null)
+        {
+            <div class="ss-note" role="status">
+                <span>Saved to @_emoteFolder</span>
+                <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenFolder(_emoteFolder)">Open folder</FluentButton>
+            </div>
+        }
+        @if (_madeSticker)
+        {
+            <div class="ss-note" role="status"><span>Sticker added. It's hidden until you show it.</span><FluentAnchor Href="/stickers">Go to Stickers</FluentAnchor></div>
+        }
+    </section>
+</div>
+
+@code {
+    private const long MaxFileBytes = IMediaLibrary.MaxImageBytes;
+
+    private ElementReference _canvas;
+    private ElementReference _preview;
+    private IJSObjectReference? _module;
+    private IObsPreviewFeed? _feed;
+    private DotNetObjectReference<StickerMaker>? _self;
+    private string? _pendingSource;
+    private bool _hasPicture;
+    private bool _busy;
+    private bool _madeSticker;
+    private string? _error;
+    private string? _emoteFolder;
+    private string _name = "My sticker";
+    private bool _square;
+    private string _shape = "none";
+    private bool _clearBackground;
+    private string _backgroundColor = "#00ff00";
+    private int _tolerance = 40;
+
+    private object Options => new { aspect = _square ? 1 : 0, shape = _shape, clearBackground = _clearBackground, backgroundColor = _backgroundColor, tolerance = _tolerance };
+
+    private void ToggleFeed()
+    {
+        if (_feed is not null) { _feed.Dispose(); _feed = null; return; }
+        _feed = Preview.OpenFeed(new ObsPreviewOptions(Width: 1280, Fps: 2, Quality: 85));
+    }
+
+    private Task GrabAsync()
+    {
+        if (_feed?.Image is { } image) Begin(image, "Stream moment");
+        return Task.CompletedTask;
+    }
+
+    private async Task OpenFileAsync(IReadOnlyList<string> paths)
+    {
+        var path = paths.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(path)) return;
+        var mime = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            _ => null,
+        };
+        if (mime is null) { _error = "That file type isn't supported. Use a PNG, JPG, GIF or WebP picture."; return; }
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) { _error = "Couldn't find that file. Check where it was saved and try again."; return; }
+            if (info.Length > MaxFileBytes) { _error = "That picture is too big (the limit is 25 MB)."; return; }
+            var bytes = await File.ReadAllBytesAsync(path);
+            Begin($"data:{mime};base64,{Convert.ToBase64String(bytes)}", StageEditorMath.DisplayNameFromFile(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _error = "Couldn't open that file — it may be in use by another program.";
+        }
+    }
+
+    private void Begin(string source, string name)
+    {
+        _error = null;
+        _madeSticker = false;
+        _emoteFolder = null;
+        _name = name;
+        _pendingSource = source;
+        _hasPicture = true;
+        StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_pendingSource is not { } source) return;
+        _pendingSource = null;
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/sticker-maker.js");
+            _self ??= DotNetObjectReference.Create(this);
+            await _module.InvokeAsync<object>("open", _canvas, _preview, source, Options, _self);
+        }
+        catch (JSException)
+        {
+            _hasPicture = false;
+            _error = "That picture couldn't be opened. Try a different one.";
+            StateHasChanged();
+        }
+    }
+
+    private async Task ApplyOptionsAsync()
+    {
+        if (_module is not null && _hasPicture) await _module.InvokeVoidAsync("setOptions", Options);
+    }
+
+    private async Task SetSquare(string? kind) { _square = kind == "square"; await ApplyOptionsAsync(); }
+    private async Task SetShape(string? shape) { _shape = shape ?? "none"; await ApplyOptionsAsync(); }
+    private async Task SetClearBackground(bool value) { _clearBackground = value; await ApplyOptionsAsync(); }
+    private async Task SetTolerance(object? value) { if (int.TryParse(value?.ToString(), out var t)) { _tolerance = Math.Clamp(t, 4, 120); await ApplyOptionsAsync(); } }
+    private async Task PickBackgroundAsync() { if (_module is not null) await _module.InvokeVoidAsync("startPickingColor"); }
+
+    [JSInvokable]
+    public void OnBackgroundPicked(string hex)
+    {
+        _backgroundColor = hex;
+        _clearBackground = true;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task<byte[]?> ExportAsync(int size)
+    {
+        if (_module is null) return null;
+        var base64 = await _module.InvokeAsync<string?>("exportPng", size);
+        return string.IsNullOrEmpty(base64) ? null : Convert.FromBase64String(base64);
+    }
+
+    private async Task MakeStickerAsync()
+    {
+        _busy = true;
+        _error = null;
+        _madeSticker = false;
+        try
+        {
+            var png = await ExportAsync(0);
+            if (png is null) { _error = "The sticker couldn't be made. Try choosing the area again."; return; }
+            using var stream = new MemoryStream(png);
+            var result = await Media.ImportAsync(stream, "sticker.png", MediaKind.Image);
+            if (!result.Success) { _error = result.Error ?? "That sticker could not be added."; return; }
+            var name = string.IsNullOrWhiteSpace(_name) ? "My sticker" : _name.Trim();
+            Studio.Update(StudioAreas.Stickers, state =>
+            {
+                var box = StageEditorMath.StickerBoxForNaturalSize(result.Width, result.Height, StageItems.NextZ(state));
+                var z = box.Z;
+                box = LayoutBox.FreeSpotInSafeZone(box.Width, box.Height, box.Y, state.OccupiedBoxes());
+                box.Z = z;
+                state.Stickers.Add(new Sticker { Name = name, MediaId = result.MediaId!, Kind = MediaKind.Image, NaturalWidth = result.Width ?? 0, NaturalHeight = result.Height ?? 0, Visible = false, Box = box });
+            });
+            _madeSticker = true;
+        }
+        catch (JSException) { _error = "The sticker couldn't be made. Try choosing the area again."; }
+        finally { _busy = false; }
+    }
+
+    private async Task MakeEmoteAsync()
+    {
+        _busy = true;
+        _error = null;
+        _emoteFolder = null;
+        try
+        {
+            var set = new Dictionary<int, byte[]>();
+            foreach (var size in EmoteRules.Sizes)
+            {
+                var png = await ExportAsync(size);
+                if (png is null) { _error = "The emote couldn't be made. Try choosing the area again."; return; }
+                set[size] = png;
+            }
+
+            var result = Emotes.Save(_name, set);
+            if (!result.Success) { _error = result.Error; return; }
+            _emoteFolder = result.Folder;
+        }
+        catch (JSException) { _error = "The emote couldn't be made. Try choosing the area again."; }
+        finally { _busy = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _feed?.Dispose();
+        _self?.Dispose();
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.InvokeVoidAsync("dispose");
+                await _module.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or InvalidOperationException) { }
+        }
+    }
+}
