@@ -8,8 +8,8 @@ public interface IEmoteExporter
     /// <summary>The folder emote sets are saved under (created on first save).</summary>
     string RootFolder { get; }
 
-    /// <summary>Saves one PNG per size in <see cref="EmoteRules.Sizes"/>. Never throws for bad input: returns a plain-language error instead.</summary>
-    EmoteExportResult Save(string name, IReadOnlyDictionary<int, byte[]> pngBySize);
+    /// <summary>Saves one picture per size in <see cref="EmoteRules.Sizes"/> (PNG, or GIF when <paramref name="animated"/>). Never throws for bad input: returns a plain-language error instead.</summary>
+    EmoteExportResult Save(string name, IReadOnlyDictionary<int, byte[]> imageBySize, bool animated = false);
 }
 
 public sealed record EmoteExportResult(string? Folder, IReadOnlyList<string> Files, string? Error)
@@ -26,6 +26,10 @@ public static class EmoteRules
     public const long MaxBytes = 1024 * 1024;
 
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    private static readonly byte[] GifSignature = [(byte)'G', (byte)'I', (byte)'F', (byte)'8'];
+
+    public static bool IsGif(ReadOnlySpan<byte> bytes) => bytes.Length > GifSignature.Length && bytes[..GifSignature.Length].SequenceEqual(GifSignature);
 
     public static bool IsPng(ReadOnlySpan<byte> bytes) => bytes.Length > PngSignature.Length && bytes[..PngSignature.Length].SequenceEqual(PngSignature);
 
@@ -46,12 +50,12 @@ internal sealed class EmoteExporter(string rootFolder, ILogger<EmoteExporter> lo
 
     public string RootFolder { get; } = rootFolder;
 
-    public EmoteExportResult Save(string name, IReadOnlyDictionary<int, byte[]> pngBySize)
+    public EmoteExportResult Save(string name, IReadOnlyDictionary<int, byte[]> imageBySize, bool animated = false)
     {
-        ArgumentNullException.ThrowIfNull(pngBySize);
+        ArgumentNullException.ThrowIfNull(imageBySize);
         foreach (var size in EmoteRules.Sizes)
         {
-            if (!pngBySize.TryGetValue(size, out var bytes) || !EmoteRules.IsPng(bytes))
+            if (!imageBySize.TryGetValue(size, out var bytes) || !(animated ? EmoteRules.IsGif(bytes) : EmoteRules.IsPng(bytes)))
             {
                 return EmoteExportResult.Fail("The emote picture couldn't be made. Try choosing the area again.");
             }
@@ -76,8 +80,8 @@ internal sealed class EmoteExporter(string rootFolder, ILogger<EmoteExporter> lo
             var files = new List<string>();
             foreach (var size in EmoteRules.Sizes)
             {
-                var path = Path.Combine(folder, $"{safe}-{size}.png");
-                File.WriteAllBytes(path, pngBySize[size]);
+                var path = Path.Combine(folder, $"{safe}-{size}{(animated ? ".gif" : ".png")}");
+                File.WriteAllBytes(path, imageBySize[size]);
                 files.Add(path);
             }
 

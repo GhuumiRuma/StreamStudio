@@ -25,7 +25,7 @@
     <section class="ss-card" aria-label="Pick a picture">
         <h2 class="ss-card-title">1. Pick a picture</h2>
         <div class="ss-row">
-            <DropZone ZoneId="sticker-maker:file" Compact="true" Title="Drop a picture" Hint="PNG, JPG, GIF or WebP" Emoji="🖼️" BrowseText="Choose a picture" PickerTitle="Choose a picture" PickerFilter="Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.webp" Multiple="false" OnFiles="OpenFileAsync" />
+            <DropZone ZoneId="sticker-maker:file" Compact="true" Title="Drop a picture" Hint="PNG, JPG, GIF (animated too) or WebP" Emoji="🖼️" BrowseText="Choose a picture" PickerTitle="Choose a picture" PickerFilter="Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.webp" Multiple="false" OnFiles="OpenFileAsync" />
             <FluentButton Appearance="@(_feed is null ? Appearance.Outline : Appearance.Accent)" OnClick="ToggleFeed">@(_feed is null ? "Grab from the stream" : "Close the stream picture")</FluentButton>
         </div>
         @if (_feed is not null)
@@ -67,6 +67,10 @@
                     <option value="circle">Circle</option>
                 </select>
             </label>
+            @if (_frames > 1)
+            {
+                <FluentSwitch Value="@_keepAnimation" ValueChanged="v => _keepAnimation = v">Keep the animation (@_frames frames)</FluentSwitch>
+            }
             <FluentSwitch Value="@_clearBackground" ValueChanged="SetClearBackground">Clear the background</FluentSwitch>
             @if (_clearBackground)
             {
@@ -88,7 +92,7 @@
             <FluentButton Appearance="Appearance.Accent" OnClick="MakeStickerAsync" Disabled="@_busy">Make a sticker</FluentButton>
             <FluentButton Appearance="Appearance.Accent" OnClick="MakeEmoteAsync" Disabled="@(_busy || !_square)" Title="@(_square ? null : "Choose the square shape first, so the emote isn't squashed")">Save emote files</FluentButton>
         </div>
-        <p class="ss-muted">Emotes are saved as 28, 56 and 112 pixel PNGs, the sizes Twitch asks for. You upload them in your Twitch Creator Dashboard.</p>
+        <p class="ss-muted">Emotes are saved as 28, 56 and 112 pixel PNGs (GIFs when animated), the sizes Twitch asks for. Animated emotes are trimmed to 60 frames and 5 seconds. You upload them in your Twitch Creator Dashboard.</p>
         @if (_emoteFolder is not null)
         {
             <div class="ss-note" role="status">
@@ -113,6 +117,9 @@
     private DotNetObjectReference<StickerMaker>? _self;
     private string? _pendingSource;
     private bool _hasPicture;
+    private int _frames = 1;
+    private bool _keepAnimation = true;
+    private bool Animated => _frames > 1 && _keepAnimation;
     private bool _busy;
     private bool _madeSticker;
     private string? _error;
@@ -123,6 +130,8 @@
     private bool _clearBackground;
     private string _backgroundColor = "#00ff00";
     private int _tolerance = 40;
+
+    private sealed record PictureInfo(int Width, int Height, int Frames);
 
     private object Options => new { aspect = _square ? 1 : 0, shape = _shape, clearBackground = _clearBackground, backgroundColor = _backgroundColor, tolerance = _tolerance };
 
@@ -184,7 +193,10 @@
         {
             _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/sticker-maker.js");
             _self ??= DotNetObjectReference.Create(this);
-            await _module.InvokeAsync<object>("open", _canvas, _preview, source, Options, _self);
+            var info = await _module.InvokeAsync<PictureInfo>("open", _canvas, _preview, source, Options, _self);
+            _frames = info.Frames;
+            _keepAnimation = true;
+            StateHasChanged();
         }
         catch (JSException)
         {
@@ -216,7 +228,7 @@
     private async Task<byte[]?> ExportAsync(int size)
     {
         if (_module is null) return null;
-        var base64 = await _module.InvokeAsync<string?>("exportPng", size);
+        var base64 = await _module.InvokeAsync<string?>(Animated ? "exportGif" : "exportPng", size);
         return string.IsNullOrEmpty(base64) ? null : Convert.FromBase64String(base64);
     }
 
@@ -230,7 +242,7 @@
             var png = await ExportAsync(0);
             if (png is null) { _error = "The sticker couldn't be made. Try choosing the area again."; return; }
             using var stream = new MemoryStream(png);
-            var result = await Media.ImportAsync(stream, "sticker.png", MediaKind.Image);
+            var result = await Media.ImportAsync(stream, Animated ? "sticker.gif" : "sticker.png", MediaKind.Image);
             if (!result.Success) { _error = result.Error ?? "That sticker could not be added."; return; }
             var name = string.IsNullOrWhiteSpace(_name) ? "My sticker" : _name.Trim();
             Studio.Update(StudioAreas.Stickers, state =>
@@ -262,7 +274,7 @@
                 set[size] = png;
             }
 
-            var result = Emotes.Save(_name, set);
+            var result = Emotes.Save(_name, set, Animated);
             if (!result.Success) { _error = result.Error; return; }
             _emoteFolder = result.Folder;
         }

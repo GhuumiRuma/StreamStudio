@@ -23,6 +23,19 @@ public sealed class EmoteExporterTests : IDisposable
     }
 
     [Fact]
+    public void Saves_animated_emotes_as_gifs()
+    {
+        byte[] gif = [(byte)'G', (byte)'I', (byte)'F', (byte)'8', (byte)'9', (byte)'a', 0];
+        var set = EmoteRules.Sizes.ToDictionary(s => s, _ => gif);
+
+        var result = Exporter().Save("spin", set, animated: true);
+
+        Assert.True(result.Success);
+        Assert.All(result.Files, f => Assert.EndsWith(".gif", f));
+        Assert.False(Exporter().Save("spin", FullSet(), animated: true).Success);
+    }
+
+    [Fact]
     public void Never_overwrites_an_earlier_set()
     {
         var first = Exporter().Save("wave", FullSet());

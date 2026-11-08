@@ -38,8 +38,8 @@ function defaultSelection(imgW, imgH, aspect) {
 function toImagePoint(e) {
     const rect = editor.canvas.getBoundingClientRect();
     return {
-        x: (e.clientX - rect.left) * (editor.img.naturalWidth / rect.width),
-        y: (e.clientY - rect.top) * (editor.img.naturalHeight / rect.height),
+        x: (e.clientX - rect.left) * (editor.w / rect.width),
+        y: (e.clientY - rect.top) * (editor.h / rect.height),
     };
 }
 
@@ -49,7 +49,7 @@ function draw() {
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const k = canvas.width / img.naturalWidth;
+    const k = canvas.width / editor.w;
     ctx.fillStyle = "rgba(0,0,0,0.55)";
     const sx = sel.x * k, sy = sel.y * k, sw = sel.w * k, sh = sel.h * k;
     ctx.fillRect(0, 0, canvas.width, sy);
@@ -116,9 +116,9 @@ function shapePath(ctx, width, height, shape) {
 }
 
 // Draws the crop at the output size, shrinking in halves first so small emotes stay sharp.
-function renderCrop(width, height) {
-    const { img, sel, options } = editor;
-    let source = img;
+function renderCrop(width, height, frame = editor.img) {
+    const { sel, options } = editor;
+    let source = frame;
     let sx = sel.x, sy = sel.y, sw = sel.w, sh = sel.h;
     while (sw / 2 > width * 1.5 && sh / 2 > height * 1.5) {
         const step = document.createElement("canvas");
@@ -158,7 +158,7 @@ function renderPreview() {
     if (!preview) return;
     const [w, h] = editor.options.aspect > 0 ? [160, 160] : stickerSize();
     const scale = Math.min(1, 220 / Math.max(w, h));
-    const out = renderCrop(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
+    const out = renderCrop(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), editor.frames[editor.previewIndex % editor.frames.length].bitmap);
     preview.width = out.width;
     preview.height = out.height;
     const ctx = preview.getContext("2d");
@@ -168,7 +168,7 @@ function renderPreview() {
 
 function hit(point) {
     const { sel, canvas, img } = editor;
-    const k = img.naturalWidth / canvas.width;
+    const k = editor.w / canvas.width;
     const grab = HANDLE * k;
     const corners = [
         { name: "nw", x: sel.x, y: sel.y, ax: sel.x + sel.w, ay: sel.y + sel.h },
@@ -191,14 +191,14 @@ function rectFromAnchor(anchor, point) {
     let h = Math.abs(point.y - anchor.y);
     if (options.aspect > 0) {
         h = w / options.aspect;
-        if (anchor.y + (point.y >= anchor.y ? h : -h) > img.naturalHeight || anchor.y + (point.y >= anchor.y ? h : -h) < 0) {
-            h = point.y >= anchor.y ? img.naturalHeight - anchor.y : anchor.y;
+        if (anchor.y + (point.y >= anchor.y ? h : -h) > editor.h || anchor.y + (point.y >= anchor.y ? h : -h) < 0) {
+            h = point.y >= anchor.y ? editor.h - anchor.y : anchor.y;
             w = h * options.aspect;
         }
     }
     const x = point.x >= anchor.x ? anchor.x : anchor.x - w;
     const y = point.y >= anchor.y ? anchor.y : anchor.y - h;
-    return fitSelection({ x, y, w, h }, options.aspect, img.naturalWidth, img.naturalHeight);
+    return fitSelection({ x, y, w, h }, options.aspect, editor.w, editor.h);
 }
 
 function onDown(e) {
@@ -219,7 +219,7 @@ function onMove(e) {
     const drag = editor.drag;
     const { img, options } = editor;
     if (drag.mode === "move") {
-        editor.sel = fitSelection({ ...editor.sel, x: point.x - drag.dx, y: point.y - drag.dy }, options.aspect, img.naturalWidth, img.naturalHeight);
+        editor.sel = fitSelection({ ...editor.sel, x: point.x - drag.dx, y: point.y - drag.dy }, options.aspect, editor.w, editor.h);
     } else {
         editor.sel = rectFromAnchor(drag.anchor, point);
     }
@@ -232,7 +232,7 @@ function pickColor(point) {
     const probe = document.createElement("canvas");
     probe.width = 1; probe.height = 1;
     const ctx = probe.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(editor.img, clamp(Math.floor(point.x), 0, editor.img.naturalWidth - 1), clamp(Math.floor(point.y), 0, editor.img.naturalHeight - 1), 1, 1, 0, 0, 1, 1);
+    ctx.drawImage(editor.img, clamp(Math.floor(point.x), 0, editor.w - 1), clamp(Math.floor(point.y), 0, editor.h - 1), 1, 1, 0, 0, 1, 1);
     const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
     const hex = "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("");
     editor.picking = false;
@@ -245,6 +245,7 @@ function pickColor(point) {
 
 export function dispose() {
     if (!editor) return;
+    clearTimeout(editor.timer);
     editor.canvas.removeEventListener("pointerdown", onDown);
     editor.canvas.removeEventListener("pointermove", onMove);
     editor.canvas.removeEventListener("pointerup", onUp);
@@ -252,27 +253,62 @@ export function dispose() {
     editor = null;
 }
 
-// Starts (or restarts) the editor on a picture. Returns its size, or throws if it can't be opened.
+const MAX_FRAMES = 150;
+
+// Every frame of an animated GIF, already combined into full pictures. Falls back to the first frame only.
+async function decodeFrames(src, img) {
+    const still = [{ bitmap: img, delay: 100 }];
+    if (!/^data:image\/gif/i.test(src) || typeof ImageDecoder === "undefined") return still;
+    try {
+        const data = await (await fetch(src)).arrayBuffer();
+        const decoder = new ImageDecoder({ data, type: "image/gif" });
+        await decoder.tracks.ready;
+        const count = Math.min(decoder.tracks.selectedTrack.frameCount, MAX_FRAMES);
+        if (count < 2) { decoder.close(); return still; }
+        const frames = [];
+        for (let i = 0; i < count; i++) {
+            const { image } = await decoder.decode({ frameIndex: i });
+            frames.push({ bitmap: await createImageBitmap(image), delay: Math.max(20, Math.round((image.duration || 100000) / 1000)) });
+            image.close();
+        }
+        decoder.close();
+        return frames;
+    } catch {
+        return still;
+    }
+}
+
+function previewTick() {
+    if (!editor) return;
+    editor.previewIndex = (editor.previewIndex + 1) % editor.frames.length;
+    renderPreview();
+    editor.timer = setTimeout(previewTick, editor.frames[editor.previewIndex].delay);
+}
+
+// Starts (or restarts) the editor on a picture. Returns its size and frame count, or throws if it can't be opened.
 export async function open(canvas, preview, src, options, dotnet) {
     dispose();
     const img = await loadImage(src);
-    if (!img.naturalWidth || !img.naturalHeight) throw new Error("That picture is empty.");
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (!w || !h) throw new Error("That picture is empty.");
+    const frames = await decodeFrames(src, img);
     const maxWidth = Math.max(240, canvas.parentElement?.clientWidth || 640);
-    const scale = Math.min(1, maxWidth / img.naturalWidth, 480 / img.naturalHeight);
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    const start = defaultSelection(img.naturalWidth, img.naturalHeight, options.aspect);
+    const scale = Math.min(1, maxWidth / w, 480 / h);
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const start = defaultSelection(w, h, options.aspect);
     const inset = 0.8;
     const sel = fitSelection({
         x: start.x + start.w * (1 - inset) / 2, y: start.y + start.h * (1 - inset) / 2, w: start.w * inset, h: start.h * inset,
-    }, options.aspect, img.naturalWidth, img.naturalHeight);
-    editor = { canvas, preview, img, sel, options: { ...options }, dotnet, drag: null, picking: false };
+    }, options.aspect, w, h);
+    editor = { canvas, preview, img: frames[0].bitmap, frames, previewIndex: 0, timer: null, w, h, sel, options: { ...options }, dotnet, drag: null, picking: false };
     canvas.addEventListener("pointerdown", onDown);
     canvas.addEventListener("pointermove", onMove);
     canvas.addEventListener("pointerup", onUp);
     canvas.addEventListener("pointercancel", onUp);
     draw();
-    return { width: img.naturalWidth, height: img.naturalHeight };
+    if (frames.length > 1) editor.timer = setTimeout(previewTick, frames[0].delay);
+    return { width: w, height: h, frames: frames.length };
 }
 
 export function setOptions(options) {
@@ -280,7 +316,7 @@ export function setOptions(options) {
     const aspectChanged = editor.options.aspect !== options.aspect;
     editor.options = { ...options };
     if (aspectChanged) {
-        editor.sel = fitSelection(editor.sel, options.aspect, editor.img.naturalWidth, editor.img.naturalHeight);
+        editor.sel = fitSelection(editor.sel, options.aspect, editor.w, editor.h);
     }
     draw();
 }
@@ -297,4 +333,145 @@ export function exportPng(size) {
     const [w, h] = size > 0 ? [size, size] : stickerSize();
     const out = renderCrop(w, h);
     return out.toDataURL("image/png").split(",")[1];
+}
+
+// ---- Animated GIF output ----
+
+// One shared 255-colour palette (index 0 is "clear") picked from the most common colours in all frames.
+function buildPalette(images) {
+    const counts = new Map();
+    for (const image of images) {
+        const d = image.data;
+        for (let i = 0; i < d.length; i += 8) {
+            if (d[i + 3] < 128) continue;
+            const key = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
+            counts.set(key, (counts.get(key) || 0) + 1);
+        }
+    }
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 255).map(e => e[0]);
+    const palette = [[0, 0, 0]];
+    for (const key of top) palette.push([((key >> 10) << 3) | 4, (((key >> 5) & 31) << 3) | 4, ((key & 31) << 3) | 4]);
+    while (palette.length < 256) palette.push([0, 0, 0]);
+    return palette;
+}
+
+function indexFrame(image, palette, cache) {
+    const d = image.data;
+    const out = new Uint8Array(d.length / 4);
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+        if (d[i + 3] < 128) { out[p] = 0; continue; }
+        const key = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
+        let index = cache.get(key);
+        if (index === undefined) {
+            let best = 1, bestDistance = Infinity;
+            for (let c = 1; c < 256; c++) {
+                const dr = d[i] - palette[c][0], dg = d[i + 1] - palette[c][1], db = d[i + 2] - palette[c][2];
+                const distance = dr * dr + dg * dg + db * db;
+                if (distance < bestDistance) { bestDistance = distance; best = c; }
+            }
+            index = best;
+            cache.set(key, index);
+        }
+        out[p] = index;
+    }
+    return out;
+}
+
+function lzw(indices) {
+    const bytes = [];
+    let buffer = 0, bits = 0;
+    const write = (code, size) => {
+        buffer |= code << bits;
+        bits += size;
+        while (bits >= 8) { bytes.push(buffer & 255); buffer >>>= 8; bits -= 8; }
+    };
+    const clear = 256, end = 257;
+    let size = 9, next = 258;
+    let dictionary = new Map();
+    write(clear, size);
+    let prefix = indices[0];
+    for (let i = 1; i < indices.length; i++) {
+        const byte = indices[i];
+        const key = (prefix << 8) | byte;
+        const found = dictionary.get(key);
+        if (found !== undefined) { prefix = found; continue; }
+        write(prefix, size);
+        if (next < 4096) {
+            dictionary.set(key, next++);
+            if (next > (1 << size) && size < 12) size++;
+        } else {
+            write(clear, size);
+            dictionary = new Map();
+            size = 9; next = 258;
+        }
+        prefix = byte;
+    }
+    write(prefix, size);
+    write(end, size);
+    if (bits > 0) bytes.push(buffer & 255);
+    return bytes;
+}
+
+function encodeGif(width, height, images, delays, palette) {
+    const out = [];
+    const u16 = v => out.push(v & 255, (v >> 8) & 255);
+    out.push(...[..."GIF89a"].map(c => c.charCodeAt(0)));
+    u16(width); u16(height);
+    out.push(0xF7, 0, 0);
+    for (const [r, g, b] of palette) out.push(r, g, b);
+    out.push(0x21, 0xFF, 11, ...[..."NETSCAPE2.0"].map(c => c.charCodeAt(0)), 3, 1, 0, 0, 0);
+    const cache = new Map();
+    images.forEach((image, n) => {
+        out.push(0x21, 0xF9, 4, 0x09, 0, 0, 0, 0);
+        const delay = Math.max(2, Math.round(delays[n] / 10));
+        out[out.length - 4] = delay & 255;
+        out[out.length - 3] = (delay >> 8) & 255;
+        out.push(0x2C); u16(0); u16(0); u16(width); u16(height); out.push(0);
+        out.push(8);
+        const data = lzw(indexFrame(image, palette, cache));
+        for (let i = 0; i < data.length; i += 255) {
+            const chunk = data.slice(i, i + 255);
+            out.push(chunk.length, ...chunk);
+        }
+        out.push(0);
+    });
+    out.push(0x3B);
+    return Uint8Array.from(out);
+}
+
+function toBase64(bytes) {
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(text);
+}
+
+// Returns the picture as an animated GIF (base64). size > 0 makes a square emote of that many pixels. Emotes keep
+// at most 60 frames and 5 seconds, which is what Twitch allows.
+export function exportGif(size) {
+    if (!editor) return null;
+    let [w, h] = size > 0 ? [size, size] : stickerSize();
+    if (size <= 0) {
+        const scale = Math.min(1, 480 / Math.max(w, h));
+        w = Math.max(1, Math.round(w * scale)); h = Math.max(1, Math.round(h * scale));
+    }
+    let frames = editor.frames;
+    if (size > 0 && frames.length > 60) {
+        const kept = [];
+        const step = frames.length / 60;
+        for (let i = 0; i < 60; i++) {
+            const from = Math.floor(i * step), to = Math.max(from + 1, Math.floor((i + 1) * step));
+            kept.push({ bitmap: frames[from].bitmap, delay: frames.slice(from, to).reduce((s, f) => s + f.delay, 0) });
+        }
+        frames = kept;
+    }
+    let delays = frames.map(f => f.delay);
+    if (size > 0) {
+        const total = delays.reduce((s, d) => s + d, 0);
+        if (total > 5000) delays = delays.map(d => d * 5000 / total);
+    }
+    const images = frames.map(f => {
+        const canvas = renderCrop(w, h, f.bitmap);
+        return canvas.getContext("2d").getImageData(0, 0, w, h);
+    });
+    return toBase64(encodeGif(w, h, images, delays, buildPalette(images)));
 }
