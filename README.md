@@ -1494,6 +1494,10 @@ exactly what the overlay shows.
 - **Stickers:** drag in PNG, JPG, GIF or WebP images (up to 25 MB) or transparent WebM videos (up to
   50 MB). Drag, resize, rotate and layer them on the stage, show and hide them with an animation, hide
   them automatically after a few seconds, group them into presets and give them hotkeys.
+- **Sticker maker:** grab a moment from your stream or drop in a picture, drag to choose the part you
+  want, optionally clear a plain background and pick a circle or rounded outline, then make a sticker
+  (added hidden on Stickers) or save Twitch emote files: square 28, 56 and 112 pixel PNGs in
+  `Pictures\Stream Studio emotes\<name>\`. Animated GIFs stay animated (emotes are trimmed to Twitch's 60 frames and 5 seconds).
 - **Goals:** followers, subs, tips or anything else. Show them as a bar, a ring or text, update them with
   +/− or by typing a number, and celebrate with confetti and an optional sound when a goal is reached.
   Goals are updated by hand for now.
