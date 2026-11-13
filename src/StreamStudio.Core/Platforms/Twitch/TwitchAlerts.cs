@@ -50,6 +50,7 @@ public sealed record AlertsStatus(AlertsListening Listening, IReadOnlyList<strin
 public interface ITwitchAlerts
 {
     AlertsStatus Status { get; }
+    string? SoundRewardProblem => null;
 
     /// <summary>Raised on any thread when <see cref="Status"/> changes.</summary>
     event EventHandler? Changed;
@@ -58,7 +59,9 @@ public interface ITwitchAlerts
 /// <summary>The permissions her alerts need, from her alert settings, for <see cref="TwitchAccount"/> to ask for.</summary>
 internal sealed class AlertScopeNeeds(IStudioStateProvider studio) : ITwitchScopeNeeds
 {
-    public IReadOnlyList<string> Needed => AlertCatalog.ScopesNeeded(studio.Current.Alerts);
+    public IReadOnlyList<string> Needed => studio.Current.Alerts is { SoundRewardsEnabled: true } alerts
+        ? [.. AlertCatalog.ScopesNeeded(alerts), TwitchScopes.Redemptions, TwitchScopes.ManageRedemptions]
+        : AlertCatalog.ScopesNeeded(studio.Current.Alerts);
 }
 
 /// <summary>
@@ -115,6 +118,7 @@ internal sealed class TwitchAlerts : ITwitchAlerts, IAsyncDisposable
     private bool _draining;
     private bool _started;
     private bool _disposed;
+    private string? _soundRewardProblem;
 
     public TwitchAlerts(
         TwitchAccount account,
@@ -148,6 +152,7 @@ internal sealed class TwitchAlerts : ITwitchAlerts, IAsyncDisposable
     }
 
     public AlertsStatus Status { get { lock (_gate) return _status; } }
+    public string? SoundRewardProblem { get { lock (_gate) return _soundRewardProblem; } }
 
     public event EventHandler? Changed;
 
@@ -287,16 +292,20 @@ internal sealed class TwitchAlerts : ITwitchAlerts, IAsyncDisposable
     {
         var alerts = _studio.Current.Alerts;
         var on = alerts is { Enabled: true }
-            ? AlertCatalog.All.Where(info => alerts.Rule(info.Kind) is { Enabled: true }).Select(static info => info.Kind).ToArray()
+            ? AlertCatalog.All.Where(info => alerts.Rule(info.Kind) is { Enabled: true }
+                || (info.Kind == AlertKind.Redemption && alerts.SoundRewardsEnabled && alerts.SoundRewards.Count > 0)).Select(static info => info.Kind).ToArray()
             : [];
         if (!_started || on.Length == 0) return new Plan(false, AlertsListening.Off, [], [], string.Empty);
         if (_account.Status.Connection != ChannelConnection.Connected) return new Plan(false, AlertsListening.NotConnected, [], [], string.Empty);
         var granted = _account.Scopes;
         if (granted is null) return new Plan(false, AlertsListening.Checking, [], [], string.Empty);
 
-        var missing = AlertCatalog.ScopesNeeded(alerts).Where(scope => !granted.Contains(scope)).ToArray();
+        var needed = AlertCatalog.ScopesNeeded(alerts).ToList();
+        if (alerts is { SoundRewardsEnabled: true, SoundRewards.Count: > 0 } && !needed.Contains(TwitchScopes.Redemptions))
+            needed.Add(TwitchScopes.Redemptions);
+        var missing = needed.Where(scope => !granted.Contains(scope) && !(scope == TwitchScopes.Redemptions && granted.Contains(TwitchScopes.ManageRedemptions))).ToArray();
         var allowed = AlertCatalog.Allowed(granted);
-        var kinds = on.Where(allowed.Contains).ToArray();
+        var kinds = on.Where(kind => allowed.Contains(kind) || kind == AlertKind.Redemption && granted.Contains(TwitchScopes.ManageRedemptions)).ToArray();
         if (kinds.Length == 0) return new Plan(false, AlertsListening.NeedsApproval, [], missing, string.Empty);
 
         var keys = _keys.State;
@@ -621,8 +630,58 @@ internal sealed class TwitchAlerts : ITwitchAlerts, IAsyncDisposable
         }
 
         if (TwitchEventSubParser.ToAlert(subscriptionType, evt) is not { } alert) return;
+        if (alert.Kind == AlertKind.Redemption && alert.RewardId is { } rewardId && _account.Session is { } session
+            && _studio.Current.Alerts is { } settings)
+        {
+            var fingerprint = TwitchSoundRewards.Fingerprint(session.ClientId);
+            var reward = settings.SoundRewards.FirstOrDefault(r => r is not null && r.BroadcasterId == session.UserId
+                && r.ClientIdFingerprint == fingerprint && r.RewardId == rewardId);
+            if (reward is not null)
+            {
+                if (!settings.SoundRewardsEnabled)
+                {
+                    SetSoundRewardProblem("Sound rewards are off. Review or refund the redemption on Twitch.");
+                    return;
+                }
+                var rewardResult = _queue.AddSoundReward(alert, reward, success =>
+                {
+                    if (success && alert.RedemptionId is { } redemptionId)
+                        _ = FulfillRewardAsync(session.UserId, fingerprint, rewardId, redemptionId);
+                    else
+                    {
+                        _logger.LogWarning("A sound reward did not finish playing; its redemption remains pending on Twitch.");
+                        SetSoundRewardProblem("A sound reward didn't finish playing. Review or refund it on Twitch.");
+                    }
+                });
+                if (rewardResult != AlertAddResult.Queued)
+                {
+                    _logger.LogWarning("A sound reward could not be queued ({Result}); its redemption remains pending on Twitch.", rewardResult);
+                    SetSoundRewardProblem("A sound reward couldn't play. Review or refund it on Twitch.");
+                }
+                return;
+            }
+        }
         var result = _queue.Add(alert);
         _logger.LogDebug("Twitch alerts: a {Kind} event came in ({Result}).", alert.Kind, result);
+    }
+
+    private async Task FulfillRewardAsync(string broadcasterId, string fingerprint, string rewardId, string redemptionId)
+    {
+        var reply = await _account.CallAsync((session, ct) =>
+            session.UserId == broadcasterId && TwitchSoundRewards.Fingerprint(session.ClientId) == fingerprint
+                ? _api.FulfillRedemptionAsync(session, rewardId, redemptionId, ct)
+                : Task.FromResult(TwitchReply<TwitchDone>.Of(TwitchReplyKind.NotConnected)), CancellationToken.None).ConfigureAwait(false);
+        if (!reply.Ok)
+        {
+            _logger.LogWarning("Twitch could not mark a played sound reward fulfilled ({Kind}); review it on Twitch.", reply.Kind);
+            SetSoundRewardProblem("A sound played, but Twitch didn't confirm it was fulfilled. Review it on Twitch.");
+        }
+    }
+
+    private void SetSoundRewardProblem(string problem)
+    {
+        lock (_gate) _soundRewardProblem = problem;
+        RaiseChanged();
     }
 
     private void Revoked(int run, string subscriptionType)

@@ -19,6 +19,7 @@ public static class AlertsRegistration
         services.TryAddSingleton<AlertQueue>();
         services.TryAddSingleton<IAlertQueue>(static sp => sp.GetRequiredService<AlertQueue>());
         services.TryAddSingleton<ITwitchScopeNeeds, AlertScopeNeeds>();
+        services.TryAddSingleton<ITwitchSoundRewards, TwitchSoundRewards>();
         services.TryAddSingleton(static _ => TwitchEventSubOptions.ForEnvironment(Environment.GetEnvironmentVariable));
         services.TryAddSingleton<TwitchEventSub>();
         services.TryAddSingleton<TwitchAlerts>();

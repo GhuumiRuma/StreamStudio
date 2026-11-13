@@ -211,6 +211,33 @@ public sealed class AlertSettingsTests
     }
 
     [Fact]
+    public void Sound_reward_mappings_survive_saving_and_keep_their_media()
+    {
+        var media = MediaIds.New(".wav");
+        var state = StudioService.Normalize(StudioState.CreateDefault());
+        state.Alerts.SoundRewards.Add(new SoundReward
+        {
+            BroadcasterId = "42",
+            ClientIdFingerprint = "client-fingerprint",
+            RewardId = "reward",
+            SoundMediaId = media,
+            SoundName = "Bell",
+            Volume = 2,
+        });
+
+        var saved = JsonSerializer.Serialize(state, StudioJson.File);
+        var loaded = StudioService.Normalize(JsonSerializer.Deserialize<StudioState>(saved, StudioJson.File)!);
+
+        var reward = Assert.Single(loaded.Alerts.SoundRewards);
+        Assert.Equal("42", reward.BroadcasterId);
+        Assert.Equal("client-fingerprint", reward.ClientIdFingerprint);
+        Assert.Equal("reward", reward.RewardId);
+        Assert.Equal("Bell", reward.SoundName);
+        Assert.Equal(1, reward.Volume);
+        Assert.Contains(media, MediaReferences.ReferencedIds(loaded));
+    }
+
+    [Fact]
     public void Her_alerts_survive_saving_and_loading()
     {
         var state = StudioService.Normalize(StudioState.CreateDefault());

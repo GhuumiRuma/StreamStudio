@@ -8,6 +8,9 @@
     audio: audio,
     animations: true,
     mediaUrl: function (id) { return '/media/' + encodeURIComponent(id) + '?token=' + encodeURIComponent(token); },
+    soundFinished: function (id, success) {
+      if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ type: 'soundFinished', id: id, success: success })); }
+    },
     version: window.StreamStudioOverlay.version
   });
   window.__ssRenderer = renderer;

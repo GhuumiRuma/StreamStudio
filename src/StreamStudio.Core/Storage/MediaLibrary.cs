@@ -314,6 +314,10 @@ public static class MediaReferences
             if (MediaIds.IsValid(rule?.SoundMediaId)) yield return rule!.SoundMediaId!;
             if (MediaIds.IsValid(rule?.ImageMediaId)) yield return rule!.ImageMediaId!;
         }
+
+        foreach (var reward in state.Alerts?.SoundRewards ?? [])
+        {
+            if (MediaIds.IsValid(reward?.SoundMediaId)) yield return reward!.SoundMediaId!;
+        }
     }
 }
-

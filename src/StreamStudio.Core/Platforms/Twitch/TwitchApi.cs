@@ -79,6 +79,14 @@ internal sealed record TwitchChannelInfo(string Title);
 /// <summary>Twitch's answer to a new EventSub subscription: its id, whether it's enabled, and what it cost.</summary>
 internal sealed record TwitchEventSubscription(string Id, string Status, int Cost, int TotalCost, int MaxTotalCost);
 
+internal sealed record TwitchReward(string Id, string Title, int Cost, bool Enabled, bool Paused, int? CooldownSeconds, bool SkipRequestQueue);
+
+internal sealed record TwitchRewards(IReadOnlyList<TwitchReward> Items);
+
+internal sealed record TwitchPendingRedemptions(bool Any);
+
+internal sealed record TwitchRewardDetails(string Title, int Cost, int? CooldownSeconds);
+
 /// <summary>An answer with nothing in it (204 No Content, or 200 from revoke).</summary>
 internal sealed class TwitchDone
 {
@@ -249,6 +257,102 @@ internal sealed class TwitchApi : IDisposable
         return SendAsync("unsubscribe", request, static _ => TwitchDone.Value, cancellationToken);
     }
 
+    /// <summary>Reads rewards this Client ID is allowed to manage.</summary>
+    public Task<TwitchReply<TwitchRewards>> GetManageableRewardsAsync(TwitchSession session, CancellationToken cancellationToken)
+    {
+        var request = Helix(HttpMethod.Get, "helix/channel_points/custom_rewards?broadcaster_id=", session);
+        request.RequestUri = new Uri(request.RequestUri!.AbsoluteUri + "&only_manageable_rewards=true");
+        return SendAsync("read rewards", request, ReadRewards, cancellationToken, Math.Max(_options.MaxResponseBytes, 256 * 1024));
+    }
+
+    /// <summary>Creates a disabled reward so it cannot be redeemed before its sound is saved locally.</summary>
+    public Task<TwitchReply<TwitchReward>> CreateRewardAsync(TwitchSession session, TwitchRewardDetails details, CancellationToken cancellationToken)
+    {
+        ValidateRewardDetails(details);
+        var request = Helix(HttpMethod.Post, "helix/channel_points/custom_rewards?broadcaster_id=", session);
+        var body = RewardBody(details);
+        body["is_enabled"] = false;
+        body["should_redemptions_skip_request_queue"] = false;
+        request.Content = JsonContent(body);
+        return SendAsync("create reward", request, body => ReadReward(body) is { Enabled: false, SkipRequestQueue: false } reward ? reward : null, cancellationToken);
+    }
+
+    public Task<TwitchReply<TwitchReward>> UpdateRewardAsync(TwitchSession session, string id, TwitchRewardDetails details, CancellationToken cancellationToken)
+    {
+        ValidateRewardDetails(details);
+        var request = RewardRequest(HttpMethod.Patch, session, id);
+        request.Content = JsonContent(RewardBody(details));
+        return SendAsync("update reward", request, body => ReadReward(body) is { } reward && reward.Id == id ? reward : null, cancellationToken);
+    }
+
+    public Task<TwitchReply<TwitchReward>> SetRewardAvailabilityAsync(TwitchSession session, string id, bool enabled, bool paused, CancellationToken cancellationToken)
+    {
+        var request = RewardRequest(HttpMethod.Patch, session, id);
+        var body = new Dictionary<string, object> { ["is_enabled"] = enabled, ["is_paused"] = paused };
+        if (enabled && !paused) body["should_redemptions_skip_request_queue"] = false;
+        request.Content = JsonContent(body);
+        return SendAsync("change reward availability", request, response => ReadReward(response) is { } reward
+            && reward.Id == id && reward.Enabled == enabled && reward.Paused == paused
+            && (!enabled || paused || !reward.SkipRequestQueue) ? reward : null, cancellationToken);
+    }
+
+    public Task<TwitchReply<TwitchDone>> DeleteRewardAsync(TwitchSession session, string id, CancellationToken cancellationToken) =>
+        SendAsync("delete reward", RewardRequest(HttpMethod.Delete, session, id), static _ => TwitchDone.Value, cancellationToken);
+
+    public Task<TwitchReply<TwitchPendingRedemptions>> HasUnfulfilledRedemptionsAsync(TwitchSession session, string rewardId, CancellationToken cancellationToken)
+    {
+        var request = RewardRequest(HttpMethod.Get, session, rewardId, "/redemptions");
+        request.RequestUri = new Uri(request.RequestUri!.AbsoluteUri + "&status=UNFULFILLED&first=1");
+        return SendAsync("check pending redemptions", request, body =>
+            body is { ValueKind: JsonValueKind.Object } root
+            && root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array
+                ? new TwitchPendingRedemptions(data.GetArrayLength() > 0) : null, cancellationToken);
+    }
+
+    public Task<TwitchReply<TwitchDone>> FulfillRedemptionAsync(TwitchSession session, string rewardId, string redemptionId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(redemptionId);
+        var request = RewardRequest(HttpMethod.Patch, session, rewardId, "/redemptions");
+        request.RequestUri = new Uri(request.RequestUri!.AbsoluteUri + "&id=" + Uri.EscapeDataString(redemptionId));
+        request.Content = JsonContent(new Dictionary<string, object> { ["status"] = "FULFILLED" });
+        return SendAsync("fulfill redemption", request, body => ReadFulfilledRedemption(body, rewardId, redemptionId), cancellationToken);
+    }
+
+    private HttpRequestMessage RewardRequest(HttpMethod method, TwitchSession session, string id, string suffix = "")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        var request = Helix(method, "helix/channel_points/custom_rewards" + suffix + "?broadcaster_id=", session);
+        var key = suffix.Length == 0 ? "id" : "reward_id";
+        request.RequestUri = new Uri(request.RequestUri!.AbsoluteUri + "&" + key + "=" + Uri.EscapeDataString(id));
+        return request;
+    }
+
+    private static void ValidateRewardDetails(TwitchRewardDetails details)
+    {
+        ArgumentNullException.ThrowIfNull(details);
+        if (string.IsNullOrWhiteSpace(details.Title) || details.Title.Length > 45)
+            throw new ArgumentException("A reward name must be between 1 and 45 characters.", nameof(details));
+        if (details.Cost is < 1 or > 1_000_000_000)
+            throw new ArgumentOutOfRangeException(nameof(details), "A reward must cost between 1 and 1,000,000,000 points.");
+        if (details.CooldownSeconds is < 60)
+            throw new ArgumentOutOfRangeException(nameof(details), "A cooldown must be at least 60 seconds.");
+    }
+
+    private static Dictionary<string, object> RewardBody(TwitchRewardDetails details)
+    {
+        var body = new Dictionary<string, object>
+        {
+            ["title"] = details.Title.Trim(),
+            ["cost"] = details.Cost,
+            ["is_global_cooldown_enabled"] = details.CooldownSeconds.HasValue,
+        };
+        if (details.CooldownSeconds is { } cooldown) body["global_cooldown_seconds"] = cooldown;
+        return body;
+    }
+
+    private static StringContent JsonContent(object value) =>
+        new(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json");
+
     public void Dispose() => _http.Dispose();
 
     private Uri Id(string path) => new(_options.IdBase, path);
@@ -266,7 +370,7 @@ internal sealed class TwitchApi : IDisposable
         Content = new FormUrlEncodedContent(fields.Select(static field => new KeyValuePair<string?, string?>(field.Name, field.Value))),
     };
 
-    private async Task<TwitchReply<T>> SendAsync<T>(string what, HttpRequestMessage request, Func<JsonElement?, T?> read, CancellationToken cancellationToken)
+    private async Task<TwitchReply<T>> SendAsync<T>(string what, HttpRequestMessage request, Func<JsonElement?, T?> read, CancellationToken cancellationToken, int? maxResponseBytes = null)
         where T : class
     {
         using (request)
@@ -280,7 +384,7 @@ internal sealed class TwitchApi : IDisposable
                 var status = (int)response.StatusCode;
                 var limit = ReadRateLimit(response.Headers);
                 var kind = Classify(status);
-                var (tooBig, body) = await ReadJsonAsync(response, linked.Token).ConfigureAwait(false);
+                var (tooBig, body) = await ReadJsonAsync(response, maxResponseBytes ?? _options.MaxResponseBytes, linked.Token).ConfigureAwait(false);
                 if (tooBig)
                 {
                     _logger.LogWarning("Twitch's answer to {Request} was too big, so it was ignored.", what);
@@ -344,16 +448,16 @@ internal sealed class TwitchApi : IDisposable
     };
 
     /// <summary>The answer's JSON, read in chunks up to the cap. Too big: true. Empty or not JSON: null.</summary>
-    private async Task<(bool TooBig, JsonElement? Json)> ReadJsonAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private static async Task<(bool TooBig, JsonElement? Json)> ReadJsonAsync(HttpResponseMessage response, int maxResponseBytes, CancellationToken cancellationToken)
     {
-        if (response.Content.Headers.ContentLength is { } declared && declared > _options.MaxResponseBytes) return (true, null);
+        if (response.Content.Headers.ContentLength is { } declared && declared > maxResponseBytes) return (true, null);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var bytes = new MemoryStream();
         var chunk = new byte[16 * 1024];
         int read;
         while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
         {
-            if (bytes.Length + read > _options.MaxResponseBytes) return (true, null);
+            if (bytes.Length + read > maxResponseBytes) return (true, null);
             bytes.Write(chunk, 0, read);
         }
 
@@ -440,6 +544,57 @@ internal sealed class TwitchApi : IDisposable
         }
 
         return null;
+    }
+
+    private static TwitchRewards? ReadRewards(JsonElement? json)
+    {
+        if (json is not { ValueKind: JsonValueKind.Object } root
+            || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return null;
+        var rewards = new List<TwitchReward>();
+        foreach (var item in data.EnumerateArray())
+        {
+            var reward = ParseReward(item);
+            if (reward is null) return null;
+            rewards.Add(reward);
+        }
+
+        return new TwitchRewards(rewards);
+    }
+
+    private static TwitchReward? ReadReward(JsonElement? json) =>
+        ReadRewards(json) is { Items.Count: 1 } rewards ? rewards.Items[0] : null;
+
+    private static TwitchReward? ParseReward(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object
+            || Text(item, "id") is not { Length: > 0 } id
+            || Text(item, "title") is not { Length: > 0 } title
+            || !item.TryGetProperty("cost", out var cost) || !cost.TryGetInt32(out var points) || points is < 1 or > 1_000_000_000
+            || !item.TryGetProperty("is_enabled", out var enabled) || enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+            || !item.TryGetProperty("is_paused", out var paused) || paused.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+            || !item.TryGetProperty("should_redemptions_skip_request_queue", out var skipQueue) || skipQueue.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+            || !item.TryGetProperty("global_cooldown_setting", out var cooldown) || cooldown.ValueKind != JsonValueKind.Object
+            || !cooldown.TryGetProperty("is_enabled", out var cooldownEnabled) || cooldownEnabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return null;
+        int? seconds = null;
+        if (cooldownEnabled.GetBoolean())
+        {
+            if (!cooldown.TryGetProperty("global_cooldown_seconds", out var value) || !value.TryGetInt32(out var parsed) || parsed < 1) return null;
+            seconds = parsed;
+        }
+
+        return new TwitchReward(id, title, points, enabled.GetBoolean(), paused.GetBoolean(), seconds, skipQueue.GetBoolean());
+    }
+
+    private static TwitchDone? ReadFulfilledRedemption(JsonElement? json, string rewardId, string redemptionId)
+    {
+        if (json is not { ValueKind: JsonValueKind.Object } root
+            || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array
+            || data.GetArrayLength() != 1) return null;
+        var item = data[0];
+        return item.ValueKind == JsonValueKind.Object && Text(item, "status") == "FULFILLED"
+            && Text(item, "id") == redemptionId
+            && item.TryGetProperty("reward", out var reward) && reward.ValueKind == JsonValueKind.Object
+            && Text(reward, "id") == rewardId ? TwitchDone.Value : null;
     }
 
     private static int Count(JsonElement item, string name) =>

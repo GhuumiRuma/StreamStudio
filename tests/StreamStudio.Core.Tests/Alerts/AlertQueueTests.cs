@@ -451,9 +451,11 @@ public sealed class AlertQueueTests
 }
 
 /// <summary>Her studio, changed by a test the way the studio service changes it (a new state, then Changed).</summary>
-internal sealed class AlertStudio(StudioState state) : IStudioStateProvider
+internal sealed class AlertStudio(StudioState state) : IStudioService
 {
+    public Task<bool> FlushAndConfirmAsync() => Task.FromResult(false);
     public StudioState Current { get; private set; } = state;
+    public string? LoadWarning => null;
 
     public event EventHandler<StudioChangedEventArgs>? Changed;
 
@@ -463,6 +465,12 @@ internal sealed class AlertStudio(StudioState state) : IStudioStateProvider
         mutate(next);
         Current = StudioService.Normalize(next);
         Changed?.Invoke(this, new StudioChangedEventArgs(StudioAreas.Alerts));
+    }
+
+    public StudioState Update(string area, Action<StudioState> mutate)
+    {
+        Change(mutate);
+        return Current;
     }
 }
 

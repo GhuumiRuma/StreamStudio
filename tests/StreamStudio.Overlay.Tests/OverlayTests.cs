@@ -723,6 +723,7 @@ internal sealed class FakeSecretStore : ISecretStore
 
 internal sealed class FakeStudioService : IStudioService
 {
+    public Task<bool> FlushAndConfirmAsync() => Task.FromResult(false);
     public StudioState Current { get; private set; } = StudioState.CreateDefault();
     public string? LoadWarning => null;
     public event EventHandler<StudioChangedEventArgs>? Changed;
@@ -768,7 +769,7 @@ internal sealed class FakeChatFeed : IChatFeed
 
 internal sealed class FakeMediaLibrary : IMediaLibrary, IDisposable
 {
-    private readonly string _root = Path.Combine(AppContext.BaseDirectory, "overlay-test-media");
+    private readonly string _root = Path.Combine(AppContext.BaseDirectory, "overlay-test-media-" + Guid.NewGuid().ToString("N"));
     private readonly Dictionary<string, string> _paths = new(StringComparer.Ordinal);
     public FakeMediaLibrary() => Directory.CreateDirectory(_root);
     public void Add(string id, byte[] bytes)

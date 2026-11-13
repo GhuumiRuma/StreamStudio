@@ -1,0 +1,302 @@
+@using StreamStudio.Core.Alerts
+@using StreamStudio.Core.Presentation.Tools
+@implements IDisposable
+@inject IStudioService Studio
+@inject ITwitchAccount Account
+@inject ITwitchSoundRewards Rewards
+@inject ITwitchAlerts Listening
+@inject IAlertQueue Queue
+@inject IMediaLibrary Media
+@inject IOverlayInfo Overlay
+@inject NavigationManager Navigation
+
+<section class="ss-card ss-stack sound-rewards" aria-labelledby="sound-rewards-title">
+    <div class="ss-row">
+        <h2 class="ss-card-title" id="sound-rewards-title">Sound rewards</h2>
+        <span class="ss-spacer"></span>
+        <label class="ss-check">
+            <input type="checkbox" checked="@Enabled" @onchange="SetEnabled" /> Use sound rewards
+        </label>
+    </div>
+    <p>Make Twitch channel point rewards that play a sound when viewers redeem them in chat.</p>
+    <div class="ss-note"><span aria-hidden="true">ℹ</span><span>Rewards stay available on Twitch when Stream Studio is closed or alerts aren't listening. Pause them here or on Twitch when you can't play them. Twitch doesn't resend missed redemptions; review or refund them on Twitch.</span></div>
+    @if (Enabled)
+    {
+        @if (Account.Status.Connection != ChannelConnection.Connected || Account.Scopes is null || !Account.Scopes.Contains(TwitchScopes.ManageRedemptions) || !Account.Scopes.Contains(TwitchScopes.Redemptions))
+        {
+            <div class="ss-warning">Connect Twitch and approve permission to manage and see channel point rewards. Twitch requires an Affiliate or Partner channel.</div>
+            <div class="ss-row">
+                <FluentButton Appearance="Appearance.Accent" OnClick="Connect">Connect Twitch</FluentButton>
+            </div>
+        }
+        else
+        {
+            <div class="ss-row">
+                <FluentButton OnClick="Refresh" Disabled="@_busy">Refresh rewards</FluentButton>
+                <FluentButton Appearance="Appearance.Accent" OnClick="NewReward" Disabled="@_busy">Add sound reward</FluentButton>
+            </div>
+            @if (!Studio.Current.SoundsOnStream || Overlay.ObsClientCount != 1)
+            {
+                <div class="ss-warning">Sound rewards need sounds on stream and exactly one connected stream overlay. Until then, redemptions stay pending on Twitch.</div>
+            }
+            @if (Listening.SoundRewardProblem is { } playbackProblem)
+            {
+                <div class="ss-problem" role="alert">@playbackProblem</div>
+            }
+            @if (_notice is not null)
+            {
+                <p class="@(_problem ? "ss-problem" : "ss-note")" role="status">@_notice</p>
+            }
+            @if (_loading)
+            {
+                <p role="status">Loading rewards from Twitch…</p>
+            }
+            else if (_loadedAccountKey != AccountKey())
+            {
+                <p class="ss-muted">Refresh to load this account's rewards.</p>
+            }
+            else if (Rewards.Rewards.Count == 0)
+            {
+                <p class="ss-muted">No sound rewards yet. Add one to choose a sound and point cost.</p>
+            }
+            else
+            {
+                <ul class="sound-reward-list">
+                    @foreach (var reward in Rewards.Rewards)
+                    {
+                        <li @key="reward.Id" class="sound-reward-item">
+                            <div>
+                                <strong>@reward.Name</strong>
+                                @if (reward.MissingOnTwitch)
+                                {
+                                    <div class="ss-warning">Not found on Twitch for this account and app. It may have been deleted or created with another app.</div>
+                                }
+                                else
+                                {
+                                    <div class="ss-muted">@reward.Cost.ToString("N0") points · @(reward.Paused || !reward.Enabled ? "Paused" : "Available") · @(reward.SoundName ?? "Sound")</div>
+                                    @if (Media.GetPath(reward.SoundMediaId) is null)
+                                    {
+                                        <div class="ss-warning">The sound file is missing. Edit this reward and choose another sound.</div>
+                                    }
+                                    @if (reward.SkipsRequestQueue)
+                                    {
+                                        <div class="ss-warning">Twitch marks this reward fulfilled immediately. Change its request queue setting on Twitch so failed sounds can be refunded.</div>
+                                    }
+                                }
+                            </div>
+                            <div class="ss-row">
+                                <FluentButton OnClick="@(() => Edit(reward))" Disabled="@(_busy || reward.MissingOnTwitch)">Edit</FluentButton>
+                                <FluentButton OnClick="@(() => Test(reward))" Disabled="@(_busy || reward.SoundMediaId is null)">Test sound</FluentButton>
+                                <FluentButton OnClick="@(() => Pause(reward))" Disabled="@(_busy || reward.MissingOnTwitch)">@(reward.Paused || !reward.Enabled ? "Resume" : "Pause")</FluentButton>
+                                @if (_deleteId == reward.Id)
+                                {
+                                    <span>Delete this reward from Twitch? Review or refund pending redemptions first; Twitch may mark them fulfilled when a reward is deleted.</span>
+                                    <FluentButton OnClick="@(() => Delete(reward))" Disabled="@_busy">Confirm delete</FluentButton>
+                                    <FluentButton OnClick="@(() => _deleteId = null)">Cancel</FluentButton>
+                                }
+                                else
+                                {
+                                    <FluentButton OnClick="@(() => _deleteId = reward.Id)" Disabled="@_busy">Delete</FluentButton>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (_editing)
+            {
+                <div class="sound-reward-form ss-stack">
+                    <h3>@(_editId is null ? "Add a sound reward" : "Edit sound reward")</h3>
+                    <div class="form-grid">
+                        <label>Name <input class="ss-input" maxlength="45" @bind="_name" /></label>
+                        <label>Point cost <input class="ss-input" type="number" min="1" max="1000000000" @bind="_cost" /></label>
+                        <label>Cooldown in seconds (0 for none) <input class="ss-input" type="number" min="0" @bind="_cooldown" /></label>
+                        <label>Volume <input type="range" min="0" max="1" step="0.05" @bind="_volume" /> @Math.Round(_volume * 100)%</label>
+                        <label>Sound
+                            <select class="ss-input" @bind="_soundId">
+                                <option value="">Choose a sound</option>
+                                @if (!string.IsNullOrEmpty(_soundId) && !Sounds.Any(s => s.MediaId == _soundId))
+                                {
+                                    <option value="@_soundId">@(_soundName ?? "Your sound")</option>
+                                }
+                                @foreach (var sound in Sounds)
+                                {
+                                    <option value="@sound.MediaId">@sound.Name</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                    <DropZone ZoneId="reward-sound" Title="Add a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose a reward sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="ImportSound" />
+                    <p class="ss-muted">The sound plays without a popup. It replaces the general channel point alert for this reward.</p>
+                    <div class="ss-row">
+                        <FluentButton Appearance="Appearance.Accent" OnClick="Save" Disabled="@_busy">Save reward</FluentButton>
+                        <FluentButton OnClick="@(() => _editing = false)" Disabled="@_busy">Cancel</FluentButton>
+                    </div>
+                </div>
+            }
+            <p class="ss-muted">A sound is marked fulfilled after the stream overlay reports it finished; this doesn't prove viewers heard it. Skipped, failed or missed sounds remain pending on Twitch. Sounds are stopped after four hours if playback never finishes.</p>
+        }
+    }
+</section>
+
+@code {
+    private bool _busy, _loading, _editing, _problem, _disposed;
+    private string? _notice, _editId, _deleteId, _soundName;
+    private string _name = "", _soundId = "";
+    private int _cost = 100, _cooldown;
+    private double _volume = 0.8;
+    private string? _accountKey, _loadedAccountKey;
+    private bool Enabled => Studio.Current.Alerts.SoundRewardsEnabled;
+    private IEnumerable<SoundItem> Sounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => MediaIds.IsValid(s.MediaId));
+
+    protected override async Task OnInitializedAsync()
+    {
+        Account.Changed += Changed;
+        Listening.Changed += Changed;
+        Overlay.Changed += Changed;
+        _accountKey = AccountKey();
+        if (Enabled && Account.Status.Connection == ChannelConnection.Connected) await Refresh();
+    }
+
+    private void SetEnabled(ChangeEventArgs args)
+    {
+        var enabled = args.Value is true;
+        Studio.Update(StudioAreas.Alerts, state => state.Alerts.SoundRewardsEnabled = enabled);
+        if (enabled && Account.Status.Connection == ChannelConnection.Connected && Account.Scopes?.Contains(TwitchScopes.ManageRedemptions) == true)
+            _ = Refresh();
+    }
+
+    private void Connect()
+    {
+        if (Account.Status.Connection == ChannelConnection.Connected) Account.StartConnect();
+        Navigation.NavigateTo("/twitch");
+    }
+
+    private async Task Refresh()
+    {
+        _busy = _loading = true;
+        var key = AccountKey();
+        try
+        {
+            var result = await Rewards.RefreshAsync();
+            if (result.Success && key == AccountKey()) _loadedAccountKey = key;
+            Show(result, null);
+        }
+        finally { _busy = _loading = false; if (!_disposed) await InvokeAsync(StateHasChanged); }
+    }
+
+    private void NewReward()
+    {
+        _editing = true;
+        _editId = null;
+        _name = _soundId = "";
+        _soundName = null;
+        _cost = 100;
+        _cooldown = 0;
+        _volume = 0.8;
+        _notice = null;
+    }
+
+    private void Edit(SoundRewardView reward)
+    {
+        _editing = true;
+        _editId = reward.Id;
+        _name = reward.Name;
+        _cost = reward.Cost;
+        _cooldown = reward.CooldownSeconds ?? 0;
+        _soundId = reward.SoundMediaId ?? "";
+        _soundName = reward.SoundName;
+        _volume = reward.Volume;
+        _notice = null;
+    }
+
+    private async Task ImportSound(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return;
+        var result = await Media.ImportFileAsync(paths[0], MediaKind.Audio);
+        if (!result.Success) { _problem = true; _notice = result.Error ?? "That sound couldn't be added."; return; }
+        _soundId = result.MediaId!;
+        _soundName = StageEditorMath.DisplayNameFromFile(paths[0]);
+        _notice = null;
+    }
+
+    private async Task Save()
+    {
+        if (_cooldown < 0) { _problem = true; _notice = "Choose 0 or a cooldown of at least 60 seconds."; return; }
+        _busy = true;
+        try
+        {
+            var soundName = Sounds.FirstOrDefault(s => s.MediaId == _soundId)?.Name ?? _soundName;
+            var result = _editId is null
+                ? await Rewards.CreateAsync(_name, _cost, _cooldown == 0 ? null : _cooldown, _soundId, soundName, _volume)
+                : await Rewards.UpdateAsync(_editId, _name, _cost, _cooldown == 0 ? null : _cooldown, _soundId, soundName, _volume);
+            Show(result, "Sound reward saved.");
+            if (result.Success) _editing = false;
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task Pause(SoundRewardView reward)
+    {
+        _busy = true;
+        try { Show(await Rewards.PauseAsync(reward.Id, reward.Enabled && !reward.Paused), "Reward updated on Twitch."); }
+        finally { _busy = false; }
+    }
+
+    private async Task Delete(SoundRewardView reward)
+    {
+        _busy = true;
+        try
+        {
+            var result = await Rewards.DeleteAsync(reward.Id);
+            Show(result, "Reward deleted from Twitch.");
+            if (result.Success) _deleteId = null;
+        }
+        finally { _busy = false; }
+    }
+
+    private void Test(SoundRewardView reward)
+    {
+        var result = Queue.AddSoundReward(new AlertEvent(AlertKind.Redemption, "TestViewer") { Reward = reward.Name, Test = true },
+            new SoundReward { RewardId = reward.Id, SoundMediaId = reward.SoundMediaId, SoundName = reward.SoundName, Volume = reward.Volume },
+            success => _ = InvokeAsync(() =>
+            {
+                if (_disposed) return;
+                _problem = !success;
+                _notice = success ? "Test sound finished." : "The test sound didn't finish. Check that sounds are on stream and one stream overlay is connected.";
+                StateHasChanged();
+            }));
+        _problem = result != AlertAddResult.Queued;
+        _notice = _problem ? "The test couldn't be queued. Check the sound and stream overlay." : "Test sound queued. It won't affect Twitch redemptions.";
+    }
+
+    private void Show(SoundRewardResult result, string? success)
+    {
+        _problem = !result.Success || result.Warning is not null;
+        _notice = result.Success ? result.Warning ?? success : result.Error;
+    }
+
+    private string AccountKey() => $"{Account.Status.Connection}|{Account.Status.Login}|{Account.Scopes?.Contains(TwitchScopes.ManageRedemptions)}|{Account.Scopes?.Contains(TwitchScopes.Redemptions)}";
+
+    private void Changed(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        if (_disposed) return;
+        var key = AccountKey();
+        if (key != _accountKey)
+        {
+            _accountKey = key;
+            if (Enabled && !_busy && Account.Status.Connection == ChannelConnection.Connected
+                && Account.Scopes?.Contains(TwitchScopes.ManageRedemptions) == true)
+                await Refresh();
+        }
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Account.Changed -= Changed;
+        Listening.Changed -= Changed;
+        Overlay.Changed -= Changed;
+    }
+}

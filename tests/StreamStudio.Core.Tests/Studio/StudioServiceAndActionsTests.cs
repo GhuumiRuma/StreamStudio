@@ -28,6 +28,38 @@ public sealed class StudioServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Confirmed_save_reports_failure_and_can_retry()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 17);
+        Directory.CreateDirectory(paths.StudioFile);
+
+        Assert.False(await service.FlushAndConfirmAsync());
+        Directory.Delete(paths.StudioFile);
+        Assert.True(await service.FlushAndConfirmAsync());
+        Assert.Contains("\"maxMessages\": 17", File.ReadAllText(paths.StudioFile));
+    }
+
+    [Fact]
+    public async Task Stale_confirmed_save_cannot_overwrite_a_newer_snapshot()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        var gate = (SemaphoreSlim)typeof(StudioService).GetField("_saveGate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(service)!;
+        await gate.WaitAsync();
+        service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 2);
+        var older = service.FlushAndConfirmAsync();
+        service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 17);
+        var newer = service.FlushAndConfirmAsync();
+        gate.Release();
+
+        Assert.False(await older);
+        Assert.True(await newer);
+        Assert.Contains("\"maxMessages\": 17", File.ReadAllText(paths.StudioFile));
+    }
+
+    [Fact]
     public void NormalizationPreservesContentButFixesReferencesAndValues()
     {
         var state = StudioState.CreateDefault();
