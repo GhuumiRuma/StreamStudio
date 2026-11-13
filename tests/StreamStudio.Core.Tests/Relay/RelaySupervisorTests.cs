@@ -17,7 +17,7 @@ public sealed class RelaySupervisorTests
             var process = fx.Launcher.DestinationProcesses.Last();
             process.PushStdErr("connection refused");
             process.TriggerExit(1);
-            await fx.WaitForDestinationAsync("tiktok", DestinationPhase.Retrying);
+            await fx.WaitForRetryAsync("tiktok");
             var status = fx.Engine.Status.Destinations.Single(d => d.Id == "tiktok");
             observed.Add((int)Math.Round((status.NextRetryAt!.Value - fx.Time.GetUtcNow()).TotalSeconds));
             fx.Time.Advance(TimeSpan.FromSeconds(observed.Last()));
@@ -43,7 +43,7 @@ public sealed class RelaySupervisorTests
         fx.Time.Advance(TimeSpan.FromSeconds(31));
         second.PushStdErr("connection refused");
         second.TriggerExit(1);
-        await fx.WaitForDestinationAsync("tiktok", DestinationPhase.Retrying);
+        await fx.WaitForRetryAsync("tiktok");
 
         var retry = fx.Engine.Status.Destinations.Single(d => d.Id == "tiktok");
         Assert.Equal(2, (int)Math.Round((retry.NextRetryAt!.Value - fx.Time.GetUtcNow()).TotalSeconds));
@@ -64,7 +64,7 @@ public sealed class RelaySupervisorTests
         await fx.WaitForAsync(() => fx.Launcher.DestinationProcesses.Count == 2);
 
         FailLastDestination(fx);
-        await fx.WaitForDestinationAsync("tiktok", DestinationPhase.Retrying);
+        await fx.WaitForRetryAsync("tiktok");
 
         var retry = fx.Engine.Status.Destinations.Single(d => d.Id == "tiktok");
         Assert.Equal(5, (int)Math.Round((retry.NextRetryAt!.Value - fx.Time.GetUtcNow()).TotalSeconds));
