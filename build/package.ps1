@@ -57,7 +57,8 @@ $OutputDir = [System.IO.Path]::GetFullPath($OutputDir)
 
 if (-not $Version) {
     [xml]$props = Get-Content -Raw (Join-Path $desktop 'Directory.Build.props')
-    $Version = @($props.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+    $versionNode = $props.SelectSingleNode('/Project/PropertyGroup/Version')
+    if ($versionNode) { $Version = $versionNode.InnerText.Trim() }
     if (-not $Version) { throw 'No <Version> in Directory.Build.props; pass -Version.' }
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
