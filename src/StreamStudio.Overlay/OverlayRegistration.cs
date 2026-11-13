@@ -16,6 +16,7 @@ public static class OverlayRegistration
     {
         services.TryAddSingleton<OverlayHub>();
         services.TryAddSingleton<IStudioEvents>(sp => sp.GetRequiredService<OverlayHub>());
+        services.TryAddSingleton<IConfirmedSoundPlayback>(sp => sp.GetRequiredService<OverlayHub>());
         services.TryAddSingleton<IOverlayInfo>(sp => sp.GetRequiredService<OverlayHub>());
         services.TryAddSingleton<IOverlayFeed>(sp => sp.GetRequiredService<OverlayHub>());
         services.AddHostedService(sp => sp.GetRequiredService<OverlayHub>());

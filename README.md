@@ -1579,6 +1579,30 @@ Raids need no approval. If Twitch refuses a kind, the Alerts page says which and
 again** (the Twitch page does too). After you approve, Stream Studio asks Twitch for that kind again, and
 if Twitch still says no it stops asking until you connect again or your alerts or permissions change.
 
+**Channel point sound rewards.** Under **Sound rewards**, turn on **Use sound rewards** and reconnect
+Twitch to approve seeing and managing channel point rewards. Twitch requires an Affiliate or Partner
+channel. Add a reward with a name, point cost, sound, volume and optional cooldown; you can edit, pause,
+resume, test or delete rewards created here. Twitch allows up to 50 rewards per channel. Stream Studio
+can manage only rewards created with the same Twitch app Client ID; existing rewards aren't imported.
+
+These rewards play the entire sound without a popup and replace the general channel point alert for that
+reward. They share the alert queue, master volume and **When it listens** setting above. Turn on **Play
+alerts**, choose **On stream** on the Soundboard page, and connect exactly one OBS stream overlay. A test
+doesn't affect Twitch redemptions. The overlay's completion report marks a redemption fulfilled; it doesn't
+prove that viewers heard the sound. If playback fails, is skipped, times out after four hours, or Stream
+Studio isn't listening, review or refund the pending redemption on Twitch. Keep Twitch's request queue
+enabled for these rewards; if changed to fulfill automatically, Twitch may fulfill even an unplayed sound.
+
+Rewards remain available on Twitch when Stream Studio is closed or not listening, and Twitch doesn't
+resend missed redemptions. Pause them in Stream Studio or on Twitch when you can't play them. If a
+creation is interrupted or local saving fails, a disabled reward may be left on Twitch; check and remove
+it there before creating another. If a sound file goes missing, edit the reward to choose a new sound
+before resuming it.
+
+Deleting first pauses the reward and checks Twitch for pending redemptions; review or refund any pending
+requests before deleting. Twitch says deleting a reward can mark its pending requests fulfilled, including
+if requests arrive concurrently or the reward is deleted directly on Twitch.
+
 Tips and donations through Streamlabs or StreamElements aren't Twitch events, so they aren't here. If you
 use their alerts (for example a Streamlabs alert box copied into your scenes), turn those off, or your
 viewers get every alert twice. **Recent alerts** keeps the latest 20 until you close Stream Studio, and
@@ -2351,7 +2375,8 @@ dotnet run --project src/StreamStudio.App
   (`StageEditorMath.IsMediaReferenced` asks it too). `Alerts/AlertCatalog` has each kind's EventSub type
   and version, the scope it needs, its default words and its minimum. `TwitchAccount` asks for
   `channel:manage:broadcast` plus what `ITwitchScopeNeeds` (`AlertScopeNeeds`: the kinds that are on, only
-  while alerts are on) says, keeps the scopes `/oauth2/validate` returns (`ITwitchAccount.Scopes`), and while
+  while alerts are on, plus `channel:read:redemptions` and `channel:manage:redemptions` when sound rewards
+  are enabled) says, keeps the scopes `/oauth2/validate` returns (`ITwitchAccount.Scopes`), and while
   connected `StartConnect` runs a second device-code sign-in (`TwitchAccountStatus.Approving`): the old one
   keeps working until the new one is approved, and cancel, decline, expiry or a code approved on another
   Twitch account (`TwitchConnectProblem.DifferentAccount`) leave it as it was; the hourly check changes
@@ -2375,6 +2400,10 @@ dotnet run --project src/StreamStudio.App
   asked again after a new sign-in or a change in the approved permissions (`TwitchAccount.SignIns` and the
   scopes), when it is turned off and on, or on a new connection, never in a loop; when Twitch refuses every
   kind it stops until her alerts or scopes change.
+  `TwitchSoundRewards` creates rewards disabled and persists their audio mapping before enabling them.
+  `AlertQueue` serializes reward audio with other alerts; `OverlayHub` requires one OBS client and waits
+  for its playback acknowledgement before `TwitchAlerts` marks the redemption fulfilled. Missed or
+  unconfirmed playback remains pending on Twitch.
   `TwitchEventSubParser` reads the frames and events (a `channel.subscribe` with `is_gift` is skipped: the
   gift's own event counts it; a message whose `payload` is missing or isn't an object is skipped, never
   thrown on). `AlertQueue` plays one alert at a time on an injected `TimeProvider`: her

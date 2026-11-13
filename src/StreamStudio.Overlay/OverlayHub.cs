@@ -15,10 +15,11 @@ using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Chat;
+using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Overlay;
 
-internal sealed class OverlayHub : IStudioEvents, IOverlayInfo, IOverlayFeed, IHostedService, IDisposable
+internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOverlayInfo, IOverlayFeed, IHostedService, IDisposable
 {
     private static readonly TimeSpan CoalesceDelay = TimeSpan.FromMilliseconds(50);
     private readonly IStudioStateProvider _stateProvider;
@@ -31,6 +32,7 @@ internal sealed class OverlayHub : IStudioEvents, IOverlayInfo, IOverlayFeed, IH
     private readonly ILogger<OverlayHub> _logger;
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<Guid, SocketClient> _clients = new();
+    private readonly ConcurrentDictionary<string, PendingSound> _pendingSounds = new(StringComparer.Ordinal);
     private readonly List<FeedSubscription> _previewSubscribers = [];
     private readonly List<FeedSubscription> _previewAudioSubscribers = [];
     private readonly Channel<Func<CancellationToken, Task>> _work = Channel.CreateUnbounded<Func<CancellationToken, Task>>();
@@ -195,6 +197,7 @@ internal sealed class OverlayHub : IStudioEvents, IOverlayInfo, IOverlayFeed, IH
         var client = new SocketClient(socket, RemoveClientAsync, _logger);
         _clients[client.Id] = client;
         client.KindChanged += OnClientKindChanged;
+        client.SoundFinished += OnSoundFinished;
         await client.SendAsync(CurrentStateMessage, cancellationToken).ConfigureAwait(false);
         SendChatHistory(client, cancellationToken);
         await client.RunAsync(cancellationToken).ConfigureAwait(false);
@@ -234,11 +237,42 @@ internal sealed class OverlayHub : IStudioEvents, IOverlayInfo, IOverlayFeed, IH
 
     public void StopAllSounds()
     {
+        foreach (var pending in _pendingSounds.Values) pending.Completion.TrySetResult(false);
         var message = Serialize(new { type = "stopSounds" });
         BroadcastToSockets(message);
         BroadcastPreview(message);
         BroadcastPreviewAudio(message);
     }
+
+    public async Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken)
+    {
+        if (!_stateProvider.Current.SoundsOnStream || !MediaIds.IsValid(mediaId)) return false;
+        var clients = _clients.Values.Where(static client => client.Obs == true).ToArray();
+        if (clients.Length != 1) return false;
+        var client = clients[0];
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = new PendingSound(client.Id, completion);
+        if (!_pendingSounds.TryAdd(id, pending)) return false;
+        try
+        {
+            if (!_clients.TryGetValue(client.Id, out var current) || !ReferenceEquals(current, client)) return false;
+            client.TrySend(Serialize(new { type = "sound", playId = id, soundId = "reward", mediaId, volume = Clamp01(volume), confirm = true }));
+            return await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _pendingSounds.TryRemove(id, out _);
+            client.TrySend(Serialize(new { type = "alertEnd", id, stopSound = true }));
+        }
+    }
+
+    private void OnSoundFinished(SocketClient client, string id, bool success)
+    {
+        if (_pendingSounds.TryGetValue(id, out var pending) && pending.ClientId == client.Id)
+            pending.Completion.TrySetResult(success);
+    }
+
+    private sealed record PendingSound(Guid ClientId, TaskCompletionSource<bool> Completion);
 
     public void Celebrate(string goalId)
     {
@@ -767,7 +801,10 @@ internal sealed class OverlayHub : IStudioEvents, IOverlayInfo, IOverlayFeed, IH
     private async Task RemoveClientAsync(SocketClient client)
     {
         client.KindChanged -= OnClientKindChanged;
+        client.SoundFinished -= OnSoundFinished;
         _clients.TryRemove(client.Id, out _);
+        foreach (var pending in _pendingSounds.Values.Where(p => p.ClientId == client.Id))
+            pending.Completion.TrySetResult(false);
         await client.DisposeAsync().ConfigureAwait(false);
         RecountClients();
     }
@@ -858,6 +895,7 @@ internal sealed class OverlayHub : IStudioEvents, IOverlayInfo, IOverlayFeed, IH
         public bool? Obs { get; private set; }
 
         public event EventHandler? KindChanged;
+        public event Action<SocketClient, string, bool>? SoundFinished;
 
         public async Task RunAsync(CancellationToken cancellationToken)
         {
@@ -979,8 +1017,17 @@ internal sealed class OverlayHub : IStudioEvents, IOverlayInfo, IOverlayFeed, IH
                         KindChanged?.Invoke(this, EventArgs.Empty);
                     }
                 }
+                else if (type.ValueKind == JsonValueKind.String && type.GetString() == "soundFinished"
+                    && doc.RootElement.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+                    && id.GetString() is { Length: > 0 and <= 100 } soundId
+                    && doc.RootElement.TryGetProperty("success", out var success)
+                    && success.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                {
+                    SoundFinished?.Invoke(this, soundId, success.GetBoolean());
+                }
             }
             catch (JsonException) { }
+            catch (InvalidOperationException) { }
         }
     }
 }

@@ -72,6 +72,20 @@ internal sealed class StudioService : IStudioService, IDisposable
         await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
     }
 
+    public async Task<bool> FlushAndConfirmAsync()
+    {
+        StudioState snapshot;
+        lock (_gate)
+        {
+            _timer?.Dispose();
+            _timer = null;
+            snapshot = _current;
+            _dirty = false;
+        }
+
+        return await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
+    }
+
     public void Dispose()
     {
         lock (_gate)
@@ -209,6 +223,13 @@ internal sealed class StudioService : IStudioService, IDisposable
         alerts.Box ??= new AlertSettings().Box;
         NormalizeBox(alerts.Box);
         alerts.GapSeconds = Math.Clamp(alerts.GapSeconds, 0, MaxAlertGapSeconds);
+        alerts.SoundRewards ??= [];
+        foreach (var reward in alerts.SoundRewards.Where(static reward => reward is not null))
+        {
+            reward.SoundMediaId = reward.SoundMediaId is not null && MediaIds.KindOf(reward.SoundMediaId) == MediaKind.Audio ? reward.SoundMediaId : null;
+            reward.SoundName = reward.SoundMediaId is not null && AlertText.Clean(reward.SoundName, MaxSoundNameLength) is { Length: > 0 } soundName ? soundName : null;
+            reward.Volume = Clamp01(reward.Volume);
+        }
         var saved = (alerts.Rules ?? []).Where(static rule => rule is not null).ToList();
         var rules = new List<AlertRule>(AlertCatalog.All.Count);
         foreach (var info in AlertCatalog.All)
@@ -249,12 +270,17 @@ internal sealed class StudioService : IStudioService, IDisposable
         await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
     }
 
-    private async Task SaveSnapshotAsync(StudioState snapshot)
+    private async Task<bool> SaveSnapshotAsync(StudioState snapshot)
     {
         await _saveGate.WaitAsync().ConfigureAwait(false);
         try
         {
+            lock (_gate)
+            {
+                if (!ReferenceEquals(snapshot, _current)) return false;
+            }
             JsonFile.Save(_paths.StudioFile, snapshot);
+            lock (_gate) return ReferenceEquals(snapshot, _current) && !_dirty;
         }
         catch (Exception ex)
         {
@@ -263,6 +289,7 @@ internal sealed class StudioService : IStudioService, IDisposable
             {
                 _dirty = true;
             }
+            return false;
         }
         finally
         {
@@ -308,4 +335,3 @@ internal sealed class StudioFlushHostedService(StudioService studio) : IHostedSe
 
     public Task StopAsync(CancellationToken cancellationToken) => studio.FlushAsync();
 }
-

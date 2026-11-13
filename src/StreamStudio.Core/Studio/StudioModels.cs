@@ -372,6 +372,9 @@ public sealed class AlertSettings
     /// <summary>Listen whenever Stream Studio is open. False (the default): only while she's live.</summary>
     public bool ListenWhenNotLive { get; set; }
 
+    /// <summary>Ask for permission to create and manage Twitch sound rewards.</summary>
+    public bool SoundRewardsEnabled { get; set; }
+
     /// <summary>Where popups show on the 1920x1080 stage: at the top of the vertical safe zone unless she moves them.</summary>
     public LayoutBox Box { get; set; } = LayoutBox.CenteredInSafeZone(600, 230, 40);
 
@@ -380,8 +383,22 @@ public sealed class AlertSettings
 
     public List<AlertRule> Rules { get; set; } = [];
 
+    /// <summary>Sounds associated with rewards created for a particular Twitch account and application.</summary>
+    public List<SoundReward> SoundRewards { get; set; } = [];
+
     /// <summary>The rule for this kind, or null when there isn't one (only before the studio service has added them).</summary>
     public AlertRule? Rule(AlertKind kind) => Rules.FirstOrDefault(rule => rule.Kind == kind);
+}
+
+/// <summary>A local sound mapping; Twitch remains authoritative for the reward's details and availability.</summary>
+public sealed class SoundReward
+{
+    public string BroadcasterId { get; set; } = "";
+    public string ClientIdFingerprint { get; set; } = "";
+    public string RewardId { get; set; } = "";
+    public string? SoundMediaId { get; set; }
+    public string? SoundName { get; set; }
+    public double Volume { get; set; } = 0.8;
 }
 
 /// <summary>What one kind of alert does: its sound, its popup and when it plays.</summary>
