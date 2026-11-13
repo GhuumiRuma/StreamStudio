@@ -119,7 +119,7 @@ public sealed class WidgetsPresentationTests
 
     [Theory]
     [InlineData("https://www.twitch.tv/Some_Channel", "some_channel")]
-    [InlineData(" @MONICARIVERA ", "monicarivera")]
+    [InlineData(" @ALEXEXAMPLE ", "alexexample")]
     [InlineData("name_123", "name_123")]
     public void NormalizesTwitchChannels(string input, string expected)
     {

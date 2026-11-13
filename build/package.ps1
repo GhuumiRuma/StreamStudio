@@ -86,6 +86,7 @@ try {
     $engineExe = Join-Path $engineDir 'StreamStudio.Engine.exe'
     if (-not (Test-Path $engineExe)) { throw "Publish didn't produce $engineExe." }
     Copy-Item (Join-Path $desktop 'THIRD-PARTY-NOTICES.md') $publishDir -Force
+    Copy-Item (Join-Path $desktop 'LICENSE') $publishDir -Force
 
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
     $packArgs = @(

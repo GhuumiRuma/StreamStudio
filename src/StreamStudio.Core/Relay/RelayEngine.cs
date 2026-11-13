@@ -765,7 +765,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     }
 
     /// <summary>
-    /// The test picture an encoder must accept. Graphics-card encoders refuse tiny frames (an RTX 3090's NVENC says
+    /// The test picture an encoder must accept. Graphics-card encoders refuse tiny frames (an RTX card's NVENC says
     /// "Frame Dimension less than the minimum supported value" at 128x128), which made Auto fall back to the processor.
     /// </summary>
     internal const string EncoderProbeSource = "testsrc2=size=256x256:rate=5";

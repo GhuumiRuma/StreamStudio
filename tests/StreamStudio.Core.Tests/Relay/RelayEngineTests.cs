@@ -420,7 +420,7 @@ public sealed class RelayEngineTests
         var source = probe.Arguments.Single(a => a.StartsWith("testsrc2=", StringComparison.Ordinal));
         var size = System.Text.RegularExpressions.Regex.Match(source, @"size=(\d+)x(\d+)");
         Assert.True(size.Success, source);
-        // NVENC refuses frames under about 145x49; 128x128 failed on the owner's RTX 3090.
+        // NVENC refuses frames under about 145x49; 128x128 failed on an NVIDIA RTX card.
         Assert.True(int.Parse(size.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) >= 256, source);
         Assert.True(int.Parse(size.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) >= 256, source);
     }

@@ -40,7 +40,7 @@ public sealed class ObsReimportE2ETests
         try
         {
             WriteObsConfig(fakeObs, InitialCollection());
-            var collectionPath = Path.Combine(fakeObs, "basic", "scenes", "Monica.json");
+            var collectionPath = Path.Combine(fakeObs, "basic", "scenes", "Alex.json");
             var settings = new SettingsService(paths, provider.GetRequiredService<ILogger<SettingsService>>());
             settings.Update(s => s.VideoEngine = VideoEngineKind.BuiltIn);
             using var http = new HttpClient();
@@ -177,9 +177,9 @@ public sealed class ObsReimportE2ETests
     {
         Directory.CreateDirectory(Path.Combine(fakeObs, "basic", "scenes"));
         Directory.CreateDirectory(Path.Combine(fakeObs, "basic", "profiles", "Streaming"));
-        File.WriteAllText(Path.Combine(fakeObs, "global.ini"), "[Basic]\nProfile=Streaming\nProfileDir=Streaming\nSceneCollection=Monica\nSceneCollectionFile=Monica\n");
+        File.WriteAllText(Path.Combine(fakeObs, "global.ini"), "[Basic]\nProfile=Streaming\nProfileDir=Streaming\nSceneCollection=Alex\nSceneCollectionFile=Alex\n");
         File.WriteAllText(Path.Combine(fakeObs, "basic", "profiles", "Streaming", "basic.ini"), "[Video]\nBaseCX=1280\nBaseCY=720\nOutputCX=1280\nOutputCY=720\nFPSType=0\nFPSCommon=30\n");
-        File.WriteAllText(Path.Combine(fakeObs, "basic", "scenes", "Monica.json"), collection.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(fakeObs, "basic", "scenes", "Alex.json"), collection.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static JsonObject InitialCollection() => Collection([
@@ -203,7 +203,7 @@ public sealed class ObsReimportE2ETests
         Source("Commentary Mic", "wasapi_input_capture", new JsonObject { ["device_id"] = "FakeMicDevice://mic" }),
     ]);
 
-    private static JsonObject Collection(IEnumerable<JsonObject> sources) => new() { ["name"] = "Monica", ["current_scene"] = "Just Chatting", ["sources"] = new JsonArray([.. sources]) };
+    private static JsonObject Collection(IEnumerable<JsonObject> sources) => new() { ["name"] = "Alex", ["current_scene"] = "Just Chatting", ["sources"] = new JsonArray([.. sources]) };
     private static JsonObject Scene(string name, params JsonObject[] items) => Source(name, "scene", new JsonObject { ["items"] = new JsonArray([.. items]) });
     private static JsonObject Source(string name, string kind, JsonObject? settings = null) => new() { ["name"] = name, ["id"] = kind, ["versioned_id"] = kind, ["settings"] = settings ?? [] };
     private static JsonObject Item(string source) => new() { ["name"] = source, ["source"] = source, ["visible"] = true };

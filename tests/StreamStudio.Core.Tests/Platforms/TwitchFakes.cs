@@ -1306,6 +1306,7 @@ internal sealed class TwitchRig : IDisposable
 {
     private readonly ConcurrentQueue<TwitchAccountStatus> _accountSeen = new();
     private readonly ConcurrentQueue<ChannelStatus> _channelSeen = new();
+    private readonly string? _builtInClientId;
 
     /// <param name="connected">She connected before: her sign-in is saved, and checked with Twitch when the rig starts.</param>
     /// <param name="clientIdSaved">Her app's Client ID is saved, but she isn't connected.</param>
@@ -1315,6 +1316,7 @@ internal sealed class TwitchRig : IDisposable
     /// <param name="savedUserId">The user ID saved with her sign-in, when it isn't the one Twitch says the token is for.</param>
     /// <param name="savedScopes">The permissions she approved with the saved sign-in (the stream title's when null).</param>
     /// <param name="needs">The permissions her alerts need, asked for on top of the stream title's.</param>
+    /// <param name="builtInClientId">Stream Studio's own Client ID, used when she hasn't saved one (none by default, like a fork that hasn't set one).</param>
     public TwitchRig(
         bool connected = false,
         bool clientIdSaved = false,
@@ -1323,8 +1325,10 @@ internal sealed class TwitchRig : IDisposable
         bool leftoverTokens = false,
         string? savedUserId = null,
         string[]? savedScopes = null,
-        ITwitchScopeNeeds? needs = null)
+        ITwitchScopeNeeds? needs = null,
+        string? builtInClientId = null)
     {
+        _builtInClientId = builtInClientId;
         Fake = new FakeTwitchApi(Time);
         var initial = new AppSettings();
         initial.Destinations.First(static destination => destination.Id == DestinationSettings.TwitchId).Enabled = twitchOn;
@@ -1346,7 +1350,7 @@ internal sealed class TwitchRig : IDisposable
         Settings = new TwitchTestSettings(initial);
         Options = options ?? new TwitchApiOptions();
         Api = new TwitchApi(Options, new Recorder<TwitchApi>(Log), Fake);
-        Account = new TwitchAccount(Api, Settings, Secrets, Masker, Time, new Recorder<TwitchAccount>(Log), needs);
+        Account = new TwitchAccount(Api, Settings, Secrets, Masker, Time, new Recorder<TwitchAccount>(Log), needs, builtInClientId);
         Channel = new TwitchChannel(Account, Api, Keys, Settings, Masker, Time, new Recorder<TwitchChannel>(Log));
         Account.Changed += (_, _) => _accountSeen.Enqueue(Account.Status);
         Channel.Changed += (_, _) => _channelSeen.Enqueue(Channel.Status);
@@ -1413,7 +1417,9 @@ internal sealed class TwitchRig : IDisposable
     {
         Assert.True(Fake.Violations.Count == 0, "The fake Twitch API saw requests Twitch's docs don't allow: " + string.Join("; ", Fake.Violations));
         string[] tokens = [FakeTwitchApi.AccessPrefix, FakeTwitchApi.RefreshPrefix, FakeTwitchApi.DeviceCodePrefix, .. alsoSecret];
-        string[] ids = [FakeTwitchApi.ClientId, FakeTwitchApi.OtherClientId];
+        string[] ids = string.IsNullOrWhiteSpace(_builtInClientId)
+            ? [FakeTwitchApi.ClientId, FakeTwitchApi.OtherClientId]
+            : [FakeTwitchApi.ClientId, FakeTwitchApi.OtherClientId, _builtInClientId];
         var statuses = string.Join(Environment.NewLine, AccountSeen.Append(Account.Status)) + Environment.NewLine
             + string.Join(Environment.NewLine, ChannelSeen.Append(Channel.Status));
         var settings = JsonSerializer.Serialize(Settings.Current, StudioJson.File);

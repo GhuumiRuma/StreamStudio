@@ -3,13 +3,16 @@ using StreamStudio.Core.Platforms.Twitch;
 namespace StreamStudio.Core.Settings;
 
 /// <summary>
-/// Her Twitch connection for the viewer count and stream title (0.11.0): the Client ID of her own app registration on
-/// Twitch's developer site, and who she connected as. A Client ID isn't a password. The sign-in itself (the tokens) is
-/// kept in secrets.dat, never here.
+/// Her Twitch connection for the viewer count, stream title and alerts (0.11.0): the Client ID she connects with (Stream
+/// Studio's own Twitch app, or the app she registered herself), and who she connected as. A Client ID isn't a password.
+/// The sign-in itself (the tokens) is kept in secrets.dat, never here.
 /// </summary>
 public sealed class TwitchAccountSettings
 {
-    /// <summary>Her app's Client ID, saved once Twitch has accepted it. Null until then.</summary>
+    /// <summary>
+    /// The Client ID she connected with, saved once Twitch has accepted it. Null until then, and until she connects Stream
+    /// Studio uses its own built-in one; an app of her own that she pasted stays here until she goes back.
+    /// </summary>
     public string? ClientId { get; set; }
 
     /// <summary>Her Twitch user ID (digits), from Twitch, once she has connected.</summary>

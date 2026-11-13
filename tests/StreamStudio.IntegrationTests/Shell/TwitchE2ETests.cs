@@ -21,7 +21,8 @@ namespace StreamStudio.IntegrationTests.Shell;
 /// built app on the test's hidden desktop (see <see cref="StudioAppTestBase"/>). Twitch's API is a strict stand-in on
 /// 127.0.0.1:19700-19799 (<see cref="FakeTwitchApiServer"/>) that turns down any request whose fields or headers don't
 /// match Twitch's docs, and chat goes to a stand-in chat server, so nothing ever reaches Twitch. It checks connecting
-/// with a code, as she does once she has registered her app; that nothing goes to Twitch before she connects or after
+/// with a code through Stream Studio's own Twitch app with nothing to paste, and through an app of her own whose
+/// Client ID she pastes under Advanced; that nothing goes to Twitch before she connects or after
 /// she disconnects; reading and changing the title; the viewer count on Go Live, in the menu and in the chat window
 /// while she's live, without the chat window ever becoming the active window; and that the sign-in never ends up in a
 /// file Stream Studio leaves behind. It never presses the buttons that open her browser.
@@ -58,6 +59,47 @@ public sealed class TwitchE2ETests : StudioAppTestBase
     private const string ValueIsScript = """
         ([selector, value]) => document.querySelector(selector)?.value === value
         """;
+
+    /// <summary>The Twitch page's “Advanced” part, shut the way it starts out.</summary>
+    private const string AdvancedClosedScript = """
+        () => {
+            const advanced = document.querySelector('details.ss-details');
+            return !!advanced && !advanced.open;
+        }
+        """;
+
+    /// <summary>Opens the Twitch page's “Advanced” part the way she would, by pressing its heading: true once it's open.</summary>
+    private const string OpenAdvancedScript = """
+        () => {
+            const advanced = document.querySelector('details.ss-details');
+            const heading = advanced?.querySelector('summary');
+            if (!advanced || !heading) return false;
+            if (!advanced.open) heading.click();
+            return advanced.open;
+        }
+        """;
+
+    /// <summary>
+    /// Presses the Twitch page's own “Connect Twitch” button, not the one for an app of her own under Advanced: true once
+    /// it's there and can be pressed.
+    /// </summary>
+    private const string PressConnectScript = """
+        () => {
+            for (const el of document.querySelectorAll('div.twitch-page fluent-button, div.twitch-page button')) {
+                if (el.closest('details')) continue;
+                if ((el.textContent || '').replace(/\s+/g, ' ').trim() !== 'Connect Twitch') continue;
+                if (el.disabled || el.hasAttribute('disabled')) continue;
+                el.click();
+                return true;
+            }
+            return false;
+        }
+        """;
+
+    /// <summary>The steps for registering an app of her own on Twitch, which end with the box she pastes its Client ID into.</summary>
+    private const string OwnAppSteps = "ol.twitch-steps[aria-label=\"Register Stream Studio on Twitch\"]";
+
+    private const string OwnAppBoxScript = $"() => !!document.querySelector('{OwnAppSteps} input.twitch-client-id')";
 
     /// <summary>The code she approves on Twitch, as the page shows it (spaces and dashes are only there to help her read it).</summary>
     private const string CodeShownScript = """
@@ -160,6 +202,32 @@ public sealed class TwitchE2ETests : StudioAppTestBase
         }
     }
 
+    /// <summary>
+    /// Connects the other way, as someone who registered an app of her own would: she opens Advanced, pastes its Client
+    /// ID and connects; and once she disconnects, Stream Studio's own app is one press away again.
+    /// </summary>
+    [Fact(Timeout = 600000)]
+    public async Task ConnectsThroughAnAppOfHerOwn()
+    {
+        FakeTwitchApiServer? api = null;
+        FakeTwitchChatServer? chat = null;
+        try
+        {
+            await RunAppAsync(SkipReason, async _ =>
+            {
+                api = await StartApiAsync();
+                chat = await StartChatAsync();
+                WriteSettings();
+                WriteScene();
+            }, ct => ExplainAsync(api!, () => ConnectOwnAppAsync(api!, chat!, ct)), TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            if (api is not null) await api.DisposeAsync();
+            if (chat is not null) await chat.DisposeAsync();
+        }
+    }
+
     [Fact(Timeout = 600000)]
     public async Task ShowsTheViewerCountWhileLive()
     {
@@ -227,25 +295,22 @@ public sealed class TwitchE2ETests : StudioAppTestBase
         // Before she connects, Go Live offers to connect Twitch, and nothing at all goes to Twitch.
         await NavigateAsync("/");
         await WaitForAsync(TextHasScript, TimeSpan.FromSeconds(30), "the “Connect Twitch to see viewers” link on Go Live", ct,
-            new object?[] { "a.viewer-connect", ChannelWords.ConnectLink(Platform, ChannelConnection.NotSetUp) });
+            new object?[] { "a.viewer-connect", ChannelWords.ConnectLink(Platform, ChannelConnection.NotConnected) });
         await WaitForAsync(TextHasScript, TimeSpan.FromSeconds(10), "the Stream title box's line about connecting Twitch", ct,
-            new object?[] { "p.title-connect-line", ChannelWords.TitleConnectLine(Platform, ChannelConnection.NotSetUp) });
+            new object?[] { "p.title-connect-line", ChannelWords.TitleConnectLine(Platform, ChannelConnection.NotConnected) });
         Assert.Empty(api.Requests);
         Log("Before she connects, Go Live offers to connect Twitch, and nothing was sent to Twitch.");
 
-        // The one-time steps say exactly what to fill in on Twitch's developer site.
+        // Stream Studio has a Twitch app of its own, so there's nothing to register: Connect Twitch is there at once, and
+        // the steps for an app of her own wait under Advanced.
         await NavigateAsync("/twitch");
-        await WaitForAsync("() => !!document.querySelector('ol.twitch-steps[aria-label=\"Register Stream Studio on Twitch\"] input.twitch-client-id')",
-            TimeSpan.FromSeconds(20), "the steps to register Stream Studio on Twitch", ct);
-        var steps = await FoundWordsAsync();
-        foreach (var expected in new[] { ChannelWords.SuggestedAppName(null, null), "http://localhost", "Broadcaster Suite", "Public." })
-        {
-            Assert.Contains(expected, steps, StringComparison.Ordinal);
-        }
+        await WaitForAsync(TextHasScript, TimeSpan.FromSeconds(20), "the note that connecting needs nothing set up first", ct,
+            new object?[] { "p.ss-muted", ChannelWords.ConnectNote });
+        Assert.True(await Page.EvaluateAsync<bool>(AdvancedClosedScript), "The steps for an app of her own should wait under Advanced.");
+        Assert.Contains(ChannelWords.OwnAppSummary, await FoundWordsAsync(), StringComparison.Ordinal);
 
-        // She pastes her app's Client ID and connects, and the page shows the code to approve on Twitch.
-        Assert.True(await Page.EvaluateAsync<bool>(SetValueScript, new object?[] { "input.twitch-client-id", FakeTwitchApiServer.ClientId }), "Couldn't paste the Client ID.");
-        await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(10), "the “Connect Twitch” button to press", ct, new object?[] { "ol.twitch-steps", "Connect Twitch", false });
+        // She presses Connect Twitch with no Client ID to paste, and the page shows the code to approve on Twitch.
+        await WaitForAsync(PressConnectScript, TimeSpan.FromSeconds(10), "the “Connect Twitch” button to press", ct);
         await WaitForAsync(CodeShownScript, TimeSpan.FromSeconds(15), "the code to approve on Twitch", ct, FakeTwitchApiServer.UserCode);
         await WaitUntilAsync(() => api.PendingAnswers > 0, TimeSpan.FromSeconds(10), "Stream Studio to ask Twitch whether she has approved the code", ct);
         AssertNothingSecret(await FoundWordsAsync(), "while she approves the code");
@@ -256,7 +321,7 @@ public sealed class TwitchE2ETests : StudioAppTestBase
         await WaitForAsync(TextHasScript, TimeSpan.FromSeconds(15), $"“Connected as {FakeTwitchApiServer.Login}”", ct,
             new object?[] { "p.twitch-line", $"Connected as {FakeTwitchApiServer.Login}" });
         var connected = await WaitForSettingsAsync(s => s.Twitch.UserId == FakeTwitchApiServer.UserId, "her Twitch account to be saved", ct);
-        Assert.Equal(FakeTwitchApiServer.ClientId, connected.Twitch.ClientId);
+        Assert.Equal(TwitchClientId.BuiltIn, connected.Twitch.ClientId);
         Assert.Equal(FakeTwitchApiServer.Login, connected.Twitch.Login);
         Assert.Equal(1, api.Count("device"));
         Assert.Equal(1, api.Issued);
@@ -296,7 +361,7 @@ public sealed class TwitchE2ETests : StudioAppTestBase
         Assert.Equal(asked, api.Requests.Count);
         var forgotten = await WaitForSettingsAsync(s => s.Twitch.UserId is null, "her Twitch account to be forgotten", ct);
         Assert.Null(forgotten.Twitch.Login);
-        Assert.Equal(FakeTwitchApiServer.ClientId, forgotten.Twitch.ClientId);
+        Assert.Equal(TwitchClientId.BuiltIn, forgotten.Twitch.ClientId);
 
         await NavigateAsync("/");
         await WaitForAsync(TextHasScript, TimeSpan.FromSeconds(15), "the “Connect Twitch to see viewers” link again", ct,
@@ -314,6 +379,58 @@ public sealed class TwitchE2ETests : StudioAppTestBase
         Assert.Equal(0, chat.Connections);
         Assert.Empty(PageErrors());
         Log($"Stream Studio and everything it started used {AppCpuTime.TotalSeconds:0.0} s of processor time in all.");
+    }
+
+    private async Task ConnectOwnAppAsync(FakeTwitchApiServer api, FakeTwitchChatServer chat, CancellationToken ct)
+    {
+        // Under Advanced, the steps say exactly what to fill in on Twitch's developer site.
+        await NavigateAsync("/twitch");
+        await WaitForAsync(OpenAdvancedScript, TimeSpan.FromSeconds(20), "the Advanced part of the Twitch page to open", ct);
+        await WaitForAsync(OwnAppBoxScript, TimeSpan.FromSeconds(10), "the steps to register Stream Studio on Twitch", ct);
+        var steps = await FoundWordsAsync();
+        foreach (var expected in new[] { ChannelWords.SuggestedAppName(null, null), "http://localhost", "Broadcaster Suite", "Public." })
+        {
+            Assert.Contains(expected, steps, StringComparison.Ordinal);
+        }
+
+        // She pastes her app's Client ID and connects, and the page shows the code to approve on Twitch.
+        Assert.True(await Page.EvaluateAsync<bool>(SetValueScript, new object?[] { "input.twitch-client-id", FakeTwitchApiServer.ClientId }), "Couldn't paste the Client ID.");
+        await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(10), "the “Connect Twitch” button under Advanced to press", ct, new object?[] { OwnAppSteps, "Connect Twitch", false });
+        await WaitForAsync(CodeShownScript, TimeSpan.FromSeconds(15), "the code to approve on Twitch", ct, FakeTwitchApiServer.UserCode);
+        AssertNothingSecret(await FoundWordsAsync(), "while she approves the code");
+        api.Approve();
+        await WaitForAsync(TextHasScript, TimeSpan.FromSeconds(15), $"“Connected as {FakeTwitchApiServer.Login}”", ct,
+            new object?[] { "p.twitch-line", $"Connected as {FakeTwitchApiServer.Login}" });
+        var own = await WaitForSettingsAsync(s => s.Twitch.UserId == FakeTwitchApiServer.UserId, "her Twitch account to be saved", ct);
+        Assert.Equal(FakeTwitchApiServer.ClientId, own.Twitch.ClientId);
+        Assert.Equal(1, api.Count("device"));
+        Assert.Equal(1, api.Issued);
+        Log("Connected through an app of her own.");
+
+        // She disconnects: her app's Client ID stays saved, and Stream Studio's own app is one press away.
+        await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(15), "the “Disconnect Twitch” button to press", ct, new object?[] { null, "Disconnect Twitch", false });
+        await WaitForAsync(DialogButtonScript, TimeSpan.FromSeconds(10), "the question's “Disconnect” button to press", ct, new object?[] { "Disconnect", true });
+        await WaitUntilAsync(() => api.Revoked == 1, TimeSpan.FromSeconds(10), "Twitch to be asked to take the sign-in back", ct);
+        var kept = await WaitForSettingsAsync(s => s.Twitch.UserId is null, "her Twitch account to be forgotten", ct);
+        Assert.Equal(FakeTwitchApiServer.ClientId, kept.Twitch.ClientId);
+        await WaitForAsync(TextHasScript, TimeSpan.FromSeconds(15), "the note that her own app's Client ID is saved", ct,
+            new object?[] { "p.ss-muted", ChannelWords.OwnAppSaved });
+        await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(10), $"the “{ChannelWords.UseStreamStudioApp}” button to press", ct, new object?[] { null, ChannelWords.UseStreamStudioApp, false });
+        await WaitForAsync(CodeShownScript, TimeSpan.FromSeconds(15), "the code to approve on Twitch", ct, FakeTwitchApiServer.UserCode);
+        api.Approve();
+        await WaitForAsync(TextHasScript, TimeSpan.FromSeconds(15), $"“Connected as {FakeTwitchApiServer.Login}” again", ct,
+            new object?[] { "p.twitch-line", $"Connected as {FakeTwitchApiServer.Login}" });
+        await WaitForSettingsAsync(s => s.Twitch.UserId == FakeTwitchApiServer.UserId && s.Twitch.ClientId == TwitchClientId.BuiltIn,
+            "her Twitch account to be saved with Stream Studio's own app", ct);
+        Assert.Equal(2, api.Count("device"));
+        Assert.Equal(2, api.Issued);
+        Log("Back on Stream Studio's own app.");
+
+        Assert.False(await Page.EvaluateAsync<bool>(ErrorPageScript), $"The Twitch page went wrong.\n{AppLogTail(20)}");
+        await CloseAppAsync(TimeSpan.FromSeconds(30), ct);
+        AssertSignInStaysSecret();
+        Assert.Equal(0, chat.Connections);
+        Assert.Empty(PageErrors());
     }
 
     private async Task WatchAsync(FakeTwitchApiServer api, FakeTwitchChatServer chat, CancellationToken ct)
@@ -494,7 +611,8 @@ public sealed class TwitchE2ETests : StudioAppTestBase
     /// <summary>
     /// No file Stream Studio left behind (settings, logs, the page's storage, crash notes) holds the sign-in or the
     /// device code, written either way Windows programs write text, and only her settings and the page's own storage
-    /// hold the Client ID. Run once Stream Studio has closed, before the test's folder is deleted.
+    /// hold the Client ID (hers, or Stream Studio's own that it connects with by default). Run once Stream Studio has
+    /// closed, before the test's folder is deleted.
     /// </summary>
     private void AssertSignInStaysSecret()
     {
@@ -503,7 +621,11 @@ public sealed class TwitchE2ETests : StudioAppTestBase
         var secrets = Secrets
             .SelectMany(s => new[] { (s.Kind, Bytes: Encoding.UTF8.GetBytes(s.Prefix)), (s.Kind, Bytes: Encoding.Unicode.GetBytes(s.Prefix)) })
             .ToArray();
-        byte[][] clientId = [Encoding.UTF8.GetBytes(FakeTwitchApiServer.ClientId), Encoding.Unicode.GetBytes(FakeTwitchApiServer.ClientId)];
+        byte[][] clientId =
+        [
+            Encoding.UTF8.GetBytes(FakeTwitchApiServer.ClientId), Encoding.Unicode.GetBytes(FakeTwitchApiServer.ClientId),
+            Encoding.UTF8.GetBytes(TwitchClientId.BuiltIn), Encoding.Unicode.GetBytes(TwitchClientId.BuiltIn),
+        ];
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
         var read = 0;
         var locked = 0;

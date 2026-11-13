@@ -106,6 +106,8 @@ public sealed class ChannelWordsTests
     [InlineData(TwitchConnectProblem.ClientIdFormat, "That doesn't look like a Client ID.")]
     [InlineData(TwitchConnectProblem.ClientIdRefused, "Twitch doesn't know that Client ID.")]
     [InlineData(TwitchConnectProblem.ConfidentialApp, "this needs \u201CPublic\u201D")]
+    [InlineData(TwitchConnectProblem.BuiltInRefused, "Twitch isn't accepting Stream Studio's app right now.")]
+    [InlineData(TwitchConnectProblem.BuiltInRefused, "use your own app")]
     [InlineData(TwitchConnectProblem.Denied, "Press Connect Twitch to get a new code.")]
     [InlineData(TwitchConnectProblem.DifferentAccount, "approved on a different Twitch account")]
     [InlineData(TwitchConnectProblem.DifferentAccount, "kept the account it was already connected to")]
@@ -276,8 +278,15 @@ public sealed class ChannelWordsTests
             ChannelWords.ClientIdNote,
             ChannelWords.Starting,
             ChannelWords.SetUpIntro,
+            ChannelWords.ConnectNote,
+            ChannelWords.OwnAppSummary,
+            ChannelWords.OwnAppNote,
+            ChannelWords.OwnAppSaved,
+            ChannelWords.UseStreamStudioApp,
             ChannelWords.WhereItShows,
             ChannelWords.WhatItCanDo,
+            ChannelWords.PrivacyNote,
+            ChannelWords.PrivacyLink,
             ChannelWords.DisconnectProblem,
             ChannelWords.DisconnectedText(true),
             ChannelWords.DisconnectedText(false),

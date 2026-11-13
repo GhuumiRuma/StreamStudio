@@ -1,0 +1,68 @@
+# Privacy notice
+
+*Last updated: November 12, 2026.*
+
+Stream Studio runs on your own PC. **Its makers don't run a server for it, don't have accounts for it, and never receive anything about you or your stream.** This page says what Stream Studio keeps on your PC, who it talks to, and how to remove it all.
+
+## The short version
+
+- No accounts, no ads, no tracking, no analytics and no automatic crash reports.
+- Stream Studio never "phones home". It doesn't even check for updates by itself: you install a new version yourself.
+- Everything it saves stays on your PC: your settings, scenes, sounds and sign-ins.
+- It only talks to the services you use it with: the platforms you stream to, Twitch (if you connect it or show Twitch chat) and GitHub (to download its streaming tools once).
+- It never sells or shares your information.
+
+## What's saved on your PC
+
+| Where | What's in it |
+|---|---|
+| `%APPDATA%\StreamStudio` | Your settings, scenes, alert settings, and the sounds and pictures you add. Also `secrets.dat`: your stream keys, your OBS password, your private publish key and your Twitch sign-in, **encrypted with Windows so only your Windows account can read them**. Kept when you update or uninstall. |
+| `%LOCALAPPDATA%\StreamStudioData` | The downloaded streaming tools and video engine, caches, and logs. Keys are masked in logs. Removed when you uninstall. |
+| `%LOCALAPPDATA%\StreamStudio` | The app itself. |
+
+Logs and **Copy diagnostics** reports stay on your PC. Copy diagnostics only copies a report to your clipboard; where you paste it is up to you. Your camera and microphone are only used for the picture and sound you choose to put on your stream, and for the sound recorder while its window is open. Nothing you record goes online.
+
+## Who Stream Studio talks to
+
+| Who | When | What they get |
+|---|---|---|
+| **The platforms you stream to** (Twitch, YouTube, Kick, TikTok, or a server you choose) | While you're live | Your video and sound, and your stream key for that platform. That platform's own privacy policy covers what it does next. |
+| **Twitch's sign-in and API** (`id.twitch.tv`, `api.twitch.tv`) | Only after you connect Twitch | See [Connecting Twitch](#connecting-twitch). |
+| **Twitch's alerts server** (`eventsub.wss.twitch.tv`) | Only while your alerts are listening | A request for your own channel's alerts. Twitch sends the alerts back. |
+| **Twitch chat** (`irc-ws.chat.twitch.tv`) and Twitch's emote pictures (`static-cdn.jtvnw.net`) | Only once you've typed your Twitch channel name, and only while a chat view is showing | Your channel name, to read its chat. This is anonymous and read-only: there's no sign-in, Stream Studio joins as a random guest, and it can't post. |
+| **GitHub** | When you install the streaming tools and the video engine, and if you reinstall them | The download request. GitHub can see your PC's internet address, like any download. Each file is checked against a known fingerprint (SHA-256) before it's used. |
+| **Web pages in your scenes**, like a Streamlabs alerts widget | Only if you add one | Whatever a web page normally gets when it's opened. Those sites have their own privacy policies. |
+
+Like any program that uses the internet, each of these services can see your PC's internet address.
+
+## Connecting Twitch
+
+**What you approve.** When you press **Connect Twitch**, Stream Studio shows a code and you approve it on Twitch's own website. Stream Studio never sees your Twitch password. Twitch shows you the exact permissions before you approve:
+
+- **Always:** manage your broadcast settings, so Stream Studio can change your stream title when you press **Update title**.
+- **Only if you turn the matching alert on:** see your followers, subscriptions, Bits, channel point rewards, hype trains or charity activity. Raid alerts need no permission.
+
+**What Stream Studio does with it:**
+
+- Reads your Twitch account's ID number and your channel's name when you connect, so it knows which channel is yours.
+- Reads your viewer count about once a minute while you're live, and reads and changes your stream title (only when you press **Update title**).
+- Listens for your own channel's alerts, shows them on your stream and plays the sound you picked. The names and messages in an alert are only used to draw that alert. They're held in memory, never saved to a file and never written to a log.
+- It never reads your email, posts to your chat, or touches anyone else's channel.
+
+**What it keeps.** Your Twitch app's Client ID (public, like a name tag), your account's ID number and your channel's name are saved in `settings.json`. Your sign-in is saved in `secrets.dat`, encrypted as described above.
+
+**Who else gets it.** Nobody. Your sign-in goes from Twitch straight to your PC and is only ever sent back to Twitch. The person who registered Stream Studio's Twitch app doesn't receive it or any of your data. It works the same if you use [an app of your own](README.md#use-your-own-twitch-app-advanced).
+
+**How long it's kept, and how to stop.** Until you press **Disconnect Twitch**. That deletes your sign-in, your account's ID number and your channel's name from your PC, and asks Twitch to cancel the sign-in. You can also remove Stream Studio under **Connections** in your Twitch settings; the sign-in then stops working and Stream Studio asks you to connect again. Twitch's own [privacy notice](https://www.twitch.tv/p/legal/privacy-notice/) covers what Twitch keeps.
+
+## Your choices
+
+- **Stop Twitch:** press **Disconnect Twitch**.
+- **Stop alerts listening:** turn your alerts off. Stream Studio closes its connection to Twitch's alerts server.
+- **Remove everything:** uninstall Stream Studio, then delete the `%APPDATA%\StreamStudio` folder (Windows keeps it so a reinstall still has your scenes). If someone may have seen a stream key, make a new one on that platform's website.
+
+## Questions, and changes to this notice
+
+Questions or requests about your information are welcome in this project's **Issues** on GitHub. Please never put a stream key, a sign-in or any other secret in an issue. For a security problem, see [SECURITY.md](SECURITY.md) and report it privately instead.
+
+This notice is part of Stream Studio's source code, so its whole history is public. When it changes in a way that matters, the README's "What's new" says so.

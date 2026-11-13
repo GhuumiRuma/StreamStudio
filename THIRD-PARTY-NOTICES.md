@@ -1,6 +1,7 @@
 # Third-party notices
 
-Stream Studio uses the open-source software listed below. Thank you to everyone who builds it.
+Stream Studio itself is free software under the GNU General Public License, version 3 or later: see the `LICENSE`
+file. It uses the open-source software listed below. Thank you to everyone who builds it.
 
 ## Downloaded on first run (not included in the installer)
 
@@ -52,8 +53,9 @@ loads OBS's libobs.
   SRT, RIST, zlib, pthreads-win32 and the Chromium Embedded Framework (Chromium). OBS builds most of them from
   https://github.com/obsproject/obs-deps.
 - The GPLv2 text is saved next to the engine (`tools\obs\32.2.2\LICENSE`) and shown in Stream Studio's About page.
-- Because the video engine runs libobs, publishing Stream Studio or sharing it with anyone else would require
-  releasing its source code under a GPL-compatible licence. Using it yourself, as its owner does, is fine.
+- Because the video engine runs libobs, Stream Studio is released under the GNU General Public License,
+  version 3 or later (the `LICENSE` file next to this one), which works with libobs's GPL-2.0-or-later and with the
+  GPLv3 FFmpeg build above.
 
 ## Included in Stream Studio
 

@@ -20,6 +20,9 @@ public enum TwitchConnectProblem
     /// <summary>The app on Twitch is "Confidential"; this sign-in needs a "Public" one.</summary>
     ConfidentialApp,
 
+    /// <summary>Twitch doesn't accept Stream Studio's own app (it doesn't know it, or it's "Confidential"): nothing she pasted.</summary>
+    BuiltInRefused,
+
     /// <summary>She pressed Decline on Twitch.</summary>
     Denied,
 
@@ -40,7 +43,7 @@ public enum TwitchConnectProblem
 
 /// <summary>Her Twitch connection, for the Connect Twitch page. Never holds a token or the device code.</summary>
 /// <param name="Login">Her Twitch name once she has connected (also kept while she needs to connect again).</param>
-/// <param name="HasClientId">Her app's Client ID is saved, so she doesn't need to register an app again.</param>
+/// <param name="HasClientId">A Client ID is ready to connect with (Stream Studio's own, or the one she saved), so she doesn't need to register an app.</param>
 /// <param name="UserCode">While connecting: the code Twitch shows her, to check it's the same one.</param>
 /// <param name="ActivateUri">While connecting: where she approves it, only when it's an https address on twitch.tv.</param>
 /// <param name="CodeExpiresAt">While connecting: when the code runs out.</param>
@@ -48,6 +51,10 @@ public enum TwitchConnectProblem
 /// <param name="Approving">
 /// She's connected and is connecting again to approve more permissions (0.12.0, for alerts). Her sign-in keeps working
 /// until the new one is approved.
+/// </param>
+/// <param name="UsesBuiltInClientId">
+/// The Client ID she connects with is Stream Studio's own (<see cref="TwitchClientId.BuiltIn"/>), not an app she registered
+/// herself. Only ever true when a build has one.
 /// </param>
 public sealed record TwitchAccountStatus(
     ChannelConnection Connection,
@@ -57,7 +64,8 @@ public sealed record TwitchAccountStatus(
     string? ActivateUri = null,
     DateTimeOffset? CodeExpiresAt = null,
     TwitchConnectProblem Problem = TwitchConnectProblem.None,
-    bool Approving = false);
+    bool Approving = false,
+    bool UsesBuiltInClientId = false);
 
 /// <summary>The permissions to ask Twitch for besides the stream title's: the ones her alerts need (0.12.0).</summary>
 public interface ITwitchScopeNeeds
@@ -66,9 +74,9 @@ public interface ITwitchScopeNeeds
 }
 
 /// <summary>
-/// Her Twitch sign-in for the viewer count and stream title (0.11.0), and alerts (0.12.0), with her own app's Client ID
-/// and Twitch's Device Code Grant Flow: no client secret, no web server, no port. Nothing is sent to Twitch until she
-/// connects, and nothing after she disconnects.
+/// Her Twitch sign-in for the viewer count and stream title (0.11.0), and alerts (0.12.0), with Stream Studio's own
+/// Client ID (or the Client ID of an app she registered herself) and Twitch's Device Code Grant Flow: no client secret,
+/// no web server, no port. Nothing is sent to Twitch until she connects, and nothing after she disconnects.
 /// </summary>
 public interface ITwitchAccount
 {
@@ -81,10 +89,10 @@ public interface ITwitchAccount
     event EventHandler? Changed;
 
     /// <summary>
-    /// Starts connecting with this Client ID (or the saved one when it's blank): Twitch gives a code, she approves it in
-    /// her browser, and the app checks every few seconds until she has. Starting again starts over. While she's connected,
-    /// it connects again with her saved Client ID to approve the permissions her alerts need; her sign-in keeps working
-    /// until the new one is approved.
+    /// Starts connecting with this Client ID (or the saved one, then Stream Studio's own, when it's blank): Twitch gives a
+    /// code, she approves it in her browser, and the app checks every few seconds until she has. Starting again starts
+    /// over. While she's connected, it connects again with the Client ID she's connected with to approve the permissions
+    /// her alerts need; her sign-in keeps working until the new one is approved.
     /// </summary>
     void StartConnect(string? clientId = null);
 
@@ -124,6 +132,7 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger<TwitchAccount> _logger;
     private readonly ITwitchScopeNeeds? _needs;
+    private readonly string? _builtIn;
     private readonly object _gate = new();
 
     // Saving or deleting the sign-in happens one at a time: connecting, renewing, losing it and disconnecting.
@@ -139,6 +148,10 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
     private bool _disposed;
 
     /// <param name="needs">The permissions her alerts need, asked for on top of the stream title's (none when null).</param>
+    /// <param name="builtInClientId">
+    /// Stream Studio's own Client ID, which she connects with unless she saved one of her own (none when null or blank:
+    /// then she registers an app first, the way a fork without a Twitch app of its own does).
+    /// </param>
     public TwitchAccount(
         TwitchApi api,
         ISettingsService settings,
@@ -146,7 +159,8 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
         ISecretRegistry masker,
         TimeProvider time,
         ILogger<TwitchAccount> logger,
-        ITwitchScopeNeeds? needs = null)
+        ITwitchScopeNeeds? needs = null,
+        string? builtInClientId = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(settings);
@@ -161,9 +175,11 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
         _time = time;
         _logger = logger;
         _needs = needs;
+        _builtIn = TwitchClientId.Normalize(builtInClientId);
 
         var saved = Saved();
         masker.Register(saved.ClientId);
+        masker.Register(_builtIn);
         var access = secrets.Get(TwitchSecretNames.AccessToken);
         var refresh = secrets.Get(TwitchSecretNames.RefreshToken);
         masker.Register(access);
@@ -257,7 +273,7 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
 
             // Connected: she connects again with the same Client ID to approve more permissions.
             var approving = _session is not null;
-            id = approving ? _session!.ClientId : string.IsNullOrWhiteSpace(clientId) ? Saved().ClientId : TwitchClientId.Normalize(clientId);
+            id = approving ? _session!.ClientId : string.IsNullOrWhiteSpace(clientId) ? Saved().ClientId ?? _builtIn : TwitchClientId.Normalize(clientId);
             round = ++_round;
             _flow?.Cancel();
             _flow = null;
@@ -271,7 +287,7 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
                 token = flow.Token;
                 changed = SetLocked(approving
                     ? Connected(_session!.Login) with { Approving = true }
-                    : new TwitchAccountStatus(ChannelConnection.Connecting, HasClientId: Saved().ClientId is not null));
+                    : new TwitchAccountStatus(ChannelConnection.Connecting, HasClientId: Saved().ClientId is not null || _builtIn is not null, UsesBuiltInClientId: IsBuiltIn(id)));
             }
         }
 
@@ -380,7 +396,7 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
             var start = await _api.StartDeviceAsync(clientId, scopes, cancellationToken).ConfigureAwait(false);
             if (!start.Ok)
             {
-                Fail(round, StartProblem(start));
+                Fail(round, ForClient(clientId, StartProblem(start)));
                 return;
             }
 
@@ -390,7 +406,7 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
             SaveClientId(clientId);
             var life = device.ExpiresIn < MinCodeLife ? MinCodeLife : device.ExpiresIn > MaxCodeLife ? MaxCodeLife : device.ExpiresIn;
             var expiresAt = _time.GetUtcNow() + life;
-            if (!ShowCode(round, device, expiresAt)) return;
+            if (!ShowCode(round, clientId, device, expiresAt)) return;
             _logger.LogInformation("Twitch: waiting for the sign-in to be approved (the code lasts {Minutes} minutes).", (int)Math.Ceiling(life.TotalMinutes));
 
             var tokens = await WaitForApprovalAsync(clientId, scopes, device, expiresAt, round, cancellationToken).ConfigureAwait(false);
@@ -420,6 +436,12 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
             reply.Says("secret") ? TwitchConnectProblem.ConfidentialApp : TwitchConnectProblem.ClientIdRefused,
         _ => TwitchConnectProblem.TwitchSaidNo,
     };
+
+    /// <summary>A problem with the Client ID is about Stream Studio's own app, not about something she pasted, when that's the one tried.</summary>
+    private TwitchConnectProblem ForClient(string clientId, TwitchConnectProblem problem) =>
+        (problem is TwitchConnectProblem.ClientIdRefused or TwitchConnectProblem.ConfidentialApp) && IsBuiltIn(clientId)
+            ? TwitchConnectProblem.BuiltInRefused
+            : problem;
 
     /// <summary>Asks Twitch at the pace it gave until she approves, declines, or the code runs out. Null: it stopped (and said why).</summary>
     private async Task<TwitchTokens?> WaitForApprovalAsync(string clientId, string scopes, TwitchDeviceCode device, DateTimeOffset expiresAt, int round, CancellationToken cancellationToken)
@@ -463,7 +485,7 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
                         : ++unknown >= UnknownAnswersAllowed ? TwitchConnectProblem.TwitchSaidNo
                         : TwitchConnectProblem.None;
                     if (problem == TwitchConnectProblem.None) break;
-                    Fail(round, problem);
+                    Fail(round, ForClient(clientId, problem));
                     return null;
                 case TwitchReplyKind.RateLimited:
                     wait = TwitchWaits.UntilReset(poll.RateLimit, _time.GetUtcNow(), interval, MaxInterval);
@@ -887,7 +909,7 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
         });
     }
 
-    private bool ShowCode(int round, TwitchDeviceCode device, DateTimeOffset expiresAt)
+    private bool ShowCode(int round, string clientId, TwitchDeviceCode device, DateTimeOffset expiresAt)
     {
         bool changed;
         lock (_gate)
@@ -901,7 +923,8 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
                     HasClientId: true,
                     UserCode: device.UserCode,
                     ActivateUri: activate,
-                    CodeExpiresAt: expiresAt));
+                    CodeExpiresAt: expiresAt,
+                    UsesBuiltInClientId: IsBuiltIn(clientId)));
         }
 
         if (changed) RaiseChanged();
@@ -963,22 +986,33 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
 
     private TwitchAccountSettings Saved() => _settings.Current.Twitch ?? new TwitchAccountSettings();
 
-    private static TwitchAccountStatus Connected(string? login, TwitchConnectProblem problem = TwitchConnectProblem.None) =>
-        new(ChannelConnection.Connected, login, HasClientId: true, Problem: problem);
+    private TwitchAccountStatus Connected(string? login, TwitchConnectProblem problem = TwitchConnectProblem.None) =>
+        new(ChannelConnection.Connected, login, HasClientId: true, Problem: problem, UsesBuiltInClientId: IsBuiltIn(_session?.ClientId));
 
     /// <summary>Under _gate: where she is when nothing is connecting. Connected (with the sign-in she has), or resting.</summary>
     private TwitchAccountStatus IdleLocked(TwitchConnectProblem problem = TwitchConnectProblem.None) =>
         _session is { } session ? Connected(session.Login, problem) : Resting(problem);
 
-    /// <summary>Where she is when she isn't connected or connecting, from her settings.</summary>
+    /// <summary>
+    /// Where she is when she isn't connected or connecting, from her settings: the Client ID she saved comes first, then
+    /// Stream Studio's own, and with neither she has to register an app before she can connect.
+    /// </summary>
     private TwitchAccountStatus Resting(TwitchConnectProblem problem = TwitchConnectProblem.None)
     {
         var saved = Saved();
-        var connection = saved.ClientId is null ? ChannelConnection.NotSetUp
+        var clientId = saved.ClientId ?? _builtIn;
+        var connection = clientId is null ? ChannelConnection.NotSetUp
             : saved.UserId is not null ? ChannelConnection.NeedsReconnect
             : ChannelConnection.NotConnected;
-        return new TwitchAccountStatus(connection, saved.UserId is null ? null : saved.Login, saved.ClientId is not null, Problem: problem);
+        return new TwitchAccountStatus(
+            connection,
+            saved.UserId is null ? null : saved.Login,
+            clientId is not null,
+            Problem: problem,
+            UsesBuiltInClientId: IsBuiltIn(clientId));
     }
+
+    private bool IsBuiltIn(string? clientId) => _builtIn is not null && string.Equals(clientId, _builtIn, StringComparison.Ordinal);
 
     // Under _gate.
     private bool SetLocked(TwitchAccountStatus status)

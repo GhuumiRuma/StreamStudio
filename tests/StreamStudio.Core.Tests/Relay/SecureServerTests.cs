@@ -245,11 +245,11 @@ public sealed class SecureServerTests
     }
 
     [Theory]
-    [InlineData(@"C:\Users\Monica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\Monica\AppData\Local\StreamStudioData\runtime", @"C:\Users\Monica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem")]
-    [InlineData(@"C:\Users\Mónica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\Mónica\AppData\Local\StreamStudioData\runtime", "trusted-roots.pem")]
-    [InlineData(@"C:\Users\Mónica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"c:\users\mónica\appdata\local\streamstudiodata\runtime\", "trusted-roots.pem")]
-    [InlineData(@"C:\Users\Mónica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\Mónica\AppData\Local\StreamStudioData", null)]
-    [InlineData(@"C:\Users\Mónica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\StreamStudio\runtime", null)]
+    [InlineData(@"C:\Users\Alex\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\Alex\AppData\Local\StreamStudioData\runtime", @"C:\Users\Alex\AppData\Local\StreamStudioData\runtime\trusted-roots.pem")]
+    [InlineData(@"C:\Users\José\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\José\AppData\Local\StreamStudioData\runtime", "trusted-roots.pem")]
+    [InlineData(@"C:\Users\José\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"c:\users\josé\appdata\local\streamstudiodata\runtime\", "trusted-roots.pem")]
+    [InlineData(@"C:\Users\José\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\José\AppData\Local\StreamStudioData", null)]
+    [InlineData(@"C:\Users\José\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\StreamStudio\runtime", null)]
     [InlineData(@"C:\StreamStudio\runtime\raíces.pem", @"C:\StreamStudio\runtime", null)]
     [InlineData(null, @"C:\StreamStudio\runtime", null)]
     [InlineData("", @"C:\StreamStudio\runtime", null)]

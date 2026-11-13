@@ -6,8 +6,8 @@ namespace StreamStudio.Core.Tests.TwitchChat;
 public sealed class TwitchChatParserTests
 {
     [Theory]
-    [InlineData("MonicaRivera", "monicarivera")]
-    [InlineData("#Monica_Rivera", "monica_rivera")]
+    [InlineData("AlexExample", "alexexample")]
+    [InlineData("#Alex_Example", "alex_example")]
     [InlineData("https://www.twitch.tv/SomeName/", "somename")]
     [InlineData("no", null)]
     [InlineData("bad-name", null)]
@@ -16,9 +16,9 @@ public sealed class TwitchChatParserTests
     [Fact]
     public void ParsesTagsAndUnescapesValues()
     {
-        var parsed = TwitchChatParser.ParseLine("@display-name=Monica\\sRivera;badges=broadcaster/1,subscriber/12 :monica!u@h PRIVMSG #chan :hello there");
+        var parsed = TwitchChatParser.ParseLine("@display-name=Alex\\sExample;badges=broadcaster/1,subscriber/12 :alex!u@h PRIVMSG #chan :hello there");
         Assert.Equal("PRIVMSG", parsed.Command);
-        Assert.Equal("Monica Rivera", parsed.Tags["display-name"]);
+        Assert.Equal("Alex Example", parsed.Tags["display-name"]);
         var message = TwitchChatParser.ToMessage(parsed, TimeProvider.System)!;
         Assert.Equal(["broadcaster", "subscriber"], message.Badges);
         Assert.Equal("hello there", message.PlainText);

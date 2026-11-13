@@ -428,7 +428,7 @@ public sealed class OverlayPlaywrightTests
         await using (var fx = await IntegrationOverlayHost.StartAsync())
         {
             fx.Studio.Update(StudioAreas.Chat, s => { s.Chat.Enabled = true; s.Chat.Box = new LayoutBox { X = 1120, Y = 180, Width = 690, Height = 650 }; s.Chat.FadeAfterSeconds = 30; });
-            fx.Chat.Add(new ChatMessage("m1", "streamer", "Monica", "#EF4444", [new ChatFragment("Okay chat, final run starts now "), new ChatFragment("Kappa", "25")], ["broadcaster"], false, DateTimeOffset.UtcNow, ChatPlatform.Twitch));
+            fx.Chat.Add(new ChatMessage("m1", "streamer", "Alex", "#EF4444", [new ChatFragment("Okay chat, final run starts now "), new ChatFragment("Kappa", "25")], ["broadcaster"], false, DateTimeOffset.UtcNow, ChatPlatform.Twitch));
             fx.Chat.Add(new ChatMessage("m2", "mod", "HelpfulMod", "#22C55E", [new ChatFragment("Please keep spoilers out of chat - this sentence is intentionally long so we can verify wrapping in the bubble.")], ["moderator"], false, DateTimeOffset.UtcNow, ChatPlatform.Twitch));
             fx.Chat.Add(new ChatMessage("m3", "vip", "SparkleVIP", "#EC4899", [new ChatFragment("this overlay looks cute")], ["vip"], true, DateTimeOffset.UtcNow, ChatPlatform.Twitch));
             fx.Chat.Add(new ChatMessage("m4", "sub", "Subscriber", "#A78BFA", [new ChatFragment("Love the new alerts!")], ["subscriber"], false, DateTimeOffset.UtcNow, ChatPlatform.Twitch));
@@ -444,7 +444,7 @@ public sealed class OverlayPlaywrightTests
         {
             fx.Studio.Update(StudioAreas.Texts, s =>
             {
-                s.Texts.Add(new TextItem { Id = "lower", Kind = TextKind.LowerThird, Text = "Monica Rivera", Subtitle = "Cozy chaos stream", Visible = true, Box = new LayoutBox { X = 120, Y = 760, Width = 620, Height = 128 } });
+                s.Texts.Add(new TextItem { Id = "lower", Kind = TextKind.LowerThird, Text = "Alex Example", Subtitle = "Cozy chaos stream", Visible = true, Box = new LayoutBox { X = 120, Y = 760, Width = 620, Height = 128 } });
                 s.Texts.Add(new TextItem { Id = "banner", Kind = TextKind.Banner, Text = "New video every Friday", Visible = true, Box = new LayoutBox { X = 730, Y = 600, Width = 620, Height = 82 } });
                 s.Texts.Add(new TextItem { Id = "ticker", Kind = TextKind.Ticker, Text = "Thanks for hanging out - hydrate check - clips are welcome", Visible = true, Box = new LayoutBox { X = 500, Y = 960, Width = 920, Height = 74 } });
             });
@@ -476,7 +476,7 @@ public sealed class OverlayPlaywrightTests
             s.Goals.Add(new Goal { Id = "goal", Title = "Follower goal", Current = 64, Target = 100, Visible = true, Box = new LayoutBox { X = 685, Y = 70, Width = 430, Height = 108 } });
             s.Timers.Add(new StreamTimer { Id = "timer", Label = "BRB timer", Kind = TimerKind.Countdown, DurationMs = 300_000, State = TimerRunState.Running, RunningSince = DateTimeOffset.UtcNow, Visible = true, Box = new LayoutBox { X = 1250, Y = 70, Width = 360, Height = 110 } });
             s.Texts.Add(new TextItem { Id = "banner", Kind = TextKind.Banner, Text = "New video every Friday", Visible = true, Box = new LayoutBox { X = 690, Y = 705, Width = 610, Height = 78 } });
-            s.Texts.Add(new TextItem { Id = "lower", Kind = TextKind.LowerThird, Text = "Monica Rivera", Subtitle = "Cozy chaos stream", Visible = true, Box = new LayoutBox { X = 120, Y = 800, Width = 620, Height = 126 } });
+            s.Texts.Add(new TextItem { Id = "lower", Kind = TextKind.LowerThird, Text = "Alex Example", Subtitle = "Cozy chaos stream", Visible = true, Box = new LayoutBox { X = 120, Y = 800, Width = 620, Height = 126 } });
             s.Texts.Add(new TextItem { Id = "ticker", Kind = TextKind.Ticker, Text = "Thanks for hanging out - hydrate check - clips are welcome", Visible = true, Box = new LayoutBox { X = 860, Y = 945, Width = 920, Height = 68 } });
             s.Screens.Add(new Screen { Id = "brb", Title = "Be right back", Subtitle = "Stretch, hydrate, and I'll be back soon", TimerId = "timer" });
         });

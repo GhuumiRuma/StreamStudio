@@ -11,8 +11,10 @@
 @inject NavigationManager Navigation
 @inject ILogger<TwitchConnect> Logger
 
-@* Connect Twitch (0.11.0): register her own app on Twitch once (the steps walk her through it), then sign in with a code
-   she approves in her browser. No token, device code or Client ID is ever logged here. *@
+@* Connect Twitch (0.11.0): sign in with a code she approves in her browser, through Stream Studio's own Twitch app. Under
+   Advanced she can register an app of her own and paste its Client ID instead (the steps walk her through it). A build
+   with no built-in Client ID, like a fork's, shows those steps up front. No token, device code or Client ID is ever
+   logged here. *@
 
 <PageTitle>Twitch</PageTitle>
 
@@ -91,7 +93,7 @@
             <div class="ss-row">
                 <FluentButton Appearance="Appearance.Accent" OnClick="ConnectSaved">Connect Twitch again</FluentButton>
                 <FluentButton Appearance="Appearance.Outline" OnClick="DisconnectAsync" Disabled="@_disconnecting"
-                              Title="Forget this Twitch account on this PC. Your Client ID stays saved.">@(_disconnecting ? "Disconnecting…" : "Disconnect Twitch")</FluentButton>
+                              Title="Forget this Twitch account on this PC.">@(_disconnecting ? "Disconnecting…" : "Disconnect Twitch")</FluentButton>
             </div>
         }
         else if (connection == ChannelConnection.Connecting && status.UserCode is not { Length: > 0 })
@@ -111,11 +113,27 @@
                 <FluentButton Appearance="Appearance.Outline" OnClick="Cancel">Cancel</FluentButton>
             </div>
         }
-        else if (status.HasClientId)
+        else if (status.HasClientId && status.UsesBuiltInClientId)
         {
-            <p class="ss-muted">Your app's Client ID is saved. Press Connect Twitch, and Stream Studio gives you a code to approve on Twitch.</p>
+            <p class="ss-muted">@ChannelWords.ConnectNote</p>
             <div class="ss-row">
                 <FluentButton Appearance="Appearance.Accent" OnClick="ConnectSaved">Connect Twitch</FluentButton>
+            </div>
+            <details class="ss-details" open="@ClientIdTrouble(status.Problem)">
+                <summary>@ChannelWords.OwnAppSummary</summary>
+                <p class="ss-muted">@ChannelWords.OwnAppNote</p>
+                @SetUpSteps
+            </details>
+        }
+        else if (status.HasClientId)
+        {
+            <p class="ss-muted">@ChannelWords.OwnAppSaved</p>
+            <div class="ss-row">
+                <FluentButton Appearance="Appearance.Accent" OnClick="ConnectSaved">Connect Twitch</FluentButton>
+                @if (HasBuiltIn)
+                {
+                    <FluentButton Appearance="Appearance.Outline" OnClick="ConnectBuiltIn">@ChannelWords.UseStreamStudioApp</FluentButton>
+                }
             </div>
             <details class="ss-details" open="@ClientIdTrouble(status.Problem)">
                 <summary>Use a different Client ID</summary>
@@ -133,6 +151,10 @@
         <h2 class="ss-card-title" id="twitch-about-title">What Stream Studio does with Twitch</h2>
         <p class="ss-muted">@ChannelWords.WhatItCanDo</p>
         <p class="ss-muted">You can disconnect here at any time. You can also remove it on Twitch, under Connections in your Twitch settings.</p>
+        <p class="ss-muted">@ChannelWords.PrivacyNote</p>
+        <div class="ss-row">
+            <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Open())" OnClick="OpenPrivacy">@ChannelWords.PrivacyLink</FluentButton>
+        </div>
     </section>
 </div>
 
@@ -257,7 +279,10 @@
     };
 
     private static bool ClientIdTrouble(TwitchConnectProblem problem) =>
-        problem is TwitchConnectProblem.ClientIdFormat or TwitchConnectProblem.ClientIdRefused or TwitchConnectProblem.ConfidentialApp;
+        problem is TwitchConnectProblem.ClientIdFormat or TwitchConnectProblem.ClientIdRefused or TwitchConnectProblem.ConfidentialApp or TwitchConnectProblem.BuiltInRefused;
+
+    // A fork's build may have no Client ID of its own, and then the steps come first.
+    private static bool HasBuiltIn => TwitchClientId.Normalize(TwitchClientId.BuiltIn) is not null;
 
     // Screen readers say the code letter by letter.
     private static string CodeForReaders(string code) => "Your code: " + string.Join(" ", code.Select(static c => c.ToString()));
@@ -274,6 +299,13 @@
         Account.StartConnect(_clientId);
     }
 
+    // Back from an app of her own to Stream Studio's.
+    private void ConnectBuiltIn()
+    {
+        ResetNotes();
+        Account.StartConnect(TwitchClientId.BuiltIn);
+    }
+
     private void Cancel() => Account.CancelConnect();
 
     private void ResetNotes()
@@ -285,6 +317,8 @@
     private void OpenSecurity() => Shell.OpenExternal(TwitchLinks.Security);
 
     private void OpenRegister() => Shell.OpenExternal(TwitchLinks.RegisterApp);
+
+    private void OpenPrivacy() => Shell.OpenExternal(TwitchLinks.PrivacyNotice);
 
     // Only ever an https address on twitch.tv or www.twitch.tv.
     private void OpenActivate(string address)
@@ -330,7 +364,7 @@
         if (_disconnecting) return;
         var sure = await StudioUi.ConfirmAsync(Dialogs, new ConfirmView(
             "Disconnect Twitch?",
-            "Stream Studio stops showing your viewer count and can't change your title until you connect again. Your Client ID stays saved, so connecting again only takes a code.",
+            "Stream Studio stops showing your viewer count and can't change your title until you connect again. Connecting again only takes a code.",
             "Disconnect"));
         if (!sure || _disposed) return;
 

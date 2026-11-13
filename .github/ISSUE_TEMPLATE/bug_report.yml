@@ -1,0 +1,81 @@
+name: Bug report
+description: Something in Stream Studio isn't working the way it should.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us! Fill in what you can. Short answers are fine.
+
+        ## Please don't paste secrets
+
+        **Never** paste your **stream key**, a **Twitch token**, an **overlay link with `token=` in it**, or your **`secrets.dat`** file here, in a log or in a screenshot. This page is public, and anyone could use them.
+
+        Found a **security problem**? Please don't use this form. Use this repository's **Security** tab, then **Report a vulnerability**.
+  - type: input
+    id: version
+    attributes:
+      label: Stream Studio version
+      description: 'In Stream Studio, open **About** in the menu. It says "Version" and then a number.'
+      placeholder: "For example: 0.13.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press the Windows key, type **winver** and press Enter. It shows your version.
+      placeholder: "For example: Windows 11, version 24H2"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Tell us what you saw. If Stream Studio showed a message, copy its words here.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What did you click, in order, to make it happen? Does it happen every time?
+      placeholder: |
+        1. Open Go Live
+        2. Click ...
+        3. See the problem
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: |
+        **Easiest:** in Stream Studio, open **Settings**, and under **Help** click **Copy diagnostics**, then paste it here. Your keys are masked in it.
+
+        Read it through before you post it, because it can show file names and folder paths from your PC.
+      render: text
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Screenshots or log files (optional)
+      description: |
+        Drag pictures, a short video or log files into this box.
+
+        To find the logs, click **Open log folder** under **Help** on the **Settings** page. The folder is `%LOCALAPPDATA%\StreamStudioData\logs`. The files are named like `streamstudio-YYYYMMDD.log`, and the video engine writes its own, `engine-YYYYMMDD.log`.
+
+        Hide anything private first. **Never share a stream key, a token, a link with `token=` in it, or `secrets.dat`.**
+  - type: checkboxes
+    id: no-secrets
+    attributes:
+      label: Before you send
+      options:
+        - label: "I did not include any stream key, token, overlay link with a token, or `secrets.dat` in this report, and I checked my logs and screenshots for private information."
+          required: true

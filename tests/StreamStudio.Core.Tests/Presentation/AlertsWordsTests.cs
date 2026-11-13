@@ -18,6 +18,8 @@ public sealed class AlertsWordsTests
             AlertsWords.ListenNote,
             AlertsWords.TipsNote,
             AlertsWords.PopupWhereNote,
+            AlertsWords.NoSoundHint(new AlertRule { Enabled = true, ShowPopup = true }),
+            AlertsWords.NoSoundHint(new AlertRule { Enabled = true, ShowPopup = false }),
             ChannelWords.AlertsNeedApproval,
             ChannelWords.ApprovingNote,
             ChannelWords.WhatItCanDo,
@@ -96,5 +98,35 @@ public sealed class AlertsWordsTests
     public void The_seconds_hint_says_a_sound_longer_than_the_time_is_stopped()
     {
         Assert.Equal("A sound that's longer than this is stopped when the time is up.", AlertsWords.SecondsHint);
+    }
+
+    [Fact]
+    public void A_kind_that_is_on_without_a_sound_says_so()
+    {
+        var popupOnly = AlertsWords.NoSoundHint(new AlertRule { Enabled = true, ShowPopup = true });
+        Assert.StartsWith("No sound yet, so viewers only see the popup.", popupOnly, StringComparison.Ordinal);
+
+        var nothing = AlertsWords.NoSoundHint(new AlertRule { Enabled = true, ShowPopup = false });
+        Assert.StartsWith("No sound and no popup, so nothing happens", nothing, StringComparison.Ordinal);
+        Assert.NotEqual(popupOnly, nothing);
+    }
+
+    [Fact]
+    public void A_kind_that_is_off_or_has_a_sound_says_nothing()
+    {
+        Assert.Null(AlertsWords.NoSoundHint(new AlertRule { Enabled = false }));
+        Assert.Null(AlertsWords.NoSoundHint(new AlertRule { Enabled = true, SoundMediaId = "abc123.wav" }));
+        Assert.Null(AlertsWords.NoSoundHint(new AlertRule { Enabled = true, ShowPopup = false, SoundMediaId = "abc123.wav" }));
+    }
+
+    [Fact]
+    public void Every_new_rule_starts_without_a_sound_so_the_ones_that_are_on_get_the_hint()
+    {
+        Assert.All(AlertCatalog.All, info =>
+        {
+            var rule = AlertCatalog.NewRule(info.Kind);
+            Assert.Null(rule.SoundMediaId);
+            Assert.Equal(info.OnByDefault, AlertsWords.NoSoundHint(rule) is not null);
+        });
     }
 }
