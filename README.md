@@ -484,8 +484,8 @@ Either the voice command or the button saves the preceding five minutes as an MP
 **Videos → Stream Studio → Clips**. For a shorter stream, it saves everything recorded so far. It uses
 the latest complete piece of video (normally within a quarter second of the command) and freezes that
 moment before making the clip. Only one clip is made at a time. Saving a clip can take a little while;
-it uses at most two processor threads and can finish after you stop streaming. Your full recording is
-never trimmed or replaced.
+its decoder, filter, and encoder pools are each limited to two threads and it can finish after you stop
+streaming. Your full recording is never trimmed or replaced.
 
 Open **Recordings & clips** in the sidebar, then **Edit in ReelForge**. The real
 [ReelForge editor](https://github.com/GhuumiRuma/reelforge) is included in Stream Studio and opens in its
@@ -499,6 +499,8 @@ ReelForge runs locally, without a website sign-in, and keeps its projects in
 or phone. Original recordings remain in Videos and are kept on uninstall. Optional auto-captions
 download ReelForge's speech model the first time they are used. Use ReelForge's backup feature to keep
 an extra copy of editing projects. Closing the editor normally waits for pending changes to save.
+A failed save or unfinished import keeps the editor open and cancels normal Stream Studio quits;
+Windows shutdown can still force it closed.
 
 Nothing uploads clips automatically in this version. YouTube and other account connections are a
 separate follow-up; TikTok's official posting rules require approval for each post, rather than

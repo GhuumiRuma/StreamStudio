@@ -14,7 +14,7 @@ namespace StreamStudio.App.Recording;
 public interface IReelForgeEditor
 {
     Task OpenAsync(string? filePath = null);
-    Task CloseAsync();
+    Task<bool> CloseAsync(bool force = false);
 }
 
 internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> logger) : IReelForgeEditor
@@ -35,9 +35,10 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
         catch (COMException ex) { throw new InvalidOperationException("ReelForge could not open. Close its window and try again.", ex); }
     }).Task.Unwrap();
 
-    public Task CloseAsync() => Application.Current.Dispatcher.InvokeAsync(async () =>
+    public Task<bool> CloseAsync(bool force = false) => Application.Current.Dispatcher.InvokeAsync(async () =>
     {
-        if (_window is { } window) await window.SaveAndCloseAsync(force: true);
+        if (_window is { } window) return await window.SaveAndCloseAsync(force);
+        return true;
     }).Task.Unwrap();
 
     private sealed class EditorWindow : Window
@@ -56,6 +57,8 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
         private bool _allowClose;
         private bool _closing;
         private TaskCompletionSource<bool>? _save;
+        private string? _saveRequestId;
+        private Task<bool>? _closeAttempt;
 
         public EditorWindow(AppPaths paths, ILogger logger)
         {
@@ -88,48 +91,86 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
             Closed += (_, _) => { _closed = true; _view.Dispose(); };
         }
 
-        public async Task SaveAndCloseAsync(bool force)
+        public async Task<bool> SaveAndCloseAsync(bool force)
         {
-            if (_closed) return;
-            if (_importing && !force)
+            if (_closed) return true;
+            if (force)
+            {
+                _save?.TrySetResult(true);
+                _allowClose = true;
+                await Dispatcher.InvokeAsync(() => { if (!_closed) Close(); });
+                return true;
+            }
+            if (_closeAttempt is { } pending) return await pending;
+            var attempt = SaveAndCloseCoreAsync();
+            _closeAttempt = attempt;
+            try { return await attempt; }
+            finally { if (_closeAttempt == attempt) _closeAttempt = null; }
+        }
+
+        private async Task<bool> SaveAndCloseCoreAsync()
+        {
+            if (_importing)
             {
                 _status.Text = "Wait for your recording to open before closing.";
-                return;
+                return false;
             }
             var saved = !_ready;
             if (_ready)
             {
                 _open.IsEnabled = false;
+                _view.IsEnabled = false;
+                _status.Text = "Saving changes...";
+                var requestId = Guid.NewGuid().ToString("N");
                 try
                 {
-                    if (_save is null)
-                    {
-                        _save = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                        await _view.CoreWebView2.ExecuteScriptAsync("void window.streamstudioSave()");
-                    }
-                    saved = await _save.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                    await _view.CoreWebView2.ExecuteScriptAsync("window.streamstudioSetInteractionEnabled(false)");
+                    var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _save = completion;
+                    _saveRequestId = requestId;
+                    await _view.CoreWebView2.ExecuteScriptAsync($"void window.streamstudioSave({JsonSerializer.Serialize(requestId)})");
+                    saved = await completion.Task.WaitAsync(TimeSpan.FromSeconds(3));
                 }
                 catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or COMException)
                 {
                     _logger.LogWarning(ex, "ReelForge could not finish saving before close");
                 }
-                finally { _save = null; }
+                finally
+                {
+                    if (requestId == _saveRequestId)
+                    {
+                        _save = null;
+                        _saveRequestId = null;
+                    }
+                }
             }
             if (!saved)
             {
+                if (!_closed)
+                {
+                    try { await _view.CoreWebView2.ExecuteScriptAsync("window.streamstudioSetInteractionEnabled(true)"); }
+                    catch (Exception ex) when (ex is InvalidOperationException or COMException)
+                    {
+                        _logger.LogDebug(ex, "ReelForge interaction could not be restored after its save failed");
+                    }
+                    _view.IsEnabled = true;
+                }
                 _logger.LogWarning("ReelForge editing changes could not be saved before close");
                 _status.Text = "Changes could not be saved. Check free space and try closing again.";
                 _open.IsEnabled = !_importing;
             }
-            if ((saved || force) && !_closed)
+            if (saved && !_closed)
             {
                 _allowClose = true;
                 await Dispatcher.InvokeAsync(() => { if (!_closed) Close(); });
             }
+            return saved;
         }
 
         public async Task OpenAsync(string? file)
         {
+            if (_closeAttempt is not null)
+                throw new InvalidOperationException("Wait for ReelForge to finish saving before opening another recording.");
             if (_importing) throw new InvalidOperationException("Wait for the current recording to open before choosing another.");
             if (file is not null)
             {
@@ -188,7 +229,12 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
                 var type = message.RootElement.GetProperty("type").GetString();
                 if (type is "saved" or "save-failed")
                 {
-                    _save?.TrySetResult(type == "saved");
+                    if (_save is { } save
+                        && message.RootElement.TryGetProperty("requestId", out var requestId)
+                        && requestId.GetString() == _saveRequestId)
+                    {
+                        save.TrySetResult(type == "saved");
+                    }
                 }
                 else if (type == "ready")
                 {

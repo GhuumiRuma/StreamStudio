@@ -36,9 +36,9 @@ public sealed class StreamRecordingIntegrationTests
                 "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "250000", fixture], root, ct);
             var bytes = await File.ReadAllBytesAsync(fixture, ct);
             var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
-            var capture = new SnapshotCaptureLauncher(fixture);
+            var launcher = new SnapshotCaptureLauncher(fixture);
             recording = new StreamRecording(settings, new Tools(ffmpeg, ffprobe), paths, new SecretMasker(),
-                NullLogger<StreamRecording>.Instance, launcher: capture);
+                NullLogger<StreamRecording>.Instance, launcher: launcher);
             await recording.StartAsync(fixture, ct);
             await WaitRecordingAsync(recording, ct);
 
@@ -52,6 +52,18 @@ public sealed class StreamRecordingIntegrationTests
             Assert.Contains("already", concurrent.Problem);
             var clip = await makingClip;
             Assert.True(clip.Success, clip.Problem);
+            var encodeArguments = Assert.Single(launcher.Commands, args => args.Contains("-ss"));
+            var inputIndex = Array.IndexOf(encodeArguments, "-i");
+            var threadIndexes = encodeArguments.Select((arg, index) => (arg, index))
+                .Where(item => item.arg == "-threads").Select(item => item.index).ToArray();
+            Assert.Equal(2, threadIndexes.Length);
+            Assert.True(threadIndexes[0] < inputIndex, "Decoder thread limit must precede the input.");
+            Assert.Equal("2", encodeArguments[threadIndexes[0] + 1]);
+            var filterThreadIndex = Array.IndexOf(encodeArguments, "-filter_threads");
+            Assert.True(filterThreadIndex >= 0, "Filter thread limit is missing.");
+            Assert.Equal("2", encodeArguments[filterThreadIndex + 1]);
+            Assert.True(threadIndexes[1] > inputIndex, "Encoder thread limit must follow the input.");
+            Assert.Equal("2", encodeArguments[threadIndexes[1] + 1]);
             Assert.False(recording.Status.MakingClip);
             Assert.Equal(StreamRecordingPhase.Recording, recording.Status.Phase);
             Assert.Equal(originalLength, new FileInfo(recording.Status.FilePath!).Length);
@@ -161,9 +173,12 @@ public sealed class StreamRecordingIntegrationTests
     // Hold a known real recording open as if its publisher were still live; clip tools remain real FFmpeg processes.
     private sealed class SnapshotCaptureLauncher(string fixture) : IProcessLauncher
     {
+        public List<string[]> Commands { get; } = [];
+
         public IChildProcess Start(string fileName, IEnumerable<string> arguments, string workingDirectory)
         {
             var args = arguments.ToArray();
+            Commands.Add(args);
             if (!args.Contains("-progress")) return new ProcessLauncher().Start(fileName, args, workingDirectory);
             File.Copy(fixture, args[^1]);
             return new HeldCapture();

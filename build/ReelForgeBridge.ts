@@ -1,13 +1,15 @@
 import { saveProject, requestPersistence } from './lib/db';
 import { newProject } from './lib/defaults';
 import { openProject } from './lib/route';
-import { flushSave, toast, useEditor } from './state/store';
-import { importAndInsert } from './ui/actions';
+import { toast, useEditor } from './state/store';
+import { importFiles } from './lib/media';
+import { insertMedia } from './ui/actions';
 
 declare global {
   interface Window {
     chrome?: { webview?: { postMessage(message: unknown): void } };
-    streamstudioSave(): Promise<boolean>;
+    streamstudioSave(requestId?: string, expectedProjectId?: string): Promise<boolean>;
+    streamstudioSetInteractionEnabled(enabled: boolean): void;
   }
 }
 
@@ -26,13 +28,20 @@ input.addEventListener('change', () => {
 
 async function importRecording(file: File) {
   try {
-    flushSave();
+    const currentProjectId = useEditor.getState().project?.id;
+    if (!(await saveCurrentProject(currentProjectId)))
+      throw new Error('The current editing project could not be saved.');
     const project = newProject(file.name.replace(/\.mp4$/i, ''), '16:9');
     await saveProject(project);
     void requestPersistence();
     openProject(project.id);
     await waitForProject(project.id);
-    await importAndInsert([file], 'main', { autoAspect: true });
+    const { assets, errors } = await importFiles([file]);
+    if (errors.length || !assets.some((asset) => asset.kind === 'video'))
+      throw new Error('The recording could not be imported.');
+    if (useEditor.getState().project?.id !== project.id)
+      throw new Error('The editing project changed while the recording was importing.');
+    insertMedia(assets.filter((asset) => asset.kind === 'video'), 'main', { autoAspect: true });
     const imported = useEditor.getState().project;
     if (imported?.id !== project.id || !imported.main.some((item) => item.type === 'video'))
       throw new Error('The recording did not import.');
@@ -62,18 +71,31 @@ async function waitForProject(id: string) {
   });
 }
 
-window.streamstudioSave = async () => {
-  try {
-    flushSave();
+async function saveCurrentProject(expectedProjectId?: string) {
+  for (;;) {
     const project = useEditor.getState().project;
-    if (project) await saveProject({ ...project, updatedAt: Date.now() });
-    window.chrome?.webview?.postMessage({ type: 'saved' });
-    return true;
+    if (!project) return expectedProjectId === undefined;
+    if (expectedProjectId !== undefined && project.id !== expectedProjectId) return false;
+    await saveProject({ ...project, updatedAt: Date.now() });
+    if (useEditor.getState().project === project) return true;
+  }
+}
+
+window.streamstudioSave = async (requestId, expectedProjectId) => {
+  try {
+    const saved = await saveCurrentProject(expectedProjectId);
+    if (!saved) throw new Error('The editing project changed before it could be saved.');
+    if (requestId) window.chrome?.webview?.postMessage({ type: 'saved', requestId });
+    return saved;
   } catch {
     toast('Your editing changes could not be saved. Check free space and try again before closing.', 'error');
-    window.chrome?.webview?.postMessage({ type: 'save-failed' });
+    if (requestId) window.chrome?.webview?.postMessage({ type: 'save-failed', requestId });
     return false;
   }
+};
+
+window.streamstudioSetInteractionEnabled = (enabled) => {
+  document.body.inert = !enabled;
 };
 
 window.chrome?.webview?.postMessage({ type: 'ready' });

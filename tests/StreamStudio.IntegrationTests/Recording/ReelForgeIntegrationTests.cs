@@ -82,6 +82,83 @@ public sealed class ReelForgeIntegrationTests
                 throw new InvalidOperationException($"The saved recording did not load. Screen: {await page.Locator("body").InnerTextAsync()}; page failures: {string.Join("; ", failures)}", ex);
             }
             Assert.Contains("Synthetic recording", await page.Locator("body").InnerTextAsync());
+            const string requestId = "editor-save-request";
+            Assert.True(await page.EvaluateAsync<bool>($"async () => await window.streamstudioSave('{requestId}')"));
+            await page.WaitForFunctionAsync($"() => window.streamstudioMessages.some(message => message.type === 'saved' && message.requestId === '{requestId}')");
+            await page.EvaluateAsync("() => window.streamstudioSetInteractionEnabled(false)");
+            Assert.True(await page.EvaluateAsync<bool>("() => document.body.inert"));
+            await page.EvaluateAsync("() => window.streamstudioSetInteractionEnabled(true)");
+            Assert.False(await page.EvaluateAsync<bool>("() => document.body.inert"));
+
+            var savedProjectId = await page.EvaluateAsync<string>("async () => { const request = indexedDB.open('reelforge', 2); const db = await new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = reject; }); const read = db.transaction('projects').objectStore('projects').getAll(); const projects = await new Promise((resolve, reject) => { read.onsuccess = () => resolve(read.result); read.onerror = reject; }); db.close(); return projects[0].id; }");
+            var currentProjectUrl = page.Url;
+            var secondFile = Path.Combine(root, "Second recording.mp4");
+            File.Copy(file, secondFile);
+            await page.EvaluateAsync("""
+                () => {
+                    const put = IDBObjectStore.prototype.put;
+                    window.streamstudioOriginalPut = put;
+                    IDBObjectStore.prototype.put = function (...args) {
+                        if (this.name === 'projects') throw new DOMException('Storage full', 'QuotaExceededError');
+                        return put.apply(this, args);
+                    };
+                }
+                """);
+            await page.Locator("#streamstudio-recording").SetInputFilesAsync(secondFile);
+            await page.WaitForFunctionAsync("() => window.streamstudioMessages.some(message => message.type === 'import-failed')");
+            var projectsAfterFailedSave = await page.EvaluateAsync<string>("async () => { const request = indexedDB.open('reelforge', 2); const db = await new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = reject; }); const read = db.transaction('projects').objectStore('projects').getAll(); const projects = await new Promise((resolve, reject) => { read.onsuccess = () => resolve(read.result); read.onerror = reject; }); db.close(); return JSON.stringify(projects.map(project => project.id)); }");
+            Assert.Equal($"[\"{savedProjectId}\"]", projectsAfterFailedSave);
+            Assert.Equal(currentProjectUrl, page.Url);
+            Assert.Equal(0, await page.Locator(".frame-empty").CountAsync());
+            await page.EvaluateAsync("() => { IDBObjectStore.prototype.put = window.streamstudioOriginalPut; delete window.streamstudioOriginalPut; }");
+
+            await page.EvaluateAsync("""
+                async () => {
+                    const request = indexedDB.open('reelforge', 2);
+                    const db = await new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = reject; });
+                    const read = db.transaction('projects').objectStore('projects').getAll();
+                    const projects = await new Promise((resolve, reject) => { read.onsuccess = () => resolve(read.result); read.onerror = reject; });
+                    const other = { ...projects[0], id: 'unrelated-import-test', name: 'Unrelated project', main: [] };
+                    const write = db.transaction('projects', 'readwrite').objectStore('projects').put(other);
+                    await new Promise((resolve, reject) => { write.onsuccess = resolve; write.onerror = reject; });
+                    db.close();
+                    window.streamstudioMessages = [];
+                    window.streamstudioImportGate = new Promise(resolve => { window.streamstudioReleaseImport = resolve; });
+                    const slice = Blob.prototype.slice;
+                    window.streamstudioOriginalSlice = slice;
+                    Blob.prototype.slice = function (...args) {
+                        const blob = slice.apply(this, args);
+                        if (this instanceof File && this.name === 'Delayed recording.mp4') {
+                            blob.stream = () => {
+                                const reader = Blob.prototype.stream.call(blob).getReader();
+                                return new ReadableStream({
+                                    async pull(controller) {
+                                        window.streamstudioImportPaused = true;
+                                        await window.streamstudioImportGate;
+                                        const result = await reader.read();
+                                        if (result.done) controller.close(); else controller.enqueue(result.value);
+                                    },
+                                    cancel(reason) { return reader.cancel(reason); },
+                                });
+                            };
+                        }
+                        return blob;
+                    };
+                }
+                """);
+            var delayedFile = Path.Combine(root, "Delayed recording.mp4");
+            File.Copy(file, delayedFile);
+            await page.Locator("#streamstudio-recording").SetInputFilesAsync(delayedFile);
+            await page.WaitForFunctionAsync("() => window.streamstudioImportPaused === true");
+            await page.EvaluateAsync("() => { location.hash = '#/p/unrelated-import-test'; }");
+            await page.WaitForFunctionAsync("() => document.body.innerText.includes('Unrelated project') && !!document.querySelector('.frame-empty')");
+            await page.EvaluateAsync("() => window.streamstudioReleaseImport()");
+            await page.WaitForFunctionAsync("() => window.streamstudioMessages.some(message => message.type === 'import-failed')");
+            Assert.Equal(1, await page.Locator(".frame-empty").CountAsync());
+            Assert.True(await page.EvaluateAsync<bool>("async () => { const r = indexedDB.open('reelforge', 2); const d = await new Promise(resolve => { r.onsuccess = () => resolve(r.result); }); const read = d.transaction('projects').objectStore('projects').get('unrelated-import-test'); const project = await new Promise(resolve => { read.onsuccess = () => resolve(read.result); }); d.close(); return project.main.length === 0; }"));
+            await page.EvaluateAsync("() => { Blob.prototype.slice = window.streamstudioOriginalSlice; delete window.streamstudioOriginalSlice; }");
+            await page.GotoAsync(currentProjectUrl);
+            await page.WaitForFunctionAsync("() => !document.querySelector('.frame-empty') && Number(document.querySelector('.timeline canvas')?.getAttribute('aria-valuemax')) >= 3");
             Assert.Empty(failures);
             var shots = Environment.GetEnvironmentVariable("STREAMSTUDIO_SHOTS_DIR");
             if (shots is not null)

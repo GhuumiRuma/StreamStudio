@@ -153,9 +153,10 @@ internal sealed class StreamRecording(
             Directory.CreateDirectory(clips);
             var finished = Path.Combine(clips, $"Clip-{DateTime.Now:yyyy-MM-dd-HHmmss}-{Guid.NewGuid():N}.mp4");
             output = finished + ".partial";
-            // Limit processor use while the game and live encoder keep running. Precise trimming needs a new encode.
-            await RunAsync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-ss", start.ToString("0.######", CultureInfo.InvariantCulture),
-                "-i", normalized, "-t", Math.Min(duration, ClipLength.TotalSeconds).ToString(CultureInfo.InvariantCulture), "-map", "0:v:0", "-map", "0:a?",
+            // Limit each FFmpeg pool while the game and live encoder keep running. Precise trimming needs a new encode.
+            await RunAsync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-threads", "2", "-filter_threads", "2",
+                "-ss", start.ToString("0.######", CultureInfo.InvariantCulture), "-i", normalized,
+                "-t", Math.Min(duration, ClipLength.TotalSeconds).ToString(CultureInfo.InvariantCulture), "-map", "0:v:0", "-map", "0:a?",
                 "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-f", "mp4", output], cancellationToken).ConfigureAwait(false);
             File.Move(output, finished);
