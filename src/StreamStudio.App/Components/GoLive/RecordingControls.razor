@@ -1,0 +1,79 @@
+@implements IDisposable
+@using StreamStudio.Core.Recording
+@using StreamStudio.App.Recording
+@inject ISettingsService Settings
+@inject IStreamRecording Recording
+@inject IVoiceClips Voice
+@inject IRelayEngine Relay
+
+<div class="recording-controls">
+    <label class="recording-switch">
+        <input type="checkbox" checked="@Settings.Current.StreamRecording.AutoRecord" disabled="@Live" @onchange="SetRecording" />
+        Record every stream to this PC
+    </label>
+    <p class="ss-muted">Saved in Videos / Stream Studio. Choose before going live; your choice is kept.</p>
+    <label class="recording-switch">
+        <input type="checkbox" checked="@Settings.Current.StreamRecording.VoiceClips" @onchange="SetVoice" />
+        Save a clip when I say "CLIP THAT"
+    </label>
+    <p class="ss-muted">Uses your default Windows microphone only while recording. Your voice stays on this PC.</p>
+    <div class="recording-actions">
+        <FluentButton Appearance="Appearance.Outline" Disabled="@(Recording.Status.Phase != StreamRecordingPhase.Recording || Recording.Status.MakingClip)" OnClick="SaveClipAsync">
+            @(Recording.Status.MakingClip ? "Saving clip..." : "Save last 5 minutes")
+        </FluentButton>
+        <a href="/recordings">Recordings &amp; clips</a>
+    </div>
+    <span role="status">@StatusText</span>
+    @if (Voice.Status.Listening)
+    {
+        <span class="ss-muted" role="status">Listening for "CLIP THAT"</span>
+    }
+    @if (Recording.Status.LastClipPath is not null && !Recording.Status.MakingClip)
+    {
+        <span role="status">Clip saved in Videos / Stream Studio / Clips</span>
+    }
+    @if ((_problem ?? Recording.Status.Problem ?? Voice.Status.Problem) is { } problem)
+    {
+        <p class="ss-problem" role="alert">@problem</p>
+    }
+</div>
+
+@code {
+    private string? _problem;
+    private bool Live => Relay.Status.Phase == RelayPhase.Live
+        || Recording.Status.Phase is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing;
+    private string StatusText => Recording.Status.Phase switch
+    {
+        StreamRecordingPhase.Starting => "Starting your recording...",
+        StreamRecordingPhase.Recording => "Recording your stream",
+        StreamRecordingPhase.Finishing => "Finishing your recording...",
+        StreamRecordingPhase.Failed => "Recording needs attention",
+        _ when Recording.Status.FilePath is not null => "Your recording is saved",
+        _ => Settings.Current.StreamRecording.AutoRecord ? "Recording will start with your stream" : "Recording is off",
+    };
+
+    protected override void OnInitialized()
+    {
+        Settings.Changed += OnChanged;
+        Recording.Changed += OnChanged;
+        Voice.Changed += OnChanged;
+        Relay.StatusChanged += OnChanged;
+    }
+
+    private void SetRecording(ChangeEventArgs e) => Settings.Update(s => s.StreamRecording.AutoRecord = e.Value is true);
+    private void SetVoice(ChangeEventArgs e) => Settings.Update(s => s.StreamRecording.VoiceClips = e.Value is true);
+    private async Task SaveClipAsync()
+    {
+        _problem = null;
+        var result = await Recording.ClipAsync();
+        _problem = result.Problem;
+    }
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    public void Dispose()
+    {
+        Settings.Changed -= OnChanged;
+        Recording.Changed -= OnChanged;
+        Voice.Changed -= OnChanged;
+        Relay.StatusChanged -= OnChanged;
+    }
+}

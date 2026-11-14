@@ -12,11 +12,12 @@ public sealed class AppPaths
     public const string AppFolderName = "StreamStudio";
     public const string LocalDataFolderName = "StreamStudioData";
 
-    public AppPaths(string roamingRoot, string localRoot, IReadOnlyList<string>? legacyLocalRoots = null)
+    public AppPaths(string roamingRoot, string localRoot, IReadOnlyList<string>? legacyLocalRoots = null, string? recordingsDir = null)
     {
         RoamingRoot = roamingRoot;
         LocalRoot = localRoot;
         LegacyLocalRoots = legacyLocalRoots ?? [];
+        StreamRecordingsDir = recordingsDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Stream Studio");
     }
 
     public string RoamingRoot { get; }
@@ -50,6 +51,9 @@ public sealed class AppPaths
     public string RuntimeDir => Path.Combine(LocalRoot, "runtime");
     public string WebViewDataDir => Path.Combine(LocalRoot, "webview");
 
+    /// <summary>User videos stay outside the installer's disposable data. Portable/test roots stay self-contained.</summary>
+    public string StreamRecordingsDir { get; }
+
     public static AppPaths FromEnvironment()
     {
         var root = Environment.GetEnvironmentVariable(DataRootVariable);
@@ -65,7 +69,7 @@ public sealed class AppPaths
     }
 
     public static AppPaths ForRoot(string root) =>
-        new(Path.Combine(root, "roaming"), Path.Combine(root, "local"));
+        new(Path.Combine(root, "roaming"), Path.Combine(root, "local"), recordingsDir: Path.Combine(root, "recordings"));
 
     public static AppPaths ForVelopackRoot(string velopackRoot, string roamingRoot)
     {

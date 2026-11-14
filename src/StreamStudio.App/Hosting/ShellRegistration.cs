@@ -53,6 +53,10 @@ public static class ShellRegistration
         services.AddSingleton<IRecorderWindowHost>(sp => sp.GetRequiredService<WpfRecorderWindowHost>());
         services.AddSingleton<SoundRecorder>();
         services.AddSingleton<ISoundRecorder>(sp => sp.GetRequiredService<SoundRecorder>());
+        services.AddSingleton<VoiceClips>();
+        services.AddSingleton<IVoiceClips>(sp => sp.GetRequiredService<VoiceClips>());
+        services.AddHostedService(sp => sp.GetRequiredService<VoiceClips>());
+        services.AddSingleton<IReelForgeEditor, ReelForgeEditor>();
         services.AddSingleton<TrayIconService>();
         services.AddHostedService(sp => sp.GetRequiredService<TrayIconService>());
         services.AddSingleton<CloseQuestions>();

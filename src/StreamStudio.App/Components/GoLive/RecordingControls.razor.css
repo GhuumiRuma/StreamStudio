@@ -1,0 +1,6 @@
+.recording-controls { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--app-border); padding-top: 16px; }
+.recording-controls p { margin: 0; line-height: 1.45; }
+.recording-switch { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
+.recording-switch input { flex-shrink: 0; width: 18px; height: 18px; accent-color: var(--app-accent); }
+.recording-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.recording-actions a { color: var(--app-accent); text-underline-offset: 3px; }

@@ -214,6 +214,8 @@ public partial class App : Application
             StopEngineBestEffortAsync(plan.EngineWait),
             CloseOwnedObsAsync(plan));
         QuitStepDone("engine, relay and OBS", step);
+        if (_host?.Services.GetService<StreamStudio.App.Recording.IReelForgeEditor>() is { } editor)
+            await editor.CloseAsync();
         await ReleaseWebViewAsync(TimeSpan.FromMilliseconds(1500));
         QuitStepDone("window", step);
         await FlushStudioBestEffortAsync(TimeSpan.FromMilliseconds(500));
