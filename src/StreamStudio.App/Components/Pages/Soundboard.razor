@@ -191,14 +191,13 @@
     private void RenameGroup(string boardId, string groupId, string? name) => UpdateGroup(boardId, groupId, g => g.Name = string.IsNullOrWhiteSpace(name) ? "Group" : name.Trim());
     private void DeleteGroup(string boardId, string groupId)
     {
-        var board = State.Soundboards.FirstOrDefault(b => b.Id == boardId);
-        var index = board?.Groups.FindIndex(g => g.Id == groupId) ?? -1;
-        if (board is null || index < 0) return;
-        var group = StudioJson.DeepClone(board.Groups[index]);
-        var soundIds = board.Sounds.Where(s => s.GroupId == groupId).Select(s => s.Id).ToHashSet();
-        Studio.Update(StudioAreas.Soundboards, s => { var target = s.Soundboards.FirstOrDefault(b => b.Id == boardId); if (target is null) return; target.Groups.RemoveAll(g => g.Id == groupId); foreach (var sound in target.Sounds.Where(x => x.GroupId == groupId)) sound.GroupId = null; });
+        var group = State.Soundboards.FirstOrDefault(b => b.Id == boardId)?.Groups.FirstOrDefault(g => g.Id == groupId);
+        if (group is null) return;
+        Action<StudioState>? restore = null;
+        Studio.Update(StudioAreas.Soundboards, s => restore = StudioActions.DeleteSoundGroup(s, boardId, groupId));
+        if (restore is null) return;
         _editingGroupId = null;
-        Undo.Offer($"Deleted group “{group.Name}”", undo: () => Studio.Update(StudioAreas.Soundboards, s => { var target = s.Soundboards.FirstOrDefault(b => b.Id == boardId); if (target is null) return; target.Groups.Insert(Math.Min(index, target.Groups.Count), StudioJson.DeepClone(group)); foreach (var sound in target.Sounds.Where(x => x.GroupId is null && soundIds.Contains(x.Id))) sound.GroupId = groupId; }));
+        Undo.Offer($"Deleted group “{group.Name}”", undo: () => Studio.Update(StudioAreas.Soundboards, restore));
     }
     private void SetSoundsOnStream(bool value) => Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = value);
     private void SetMasterVolume(object? value) => Studio.Update(StudioAreas.Soundboards, s => s.MasterVolume = Math.Clamp(ReadDouble(value, s.MasterVolume), 0, 1));

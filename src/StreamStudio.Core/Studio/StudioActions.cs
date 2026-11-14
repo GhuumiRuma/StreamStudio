@@ -6,6 +6,28 @@ namespace StreamStudio.Core.Studio;
 /// </summary>
 public static class StudioActions
 {
+    /// <summary>Deletes a sound group and returns an undo action that restores only its unchanged memberships.</summary>
+    public static Action<StudioState>? DeleteSoundGroup(StudioState state, string boardId, string groupId)
+    {
+        var board = state.Soundboards.FirstOrDefault(b => b.Id == boardId);
+        var index = board?.Groups.FindIndex(g => g.Id == groupId) ?? -1;
+        if (board is null || index < 0) return null;
+
+        var group = StudioJson.DeepClone(board.Groups[index]);
+        var soundIds = board.Sounds.Where(s => s.GroupId == groupId).Select(s => s.Id).ToHashSet();
+        board.Groups.RemoveAt(index);
+        foreach (var sound in board.Sounds.Where(s => s.GroupId == groupId)) sound.GroupId = null;
+
+        return current =>
+        {
+            var target = current.Soundboards.FirstOrDefault(b => b.Id == boardId);
+            if (target is null) return;
+            target.Groups.Insert(Math.Min(index, target.Groups.Count), StudioJson.DeepClone(group));
+            foreach (var sound in target.Sounds.Where(s => s.GroupId is null && soundIds.Contains(s.Id)))
+                sound.GroupId = groupId;
+        };
+    }
+
     public static void ShowSticker(StudioState state, string stickerId, DateTimeOffset now)
     {
         var sticker = state.Stickers.FirstOrDefault(s => s.Id == stickerId);
