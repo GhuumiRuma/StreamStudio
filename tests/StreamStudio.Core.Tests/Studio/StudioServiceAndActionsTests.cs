@@ -78,6 +78,30 @@ public sealed class StudioServiceTests : IDisposable
         Assert.Equal(50, normalized.Chat.MaxMessages);
         Assert.DoesNotContain("missing", normalized.StickerGroups[0].StickerIds);
     }
+
+    [Fact]
+    public async Task Sound_groups_and_membership_survive_saving_and_invalid_memberships_become_unassigned()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using (var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance))
+        {
+            service.Update(StudioAreas.Soundboards, state =>
+            {
+                var board = state.Soundboards[0];
+                board.Groups.Add(new SoundGroup { Id = "group", Name = "Funny", Color = "#123456" });
+                board.Sounds.Add(new SoundItem { Id = "assigned", GroupId = "group", Color = "#ABCDEF" });
+                board.Sounds.Add(new SoundItem { Id = "missing", GroupId = "other" });
+            });
+            await service.FlushAsync();
+        }
+
+        using var reloaded = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        var saved = reloaded.Current.Soundboards[0];
+        Assert.Equal(("Funny", "#123456"), (saved.Groups[0].Name, saved.Groups[0].Color));
+        Assert.Equal("group", saved.Sounds[0].GroupId);
+        Assert.Equal("#ABCDEF", saved.Sounds[0].Color);
+        Assert.Null(saved.Sounds[1].GroupId);
+    }
 }
 
 public sealed class StudioActionsTests
