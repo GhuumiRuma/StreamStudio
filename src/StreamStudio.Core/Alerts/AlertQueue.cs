@@ -71,6 +71,9 @@ public interface IAlertQueue
     /// <summary>Drops every alert that's waiting. The one on stream finishes.</summary>
     void ClearWaiting();
 
+    /// <summary>Stops and drops real sound rewards when a stream ends. Manual tests and other alerts remain.</summary>
+    void CancelSoundRewards() { }
+
     /// <summary>Paused: alerts keep coming in and wait; only tests and replays play.</summary>
     void SetPaused(bool paused);
 }
@@ -248,6 +251,27 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
 
         Drain();
         RaiseChanged();
+    }
+
+    public void CancelSoundRewards()
+    {
+        bool changed;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            var removed = _waiting.Where(static entry => entry.RewardId is not null && !entry.Show.Test).ToArray();
+            foreach (var entry in removed)
+                if (entry.Completed is { } completed) _outbox.Enqueue(() => completed(false));
+            changed = _waiting.RemoveAll(entry => removed.Contains(entry)) > 0;
+            if (_playing is { RewardId: not null } playing && !playing.Show.Test)
+            {
+                EndPlayingLocked();
+                changed = true;
+            }
+        }
+
+        Drain();
+        if (changed) RaiseChanged();
     }
 
     public void SetPaused(bool paused)

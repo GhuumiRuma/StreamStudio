@@ -7,7 +7,9 @@ public sealed record StreamRecordingStatus(
     string? FilePath = null,
     bool MakingClip = false,
     string? LastClipPath = null,
-    string? Problem = null);
+    string? Problem = null,
+    string? StorageWarning = null,
+    string? StorageProblem = null);
 
 public sealed record StreamClipResult(string? FilePath, string? Problem)
 {

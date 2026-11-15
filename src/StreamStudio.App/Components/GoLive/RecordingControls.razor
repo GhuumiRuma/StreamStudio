@@ -13,6 +13,41 @@
     </label>
     <p class="ss-muted">Saved in Videos / Stream Studio. Choose before going live; your choice is kept.</p>
     <label class="recording-switch">
+        <input type="checkbox" checked="@Settings.Current.StreamRecording.AutoCleanup" @onchange="SetCleanup" />
+        Automatically remove old full stream recordings
+    </label>
+    <p class="ss-muted">Off by default. Only completed full streams made by Stream Studio can be removed. Clips, ReelForge work and other files are always kept.</p>
+    @if (Settings.Current.StreamRecording.AutoCleanup)
+    {
+        <div class="recording-limits">
+            <label for="recording-cleanup-days">Remove full streams older than</label>
+            <div class="recording-limit-input">
+                <span><input id="recording-cleanup-days" class="ss-input" type="number"
+                             min="@StreamRecordingSettings.MinCleanupAgeDays" max="@StreamRecordingSettings.MaxCleanupAgeDays"
+                             value="@Settings.Current.StreamRecording.CleanupAgeDays" @onchange="SetCleanupDays"
+                             aria-invalid="@(_cleanupDaysError is null ? "false" : "true")"
+                             aria-describedby="@(_cleanupDaysError is null ? null : "recording-cleanup-days-error")" /> days</span>
+                @if (_cleanupDaysError is not null)
+                {
+                    <span class="ss-problem" id="recording-cleanup-days-error">@_cleanupDaysError</span>
+                }
+            </div>
+            <label for="recording-cleanup-gb">Keep full streams under</label>
+            <div class="recording-limit-input">
+                <span><input id="recording-cleanup-gb" class="ss-input" type="number"
+                             min="@StreamRecordingSettings.MinMaxStorageGb" max="@StreamRecordingSettings.MaxMaxStorageGb"
+                             value="@Settings.Current.StreamRecording.MaxStorageGb" @onchange="SetMaxStorage"
+                             aria-invalid="@(_maxStorageError is null ? "false" : "true")"
+                             aria-describedby="@(_maxStorageError is null ? null : "recording-cleanup-gb-error")" /> GB</span>
+                @if (_maxStorageError is not null)
+                {
+                    <span class="ss-problem" id="recording-cleanup-gb-error">@_maxStorageError</span>
+                }
+            </div>
+        </div>
+        <p class="ss-muted">The oldest completed full streams are removed when either limit is passed. Cleanup runs before a new recording starts.</p>
+    }
+    <label class="recording-switch">
         <input type="checkbox" checked="@Settings.Current.StreamRecording.VoiceClips" @onchange="SetVoice" />
         Save a clip when I say "CLIP THAT"
     </label>
@@ -32,6 +67,14 @@
     {
         <span role="status">Clip saved in Videos / Stream Studio / Clips</span>
     }
+    @if (Recording.Status.StorageWarning is { } storageWarning)
+    {
+        <div class="ss-warning" role="status"><span aria-hidden="true">⚠</span><span>@storageWarning</span></div>
+    }
+    @if (Recording.Status.StorageProblem is { } storageProblem)
+    {
+        <p class="ss-problem" role="alert">@storageProblem</p>
+    }
     @if ((_problem ?? Recording.Status.Problem ?? Voice.Status.Problem) is { } problem)
     {
         <p class="ss-problem" role="alert">@problem</p>
@@ -40,6 +83,8 @@
 
 @code {
     private string? _problem;
+    private string? _cleanupDaysError;
+    private string? _maxStorageError;
     private bool Live => Relay.Status.Phase == RelayPhase.Live
         || Recording.Status.Phase is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing;
     private string StatusText => Recording.Status.Phase switch
@@ -61,7 +106,37 @@
     }
 
     private void SetRecording(ChangeEventArgs e) => Settings.Update(s => s.StreamRecording.AutoRecord = e.Value is true);
+    private void SetCleanup(ChangeEventArgs e)
+    {
+        _cleanupDaysError = null;
+        _maxStorageError = null;
+        Settings.Update(s => s.StreamRecording.AutoCleanup = e.Value is true);
+    }
+    private void SetCleanupDays(ChangeEventArgs e)
+    {
+        if (!TryWhole(e.Value, StreamRecordingSettings.MinCleanupAgeDays, StreamRecordingSettings.MaxCleanupAgeDays, out var value))
+        {
+            _cleanupDaysError = $"Enter a whole number from {StreamRecordingSettings.MinCleanupAgeDays:N0} to {StreamRecordingSettings.MaxCleanupAgeDays:N0}.";
+            return;
+        }
+        _cleanupDaysError = null;
+        Settings.Update(s => s.StreamRecording.CleanupAgeDays = value);
+    }
+    private void SetMaxStorage(ChangeEventArgs e)
+    {
+        if (!TryWhole(e.Value, StreamRecordingSettings.MinMaxStorageGb, StreamRecordingSettings.MaxMaxStorageGb, out var value))
+        {
+            _maxStorageError = $"Enter a whole number from {StreamRecordingSettings.MinMaxStorageGb:N0} to {StreamRecordingSettings.MaxMaxStorageGb:N0}.";
+            return;
+        }
+        _maxStorageError = null;
+        Settings.Update(s => s.StreamRecording.MaxStorageGb = value);
+    }
     private void SetVoice(ChangeEventArgs e) => Settings.Update(s => s.StreamRecording.VoiceClips = e.Value is true);
+    private static bool TryWhole(object? value, int min, int max, out int result) =>
+        int.TryParse(value?.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out result)
+        && result >= min
+        && result <= max;
     private async Task SaveClipAsync()
     {
         _problem = null;

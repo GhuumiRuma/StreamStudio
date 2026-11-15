@@ -657,7 +657,14 @@ public sealed class TwitchAlertsTests
         Assert.Same(provider.GetRequiredService<AlertQueue>(), provider.GetRequiredService<IAlertQueue>());
         Assert.IsType<AlertScopeNeeds>(provider.GetRequiredService<ITwitchScopeNeeds>());
         var hosted = provider.GetServices<IHostedService>().ToArray();
-        Assert.Collection(hosted, static h => Assert.IsType<PlatformsHostedService>(h), static h => Assert.IsType<AlertsHostedService>(h));
+        Assert.Collection(hosted,
+            static h => Assert.IsType<PlatformsHostedService>(h),
+            static h => Assert.IsType<AlertsHostedService>(h),
+            static h => Assert.IsType<SoundRewardLifecycle>(h));
+        Assert.Collection(hosted.Reverse(),
+            static h => Assert.IsType<SoundRewardLifecycle>(h),
+            static h => Assert.IsType<AlertsHostedService>(h),
+            static h => Assert.IsType<PlatformsHostedService>(h));
         foreach (var service in hosted) await service.StartAsync(CancellationToken.None);
 
         keys.GoLive();

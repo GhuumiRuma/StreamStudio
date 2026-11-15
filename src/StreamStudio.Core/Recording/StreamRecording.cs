@@ -21,10 +21,12 @@ internal sealed class StreamRecording(
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly SemaphoreSlim _clip = new(1, 1);
     private readonly object _gate = new();
+    private readonly RecordingStorage _storage = new(logger);
     private StreamRecordingStatus _status = new();
     private IChildProcess? _capture;
     private Task? _monitor;
     private volatile bool _stopping;
+    private DateTimeOffset _lastSpaceCheck;
 
     public StreamRecordingStatus Status { get { lock (_gate) return _status; } }
     public string Folder => paths.StreamRecordingsDir;
@@ -36,12 +38,23 @@ internal sealed class StreamRecording(
         try
         {
             await StopCoreAsync().ConfigureAwait(false);
-            Update(s => s with { Phase = StreamRecordingPhase.Idle, FilePath = null, LastClipPath = null, Problem = null });
+            Update(s => s with
+            {
+                Phase = StreamRecordingPhase.Idle,
+                FilePath = null,
+                LastClipPath = null,
+                Problem = null,
+                StorageWarning = null,
+                StorageProblem = null,
+            });
             if (!settings.Current.StreamRecording.AutoRecord)
             {
                 return;
             }
 
+            var cleanup = _storage.Cleanup(Folder, Status.FilePath, settings.Current.StreamRecording, DateTimeOffset.UtcNow);
+            Update(s => s with { StorageProblem = cleanup.Problem });
+            RefreshStorageWarning();
             if (tools.FfmpegPath is not { } ffmpeg)
                 throw new InvalidOperationException("Streaming tools are not ready.");
             Directory.CreateDirectory(Folder);
@@ -103,11 +116,21 @@ internal sealed class StreamRecording(
             {
                 if (line.StartsWith("out_time_us=", StringComparison.Ordinal)
                     && long.TryParse(line.AsSpan(12), out var time) && time > 0 && !_stopping)
+                {
                     Update(s => s.Phase == StreamRecordingPhase.Recording ? s : s with { Phase = StreamRecordingPhase.Recording });
+                    if (DateTimeOffset.UtcNow - _lastSpaceCheck >= TimeSpan.FromSeconds(30))
+                        RefreshStorageWarning();
+                }
             }
         });
         await capture.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
         await Task.WhenAll(errors, progress).ConfigureAwait(false);
+        if (_stopping && capture.ExitCode == 0 && Status.FilePath is { } completed)
+        {
+            var markerProblem = _storage.MarkCompleted(Folder, completed);
+            if (markerProblem is not null)
+                Update(s => s with { StorageProblem = markerProblem });
+        }
         if (!_stopping && capture.ExitCode != 0)
         {
             logger.LogWarning("Stream recording stopped with code {Code}", capture.ExitCode);
@@ -238,6 +261,13 @@ internal sealed class StreamRecording(
         try { File.Delete(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { logger.LogWarning("Could not remove unfinished clip file: {Detail}", masker.Mask(ex.Message)); }
+    }
+
+    private void RefreshStorageWarning()
+    {
+        _lastSpaceCheck = DateTimeOffset.UtcNow;
+        var warning = _storage.CheckFreeSpace(Folder);
+        Update(s => s.StorageWarning == warning ? s : s with { StorageWarning = warning });
     }
 
     private void Update(Func<StreamRecordingStatus, StreamRecordingStatus> change)

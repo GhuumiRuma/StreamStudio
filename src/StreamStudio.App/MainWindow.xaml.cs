@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
@@ -257,13 +256,9 @@ public partial class MainWindow : Window, IMainWindowController
 
     private void OnWebViewInitializing(object? sender, BlazorWebViewInitializingEventArgs e)
     {
-        var args = "--autoplay-policy=no-user-gesture-required";
-        if (int.TryParse(Environment.GetEnvironmentVariable(DevToolsPortVariable), out var port) && port is > 1024 and < 65536)
-            args += $" --remote-debugging-port={port}";
-        // The end-to-end tests run test copies on a desktop that is never shown; keep the page drawing there.
-        if (SingleInstanceSignals.IsTestCopy)
-            args += " --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows";
-        Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args);
+        var args = WebViewBrowserArguments.Build(
+            SingleInstanceSignals.IsTestCopy,
+            Environment.GetEnvironmentVariable(DevToolsPortVariable));
         e.UserDataFolder = _paths.WebViewDataDir;
         e.EnvironmentOptions = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = args };
     }
@@ -295,14 +290,14 @@ public partial class MainWindow : Window, IMainWindowController
         if (ShouldOpenExternally(e.Uri))
         {
             e.Cancel = true;
-            OpenExternal(e.Uri);
+            _services.GetRequiredService<IShellService>().OpenExternal(e.Uri);
         }
     }
 
     private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
         e.Handled = true;
-        OpenExternal(e.Uri);
+        _services.GetRequiredService<IShellService>().OpenExternal(e.Uri);
     }
 
     private void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs e)
@@ -337,12 +332,6 @@ public partial class MainWindow : Window, IMainWindowController
         if (uri.Scheme == "mailto") return true;
         if (uri.Scheme is not ("http" or "https")) return false;
         return uri.Host is not ("0.0.0.1" or "localhost" or MediaUrls.PreviewHost);
-    }
-
-    private static void OpenExternal(string uri)
-    {
-        try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); }
-        catch { }
     }
 
     private static bool ResolveDark(ThemePreference preference)

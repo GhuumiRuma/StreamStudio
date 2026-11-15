@@ -36,6 +36,16 @@ public sealed class TwitchChatParserTests
     }
 
     [Fact]
+    public void IgnoresEmoteRangesWhoseEndPrecedesTheirStart()
+    {
+        var parsed = TwitchChatParser.ParseLine("@id=1;emotes=25:4-2 :user!u@h PRIVMSG #chan :hello");
+        var message = TwitchChatParser.ToMessage(parsed, TimeProvider.System)!;
+
+        Assert.Equal("hello", message.PlainText);
+        Assert.DoesNotContain(message.Fragments, fragment => fragment.IsEmote);
+    }
+
+    [Fact]
     public void ParsesActionAndDeletions()
     {
         var action = TwitchChatParser.ToMessage(TwitchChatParser.ParseLine("@id=1 :me!u@h PRIVMSG #chan :\u0001ACTION waves\u0001"), TimeProvider.System)!;

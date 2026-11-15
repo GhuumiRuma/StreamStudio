@@ -106,4 +106,24 @@ public sealed class ShellUtilityTests
         Assert.False(WebViewRuntimeAvailability.IsAvailable(() => ""));
         Assert.False(WebViewRuntimeAvailability.IsAvailable(() => throw new InvalidOperationException("missing")));
     }
+
+    [Fact]
+    public void WebViewDevToolsPortIsLimitedToTestCopies()
+    {
+        Assert.DoesNotContain("--remote-debugging-port", WebViewBrowserArguments.Build(false, "9222"));
+        Assert.Contains("--remote-debugging-port=9222", WebViewBrowserArguments.Build(true, "9222"));
+        Assert.DoesNotContain("--remote-debugging-port", WebViewBrowserArguments.Build(true, "1024"));
+    }
+
+    [Theory]
+    [InlineData("https://example.com", true)]
+    [InlineData("http://example.com", true)]
+    [InlineData("mailto:hello@example.com", true)]
+    [InlineData("file:///C:/Windows/System32/calc.exe", false)]
+    [InlineData("ms-settings:privacy", false)]
+    [InlineData("not a URL", false)]
+    public void ExternalUrlsUseTheShellAllowlist(string url, bool allowed)
+    {
+        Assert.Equal(allowed, ExternalUrlPolicy.ParseAllowed(url) is not null);
+    }
 }

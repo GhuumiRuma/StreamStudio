@@ -408,6 +408,9 @@ public sealed class SoundReward
     public string? SoundMediaId { get; set; }
     public string? SoundName { get; set; }
     public double Volume { get; set; } = 0.8;
+
+    /// <summary>Stream Studio paused this reward while quitting and may safely resume it when alert listening returns.</summary>
+    public bool PausedByStreamStudio { get; set; }
 }
 
 /// <summary>What one kind of alert does: its sound, its popup and when it plays.</summary>
