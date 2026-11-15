@@ -152,7 +152,15 @@ public sealed class Soundboard
 {
     public string Id { get; set; } = StudioIds.New();
     public string Name { get; set; } = "Soundboard";
+    public List<SoundGroup> Groups { get; set; } = [];
     public List<SoundItem> Sounds { get; set; } = [];
+}
+
+public sealed class SoundGroup
+{
+    public string Id { get; set; } = StudioIds.New();
+    public string Name { get; set; } = "New group";
+    public string Color { get; set; } = "#7C3AED";
 }
 
 public sealed class SoundItem
@@ -161,6 +169,7 @@ public sealed class SoundItem
     public string Name { get; set; } = "";
     public string? Emoji { get; set; }
     public string Color { get; set; } = "#7C3AED";
+    public string? GroupId { get; set; }
 
     /// <summary>File name in the media library (see <see cref="Storage.MediaIds"/>).</summary>
     public string MediaId { get; set; } = "";

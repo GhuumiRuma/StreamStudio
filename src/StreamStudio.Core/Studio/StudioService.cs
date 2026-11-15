@@ -123,7 +123,14 @@ internal sealed class StudioService : IStudioService, IDisposable
             state.Soundboards.Add(new Soundboard { Id = StudioIds.New(), Name = "My sounds" });
         }
 
+        foreach (var board in state.Soundboards)
+        {
+            board.Sounds ??= [];
+            board.Groups ??= [];
+        }
+
         EnsureIds(state.Soundboards.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
+        EnsureIds(state.Soundboards.SelectMany(b => b.Groups).Select(g => ((Func<string>)(() => g.Id), (Action<string>)(v => g.Id = v))));
         EnsureIds(state.Soundboards.SelectMany(b => b.Sounds).Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
         EnsureIds(state.Stickers.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
         EnsureIds(state.StickerGroups.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
@@ -134,11 +141,15 @@ internal sealed class StudioService : IStudioService, IDisposable
 
         foreach (var board in state.Soundboards)
         {
-            board.Sounds ??= [];
             if (string.IsNullOrWhiteSpace(board.Name)) board.Name = "Soundboard";
+            foreach (var group in board.Groups)
+            {
+                if (string.IsNullOrWhiteSpace(group.Name)) group.Name = "Group";
+            }
             foreach (var sound in board.Sounds)
             {
                 sound.Volume = Clamp01(sound.Volume);
+                if (!board.Groups.Any(g => g.Id == sound.GroupId)) sound.GroupId = null;
             }
         }
 

@@ -1528,8 +1528,12 @@ exactly what the overlay shows.
 
 - **Soundboard:** make as many boards as you like and drag in MP3, WAV or OGG files (up to 20 MB each), or
   click **Record** to make a sound yourself (see [Record a sound](#record-a-sound)). Give each sound a
-  name, emoji, colour, volume and a key that works while you're live (see
-  [Sound keys](#sound-keys)). Switch between **On stream** and **Only me** (plays in the app, not on
+  name, emoji, volume and a key that works while you're live (see [Sound keys](#sound-keys)). Use
+  **+ New group** to make a named, coloured group on a board, then **✏️ Edit** a sound and choose its
+  **Group**. Click the group to show or hide its sounds; unassigned sounds stay outside groups and keep
+  their own colour. **Edit group** changes its name or colour; deleting a group leaves its sounds
+  unassigned and can be undone. Groups work in the pop-out too.
+  Switch between **On stream** and **Only me** (plays in the app, not on
   stream), and use **Stop all sounds** at any time. **Pop out** puts your sound buttons in a small window
   over your game (see [Soundboard over your game](#soundboard-over-your-game)).
 - **Stickers:** drag in PNG, JPG, GIF or WebP images (up to 25 MB) or transparent WebM videos (up to
