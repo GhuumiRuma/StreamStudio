@@ -2102,6 +2102,9 @@ download the editor at runtime. Dependency licences and corresponding Mediabunny
 under `reelforge\licences`. Internet access is needed for the first build, not for ordinary editing.
 
 Recording checks are in `Core.Tests\Recording\StreamRecordingTests` and `Core.Tests\Settings\RecorderSettingsTests`.
+A clip reads only the recording's box headers and parses just the fragments near the end (`FragmentedMp4`);
+`FragmentIndex` keeps what an earlier clip found, so later clips in the same stream only read what was recorded
+since, and it holds only the last few minutes' fragments however long the stream runs.
 The opt-in `IntegrationTests\Recording\StreamRecordingIntegrationTests` uses real media tools to check
 short clips, exact five-minute clips, sound, incomplete final fragments, concurrent requests, and capture.
 Set `STREAMSTUDIO_INTEGRATION=1`, `STREAMSTUDIO_TEST_FFMPEG`, and `STREAMSTUDIO_TEST_FFPROBE`.

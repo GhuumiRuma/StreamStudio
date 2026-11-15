@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text.Json.Nodes;
+using System.Text.Json;
 using StreamStudio.Engine.Frontend;
 using StreamStudio.Engine.Interop;
 using StreamStudio.Engine.Requests;
@@ -17,6 +17,7 @@ namespace StreamStudio.Engine.Events;
 internal sealed class VolumeMeters : IDisposable
 {
     public const string EventType = "InputVolumeMeters";
+    internal const int LevelsPerChannel = 3;
     private const string Category = "meters";
     private const int MaxChannels = 8;
     private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(50);
@@ -28,6 +29,7 @@ internal sealed class VolumeMeters : IDisposable
 
     private readonly IEngineEvents _events;
     private readonly Dictionary<nint, Meter> _meters = [];
+    private readonly List<nint> _gone = [];
     private PeriodicTimer? _timer;
 
     public VolumeMeters(IEngineEvents events)
@@ -147,15 +149,27 @@ internal sealed class VolumeMeters : IDisposable
             return;
         }
 
-        var now = Stopwatch.GetTimestamp();
-        var inputs = new JsonArray();
-        List<nint>? gone = null;
+        _events.Emit(EventType, this, static (writer, meters) => meters.WriteInputs(writer, Stopwatch.GetTimestamp()), droppable: true);
+        foreach (var pointer in _gone)
+        {
+            Remove(pointer);
+        }
+
+        _gone.Clear();
+    }
+
+    /// <summary>Writes the event's data, <c>{"inputs":[…]}</c>, without building it in memory first.</summary>
+    private void WriteInputs(Utf8JsonWriter writer, long now)
+    {
+        Span<float> levels = stackalloc float[LevelsPerChannel * MaxChannels];
+        writer.WriteStartObject();
+        writer.WriteStartArray("inputs"u8);
         foreach (var (pointer, meter) in _meters)
         {
             var source = Obs.obs_weak_source_get_source(meter.Weak);
             if (source == 0)
             {
-                (gone ??= []).Add(pointer);
+                _gone.Add(pointer);
                 continue;
             }
 
@@ -167,12 +181,14 @@ internal sealed class VolumeMeters : IDisposable
                 }
 
                 var channels = Math.Clamp(Obs.obs_volmeter_get_nr_channels(meter.Volmeter), 1, MaxChannels);
-                inputs.Add((JsonNode)new JsonObject
-                {
-                    ["inputName"] = ObsObjects.Name(source),
-                    ["inputUuid"] = ObsObjects.Uuid(source),
-                    ["inputLevelsMul"] = meter.Read(channels, now),
-                });
+                var read = levels[..(LevelsPerChannel * channels)];
+                meter.Read(read, now);
+                writer.WriteStartObject();
+                WriteText(writer, "inputName"u8, Obs.obs_source_get_name(source));
+                WriteText(writer, "inputUuid"u8, Obs.obs_source_get_uuid(source));
+                writer.WritePropertyName("inputLevelsMul"u8);
+                WriteLevels(writer, read);
+                writer.WriteEndObject();
             }
             finally
             {
@@ -180,15 +196,38 @@ internal sealed class VolumeMeters : IDisposable
             }
         }
 
-        if (gone is not null)
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    /// <summary>Writes a libobs string straight from its UTF-8 bytes (decoding it only if it isn't valid UTF-8).</summary>
+    private static void WriteText(Utf8JsonWriter writer, ReadOnlySpan<byte> name, nint text)
+    {
+        var bytes = Utf8.View(text);
+        if (System.Text.Unicode.Utf8.IsValid(bytes))
         {
-            foreach (var pointer in gone)
-            {
-                Remove(pointer);
-            }
+            writer.WriteString(name, bytes);
+        }
+        else
+        {
+            writer.WriteString(name, Utf8.Read(text));
+        }
+    }
+
+    /// <summary>Writes <c>[[magnitude, peak, input peak], …]</c>, one array per channel.</summary>
+    internal static void WriteLevels(Utf8JsonWriter writer, ReadOnlySpan<float> levels)
+    {
+        writer.WriteStartArray();
+        for (var i = 0; i + LevelsPerChannel <= levels.Length; i += LevelsPerChannel)
+        {
+            writer.WriteStartArray();
+            writer.WriteNumberValue(levels[i]);
+            writer.WriteNumberValue(levels[i + 1]);
+            writer.WriteNumberValue(levels[i + 2]);
+            writer.WriteEndArray();
         }
 
-        _events.Emit(EventType, new JsonObject { ["inputs"] = inputs }, droppable: true);
+        writer.WriteEndArray();
     }
 
     private unsafe void Remove(nint source)
@@ -224,13 +263,17 @@ internal sealed class VolumeMeters : IDisposable
 
     internal static float DbToMul(float db) => float.IsFinite(db) ? MathF.Pow(10f, db / 20f) : 0f;
 
-    /// <summary>One input's meter. Peaks are the highest since the app last read them.</summary>
+    /// <summary>
+    /// One input's meter. Peaks are the highest since the app last read them. libobs' audio thread hands it dB values
+    /// for every channel about 47 times a second; they're only converted to multipliers when read (20 times a second),
+    /// for the channels the input has.
+    /// </summary>
     internal sealed class Meter(nint volmeter, nint weak, nint id)
     {
         private readonly Lock _gate = new();
-        private readonly float[] _magnitude = new float[MaxChannels];
-        private readonly float[] _peak = new float[MaxChannels];
-        private readonly float[] _inputPeak = new float[MaxChannels];
+        private readonly float[] _magnitudeDb = new float[MaxChannels];
+        private readonly float[] _peakDb = new float[MaxChannels];
+        private readonly float[] _inputPeakDb = new float[MaxChannels];
         private long _lastUpdate;
         private bool _read = true;
 
@@ -246,11 +289,11 @@ internal sealed class VolumeMeters : IDisposable
             {
                 for (var i = 0; i < MaxChannels; i++)
                 {
-                    var peak = DbToMul(peakDb[i]);
-                    var inputPeak = DbToMul(inputPeakDb[i]);
-                    _magnitude[i] = DbToMul(magnitudeDb[i]);
-                    _peak[i] = _read ? peak : Math.Max(_peak[i], peak);
-                    _inputPeak[i] = _read ? inputPeak : Math.Max(_inputPeak[i], inputPeak);
+                    var peak = Silent(peakDb[i]);
+                    var inputPeak = Silent(inputPeakDb[i]);
+                    _magnitudeDb[i] = magnitudeDb[i];
+                    _peakDb[i] = _read ? peak : Math.Max(_peakDb[i], peak);
+                    _inputPeakDb[i] = _read ? inputPeak : Math.Max(_inputPeakDb[i], inputPeak);
                 }
 
                 _read = false;
@@ -258,21 +301,27 @@ internal sealed class VolumeMeters : IDisposable
             }
         }
 
-        /// <summary>The levels for the event; zeros once nothing has arrived for 0.3 s (like obs-websocket).</summary>
-        public JsonArray Read(int channels, long now)
+        /// <summary>
+        /// Fills <paramref name="levels"/> with <c>magnitude, peak, input peak</c> multipliers for each channel (three
+        /// per channel); zeros once nothing has arrived for 0.3 s (like obs-websocket).
+        /// </summary>
+        public void Read(Span<float> levels, long now)
         {
-            var levels = new JsonArray();
+            var channels = Math.Min(levels.Length / LevelsPerChannel, MaxChannels);
+            bool stale;
             lock (_gate)
             {
-                var stale = _lastUpdate == 0 || now - _lastUpdate > StaleAfter;
-                for (var i = 0; i < channels; i++)
+                stale = _lastUpdate == 0 || now - _lastUpdate > StaleAfter;
+                if (!stale)
                 {
-                    levels.Add((JsonNode)(stale
-                        ? new JsonArray(0f, 0f, 0f)
-                        : new JsonArray(_magnitude[i], _peak[i], _inputPeak[i])));
+                    for (var i = 0; i < channels; i++)
+                    {
+                        levels[i * LevelsPerChannel] = _magnitudeDb[i];
+                        levels[(i * LevelsPerChannel) + 1] = _peakDb[i];
+                        levels[(i * LevelsPerChannel) + 2] = _inputPeakDb[i];
+                    }
                 }
-
-                if (stale)
+                else
                 {
                     _lastUpdate = 0;
                 }
@@ -280,7 +329,15 @@ internal sealed class VolumeMeters : IDisposable
                 _read = true;
             }
 
-            return levels;
+            // Converted outside the lock, so the audio thread never waits for it.
+            for (var i = 0; i < channels * LevelsPerChannel; i++)
+            {
+                levels[i] = stale ? 0f : DbToMul(levels[i]);
+            }
         }
+
+        // DbToMul turns anything that isn't finite into 0, the same as silence, so the loudest peak in dB is also the
+        // loudest multiplier.
+        private static float Silent(float db) => float.IsFinite(db) ? db : float.NegativeInfinity;
     }
 }

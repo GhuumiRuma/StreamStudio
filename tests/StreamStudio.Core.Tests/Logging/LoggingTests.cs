@@ -51,6 +51,28 @@ public sealed class LoggingTests
     }
 
     [Fact]
+    public async Task A_file_that_fills_up_while_logging_continues_in_the_next_file()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-fill-" + Guid.NewGuid().ToString("N"));
+        var paths = AppPaths.ForRoot(root);
+        paths.EnsureCreated();
+        var date = DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var first = Path.Combine(paths.LogsDir, $"streamstudio-{date}.log");
+        await File.WriteAllBytesAsync(first, new byte[(10 * 1024 * 1024) - 100], TestContext.Current.CancellationToken);
+        await using var provider = BuildProvider(paths);
+        var logger = provider.GetRequiredService<ILogger<LoggingTests>>();
+
+        logger.LogInformation("fills the first file {Padding}", new string('x', 200));
+        logger.LogInformation("starts the next file");
+        await provider.DisposeAsync();
+
+        Assert.Contains("fills the first file", File.ReadAllText(first));
+        Assert.DoesNotContain("starts the next file", File.ReadAllText(first));
+        Assert.Contains("starts the next file", File.ReadAllText(Path.Combine(paths.LogsDir, $"streamstudio-{date}-1.log")));
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
     public async Task RetentionDeletesFilesOlderThan7Days()
     {
         var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-retention-" + Guid.NewGuid().ToString("N"));

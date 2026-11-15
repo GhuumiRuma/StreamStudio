@@ -156,6 +156,9 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
     private readonly ILogger<LayoutHistory> _logger;
     private readonly ITikTokLayout? _tiktok;
     private HashSet<string> _sourceNames = new(StringComparer.Ordinal);
+
+    // The scenes renames were last followed in; null to check every scene again at the next studio change.
+    private IReadOnlyList<ObsScene>? _namesSeenIn;
     private long _version;
     private volatile string? _activeScene;
     private volatile LayoutPicture _activePicture;
@@ -549,24 +552,30 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
                 changed = _scenes.Count > 0;
                 _scenes.Clear();
                 _sourceNames = new HashSet<string>(StringComparer.Ordinal);
+                _namesSeenIn = null;
             }
             else if (!state.Loading && state.Scenes.Count > 0)
             {
-                var sourceNames = SourceNames(state);
-                foreach (var (target, stacks) in _scenes.ToArray())
+                // Most changes (a move, a scene switch) keep every item's id and name, so there's no rename to follow.
+                if (_namesSeenIn is null || !SameNames(_namesSeenIn, state.Scenes))
                 {
-                    if (state.FindScene(target.SceneName) is { } scene)
+                    var sourceNames = SourceNames(state);
+                    foreach (var (target, stacks) in _scenes.ToArray())
                     {
-                        // TikTok's picture has the same items as the normal one.
-                        stacks.FollowRenames(scene, _sourceNames, sourceNames);
-                        continue;
+                        if (state.FindScene(target.SceneName) is { } scene)
+                        {
+                            // TikTok's picture has the same items as the normal one.
+                            stacks.FollowRenames(scene, _sourceNames, sourceNames);
+                            continue;
+                        }
+
+                        _scenes.Remove(target);
+                        changed = true;
                     }
 
-                    _scenes.Remove(target);
-                    changed = true;
+                    _sourceNames = sourceNames;
+                    _namesSeenIn = state.Scenes;
                 }
-
-                _sourceNames = sourceNames;
             }
 
             if (changed) _version++;
@@ -581,9 +590,33 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
         {
             stacks = new Stacks { Names = Stacks.NamesIn(_studio.State.FindScene(target.SceneName)) };
             _scenes[target] = stacks;
+
+            // The next studio change checks every scene again, as it would for a scene that has gone.
+            _namesSeenIn = null;
         }
 
         return stacks;
+    }
+
+    /// <summary>True when both scene lists have the same scenes with the same items (ids and names), in the same order.</summary>
+    private static bool SameNames(IReadOnlyList<ObsScene> before, IReadOnlyList<ObsScene> now)
+    {
+        if (ReferenceEquals(before, now)) return true;
+        if (before.Count != now.Count) return false;
+        for (var s = 0; s < now.Count; s++)
+        {
+            var was = before[s];
+            var scene = now[s];
+            if (ReferenceEquals(was, scene)) continue;
+            if (!string.Equals(was.Name, scene.Name, StringComparison.Ordinal) || was.Items.Count != scene.Items.Count) return false;
+            if (ReferenceEquals(was.Items, scene.Items)) continue;
+            for (var i = 0; i < scene.Items.Count; i++)
+            {
+                if (was.Items[i].Id != scene.Items[i].Id || !string.Equals(was.Items[i].SourceName, scene.Items[i].SourceName, StringComparison.Ordinal)) return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The step without the items it didn't really move, or null when it changes nothing at all.</summary>

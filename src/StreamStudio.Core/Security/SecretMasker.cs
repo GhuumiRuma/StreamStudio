@@ -147,7 +147,13 @@ internal sealed partial class SecretMasker : ISecretMasker
         public string Mask(string text)
         {
             var masked = _exactRegex is null ? text : _exactRegex.Replace(text, "****");
-            masked = SecretQueryRegex().Replace(masked, static match => match.Groups[1].Value + "=****");
+
+            // It can only match "name=value"; most log lines have no '=' and skip it.
+            if (masked.Contains('='))
+            {
+                masked = SecretQueryRegex().Replace(masked, static match => match.Groups[1].Value + "=****");
+            }
+
             masked = TwitchKeyRegex().Replace(masked, "****");
             return masked;
         }

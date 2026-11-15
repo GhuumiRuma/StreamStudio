@@ -606,9 +606,9 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
 
         var handler = EventReceived;
         if (handler is null) return;
-        foreach (var listener in handler.GetInvocationList())
+        foreach (var listener in Delegate.EnumerateInvocationList(handler))
         {
-            try { ((EventHandler<ObsEvent>)listener)(this, e); }
+            try { listener(this, e); }
             catch (Exception ex) { _logger.LogDebug(ex, "An OBS event listener failed for {EventType}.", e.EventType); }
         }
     }

@@ -26,6 +26,9 @@ internal sealed class ChatFeed : IChatFeed, IDisposable
     private readonly object _gate = new();
     private readonly object _demandGate = new();
     private readonly List<ChatMessage> _recent = [];
+
+    // What Recent hands out until the messages change; every chat view reads it several times a second.
+    private ChatMessage[]? _snapshot;
     private int _watchers;
     private ITimer? _linger;
     private int _lingerGeneration;
@@ -46,7 +49,7 @@ internal sealed class ChatFeed : IChatFeed, IDisposable
         _studio.Changed += OnStudioChanged;
     }
 
-    public IReadOnlyList<ChatMessage> Recent { get { lock (_gate) return _recent.ToArray(); } }
+    public IReadOnlyList<ChatMessage> Recent { get { lock (_gate) return _snapshot ??= [.. _recent]; } }
 
     public IReadOnlyList<ChatSourceStatus> Sources => _sources.Select(s => s.Status).ToArray();
 
@@ -80,10 +83,31 @@ internal sealed class ChatFeed : IChatFeed, IDisposable
     /// <summary>The chat filters (commands, bots, blocked people). They apply in Stream Studio and on stream.</summary>
     internal static bool Accept(ChatMessage message, ChatOverlaySettings settings)
     {
-        if (settings.BlockedUsers.Any(u => string.Equals(u, message.UserLogin, StringComparison.OrdinalIgnoreCase))) return false;
-        if (settings.HideBots && settings.BotNames.Any(u => string.Equals(u, message.UserLogin, StringComparison.OrdinalIgnoreCase))) return false;
-        if (settings.HideCommands && message.PlainText.StartsWith('!')) return false;
+        if (Lists(settings.BlockedUsers, message.UserLogin)) return false;
+        if (settings.HideBots && Lists(settings.BotNames, message.UserLogin)) return false;
+        if (settings.HideCommands && StartsWithCommand(message)) return false;
         return true;
+    }
+
+    private static bool Lists(List<string> names, string login)
+    {
+        foreach (var name in names)
+        {
+            if (string.Equals(name, login, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The same as <c>message.PlainText.StartsWith('!')</c>, without joining the whole message first.</summary>
+    private static bool StartsWithCommand(ChatMessage message)
+    {
+        foreach (var fragment in message.Fragments)
+        {
+            if (!string.IsNullOrEmpty(fragment.Text)) return fragment.Text[0] == '!';
+        }
+
+        return false;
     }
 
     private void Unwatch()
@@ -143,11 +167,26 @@ internal sealed class ChatFeed : IChatFeed, IDisposable
         {
             if (_disposed) return;
             _recent.Add(message);
-            var count = _recent.Count(m => m.Platform == message.Platform);
-            while (count-- > _options.MessagesPerPlatform)
+            var count = 0;
+            foreach (var m in _recent)
             {
-                _recent.RemoveAt(_recent.FindIndex(m => m.Platform == message.Platform));
+                if (m.Platform == message.Platform) count++;
             }
+
+            // The oldest from the same platform go first.
+            for (var i = 0; count > _options.MessagesPerPlatform && i < _recent.Count;)
+            {
+                if (_recent[i].Platform != message.Platform)
+                {
+                    i++;
+                    continue;
+                }
+
+                _recent.RemoveAt(i);
+                count--;
+            }
+
+            _snapshot = null;
         }
         MessageReceived?.Invoke(this, message);
     }
@@ -157,7 +196,7 @@ internal sealed class ChatFeed : IChatFeed, IDisposable
         lock (_gate)
         {
             if (_disposed) return;
-            _recent.RemoveAll(deletion.Removes);
+            if (_recent.RemoveAll(deletion.Removes) > 0) _snapshot = null;
         }
         MessageDeleted?.Invoke(this, deletion);
     }
@@ -172,6 +211,7 @@ internal sealed class ChatFeed : IChatFeed, IDisposable
             _disposed = true;
             StopLinger();
             _recent.Clear();
+            _snapshot = null;
         }
         _studio.Changed -= OnStudioChanged;
         foreach (var source in _sources)

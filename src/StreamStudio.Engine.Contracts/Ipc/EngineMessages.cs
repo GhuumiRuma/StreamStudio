@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -15,37 +16,36 @@ namespace StreamStudio.Engine.Contracts.Ipc;
 /// </summary>
 public static class EngineMessages
 {
-    public static byte[] Request(long id, string type, JsonNode? data) => Write(writer =>
-    {
-        writer.WriteString("op", EngineProtocol.OpRequest);
-        writer.WriteNumber("id", id);
-        writer.WriteString("type", type);
-        WriteData(writer, data);
-    });
+    // Each thread reuses one buffer and writer, so a message costs only its final array. A buffer that grew for a
+    // big message (a screenshot) isn't kept.
+    private const int MaxKeptBufferBytes = 64 * 1024;
 
-    public static byte[] Response(long id, JsonNode? data) => Write(writer =>
-    {
-        writer.WriteString("op", EngineProtocol.OpResponse);
-        writer.WriteNumber("id", id);
-        writer.WriteBoolean("ok", true);
-        WriteData(writer, data);
-    });
+    [ThreadStatic]
+    private static ArrayBufferWriter<byte>? t_buffer;
 
-    public static byte[] Error(long id, int code, string? comment) => Write(writer =>
-    {
-        writer.WriteString("op", EngineProtocol.OpResponse);
-        writer.WriteNumber("id", id);
-        writer.WriteBoolean("ok", false);
-        writer.WriteNumber("code", code);
-        writer.WriteString("error", comment ?? string.Empty);
-    });
+    [ThreadStatic]
+    private static Utf8JsonWriter? t_writer;
 
-    public static byte[] Event(string type, JsonNode? data) => Write(writer =>
-    {
-        writer.WriteString("op", EngineProtocol.OpEvent);
-        writer.WriteString("type", type);
-        WriteData(writer, data);
-    });
+    public static byte[] Request(long id, string type, JsonNode? data) => Write((id, type, data), WriteRequest, framed: false);
+
+    public static byte[] Response(long id, JsonNode? data) => Write((id, data), WriteResponse, framed: false);
+
+    public static byte[] Error(long id, int code, string? comment) => Write((id, code, comment), WriteError, framed: false);
+
+    public static byte[] Event(string type, JsonNode? data) => Write((type, data), WriteEvent, framed: false);
+
+    // The same messages with their frame header (EngineFrames) already in front, so they're written as they are.
+    internal static byte[] RequestFrame(long id, string type, JsonNode? data) => Write((id, type, data), WriteRequest, framed: true);
+
+    internal static byte[] ResponseFrame(long id, JsonNode? data) => Write((id, data), WriteResponse, framed: true);
+
+    internal static byte[] ErrorFrame(long id, int code, string? comment) => Write((id, code, comment), WriteError, framed: true);
+
+    internal static byte[] EventFrame(string type, JsonNode? data) => Write((type, data), WriteEvent, framed: true);
+
+    /// <summary>An event whose data <paramref name="writeData"/> writes straight to JSON (one value, normally an object).</summary>
+    internal static byte[] EventFrame<TState>(string type, TState state, Action<Utf8JsonWriter, TState> writeData) =>
+        Write((type, state, writeData), WriteRawEvent, framed: true);
 
     /// <summary>Parses one frame. The returned elements stay valid after the call (they own their memory).</summary>
     /// <exception cref="InvalidDataException">The frame isn't one of the three message shapes.</exception>
@@ -106,6 +106,46 @@ public static class EngineMessages
             ? text
             : throw new InvalidDataException($"The engine pipe sent a message without a \"{name}\".");
 
+    private static void WriteRequest(Utf8JsonWriter writer, (long Id, string Type, JsonNode? Data) message)
+    {
+        writer.WriteString("op", EngineProtocol.OpRequest);
+        writer.WriteNumber("id", message.Id);
+        writer.WriteString("type", message.Type);
+        WriteData(writer, message.Data);
+    }
+
+    private static void WriteResponse(Utf8JsonWriter writer, (long Id, JsonNode? Data) message)
+    {
+        writer.WriteString("op", EngineProtocol.OpResponse);
+        writer.WriteNumber("id", message.Id);
+        writer.WriteBoolean("ok", true);
+        WriteData(writer, message.Data);
+    }
+
+    private static void WriteError(Utf8JsonWriter writer, (long Id, int Code, string? Comment) message)
+    {
+        writer.WriteString("op", EngineProtocol.OpResponse);
+        writer.WriteNumber("id", message.Id);
+        writer.WriteBoolean("ok", false);
+        writer.WriteNumber("code", message.Code);
+        writer.WriteString("error", message.Comment ?? string.Empty);
+    }
+
+    private static void WriteEvent(Utf8JsonWriter writer, (string Type, JsonNode? Data) message)
+    {
+        writer.WriteString("op", EngineProtocol.OpEvent);
+        writer.WriteString("type", message.Type);
+        WriteData(writer, message.Data);
+    }
+
+    private static void WriteRawEvent<TState>(Utf8JsonWriter writer, (string Type, TState State, Action<Utf8JsonWriter, TState> WriteData) message)
+    {
+        writer.WriteString("op", EngineProtocol.OpEvent);
+        writer.WriteString("type", message.Type);
+        writer.WritePropertyName("data");
+        message.WriteData(writer, message.State);
+    }
+
     private static void WriteData(Utf8JsonWriter writer, JsonNode? data)
     {
         writer.WritePropertyName("data");
@@ -120,17 +160,51 @@ public static class EngineMessages
         }
     }
 
-    private static byte[] Write(Action<Utf8JsonWriter> body)
+    private static byte[] Write<TState>(TState state, Action<Utf8JsonWriter, TState> body, bool framed)
     {
-        var buffer = new ArrayBufferWriter<byte>(256);
-        using (var writer = new Utf8JsonWriter(buffer))
+        var buffer = t_buffer ??= new ArrayBufferWriter<byte>(256);
+        var writer = t_writer;
+        if (writer is null)
         {
-            writer.WriteStartObject();
-            body(writer);
-            writer.WriteEndObject();
+            t_writer = writer = new Utf8JsonWriter(buffer);
+        }
+        else
+        {
+            writer.Reset(buffer);
         }
 
-        return buffer.WrittenSpan.ToArray();
+        try
+        {
+            if (framed)
+            {
+                buffer.GetSpan(EngineFrames.HeaderSize);
+                buffer.Advance(EngineFrames.HeaderSize);
+            }
+
+            writer.WriteStartObject();
+            body(writer, state);
+            writer.WriteEndObject();
+            writer.Flush();
+            var message = buffer.WrittenSpan.ToArray();
+            if (framed)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(message, message.Length - EngineFrames.HeaderSize);
+            }
+
+            return message;
+        }
+        finally
+        {
+            if (buffer.Capacity > MaxKeptBufferBytes)
+            {
+                t_buffer = null;
+                t_writer = null;
+            }
+            else
+            {
+                buffer.ResetWrittenCount();
+            }
+        }
     }
 }
 

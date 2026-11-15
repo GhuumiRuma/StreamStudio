@@ -26,14 +26,19 @@ public sealed class TwitchChatWebSocketTests
         var studio = new FakeStudio("monica");
         await using var feed = CreateSource(studio, server.Uri, TimeSpan.FromMilliseconds(500));
         var messages = new List<ChatMessage>();
+        var states = new List<ChatConnectionState>();
         feed.MessageReceived += (_, m) => { lock (messages) messages.Add(m); };
+        feed.StatusChanged += (_, _) => { lock (states) states.Add(feed.Status.State); };
         feed.SetWanted(true);
-        await EventuallyAsync(() => messages.Count >= 2 && server.Received.Any(l => l.StartsWith("PONG :tmi.twitch.tv", StringComparison.Ordinal)));
-        Assert.Contains("CAP REQ :twitch.tv/tags twitch.tv/commands", server.Received);
-        Assert.Contains("PASS SCHMOOPIIE", server.Received);
-        Assert.Contains(server.Received, l => l.StartsWith("NICK justinfan", StringComparison.Ordinal));
-        Assert.Contains("JOIN #monica", server.Received);
-        Assert.Equal(ChatConnectionState.Reconnecting, feed.Status.State);
+        await EventuallyAsync(() => messages.Count >= 2 && server.Lines.Any(l => l.StartsWith("PONG :tmi.twitch.tv", StringComparison.Ordinal)));
+        var received = server.Lines;
+        Assert.Contains("CAP REQ :twitch.tv/tags twitch.tv/commands", received);
+        Assert.Contains("PASS SCHMOOPIIE", received);
+        Assert.Contains(received, l => l.StartsWith("NICK justinfan", StringComparison.Ordinal));
+        Assert.Contains("JOIN #monica", received);
+
+        // RECONNECT drops the connection; with a 20 ms wait it may already be back, so check it went through Reconnecting.
+        await EventuallyAsync(() => { lock (states) return states.Contains(ChatConnectionState.Reconnecting); });
         lock (messages) Assert.All(messages, m => Assert.Equal(ChatPlatform.Twitch, m.Platform));
     }
 
@@ -93,7 +98,7 @@ public sealed class TwitchChatWebSocketTests
         feed.SetWanted(true);
         await EventuallyAsync(() => feed.Status.State == ChatConnectionState.Connected);
         studio.SetChannel("second");
-        await EventuallyAsync(() => server.Received.Contains("JOIN #second"));
+        await EventuallyAsync(() => server.Lines.Contains("JOIN #second"));
         feed.SetWanted(false);
         await EventuallyAsync(() => feed.Status.State == ChatConnectionState.Off);
         Assert.Null(feed.Status.Channel);
@@ -138,7 +143,10 @@ public sealed class TwitchChatWebSocketTests
         private readonly TaskCompletionSource<string> _join = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private FakeIrcServer(WebApplication app, Func<FakeIrcServer, WebSocket, Task> script) { _app = app; _script = script; }
         public Uri Uri { get; private set; } = null!;
-        public List<string> Received { get; } = [];
+        private List<string> Received { get; } = [];
+
+        /// <summary>What the client has sent so far; the client may still be sending (after a reconnect), so it's a copy.</summary>
+        public string[] Lines { get { lock (Received) return [.. Received]; } }
         private int _connections;
         public int Connections => Volatile.Read(ref _connections);
 

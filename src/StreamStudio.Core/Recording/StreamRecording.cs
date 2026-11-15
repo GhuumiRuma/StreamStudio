@@ -28,6 +28,9 @@ internal sealed class StreamRecording(
     private volatile bool _stopping;
     private DateTimeOffset _lastSpaceCheck;
 
+    // What earlier clips found in the current recording, so the next clip only reads what was recorded since.
+    private FragmentIndex? _clipIndex;
+
     public StreamRecordingStatus Status { get { lock (_gate) return _status; } }
     public string Folder => paths.StreamRecordingsDir;
     public event EventHandler? Changed;
@@ -38,6 +41,7 @@ internal sealed class StreamRecording(
         try
         {
             await StopCoreAsync().ConfigureAwait(false);
+            _clipIndex = null;
             Update(s => s with
             {
                 Phase = StreamRecordingPhase.Idle,
@@ -157,7 +161,8 @@ internal sealed class StreamRecording(
             temporary = Path.Combine(paths.RuntimeDir, "clip-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temporary);
             var snapshot = Path.Combine(temporary, "tail.mp4");
-            await Task.Run(() => FragmentedMp4.SnapshotTailAsync(status.FilePath, snapshot, ClipLength, cancellationToken, byteLimit), cancellationToken).ConfigureAwait(false);
+            var index = _clipIndex ??= new FragmentIndex();
+            await Task.Run(() => FragmentedMp4.SnapshotTailAsync(status.FilePath, snapshot, ClipLength, cancellationToken, byteLimit, index), cancellationToken).ConfigureAwait(false);
             var normalized = Path.Combine(temporary, "timed.mp4");
             await RunAsync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-i", snapshot, "-map", "0:v:0", "-map", "0:a?",
                 "-c", "copy", "-avoid_negative_ts", "make_zero", normalized], cancellationToken).ConfigureAwait(false);

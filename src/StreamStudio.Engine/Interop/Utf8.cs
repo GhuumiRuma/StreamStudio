@@ -14,6 +14,9 @@ internal static unsafe class Utf8
 
     public static string Read(byte* ptr) => Read((nint)ptr);
 
+    /// <summary>A NUL-terminated UTF-8 string owned by libobs, without copying it; a null pointer is empty.</summary>
+    public static ReadOnlySpan<byte> View(nint ptr) => ptr == 0 ? default : MemoryMarshal.CreateReadOnlySpanFromNullTerminated((byte*)ptr);
+
     /// <summary>Reads a string, keeping null pointers as null.</summary>
     public static string? ReadOrNull(nint ptr) => ptr == 0 ? null : Marshal.PtrToStringUTF8(ptr);
 

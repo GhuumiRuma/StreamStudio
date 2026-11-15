@@ -10,48 +10,7 @@
     <ol class="chat-list" @ref="_list" tabindex="0" aria-label="@Label">
         @foreach (var message in _shown)
         {
-            <li @key="ChatListView.Key(message)" class="chat-message@(message.IsAction ? " is-action" : null)" data-platform="@ChatPlatforms.Get(message.Platform).Slug"
-                style="--chat-name: @ChatPanelPresenter.NameColor(message.Color)">
-                @if (message.PlatformLogo is { } logo)
-                {
-                    <img class="chat-platform" src="@($"{LogoFolder}/{logo}")" alt="@message.PlatformName" title="@message.PlatformName" width="16" height="16" />
-                }
-                else
-                {
-                    <span class="chat-platform-text">@message.PlatformName</span>
-                }
-                @Space
-                @if (ShowBadges)
-                {
-                    @foreach (var badge in message.Badges)
-                    {
-                        if (ChatPanelPresenter.Badge(badge) is { } view)
-                        {
-                            <span class="chat-badge chat-badge-@view.Kind" aria-hidden="true">@view.Label</span>
-                            <span class="ss-visually-hidden">@view.Spoken</span>
-                            @Space
-                        }
-                    }
-                }
-                <span class="chat-name">@message.DisplayName</span>@if (!message.IsAction)
-                {
-                    <span class="chat-colon" aria-hidden="true">:</span>
-                }
-                @Space
-                <span class="chat-text">
-                    @foreach (var fragment in message.Fragments)
-                    {
-                        if (fragment.IsEmote)
-                        {
-                            <img class="chat-emote" src="@fragment.EmoteUrl" alt="@fragment.Text" title="@fragment.Text" />
-                        }
-                        else
-                        {
-                            @fragment.Text
-                        }
-                    }
-                </span>
-            </li>
+            <ChatMessageRow @key="ChatListView.Key(message)" Message="message" ShowBadges="ShowBadges" />
         }
     </ol>
     @if (!_pinned && _unseen > 0)
@@ -63,12 +22,6 @@
 </div>
 
 @code {
-    /// <summary>Where the platform logos are served in the app (the overlay's files).</summary>
-    private const string LogoFolder = "_content/StreamStudio.Overlay";
-
-    /// <summary>A real space between a message's parts, so they're read (and copied) as separate words. Razor drops plain spaces next to code.</summary>
-    private const string Space = " ";
-
     private ElementReference _list;
     private IJSObjectReference? _module;
     private DotNetObjectReference<ChatList>? _self;

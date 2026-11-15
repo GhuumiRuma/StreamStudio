@@ -45,6 +45,18 @@ test('the TikTok area adds its edges and middle to the snap lines', () => {
   assert.deepEqual(lines.y, [0, 540, 1080]);
 });
 
+test('a drag can snap to lines worked out once for the whole drag', () => {
+  const items = [{ id: 1, box: box(500, 500, 100, 100) }, { id: 2, box: box(605, 200, 50, 50) }];
+  const lines = guideLines(canvas, items, [2]);
+  const moving = [box(603, 200, 50, 50)];
+  assert.deepEqual(snapMove(canvas, items, moving, [2], 8, lines), snapMove(canvas, items, moving, [2], 8));
+  assert.deepEqual(snapResize(canvas, items, box(100, 100, 400, 200), 'se', 455, 236, false, [2], 8, lines),
+    snapResize(canvas, items, box(100, 100, 400, 200), 'se', 455, 236, false, [2], 8));
+
+  assert.equal(snapMove(canvas, items, moving, [2], 8, { x: [610], y: [] }).dx, 7, 'the given lines are the ones used');
+  assert.deepEqual(snapResize(canvas, [], box(100, 100, 400, 200), 'se', 500, 0, false, [], 8, { x: [1003], y: [] }).guides, [{ vertical: true, position: 1003 }]);
+});
+
 test('resizing snaps each moving edge when the shape is free', () => {
   const sized = snapResize(canvas, [], box(100, 100, 400, 200), 'se', 455, 236, false, [], 8);
   assert.deepEqual(round(sized.box), box(100, 100, 860, 440));

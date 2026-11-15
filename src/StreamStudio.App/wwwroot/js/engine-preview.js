@@ -113,7 +113,8 @@ const state = {
 };
 
 function newStats() {
-  return { since: performance.now(), drawn: 0, skipped: 0, torn: 0, retries: 0, latencies: [] };
+  // latencies: the ages of the last LATENCY_SAMPLES pictures drawn, as a ring (latencyNext is overwritten next).
+  return { since: performance.now(), drawn: 0, skipped: 0, torn: 0, retries: 0, latencies: new Uint32Array(LATENCY_SAMPLES), latencyCount: 0, latencyNext: 0 };
 }
 
 function onSharedBuffer(event) {
@@ -165,8 +166,9 @@ function tick(now) {
     stats.drawn++;
     const latency = ((Date.now() >>> 0) - result.frameTime) >>> 0;
     if (latency < 10000) {
-      stats.latencies.push(latency);
-      if (stats.latencies.length > LATENCY_SAMPLES) { stats.latencies.shift(); }
+      stats.latencies[stats.latencyNext] = latency;
+      stats.latencyNext = (stats.latencyNext + 1) % LATENCY_SAMPLES;
+      stats.latencyCount = Math.min(LATENCY_SAMPLES, stats.latencyCount + 1);
     }
 
     state.lastSequence = result.sequence;
@@ -198,7 +200,7 @@ function tick(now) {
 export function stats() {
   const s = state.stats;
   const seconds = Math.max(0.001, (performance.now() - s.since) / 1000);
-  const sorted = [...s.latencies].sort((a, b) => a - b);
+  const sorted = s.latencies.slice(0, s.latencyCount).sort();
   const pick = q => sorted.length === 0 ? null : sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
   return {
     fps: Math.round((s.drawn / seconds) * 10) / 10,

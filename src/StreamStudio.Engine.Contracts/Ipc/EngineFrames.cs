@@ -35,16 +35,74 @@ public static class EngineFrames
         }
     }
 
+    /// <summary>Writes a frame built with its header already in front (EngineMessages' <c>…Frame</c> methods).</summary>
+    internal static ValueTask WriteFramedAsync(Stream stream, byte[] frame, CancellationToken cancellationToken)
+    {
+        var length = frame.Length - HeaderSize;
+        if (length > MaxPayloadBytes)
+        {
+            throw new ArgumentOutOfRangeException("payload", length, $"A message can be at most {MaxPayloadBytes} bytes.");
+        }
+
+        return stream.WriteAsync(frame, cancellationToken);
+    }
+
     /// <summary>Reads one frame. Returns null when the other side closed the pipe cleanly between frames.</summary>
     /// <exception cref="InvalidDataException">The length is impossible or the pipe ended in the middle of a frame.</exception>
     public static async ValueTask<byte[]?> ReadAsync(Stream stream, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        var header = new byte[HeaderSize];
-        var read = await ReadFullyAsync(stream, header, cancellationToken).ConfigureAwait(false);
-        if (read == 0)
+        var length = await ReadHeaderAsync(stream, new byte[HeaderSize], cancellationToken).ConfigureAwait(false);
+        if (length < 0)
         {
             return null;
+        }
+
+        var payload = new byte[length];
+        if (await ReadFullyAsync(stream, payload, cancellationToken).ConfigureAwait(false) < length)
+        {
+            throw new InvalidDataException("The engine pipe ended in the middle of a message.");
+        }
+
+        return payload;
+    }
+
+    /// <summary>
+    /// Reads and parses one frame, like <see cref="ReadAsync"/> and <see cref="EngineMessages.Parse"/>, but reads the
+    /// bytes into pooled memory that's reused once parsed. <paramref name="header"/> is the caller's own 4-byte scratch.
+    /// </summary>
+    internal static async ValueTask<EngineMessage?> ReadMessageAsync(Stream stream, byte[] header, CancellationToken cancellationToken)
+    {
+        var length = await ReadHeaderAsync(stream, header, cancellationToken).ConfigureAwait(false);
+        if (length < 0)
+        {
+            return null;
+        }
+
+        var payload = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            if (await ReadFullyAsync(stream, payload.AsMemory(0, length), cancellationToken).ConfigureAwait(false) < length)
+            {
+                throw new InvalidDataException("The engine pipe ended in the middle of a message.");
+            }
+
+            // The parsed message owns copies of what it needs, so the bytes can go back to the pool.
+            return EngineMessages.Parse(payload.AsSpan(0, length));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(payload);
+        }
+    }
+
+    /// <summary>The next frame's payload length, or -1 when the pipe closed cleanly before it.</summary>
+    private static async ValueTask<int> ReadHeaderAsync(Stream stream, byte[] header, CancellationToken cancellationToken)
+    {
+        var read = await ReadFullyAsync(stream, header.AsMemory(0, HeaderSize), cancellationToken).ConfigureAwait(false);
+        if (read == 0)
+        {
+            return -1;
         }
 
         if (read < HeaderSize)
@@ -58,13 +116,7 @@ public static class EngineFrames
             throw new InvalidDataException($"The engine pipe sent an impossible message length ({length}).");
         }
 
-        var payload = new byte[length];
-        if (await ReadFullyAsync(stream, payload, cancellationToken).ConfigureAwait(false) < length)
-        {
-            throw new InvalidDataException("The engine pipe ended in the middle of a message.");
-        }
-
-        return payload;
+        return length;
     }
 
     private static async ValueTask<int> ReadFullyAsync(Stream stream, Memory<byte> buffer, CancellationToken cancellationToken)

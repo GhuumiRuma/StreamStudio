@@ -33,6 +33,9 @@ export function attach(root, dotNet) {
     lastFrame: 0,
     guideKey: '',
     keyboardMenuAt: -Infinity,
+    // Elements found by querySelector, kept until setItems (Blazor may have replaced them) or until they're gone.
+    elements: new Map(),
+    parts: {},
   };
   state.handlers = {
     pointerdown: e => onPointerDown(state, e),
@@ -69,6 +72,9 @@ export function setItems(id, items, options) {
   if (!state) { return; }
   state.items = (items || []).map(normalizeItem);
   state.options = normalizeOptions(options);
+  state.elements.clear();
+  state.parts = {};
+  if (state.drag) { state.drag.lines = null; }
   const now = performance.now();
   for (const [heldId, held] of [...state.held]) {
     const item = find(state, heldId);
@@ -171,6 +177,7 @@ function begin(state, e, mode, items, handle, pt, clickPicks) {
     crop: { widthChange: 0, heightChange: 0 },
     pointer: { x: e.clientX, y: e.clientY, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey },
     guides: [],
+    lines: null,
     moved: false,
     dirty: false,
     lastCommit: 0,
@@ -246,17 +253,18 @@ function cancelDrag(state) {
 function recompute(state) {
   const drag = state.drag;
   const p = drag.pointer;
-  const pt = toCanvas(state, p.x, p.y);
+  const rect = state.root.getBoundingClientRect();
+  const pt = toCanvas(state, p.x, p.y, rect);
   const dx = pt.x - drag.start.x;
   const dy = pt.y - drag.start.y;
   // Ctrl (or Alt, as before) does the opposite of the "Snap into place" switch while it's held.
   const snapOn = state.options.snap !== (p.ctrl || p.alt);
-  const threshold = SNAP_SCREEN_PX / Math.max(0.05, scale(state));
+  const threshold = SNAP_SCREEN_PX / Math.max(0.05, scale(state, rect));
   let guides = [];
   if (drag.mode === 'move') {
     let boxes = drag.startBoxes.map(b => ({ ...b, x: b.x + dx, y: b.y + dy }));
     if (snapOn) {
-      const snapped = snapMove(state.options, state.items, boxes, drag.ids, threshold);
+      const snapped = snapMove(state.options, state.items, boxes, drag.ids, threshold, snapLines(state, drag));
       boxes = shiftBoxes(boxes, snapped.dx, snapped.dy);
       guides = snapped.guides;
     }
@@ -268,7 +276,7 @@ function recompute(state) {
     const keepAspect = drag.items[0].lockAspect !== p.shift;
     let box;
     if (snapOn) {
-      const snapped = snapResize(state.options, state.items, drag.startBoxes[0], drag.handle, dx, dy, keepAspect, drag.ids, threshold);
+      const snapped = snapResize(state.options, state.items, drag.startBoxes[0], drag.handle, dx, dy, keepAspect, drag.ids, threshold, snapLines(state, drag));
       box = snapped.box;
       guides = snapped.guides;
     } else {
@@ -284,6 +292,12 @@ function recompute(state) {
 
   drag.guides = guides;
   drag.dirty = true;
+}
+
+/** The lines a drag snaps to, worked out once per drag: only setItems (new items or options) changes them. */
+function snapLines(state, drag) {
+  if (!drag.lines) { drag.lines = guideLines(state.options, state.items, drag.ids); }
+  return drag.lines;
 }
 
 function commit(state, drag, final) {
@@ -420,7 +434,7 @@ function openMenuFromKeyboard(state) {
   let y = r.top + r.height / 2;
   const primary = ids.length > 0 ? currentBox(state, ids[ids.length - 1]) : null;
   if (primary) {
-    const s = scale(state);
+    const s = scale(state, r);
     const b = bounds(primary);
     x = clamp(r.left + (b.left + b.right) / 2 * s, r.left, r.right);
     y = clamp(r.top + (b.top + b.bottom) / 2 * s, r.top, r.bottom);
@@ -449,7 +463,7 @@ function apply(state, id, box) {
 
 /** The dashed outline around everything picked, when more than one thing is. */
 function updateGroup(state) {
-  const el = state.root.querySelector('.arrange-group');
+  const el = part(state, '.arrange-group');
   if (!el) { return; }
   const ids = state.options.selectedIds;
   const boxes = ids.length > 1 ? ids.map(i => currentBox(state, i)).filter(Boolean) : [];
@@ -472,7 +486,7 @@ function drawGuides(state, guides) {
   const key = (guides || []).map(g => (g.vertical ? 'v' : 'h') + g.position.toFixed(1)).join('|');
   if (key === state.guideKey) { return; }
   state.guideKey = key;
-  const layer = state.root.querySelector('.arrange-guides');
+  const layer = part(state, '.arrange-guides');
   if (!layer) { return; }
   layer.replaceChildren(...(guides || []).map(g => {
     const el = document.createElement('div');
@@ -504,7 +518,23 @@ function focusRoot(state) {
   try { state.root.focus({ preventScroll: true }); } catch { }
 }
 
-function boxElement(state, id) { return state.root.querySelector('[data-item-id="' + String(id).replace(/[^0-9-]/g, '') + '"]'); }
+function boxElement(state, id) {
+  const known = state.elements.get(id);
+  if (known && known.isConnected) { return known; }
+  const el = state.root.querySelector('[data-item-id="' + String(id).replace(/[^0-9-]/g, '') + '"]');
+  if (el) { state.elements.set(id, el); } else { state.elements.delete(id); }
+  return el;
+}
+
+function part(state, selector) {
+  let el = state.parts[selector];
+  if (!el || !el.isConnected) {
+    el = state.root.querySelector(selector);
+    state.parts[selector] = el;
+  }
+
+  return el;
+}
 
 /** What's under the pointer, front first. The overlay and other see-through pages over the whole picture only count once picked. */
 function hitList(state, pt) {
@@ -536,13 +566,13 @@ function call(state, method, ...args) {
 
 function find(state, id) { return id == null ? null : state.items.find(i => i.id === id) || null; }
 
-function scale(state) {
-  const r = state.root.getBoundingClientRect();
+function scale(state, rect) {
+  const r = rect || state.root.getBoundingClientRect();
   return r.width > 0 ? r.width / state.options.canvasWidth : 1;
 }
 
-function toCanvas(state, clientX, clientY) {
-  const r = state.root.getBoundingClientRect();
+function toCanvas(state, clientX, clientY, rect) {
+  const r = rect || state.root.getBoundingClientRect();
   const s = r.width > 0 ? r.width / state.options.canvasWidth : 1;
   return { x: (clientX - r.left) / s, y: (clientY - r.top) / s };
 }
@@ -656,10 +686,11 @@ export function guideLines(options, items, excludeIds) {
 
 /**
  * Snaps the outline around the moving things (its edges or middle) to the nearest line within threshold canvas
- * pixels. Returns how far to shift them and the guides to draw.
+ * pixels. Returns how far to shift them and the guides to draw. lines: guideLines(options, items, excludeIds), when
+ * the caller already has them.
  */
-export function snapMove(options, items, boxes, excludeIds, threshold) {
-  const lines = guideLines(options, items, excludeIds);
+export function snapMove(options, items, boxes, excludeIds, threshold, lines) {
+  lines = lines || guideLines(options, items, excludeIds);
   const u = unionBounds(boxes);
   const sx = nearest([u.left, (u.left + u.right) / 2, u.right], lines.x, threshold);
   const sy = nearest([u.top, (u.top + u.bottom) / 2, u.bottom], lines.y, threshold);
@@ -671,14 +702,14 @@ export function snapMove(options, items, boxes, excludeIds, threshold) {
 
 /**
  * resize(), then snaps the edges the handle moves to the nearest line. A thing that keeps its shape snaps only the
- * closer of its two moving edges. Turned things don't snap while resizing.
+ * closer of its two moving edges. Turned things don't snap while resizing. lines: as for snapMove.
  */
-export function snapResize(options, items, startBox, handle, dx, dy, keepAspect, excludeIds, threshold) {
+export function snapResize(options, items, startBox, handle, dx, dy, keepAspect, excludeIds, threshold, lines) {
   const start = normalizeBox(startBox);
   const box = resize(start, handle, dx, dy, keepAspect);
   if (start.rotation) { return { box, guides: [] }; }
   const { sx, sy } = handleSigns(handle);
-  const lines = guideLines(options, items, excludeIds);
+  lines = lines || guideLines(options, items, excludeIds);
   const snapX = sx === 0 ? null : nearest([sx > 0 ? box.x + box.width : box.x], lines.x, threshold);
   const snapY = sy === 0 ? null : nearest([sy > 0 ? box.y + box.height : box.y], lines.y, threshold);
   if (!snapX && !snapY) { return { box, guides: [] }; }
@@ -711,13 +742,16 @@ export function snapResize(options, items, startBox, handle, dx, dy, keepAspect,
 function nearest(values, guides, threshold) {
   let best = null;
   let distance = Infinity;
-  values.forEach(value => guides.forEach(guide => {
-    const d = Math.abs(value - guide);
-    if (d <= threshold && d < distance) {
-      distance = d;
-      best = { value, guide };
+  for (const value of values) {
+    for (const guide of guides) {
+      const d = Math.abs(value - guide);
+      if (d <= threshold && d < distance) {
+        distance = d;
+        best = { value, guide };
+      }
     }
-  }));
+  }
+
   return best;
 }
 

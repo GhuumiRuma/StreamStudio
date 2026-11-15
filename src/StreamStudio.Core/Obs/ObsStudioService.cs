@@ -313,19 +313,32 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
         Announce(s => ReplaceItem(s, sceneName, itemId.Value, change));
     }
 
+    /// <summary>
+    /// The state with <paramref name="change"/> applied to one scene item. When that changes nothing (OBS repeating a
+    /// move that's already in the state, say), it's the same state, so nobody is told about a change that didn't happen.
+    /// </summary>
     private static ObsStudioState ReplaceItem(ObsStudioState state, string sceneName, int itemId, Func<ObsSceneItem, ObsSceneItem> change)
     {
         var scene = state.FindScene(sceneName);
         if (scene is null) return state;
-        var found = false;
-        var items = scene.Items.Select(i =>
+        ObsSceneItem[]? items = null;
+        for (var i = 0; i < scene.Items.Count; i++)
         {
-            if (i.Id != itemId) return i;
-            found = true;
-            return change(i);
-        }).ToArray();
-        if (!found) return state;
-        var scenes = state.Scenes.Select(s => ReferenceEquals(s, scene) ? scene with { Items = items } : s).ToArray();
+            var item = scene.Items[i];
+            if (item.Id != itemId) continue;
+            var changed = change(item);
+            if (changed == item) continue;
+            items ??= [.. scene.Items];
+            items[i] = changed;
+        }
+
+        if (items is null) return state;
+        var scenes = new ObsScene[state.Scenes.Count];
+        for (var i = 0; i < scenes.Length; i++)
+        {
+            scenes[i] = ReferenceEquals(state.Scenes[i], scene) ? scene with { Items = items } : state.Scenes[i];
+        }
+
         return state with { Scenes = scenes };
     }
 

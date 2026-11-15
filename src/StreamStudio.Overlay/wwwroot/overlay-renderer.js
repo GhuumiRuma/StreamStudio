@@ -148,6 +148,12 @@
       state: null,
       nodes: {},
       chatMessages: [],
+      // The chat box's rows, oldest first: { msg, row, stamp, faded }, always the newest messages it shows.
+      chatRows: [],
+      chatKey: null,
+      timers: [],
+      screenTimer: null,
+      bannerRetry: [],
       alerts: {},
       audio: {},
       music: null,
@@ -235,7 +241,7 @@
     renderItems(ctx, ctx.state.goals || [], 'goal', renderGoal);
     renderItems(ctx, ctx.state.timers || [], 'timer', renderTimer);
     renderItems(ctx, ctx.state.texts || [], 'text', renderTextItem);
-    renderChat(ctx);
+    if (chatKey(ctx) !== ctx.chatKey) { renderChat(ctx); }
     renderScreen(ctx);
     updateTimers(ctx);
   }
@@ -368,47 +374,83 @@
       inner.appendChild(label); inner.appendChild(value);
     }
     applyTextStyle(inner, item.style);
-    inner.dataset.baseFont = String(pick(item.style && item.style.fontSize, 48));
-    delete inner.dataset.fitKey;
-    text(inner.querySelector('.ss-timer-label'), item.label || item.name || '');
-    el.dataset.timer = JSON.stringify(item);
+    // Everything the 4-times-a-second update needs, kept here so it reads no attributes and finds no elements.
+    var t = timerOf(ctx, el);
+    var valueEl = inner.querySelector('.ss-timer-value');
+    if (t.value !== valueEl) { t.value = valueEl; t.shown = null; }
+    t.inner = inner;
+    t.label = inner.querySelector('.ss-timer-label');
+    t.item = item;
+    t.base = parseFloat(String(pick(item.style && item.style.fontSize, 48)) || '0');
+    t.labelText = String(item.label || item.name || '');
+    t.fitKey = null;
+    t.fit = true;
+    text(t.label, t.labelText);
   }
 
-  // Shrinks the timer's font (never grows it) so the label and time always fit the item's box.
-  function fitTimer(inner) {
-    var base = parseFloat(inner.dataset.baseFont || '0');
-    var width = inner.clientWidth, height = inner.clientHeight;
-    if (!(base > 0) || !width || !height) { return; }
-    var key = width + 'x' + height + '|' + base + '|' + inner.textContent;
-    if (inner.dataset.fitKey === key) { return; }
-    inner.dataset.fitKey = key;
-    inner.style.fontSize = base + 'px';
-    var label = inner.querySelector('.ss-timer-label'), value = inner.querySelector('.ss-timer-value');
-    var cs = window.getComputedStyle(inner);
-    var availW = width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    var availH = height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    var needW = value.offsetWidth;
-    var needH = label.offsetHeight + (parseFloat(window.getComputedStyle(label).marginBottom) || 0) + value.offsetHeight;
-    var scale = Math.min(1, needW > 0 ? availW / needW : 1, needH > 0 ? availH / needH : 1);
-    if (scale < 1) { inner.style.fontSize = Math.max(10, Math.floor(base * scale * 0.97)) + 'px'; }
+  function timerOf(ctx, el) {
+    for (var i = 0; i < ctx.timers.length; i++) { if (ctx.timers[i].el === el) { return ctx.timers[i]; } }
+    var t = { el: el, inner: null, label: null, value: null, item: null, base: 0, labelText: '', shown: null, next: null, fit: false, fitKey: null, width: 0, height: 0, scale: 1 };
+    ctx.timers.push(t);
+    return t;
+  }
+
+  // Shrinks each timer's font (never grows it) so the label and time always fit the item's box. Measures them all
+  // together, so there's one layout however many timers there are.
+  function fitTimers(list) {
+    var todo = [];
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i];
+      if (!t.width || !t.height) { continue; }
+      t.fit = false;
+      var key = t.width + 'x' + t.height + '|' + t.base + '|' + t.labelText + t.shown;
+      if (t.fitKey === key) { continue; }
+      t.fitKey = key;
+      t.inner.style.fontSize = t.base + 'px';
+      todo.push(t);
+    }
+    for (var j = 0; j < todo.length; j++) {
+      var m = todo[j];
+      var cs = window.getComputedStyle(m.inner);
+      var availW = m.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      var availH = m.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      var needW = m.value.offsetWidth;
+      var needH = m.label.offsetHeight + (parseFloat(window.getComputedStyle(m.label).marginBottom) || 0) + m.value.offsetHeight;
+      m.scale = Math.min(1, needW > 0 ? availW / needW : 1, needH > 0 ? availH / needH : 1);
+    }
+    for (var k = 0; k < todo.length; k++) {
+      if (todo[k].scale < 1) { todo[k].inner.style.fontSize = Math.max(10, Math.floor(todo[k].base * todo[k].scale * 0.97)) + 'px'; }
+    }
   }
 
   function updateTimers(ctx) {
-    var timers = ctx.layers.items.querySelectorAll('.ss-timer');
-    for (var i = 0; i < timers.length; i++) {
-      var el = timers[i];
-      var item;
-      try { item = JSON.parse(el.dataset.timer || '{}'); } catch (e) { item = {}; }
-      var ms = displayMs(item, nowMs(ctx), ctx.liveSince);
-      var done = (item.kind === 'countdown' || item.kind === 'countdownTo') && ms <= 0;
-      text(el.querySelector('.ss-timer-value'), done && item.endText ? item.endText : formatMs(ms, item.kind === 'countdown' || item.kind === 'countdownTo'));
-      fitTimer(innerOf(el));
+    var now = nowMs(ctx);
+    var fits = null;
+    for (var i = 0; i < ctx.timers.length; i++) {
+      var t = ctx.timers[i];
+      if (t.el.parentNode !== ctx.layers.items) { ctx.timers.splice(i--, 1); continue; }
+      var item = t.item;
+      var countdown = item.kind === 'countdown' || item.kind === 'countdownTo';
+      var ms = displayMs(item, now, ctx.liveSince);
+      var shown = String(countdown && ms <= 0 && item.endText ? item.endText : formatMs(ms, countdown));
+      t.next = shown === t.shown ? null : shown;
+      if (t.next !== null) { t.fit = true; }
+      if (t.fit && t.base > 0) { (fits = fits || []).push(t); }
     }
-    var screenTimer = ctx.layers.screen.querySelector('[data-screen-timer]');
-    if (screenTimer && ctx.state) {
-      var id = screenTimer.getAttribute('data-screen-timer');
-      var t = findById(ctx.state.timers || [], id);
-      if (t) { text(screenTimer, formatMs(displayMs(t, nowMs(ctx), ctx.liveSince), t.kind === 'countdown' || t.kind === 'countdownTo')); }
+    // A timer's box doesn't change with its text, so its size is read before anything is written.
+    if (fits) {
+      for (var j = 0; j < fits.length; j++) { fits[j].width = fits[j].inner.clientWidth; fits[j].height = fits[j].inner.clientHeight; }
+    }
+    for (var k = 0; k < ctx.timers.length; k++) {
+      var w = ctx.timers[k];
+      if (w.next !== null) { w.shown = w.next; w.value.textContent = w.next; }
+    }
+    if (fits) { fitTimers(fits); }
+    var screen = ctx.screenTimer;
+    if (screen && screen.timer) {
+      var st = screen.timer;
+      var clock = formatMs(displayMs(st, now, ctx.liveSince), st.kind === 'countdown' || st.kind === 'countdownTo');
+      if (clock !== screen.shown) { screen.shown = clock; screen.el.textContent = clock; }
     }
   }
 
@@ -452,18 +494,20 @@
       text(inner.firstChild, item.text || '');
       inner.dataset.baseFont = String(pick(item.style && item.style.fontSize, 48));
       delete inner.dataset.fitKey;
-      fitBanner(inner);
+      if (!fitBanner(inner) && item.kind === 'banner' && ctx.bannerRetry.indexOf(el) < 0) { ctx.bannerRetry.push(el); }
     }
   }
 
   // Shrinks a banner's font (never grows it, and never below half size) so its line fits the box; longer text gets an ellipsis.
+  // False when it can't be measured yet (not laid out), so it's tried again.
   function fitBanner(inner) {
     var line = inner.querySelector('.ss-banner-text');
     var base = parseFloat(inner.dataset.baseFont || '0');
+    if (!line || !(base > 0)) { return true; }
     var width = inner.clientWidth, height = inner.clientHeight;
-    if (!line || !(base > 0) || !width || !height) { return; }
+    if (!width || !height) { return false; }
     var key = width + 'x' + height + '|' + base + '|' + line.textContent;
-    if (inner.dataset.fitKey === key) { return; }
+    if (inner.dataset.fitKey === key) { return true; }
     inner.dataset.fitKey = key;
     inner.style.fontSize = base + 'px';
     var cs = window.getComputedStyle(inner);
@@ -471,24 +515,44 @@
     var availH = height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
     var scale = Math.min(1, line.scrollWidth > 0 ? availW / line.scrollWidth : 1, line.offsetHeight > 0 ? availH / line.offsetHeight : 1);
     if (scale < 1) { inner.style.fontSize = Math.max(Math.ceil(base / 2), Math.floor(base * scale * 0.97)) + 'px'; }
+    return true;
   }
 
+  // A banner's box, words and size only change when it's drawn, which fits it; only ones not laid out then wait here.
   function fitBanners(ctx) {
-    var banners = ctx.layers.items.querySelectorAll('.ss-banner');
-    for (var i = 0; i < banners.length; i++) { fitBanner(innerOf(banners[i])); }
+    for (var i = ctx.bannerRetry.length - 1; i >= 0; i--) {
+      var el = ctx.bannerRetry[i];
+      if (el.parentNode !== ctx.layers.items || !el.classList.contains('ss-banner') || fitBanner(innerOf(el))) { ctx.bannerRetry.splice(i, 1); }
+    }
+  }
+
+  function chatOf(ctx) { return ctx.state && ctx.state.chat ? ctx.state.chat : {}; }
+
+  // Everything the chat box is drawn from apart from its messages: the rows are only drawn again when this changes.
+  function chatKey(ctx) { return JSON.stringify(chatOf(ctx)) + '|' + ctx.options.assetBaseUrl; }
+
+  // Where the chat box's rows start in ctx.chatMessages: the newest maxMessages, rounded the way slice() rounds.
+  function chatStart(ctx, chat) {
+    var count = ctx.chatMessages.length;
+    var start = Math.max(0, count - pick(chat.maxMessages, 12));
+    return start >= 0 ? Math.min(count, Math.floor(start)) : 0;
   }
 
   function renderChat(ctx) {
-    var chat = ctx.state && ctx.state.chat ? ctx.state.chat : {};
+    var chat = chatOf(ctx);
     var layer = ctx.layers.chat;
+    ctx.chatKey = chatKey(ctx);
+    ctx.chatRows = [];
     layer.textContent = '';
     if (!chat.enabled || !chat.visible) { return; }
     applyBox(layer, chat.box);
     layer.style.fontSize = pick(chat.fontSize, 26) + 'px';
     layer.style.background = color(chat.background, 'rgba(0,0,0,.35)');
-    var max = pick(chat.maxMessages, 12);
-    var messages = ctx.chatMessages.slice(Math.max(0, ctx.chatMessages.length - max));
-    for (var i = 0; i < messages.length; i++) { layer.appendChild(renderChatMessage(ctx, messages[i], chat)); }
+    for (var i = chatStart(ctx, chat); i < ctx.chatMessages.length; i++) {
+      var entry = renderChatMessage(ctx, ctx.chatMessages[i], chat);
+      layer.appendChild(entry.row);
+      ctx.chatRows.push(entry);
+    }
   }
 
   function renderChatMessage(ctx, msg, chat) {
@@ -509,8 +573,12 @@
       else { body.appendChild(document.createTextNode(parts[i].text || '')); }
     }
     row.appendChild(body);
-    row.dataset.timestamp = String(parseTime(msg.timestamp) || Date.now());
-    return row;
+    var stamp = parseTime(msg.timestamp) || Date.now();
+    row.dataset.timestamp = String(stamp);
+    // Already old enough to fade (updateChatFade's rule): it comes in faded instead of flashing up first.
+    var faded = !!chat.fadeAfterSeconds && stamp < Date.now() - chat.fadeAfterSeconds * 1000;
+    if (faded) { row.classList.add('ss-chat-faded'); }
+    return { msg: msg, row: row, stamp: stamp, faded: faded };
   }
 
   // Which platform a message came from: its name (the logo's label) and its logo, when it has one we serve.
@@ -543,24 +611,67 @@
 
   function keepRecent(messages) { return messages.length > MAX_CHAT ? messages.slice(messages.length - MAX_CHAT) : messages; }
 
-  function addChat(ctx, msg) { if (!msg) { return; } ctx.chatMessages.push(msg); ctx.chatMessages = keepRecent(ctx.chatMessages); renderChat(ctx); }
-  function deleteChat(ctx, del) {
-    ctx.chatMessages = ctx.chatMessages.filter(function (m) { return !removesChat(del, m); });
-    renderChat(ctx);
+  // The rows always show the newest messages renderChat would show, so a new message only adds its own row and the
+  // rows that no longer fit go from the top.
+  function addChat(ctx, msg) {
+    if (!msg) { return; }
+    ctx.chatMessages.push(msg);
+    while (ctx.chatMessages.length > MAX_CHAT) { ctx.chatMessages.shift(); }
+    var chat = chatOf(ctx);
+    if (!chat.enabled || !chat.visible) { return; }
+    var shown = ctx.chatMessages.length - chatStart(ctx, chat);
+    if (shown > 0) {
+      var entry = renderChatMessage(ctx, msg, chat);
+      ctx.layers.chat.appendChild(entry.row);
+      ctx.chatRows.push(entry);
+    }
+    trimChat(ctx, shown);
   }
+
+  // Only the removed messages' rows go; older messages that fit again come back in above the rest.
+  function deleteChat(ctx, del) {
+    var count = ctx.chatMessages.length;
+    ctx.chatMessages = ctx.chatMessages.filter(function (m) { return !removesChat(del, m); });
+    var chat = chatOf(ctx);
+    if (ctx.chatMessages.length === count || !chat.enabled || !chat.visible) { return; }
+    var layer = ctx.layers.chat;
+    var kept = [];
+    for (var i = 0; i < ctx.chatRows.length; i++) {
+      var entry = ctx.chatRows[i];
+      if (removesChat(del, entry.msg)) { layer.removeChild(entry.row); } else { kept.push(entry); }
+    }
+    var start = chatStart(ctx, chat);
+    var before = kept.length ? kept[0].row : null;
+    var back = [];
+    for (var j = start; j < ctx.chatMessages.length - kept.length; j++) {
+      var older = renderChatMessage(ctx, ctx.chatMessages[j], chat);
+      layer.insertBefore(older.row, before);
+      back.push(older);
+    }
+    ctx.chatRows = back.concat(kept);
+    trimChat(ctx, ctx.chatMessages.length - start);
+  }
+
+  function trimChat(ctx, shown) {
+    while (ctx.chatRows.length > Math.max(0, shown)) { ctx.layers.chat.removeChild(ctx.chatRows.shift().row); }
+  }
+
   function updateChatFade(ctx) {
     var chat = ctx.state && ctx.state.chat ? ctx.state.chat : null;
     if (!chat || !chat.fadeAfterSeconds) { return; }
-    var rows = ctx.layers.chat.querySelectorAll('.ss-chat-message');
     var cutoff = Date.now() - chat.fadeAfterSeconds * 1000;
-    for (var i = 0; i < rows.length; i++) { rows[i].classList.toggle('ss-chat-faded', Number(rows[i].dataset.timestamp) < cutoff); }
+    for (var i = 0; i < ctx.chatRows.length; i++) {
+      var entry = ctx.chatRows[i];
+      var faded = entry.stamp < cutoff;
+      if (entry.faded !== faded) { entry.faded = faded; entry.row.classList.toggle('ss-chat-faded', faded); }
+    }
   }
 
   function renderScreen(ctx) {
     var layer = ctx.layers.screen;
     var activeId = ctx.options.previewScreenId || (ctx.state ? ctx.state.activeScreenId : null);
     var active = ctx.state ? findById(ctx.state.screens || [], activeId) : null;
-    if (!active) { layer.textContent = ''; layer.style.background = 'transparent'; stopMusic(ctx); return; }
+    if (!active) { layer.textContent = ''; layer.style.background = 'transparent'; ctx.screenTimer = null; stopMusic(ctx); return; }
     if (!layer.firstChild) {
       var card = document.createElement('div'); card.className = 'ss-screen-card';
       var title = document.createElement('div'); title.className = 'ss-screen-title';
@@ -579,6 +690,9 @@
     text(layer.querySelector('.ss-screen-title'), active.title || ''); text(layer.querySelector('.ss-screen-subtitle'), active.subtitle || '');
     var timerEl = layer.querySelector('.ss-screen-timer');
     if (active.timerId) { timerEl.setAttribute('data-screen-timer', active.timerId); timerEl.style.display = ''; } else { timerEl.removeAttribute('data-screen-timer'); timerEl.style.display = 'none'; }
+    // The timer it shows is looked up here, when the state changes, instead of on every tick.
+    var shown = ctx.screenTimer && ctx.screenTimer.el === timerEl ? ctx.screenTimer.shown : null;
+    ctx.screenTimer = active.timerId ? { el: timerEl, timer: findById(ctx.state.timers || [], String(active.timerId)), shown: shown } : null;
     playMusic(ctx, active);
   }
 

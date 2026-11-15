@@ -363,6 +363,8 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
 
     private void OnLevels(JsonElement data)
     {
+        // Levels are passed on at most every LevelsInterval, so a message in between would be replaced before anyone saw it.
+        if (!LevelsDue()) return;
         if (!data.TryGetProperty("inputs", out var inputs) || inputs.ValueKind != JsonValueKind.Array) return;
         var levels = new Dictionary<string, ObsAudioLevel>(StringComparer.Ordinal);
         foreach (var input in inputs.EnumerateArray())
@@ -379,6 +381,15 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
         }
 
         RaiseLevels(force: false);
+    }
+
+    private bool LevelsDue()
+    {
+        var now = _time.GetTimestamp();
+        lock (_gate)
+        {
+            return _levelWatchers > 0 && (_lastLevelsRaised == 0 || _time.GetElapsedTime(_lastLevelsRaised, now) >= LevelsInterval);
+        }
     }
 
     /// <summary>The loudest channel: [magnitude, peak, input peak] multipliers per channel, as dB.</summary>

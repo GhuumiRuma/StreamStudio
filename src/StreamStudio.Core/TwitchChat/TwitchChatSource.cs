@@ -219,25 +219,15 @@ internal sealed class TwitchChatSource : IChatSource, IAsyncDisposable
         using var joinTimeout = new CancellationTokenSource(_options.JoinTimeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, joinTimeout.Token);
         var joined = false;
-        var buffer = new StringBuilder();
+        string? partial = null;
+        using var longMessage = new MemoryStream();
         var receiveBuffer = ArrayPool<byte>.Shared.Rent(4096);
         try
         {
             while (!cancellationToken.IsCancellationRequested && socket.State == WebSocketState.Open)
             {
-                WebSocketReceiveResult result;
-                using (var ms = new MemoryStream())
-                {
-                    do
-                    {
-                        result = await socket.ReceiveAsync(receiveBuffer, joined ? cancellationToken : linked.Token).ConfigureAwait(false);
-                        if (result.MessageType == WebSocketMessageType.Close) throw new WebSocketException("Twitch chat closed.");
-                        ms.Write(receiveBuffer, 0, result.Count);
-                    } while (!result.EndOfMessage);
-                    buffer.Append(Encoding.UTF8.GetString(ms.ToArray()));
-                }
-
-                foreach (var line in DrainLines(buffer))
+                var received = await ReceiveTextAsync(socket, receiveBuffer, longMessage, joined ? cancellationToken : linked.Token).ConfigureAwait(false);
+                foreach (var line in DrainLines(partial is null ? received : partial + received, out partial))
                 {
                     if (cancellationToken.IsCancellationRequested) break;
                     var message = TwitchChatParser.ParseLine(line);
@@ -276,6 +266,28 @@ internal sealed class TwitchChatSource : IChatSource, IAsyncDisposable
         return joined;
     }
 
+    /// <summary>
+    /// One whole WebSocket message as text. Nearly all fit in one read and are decoded straight from
+    /// <paramref name="buffer"/>; longer ones are gathered in <paramref name="longMessage"/> first.
+    /// </summary>
+    private static async Task<string> ReceiveTextAsync(ClientWebSocket socket, byte[] buffer, MemoryStream longMessage, CancellationToken cancellationToken)
+    {
+        var result = await socket.ReceiveAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+        if (result.MessageType == WebSocketMessageType.Close) throw new WebSocketException("Twitch chat closed.");
+        if (result.EndOfMessage) return Encoding.UTF8.GetString(buffer, 0, result.Count);
+
+        longMessage.SetLength(0);
+        longMessage.Write(buffer, 0, result.Count);
+        do
+        {
+            result = await socket.ReceiveAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (result.MessageType == WebSocketMessageType.Close) throw new WebSocketException("Twitch chat closed.");
+            longMessage.Write(buffer, 0, result.Count);
+        } while (!result.EndOfMessage);
+
+        return Encoding.UTF8.GetString(longMessage.GetBuffer(), 0, (int)longMessage.Length);
+    }
+
     private void HandleMessage(IrcMessage irc)
     {
         var deletion = TwitchChatParser.ToDeletion(irc);
@@ -311,9 +323,12 @@ internal sealed class TwitchChatSource : IChatSource, IAsyncDisposable
         await socket.SendAsync(bytes, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
     }
 
-    private static IReadOnlyList<string> DrainLines(StringBuilder buffer)
+    /// <summary>
+    /// The complete lines in <paramref name="text"/> (ending in CRLF, or LF when there's no CRLF left), and in
+    /// <paramref name="rest"/> the start of a line that hasn't finished yet.
+    /// </summary>
+    private static List<string> DrainLines(string text, out string? rest)
     {
-        var text = buffer.ToString();
         var lines = new List<string>();
         var consumed = 0;
         while (true)
@@ -326,12 +341,11 @@ internal sealed class TwitchChatSource : IChatSource, IAsyncDisposable
                 length = 1;
             }
             if (index < 0) break;
-            var line = text[consumed..index].TrimEnd('\r');
-            if (line.Length > 0) lines.Add(line);
+            var line = text.AsSpan(consumed, index - consumed).TrimEnd('\r');
+            if (line.Length > 0) lines.Add(line.ToString());
             consumed = index + length;
         }
-        buffer.Clear();
-        if (consumed < text.Length) buffer.Append(text[consumed..]);
+        rest = consumed < text.Length ? text[consumed..] : null;
         return lines;
     }
 

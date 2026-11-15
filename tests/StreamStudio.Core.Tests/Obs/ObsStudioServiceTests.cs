@@ -558,6 +558,25 @@ public sealed class ObsStudioServiceTests : IDisposable
         Assert.False(studio.State.Scenes.Single(s => s.Name == "Scene").Items.Single().Enabled);
     }
 
+    [Fact]
+    public async Task OBS_repeating_what_the_studio_already_shows_announces_no_change()
+    {
+        await using var server = await FakeObsServer.StartAsync(configure: s => s.AddInput("Picture", "image_source", new JsonObject(), "Scene"));
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+        var item = studio.State.Scenes.Single().Items.Single();
+        var changes = 0;
+        studio.StateChanged += (_, _) => Interlocked.Increment(ref changes);
+
+        // The picture is already shown, so only the lock is news. Events arrive in order, so the first is done once the lock shows.
+        await server.EmitEventAsync("SceneItemEnableStateChanged", new JsonObject { ["sceneName"] = "Scene", ["sceneItemId"] = item.Id, ["sceneItemEnabled"] = true }, ObsEventSubscriptions.SceneItems);
+        await server.EmitEventAsync("SceneItemLockStateChanged", new JsonObject { ["sceneName"] = "Scene", ["sceneItemId"] = item.Id, ["sceneItemLocked"] = true }, ObsEventSubscriptions.SceneItems);
+        await EventuallyAsync(() => studio.State.Scenes.Single().Items.Single().Locked);
+
+        Assert.Equal(1, Volatile.Read(ref changes));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

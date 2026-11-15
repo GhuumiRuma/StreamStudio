@@ -1,0 +1,62 @@
+@* One message in the chat list. It's drawn again only when its message or the badge setting changes, so a new
+   message doesn't redraw all the others (the list asks every row each time it's drawn). *@
+@{ _drawn = (Message, ShowBadges); }
+<li class="chat-message@(Message.IsAction ? " is-action" : null)" data-platform="@ChatPlatforms.Get(Message.Platform).Slug"
+    style="--chat-name: @ChatPanelPresenter.NameColor(Message.Color)">
+    @if (Message.PlatformLogo is { } logo)
+    {
+        <img class="chat-platform" src="@($"{LogoFolder}/{logo}")" alt="@Message.PlatformName" title="@Message.PlatformName" width="16" height="16" />
+    }
+    else
+    {
+        <span class="chat-platform-text">@Message.PlatformName</span>
+    }
+    @Space
+    @if (ShowBadges)
+    {
+        @foreach (var badge in Message.Badges)
+        {
+            if (ChatPanelPresenter.Badge(badge) is { } view)
+            {
+                <span class="chat-badge chat-badge-@view.Kind" aria-hidden="true">@view.Label</span>
+                <span class="ss-visually-hidden">@view.Spoken</span>
+                @Space
+            }
+        }
+    }
+    <span class="chat-name">@Message.DisplayName</span>@if (!Message.IsAction)
+    {
+        <span class="chat-colon" aria-hidden="true">:</span>
+    }
+    @Space
+    <span class="chat-text">
+        @foreach (var fragment in Message.Fragments)
+        {
+            if (fragment.IsEmote)
+            {
+                <img class="chat-emote" src="@fragment.EmoteUrl" alt="@fragment.Text" title="@fragment.Text" />
+            }
+            else
+            {
+                @fragment.Text
+            }
+        }
+    </span>
+</li>
+
+@code {
+    /// <summary>Where the platform logos are served in the app (the overlay's files).</summary>
+    private const string LogoFolder = "_content/StreamStudio.Overlay";
+
+    /// <summary>A real space between a message's parts, so they're read (and copied) as separate words. Razor drops plain spaces next to code.</summary>
+    private const string Space = " ";
+
+    // What the row was last drawn with; messages never change, so the same message draws the same row.
+    private (ChatMessage? Message, bool ShowBadges) _drawn;
+
+    [Parameter, EditorRequired] public ChatMessage Message { get; set; } = null!;
+
+    [Parameter] public bool ShowBadges { get; set; } = true;
+
+    protected override bool ShouldRender() => !ReferenceEquals(_drawn.Message, Message) || _drawn.ShowBadges != ShowBadges;
+}
