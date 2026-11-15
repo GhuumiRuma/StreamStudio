@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Tests.Obs;
 
 namespace StreamStudio.IntegrationTests.Shell;
@@ -22,6 +23,9 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
     private static readonly TimeSpan LaunchTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ScenesTimeout = TimeSpan.FromSeconds(90);
     private static readonly string LivePath = "app/" + QuitPathsFixture.TwitchKey;
+
+    // App.StuckQuitTestVariable: a test copy's stand-in for a window that freezes while quitting.
+    private const string StuckQuitVariable = "STREAMSTUDIO_TEST_STUCK_QUIT";
 
     private const string ScenesReady = "() => document.querySelectorAll('li.scene-tile').length >= 2";
     private const string GoLiveButton = "fluent-button.go-live-button:not([disabled])";
@@ -226,6 +230,31 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
 
         fixture.AssertBystandersUntouched();
         await FinishWithRelaunchAsync("After the update", ct);
+    }
+
+    [Fact(Timeout = 300000)]
+    public async Task A_quit_that_gets_stuck_still_ends_Stream_Studio_and_everything_it_started_in_time()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await ReadyAsync(ct);
+        await fixture.ResetCaseAsync("stuck-quit", null, ct);
+        var before = fixture.ReadLogs();
+        await using (var app = await LaunchAsync(waitForScenes: true, ct, environment: new Dictionary<string, string> { [StuckQuitVariable] = "1" }))
+        {
+            // The window freezes as soon as the quit begins, before anything is closed: the engine, MediaMTX and the
+            // browser helpers are all still running. Stream Studio has to end itself, and them with it.
+            var since = Stopwatch.StartNew();
+            var askedAt = DateTime.Now;
+            await app.QuitFromTrayAsync(ct);
+            await ExpectQuitAsync(app, "A quit that got stuck", since, null, ct, exitCode: ExitWatchdog.StuckExitCode);
+            Assert.True(app.Process.ExitTime - askedAt >= QuitPlan.For(QuitReason.User).EndBy, "It only ends itself once the quit has had all its time.");
+        }
+
+        var after = fixture.ReadLogs();
+        Assert.Contains("The window hasn't answered for", after);
+        Assert.Contains("Closing took longer than 10 seconds (finished: none), so Stream Studio ended itself", after);
+        fixture.AssertBystandersUntouched();
+        await FinishWithRelaunchAsync("After a stuck quit", ct);
     }
 
     [Fact(Timeout = 300000)]
@@ -677,9 +706,9 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
         return path!;
     }
 
-    private async Task<AppUnderTest> LaunchAsync(bool waitForScenes, CancellationToken ct, string? arguments = null)
+    private async Task<AppUnderTest> LaunchAsync(bool waitForScenes, CancellationToken ct, string? arguments = null, IReadOnlyDictionary<string, string>? environment = null)
     {
-        var app = AppUnderTest.Start(fixture, arguments);
+        var app = AppUnderTest.Start(fixture, arguments, environment);
         try
         {
             await app.WaitForWindowAsync(LaunchTimeout, ct);
@@ -746,9 +775,10 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
 
     /// <summary>
     /// The quit that began at <paramref name="since"/>: the window leaves the screen at once, Stream Studio exits within
-    /// the budget, and nothing it started is still running (except <paramref name="allowed"/>, an OBS it left open).
+    /// the budget (with <paramref name="exitCode"/>), and nothing it started is still running (except
+    /// <paramref name="allowed"/>, an OBS it left open).
     /// </summary>
-    private async Task ExpectQuitAsync(AppUnderTest app, string what, Stopwatch since, IReadOnlySet<int>? allowed, CancellationToken ct, TimeSpan? exitBudget = null, bool windowHidesAtOnce = true)
+    private async Task ExpectQuitAsync(AppUnderTest app, string what, Stopwatch since, IReadOnlySet<int>? allowed, CancellationToken ct, TimeSpan? exitBudget = null, bool windowHidesAtOnce = true, int exitCode = 0)
     {
         while (!app.HasExited && since.Elapsed < TimeSpan.FromSeconds(5) && await app.FindWindowAsync(visibleOnly: true) != 0)
         {
@@ -760,7 +790,7 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
         await app.WaitForExitAsync(remaining > TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1), ct);
         fixture.Log($"{what}: the window left the screen after {hiddenAfter.TotalMilliseconds:0} ms; Stream Studio exited (code {app.Process.ExitCode}) after {since.ElapsedMilliseconds} ms.");
         await fixture.AssertNothingLeftAsync(what, LeftoverBudget, since, allowed, ct);
-        Assert.Equal(0, app.Process.ExitCode);
+        Assert.Equal(exitCode, app.Process.ExitCode);
         if (windowHidesAtOnce) Assert.True(hiddenAfter <= HideBudget, $"{what}: the window stayed on screen for {hiddenAfter.TotalMilliseconds:0} ms after quitting.");
     }
 

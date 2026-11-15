@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Obs;
 
 namespace StreamStudio.Core.Tests.Obs;
@@ -25,8 +26,35 @@ public sealed class StreamingAppDetectorTests
         Assert.True(status.StreamlabsOpen);
     }
 
+    [Fact]
+    public void ALookAtTheRunningProgramsCountsForAFewSecondsSoRedrawingDoesNotRepeatIt()
+    {
+        var time = new FakeTimeProvider();
+        var processes = new FakeProcesses([new ProcessSnapshot("obs64.exe", @"C:\Program Files\obs-studio\bin\64bit\obs64.exe")]);
+        var detector = new StreamingAppDetector(processes, time);
+        Assert.True(detector.Detect().ObsStudioOpen);
+
+        // OBS closes; Go Live redraws every second.
+        processes.Current = [];
+        time.Advance(StreamingAppDetector.Fresh - TimeSpan.FromMilliseconds(1));
+        Assert.True(detector.Detect().ObsStudioOpen);
+        Assert.Equal(1, processes.Looks);
+
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.False(detector.Detect().ObsStudioOpen);
+        Assert.Equal(2, processes.Looks);
+    }
+
     private sealed class FakeProcesses(IReadOnlyList<ProcessSnapshot> processes) : IProcessSnapshotProvider
     {
-        public IReadOnlyList<ProcessSnapshot> Processes() => processes;
+        public IReadOnlyList<ProcessSnapshot> Current { get; set; } = processes;
+
+        public int Looks { get; private set; }
+
+        public IReadOnlyList<ProcessSnapshot> Processes()
+        {
+            Looks++;
+            return Current;
+        }
     }
 }

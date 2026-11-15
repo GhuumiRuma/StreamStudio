@@ -5,6 +5,9 @@ namespace StreamStudio.Core.Tests.Shell;
 
 public sealed class QuitDecisionTests
 {
+    // SingleInstanceHandoff.DefaultWait in the app: how long an update or uninstall waits for Stream Studio to close.
+    private static readonly TimeSpan SingleInstanceInstallerWait = TimeSpan.FromSeconds(12);
+
     [Theory]
     [InlineData(CloseWindowAction.Ask, false, CloseButtonStep.AskQuitOrTray)]
     [InlineData(CloseWindowAction.Ask, true, CloseButtonStep.AskLive)]
@@ -140,6 +143,8 @@ public sealed class QuitDecisionTests
         Assert.True(plan.HardCap > plan.EngineWait, "The engine gets its chance to save before the cap.");
         Assert.True(plan.HardCap > plan.ObsWait, "OBS gets its chance to close before the cap.");
         Assert.True(plan.HardCap <= TimeSpan.FromSeconds(10), "Quitting never takes long.");
+        Assert.True(plan.EndBy > plan.HardCap, "The last steps after the cap get their time before Stream Studio ends itself.");
+        Assert.True(plan.EndBy < SingleInstanceInstallerWait, "Stream Studio has ended before the installer stops waiting for it.");
     }
 
     [Fact]
@@ -149,6 +154,7 @@ public sealed class QuitDecisionTests
         var plan = QuitPlan.For(QuitReason.SignOut);
 
         Assert.True(plan.HardCap <= TimeSpan.FromSeconds(4.5));
+        Assert.True(plan.EndBy <= TimeSpan.FromSeconds(5), "A stuck quit ends before Windows offers to end it.");
         Assert.False(plan.CloseOwnedObs);
     }
 

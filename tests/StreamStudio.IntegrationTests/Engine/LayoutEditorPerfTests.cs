@@ -572,6 +572,13 @@ public sealed partial class LayoutEditorPerfTests
             {
                 foreach (var process in processes)
                 {
+                    // One that has ended isn't running, even while Windows still lists it (another program holding it
+                    // open, or the copy Windows makes of a frozen app to report it, which never runs).
+                    if (HasEnded(process))
+                    {
+                        continue;
+                    }
+
                     string? file = null;
                     try
                     {
@@ -597,6 +604,19 @@ public sealed partial class LayoutEditorPerfTests
         }
 
         return null;
+    }
+
+    private static bool HasEnded(Process process)
+    {
+        try
+        {
+            return process.Threads.Count == 0 || process.HasExited;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+        {
+            // It can't be looked at (OBS running as administrator, say), so it counts as running.
+            return false;
+        }
     }
 
     private static async Task StopLiveAsync(GameCaptureE2ETests.EngineRun run, CancellationToken ct)

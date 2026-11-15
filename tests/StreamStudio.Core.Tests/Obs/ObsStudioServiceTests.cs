@@ -564,17 +564,39 @@ public sealed class ObsStudioServiceTests : IDisposable
         await using var server = await FakeObsServer.StartAsync(configure: s => s.AddInput("Picture", "image_source", new JsonObject(), "Scene"));
         await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
         using var studio = CreateStudio(controller);
-        await studio.RefreshAsync(TestContext.Current.CancellationToken);
-        var item = studio.State.Scenes.Single().Items.Single();
         var changes = 0;
         studio.StateChanged += (_, _) => Interlocked.Increment(ref changes);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        // The studio also reads OBS by itself once it's connected; that look is over first (whenever its debounce lets it run).
+        await QuietAsync(() => Volatile.Read(ref changes), TimeSpan.FromMilliseconds(300));
+        var item = studio.State.Scenes.Single().Items.Single();
+        var before = Volatile.Read(ref changes);
 
         // The picture is already shown, so only the lock is news. Events arrive in order, so the first is done once the lock shows.
         await server.EmitEventAsync("SceneItemEnableStateChanged", new JsonObject { ["sceneName"] = "Scene", ["sceneItemId"] = item.Id, ["sceneItemEnabled"] = true }, ObsEventSubscriptions.SceneItems);
         await server.EmitEventAsync("SceneItemLockStateChanged", new JsonObject { ["sceneName"] = "Scene", ["sceneItemId"] = item.Id, ["sceneItemLocked"] = true }, ObsEventSubscriptions.SceneItems);
         await EventuallyAsync(() => studio.State.Scenes.Single().Items.Single().Locked);
 
-        Assert.Equal(1, Volatile.Read(ref changes));
+        Assert.Equal(before + 1, Volatile.Read(ref changes));
+    }
+
+    /// <summary>Waits until <paramref name="count"/> has stayed the same for <paramref name="quiet"/> (5 seconds at most).</summary>
+    private static async Task QuietAsync(Func<int> count, TimeSpan quiet)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var last = count();
+        var stillSince = watch.Elapsed;
+        while (watch.Elapsed - stillSince < quiet && watch.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+            var now = count();
+            if (now != last)
+            {
+                last = now;
+                stillSince = watch.Elapsed;
+            }
+        }
     }
 
     [Theory]

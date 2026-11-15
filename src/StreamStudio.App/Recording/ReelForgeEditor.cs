@@ -44,6 +44,16 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
     private sealed class EditorWindow : Window
     {
         private const string Host = "reelforge.streamstudio.local";
+
+        /// <summary>How long ReelForge's page gets to run a request before it's taken to be busy (or stuck).</summary>
+        private static readonly TimeSpan PageAnswerLimit = TimeSpan.FromSeconds(8);
+
+        /// <summary>How long ReelForge gets to save its changes.</summary>
+        private static readonly TimeSpan SaveLimit = TimeSpan.FromSeconds(3);
+
+        /// <summary>Giving her back the editor doesn't wait long: a busy page picks it up when it can.</summary>
+        private static readonly TimeSpan RestoreLimit = TimeSpan.FromSeconds(1);
+
         private readonly WebView2 _view = new();
         private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
         private readonly Button _open = new() { Content = "Open a recording or clip", Padding = new Thickness(12, 6, 12, 6) };
@@ -116,6 +126,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
                 return false;
             }
             var saved = !_ready;
+            var busy = false;
             if (_ready)
             {
                 _open.IsEnabled = false;
@@ -124,15 +135,16 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
                 var requestId = Guid.NewGuid().ToString("N");
                 try
                 {
-                    await _view.CoreWebView2.ExecuteScriptAsync("window.streamstudioSetInteractionEnabled(false)");
+                    await _view.CoreWebView2.ExecuteScriptAsync("window.streamstudioSetInteractionEnabled(false)").WaitAsync(PageAnswerLimit);
                     var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     _save = completion;
                     _saveRequestId = requestId;
-                    await _view.CoreWebView2.ExecuteScriptAsync($"void window.streamstudioSave({JsonSerializer.Serialize(requestId)})");
-                    saved = await completion.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                    await _view.CoreWebView2.ExecuteScriptAsync($"void window.streamstudioSave({JsonSerializer.Serialize(requestId)})").WaitAsync(PageAnswerLimit);
+                    saved = await completion.Task.WaitAsync(SaveLimit);
                 }
                 catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or COMException)
                 {
+                    busy = ex is TimeoutException;
                     _logger.LogWarning(ex, "ReelForge could not finish saving before close");
                 }
                 finally
@@ -148,15 +160,17 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
             {
                 if (!_closed)
                 {
-                    try { await _view.CoreWebView2.ExecuteScriptAsync("window.streamstudioSetInteractionEnabled(true)"); }
-                    catch (Exception ex) when (ex is InvalidOperationException or COMException)
+                    try { await _view.CoreWebView2.ExecuteScriptAsync("window.streamstudioSetInteractionEnabled(true)").WaitAsync(RestoreLimit); }
+                    catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or COMException)
                     {
                         _logger.LogDebug(ex, "ReelForge interaction could not be restored after its save failed");
                     }
                     _view.IsEnabled = true;
                 }
                 _logger.LogWarning("ReelForge editing changes could not be saved before close");
-                _status.Text = "Changes could not be saved. Check free space and try closing again.";
+                _status.Text = busy
+                    ? "ReelForge is busy, so your changes aren't saved yet. Try closing again in a moment."
+                    : "Changes could not be saved. Check free space and try closing again.";
                 _open.IsEnabled = !_importing;
             }
             if (saved && !_closed)

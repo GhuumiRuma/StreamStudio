@@ -26,15 +26,32 @@ public partial class App : Application
     /// <summary>Windows only waits about five seconds for an answer when it signs out, restarts or shuts down.</summary>
     private static readonly TimeSpan SignOutLimit = TimeSpan.FromSeconds(4.5);
 
+    /// <summary>How long ReelForge gets to save before a quit goes ahead without it (it's stuck, if it hasn't answered).</summary>
+    private static readonly TimeSpan EditorAnswerLimit = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long ReelForge's window gets to close when it's closed without saving.</summary>
+    private static readonly TimeSpan EditorCloseLimit = TimeSpan.FromSeconds(1);
+
+    /// <summary>After Stream Studio has closed, how long anything left (a stray thread, say) can keep it running.</summary>
+    private static readonly TimeSpan LingerLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// The end-to-end tests' stand-in for a window that freezes while quitting (Windows has recorded freezes like that).
+    /// Only a test copy, with a data folder of its own, ever looks at it.
+    /// </summary>
+    internal const string StuckQuitTestVariable = "STREAMSTUDIO_TEST_STUCK_QUIT";
+
     private readonly string[] _args;
     private readonly SingleInstanceSignals _signals;
     private readonly AppPaths _paths;
     private readonly ToolDataMigrationResult? _toolsCheck;
     private readonly List<string> _quitSteps = [];
+    private readonly ExitWatchdog _exitWatchdog;
     private WebApplication? _host;
     private ILogger<App>? _logger;
     private HelperProcesses? _helpers;
     private CancellationTokenSource? _watchCts;
+    private WindowStallLog? _stallLog;
     private Task? _quit;
     private bool _quitting;
     private bool _signingOut;
@@ -50,6 +67,7 @@ public partial class App : Application
         _signals = signals;
         _paths = paths;
         _toolsCheck = toolsCheck;
+        _exitWatchdog = new ExitWatchdog(OnQuitStuck);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
     }
 
@@ -75,6 +93,11 @@ public partial class App : Application
 #endif
             _host = AppHost.Build(_args, _paths);
             _logger = _host.Services.GetService<ILogger<App>>();
+            if (_logger is not null)
+            {
+                _stallLog = WindowStallLog.Start(Dispatcher, _logger);
+            }
+
             if (_toolsCheck is not null && _host.Services.GetService<ILoggerFactory>() is { } loggerFactory)
             {
                 ToolDataMigration.Log(_toolsCheck, loggerFactory.CreateLogger(typeof(ToolDataMigration)));
@@ -140,9 +163,14 @@ public partial class App : Application
         if (reason == QuitReason.SignOut) _signingOut = true;
         if (_quitting)
         {
-            if (reason == QuitReason.SignOut
-                && _host?.Services.GetService<StreamStudio.App.Recording.IReelForgeEditor>() is { } editor)
-                _ = editor.CloseAsync(force: true);
+            if (reason == QuitReason.SignOut)
+            {
+                // Windows won't wait long, so the quit that's under way has to end sooner.
+                _exitWatchdog.Arm(QuitPlan.For(QuitReason.SignOut).EndBy);
+                if (_host?.Services.GetService<StreamStudio.App.Recording.IReelForgeEditor>() is { } editor)
+                    _ = editor.CloseAsync(force: true);
+            }
+
             return _quit ?? Task.CompletedTask;
         }
 
@@ -154,36 +182,34 @@ public partial class App : Application
     /// <summary>
     /// The editor is checked before a user-requested quit commits. Then Stream Studio stops everything it started;
     /// whatever of its own is still running after the plan's time limit is ended. OBS is never ended: it's only asked to close.
+    /// If anything is still stuck at the plan's <see cref="QuitPlan.EndBy"/>, Stream Studio ends itself.
     /// </summary>
     private async Task QuitAsync(QuitReason reason, Func<Task>? beforeCleanup)
     {
         var stopwatch = Stopwatch.StartNew();
         var plan = QuitPlan.For(reason);
         _logger?.LogInformation("Quitting ({Reason}): closing everything Stream Studio started.", reason);
-        var editor = _host?.Services.GetService<StreamStudio.App.Recording.IReelForgeEditor>();
-        if (editor is not null)
+        if (!await EditorAllowsQuitAsync(reason))
         {
-            var canQuit = false;
-            try { canQuit = await editor.CloseAsync(force: reason == QuitReason.SignOut); }
-            catch (Exception ex) { _logger?.LogWarning(ex, "ReelForge could not save before Stream Studio quit"); }
-            if (!canQuit && !_signingOut)
-            {
-                _logger?.LogInformation("Stream Studio stayed open because ReelForge could not close safely.");
-                _quitting = false;
-                _quit = null;
-                return;
-            }
+            _logger?.LogInformation("Stream Studio stayed open because ReelForge could not close safely.");
+            _quitting = false;
+            _quit = null;
+            return;
         }
+
         if (_signingOut)
         {
             reason = QuitReason.SignOut;
             plan = QuitPlan.For(reason);
         }
+
+        _exitWatchdog.Arm(plan.EndBy);
         TrySet(_signals.Closing);
         _watchCts?.Cancel();
         HideWindowForQuit();
         _host?.Services.GetService<CloseQuestions>()?.CancelPending();
         await DisposeTrayIconAsync(CancellationToken.None);
+        FreezeIfATestAsks();
 
         var cleanup = CleanUpAsync(plan, beforeCleanup);
         if (await Task.WhenAny(cleanup, Task.Delay(plan.HardCap)) != cleanup)
@@ -209,9 +235,118 @@ public partial class App : Application
             }
         }
 
-        _logger?.LogInformation("Shutdown cleanup completed in {ElapsedMilliseconds} ms ({Steps}).", stopwatch.ElapsedMilliseconds, string.Join(", ", _quitSteps));
+        _logger?.LogInformation("Shutdown cleanup completed in {ElapsedMilliseconds} ms ({Steps}).", stopwatch.ElapsedMilliseconds, QuitStepsSoFar());
         await FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(reason == QuitReason.SignOut ? 250 : 500));
         Shutdown();
+    }
+
+    /// <summary>
+    /// ReelForge saves before Stream Studio quits, and can hold a quit she asked for: when it's still opening a recording,
+    /// or its save failed. If it doesn't answer at all (its page is stuck), it's closed without saving rather than holding
+    /// the quit up forever. Signing out never waits for it.
+    /// </summary>
+    private async Task<bool> EditorAllowsQuitAsync(QuitReason reason)
+    {
+        if (_host?.Services.GetService<StreamStudio.App.Recording.IReelForgeEditor>() is not { } editor)
+        {
+            return true;
+        }
+
+        var force = reason == QuitReason.SignOut;
+        var limit = force ? EditorCloseLimit : EditorAnswerLimit;
+        Task<bool> close;
+        try
+        {
+            close = editor.CloseAsync(force);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "ReelForge could not save before Stream Studio quit");
+            return _signingOut;
+        }
+
+        if (await Task.WhenAny(close, Task.Delay(limit)) == close)
+        {
+            try
+            {
+                return await close || _signingOut;
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "ReelForge could not save before Stream Studio quit");
+                return _signingOut;
+            }
+        }
+
+        _ = close.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        _logger?.LogWarning("ReelForge didn't answer within {Seconds} seconds, so it was closed without saving.", limit.TotalSeconds);
+        if (!force)
+        {
+            try
+            {
+                await editor.CloseAsync(force: true).WaitAsync(EditorCloseLimit);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "ReelForge's window didn't close in time; it closes with Stream Studio");
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The quit's <see cref="QuitPlan.EndBy"/> passed and something is still stuck (on the exit watchdog's thread):
+    /// Stream Studio ends itself, and its helper programs end with it. OBS isn't one of them.
+    /// </summary>
+    private void OnQuitStuck(TimeSpan limit)
+    {
+        try
+        {
+            var steps = QuitStepsSoFar();
+            _logger?.LogWarning("Closing took longer than {Seconds} seconds (finished: {Steps}), so Stream Studio ended itself; its helper programs ended with it.", limit.TotalSeconds, steps.Length == 0 ? "none" : steps);
+            FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(500)).Wait(TimeSpan.FromMilliseconds(750));
+        }
+        finally
+        {
+            ExitWatchdog.EndThisProcess(ExitWatchdog.StuckExitCode);
+        }
+    }
+
+    /// <summary>Called once the window and everything Stream Studio started have closed: the quit finished in time.</summary>
+    internal void QuitFinished()
+    {
+        _exitWatchdog.Dispose();
+        _stallLog?.Dispose();
+    }
+
+    private static void FreezeIfATestAsks()
+    {
+        if (SingleInstanceSignals.IsTestCopy && Environment.GetEnvironmentVariable(StuckQuitTestVariable) == "1")
+        {
+            Thread.Sleep(Timeout.Infinite);
+        }
+    }
+
+    /// <summary>
+    /// The last thing before Stream Studio's Main returns: if anything (a stray thread, say) keeps the process running
+    /// after that, it ends a few seconds later anyway, so no Stream Studio is ever left running without its window.
+    /// </summary>
+    internal void EndSoonIfStillRunning(int exitCode)
+    {
+        var last = new ExitWatchdog(_ =>
+        {
+            try
+            {
+                _logger?.LogWarning("Something kept Stream Studio running after it had closed, so it ended itself.");
+                FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(250)).Wait(TimeSpan.FromMilliseconds(500));
+            }
+            finally
+            {
+                ExitWatchdog.EndThisProcess(exitCode);
+            }
+        });
+        last.Arm(LingerLimit);
     }
 
     private async Task CleanUpAsync(QuitPlan plan, Func<Task>? beforeCleanup)
@@ -254,8 +389,21 @@ public partial class App : Application
     // Each step's time goes into the "Shutdown cleanup completed" line, so a slow quit shows which step was slow.
     private void QuitStepDone(string name, Stopwatch step)
     {
-        _quitSteps.Add($"{name} {step.ElapsedMilliseconds} ms");
+        lock (_quitSteps)
+        {
+            _quitSteps.Add($"{name} {step.ElapsedMilliseconds} ms");
+        }
+
         step.Restart();
+    }
+
+    // Read by the exit watchdog's thread too.
+    private string QuitStepsSoFar()
+    {
+        lock (_quitSteps)
+        {
+            return string.Join(", ", _quitSteps);
+        }
     }
 
     private void HideWindowForQuit()
@@ -695,6 +843,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _watchCts?.Cancel();
+        _stallLog?.Dispose();
         if (!_quitting && _host is not null && !_hostStopped)
         {
             try

@@ -86,7 +86,11 @@ public enum QuitReason
 /// <param name="ObsWait">How long to wait for that OBS to finish closing.</param>
 /// <param name="EngineWait">How long the video engine gets to save and close before it's ended.</param>
 /// <param name="HardCap">After this, Stream Studio's own helpers that are still running are ended (never OBS).</param>
-public sealed record QuitPlan(bool CloseOwnedObs, bool SayWhyObsStayedOpen, TimeSpan ObsWait, TimeSpan EngineWait, TimeSpan HardCap)
+/// <param name="EndBy">
+/// If something is still stuck by now (the window, say), Stream Studio ends itself, and its helpers end with it. It
+/// leaves time for the last steps after <see cref="HardCap"/>, and comes before the installer stops waiting.
+/// </param>
+public sealed record QuitPlan(bool CloseOwnedObs, bool SayWhyObsStayedOpen, TimeSpan ObsWait, TimeSpan EngineWait, TimeSpan HardCap, TimeSpan EndBy)
 {
     /// <summary>
     /// She quit, or uninstalls: the OBS that Stream Studio opened closes too. An update keeps it open (the new version
@@ -95,10 +99,10 @@ public sealed record QuitPlan(bool CloseOwnedObs, bool SayWhyObsStayedOpen, Time
     /// </summary>
     public static QuitPlan For(QuitReason reason) => reason switch
     {
-        QuitReason.User => new(true, true, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8)),
-        QuitReason.Uninstall => new(true, false, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8)),
-        QuitReason.Update => new(false, false, TimeSpan.Zero, TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8)),
-        QuitReason.SignOut => new(false, false, TimeSpan.Zero, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3.5)),
+        QuitReason.User => new(true, true, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(10)),
+        QuitReason.Uninstall => new(true, false, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(10)),
+        QuitReason.Update => new(false, false, TimeSpan.Zero, TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(10)),
+        QuitReason.SignOut => new(false, false, TimeSpan.Zero, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3.5), TimeSpan.FromSeconds(4.5)),
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
     };
 }

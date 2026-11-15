@@ -170,8 +170,11 @@ public sealed partial class QuitPathsFixture : IAsyncLifetime
 
     internal string ReadLogs() => ReadAll(Paths.LogsDir);
 
-    /// <summary>The environment for every process the tests start: her real profile, data and ports are never used.</summary>
-    internal string EnvironmentBlock(int? devToolsPort)
+    /// <summary>
+    /// The environment for every process the tests start: her real profile, data and ports are never used.
+    /// <paramref name="extra"/> adds a test's own switches (the stuck-quit stand-in, say).
+    /// </summary>
+    internal string EnvironmentBlock(int? devToolsPort, IReadOnlyDictionary<string, string>? extra = null)
     {
         var environment = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
@@ -194,6 +197,11 @@ public sealed partial class QuitPathsFixture : IAsyncLifetime
         environment["TMP"] = ProfileTemp;
         environment[ObsProcessManager.ExtraArgsVariable] = PortableObs.Arguments;
         if (devToolsPort is { } port) environment["STREAMSTUDIO_DEVTOOLS_PORT"] = port.ToString(CultureInfo.InvariantCulture);
+        if (extra is not null)
+        {
+            foreach (var (key, value) in extra) environment[key] = value;
+        }
+
         var block = new StringBuilder();
         foreach (var (key, value) in environment) block.Append(key).Append('=').Append(value).Append('\0');
         block.Append('\0');
