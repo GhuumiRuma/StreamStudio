@@ -1,0 +1,144 @@
+.rp {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+.rp-top {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.rp-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.rp-summary {
+    flex: 1 1 200px;
+    min-width: 0;
+    margin: 0;
+}
+
+.rp-hint { margin: 0; }
+.rp-import { flex: none; }
+
+.rp-summary:focus-visible,
+.rp-empty:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+}
+
+.rp-empty {
+    padding: 18px 14px;
+    border: 1px dashed var(--app-border);
+    border-radius: 10px;
+    text-align: center;
+}
+
+.rp-empty p { margin: 0; }
+.rp-empty p + p { margin-top: 6px; }
+
+.rp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.rp-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-panel);
+}
+
+/* The "Playing" words in the row say it too; this ring is only a second cue (the same look as a picked picture in the picture picker). */
+.rp-item.is-playing {
+    border-color: var(--app-accent);
+    box-shadow: 0 0 0 1px var(--app-accent);
+}
+
+.rp-check {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--app-accent);
+}
+
+.rp-text {
+    display: flex;
+    flex: 1 1 220px;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.rp-name { overflow-wrap: anywhere; }
+.rp-details { color: var(--app-muted); font-size: 12.5px; }
+.rp-now { color: var(--app-text); font-size: 12.5px; font-weight: 700; }
+
+.rp-actions,
+.rp-confirm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.rp-question { margin: 0; font-size: 13.5px; }
+
+.rp-rename {
+    display: flex;
+    flex: 1 1 260px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+}
+
+.rp-rename-input { flex: 1 1 200px; width: auto; }
+
+.rp-btn {
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 8px;
+    background: var(--app-panel-2);
+    color: var(--app-text);
+    font: inherit;
+    font-size: 13.5px;
+    cursor: pointer;
+}
+
+.rp-btn:hover { border-color: var(--app-accent); }
+.rp-btn:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+
+/* The main button of a row is bold with a thicker border: it doesn't depend on colour alone, and the accent colour isn't used for small text. */
+.rp-btn-main {
+    padding: 0 11px;
+    border: 2px solid var(--app-accent);
+    font-weight: 700;
+}
+
+.rp-btn-danger {
+    border-color: rgba(229, 72, 77, .75);
+    color: var(--app-error-text);
+}
+
+.rp-message {
+    flex: 1 1 100%;
+    margin: 0;
+}

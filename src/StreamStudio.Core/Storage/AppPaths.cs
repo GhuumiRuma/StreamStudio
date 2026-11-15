@@ -2,7 +2,7 @@ namespace StreamStudio.Core.Storage;
 
 /// <summary>
 /// Where Stream Studio keeps its files.
-/// Roaming (%APPDATA%\StreamStudio): settings.json, studio.json, layouts.json, secrets.dat, media\, obs-backups\, obs-pictures\, engine\ (kept on uninstall).
+/// Roaming (%APPDATA%\StreamStudio): settings.json, studio.json, layouts.json, secrets.dat, media\, recordings\, obs-backups\, obs-pictures\, engine\ (kept on uninstall).
 /// Local (%LOCALAPPDATA%\StreamStudioData): tools\, logs\, runtime\, webview\, engine\ (machine-specific, removed on uninstall).
 /// Set STREAMSTUDIO_DATA_ROOT to redirect both (tests, portable use): roaming = root\roaming, local = root\local.
 /// </summary>
@@ -32,6 +32,10 @@ public sealed class AppPaths
     public string SecretsFile => Path.Combine(RoamingRoot, "secrets.dat");
     public string MediaDir => Path.Combine(RoamingRoot, "media");
 
+    /// <summary>"My recordings": every sound recorded in the app, kept until she deletes it (never cleaned up automatically, unlike media\ and runtime\).</summary>
+    public string RecordingLibraryDir => Path.Combine(RoamingRoot, "recordings");
+    public string RecordingLibraryIndexFile => Path.Combine(RecordingLibraryDir, "library.json");
+
     /// <summary>Copies of OBS's settings made before Stream Studio changes them (kept on uninstall, so they can always be restored).</summary>
     public string ObsBackupsDir => Path.Combine(RoamingRoot, "obs-backups");
 
@@ -49,6 +53,9 @@ public sealed class AppPaths
     public string ToolsDir => Path.Combine(LocalRoot, "tools");
     public string LogsDir => Path.Combine(LocalRoot, "logs");
     public string RuntimeDir => Path.Combine(LocalRoot, "runtime");
+
+    /// <summary>Short-lived WAV files: what the recorder just made, and the copies "My recordings" hands to a page. Cleaned up after a day.</summary>
+    public string RecordingTempDir => Path.Combine(RuntimeDir, "recordings");
     public string WebViewDataDir => Path.Combine(LocalRoot, "webview");
 
     /// <summary>User videos stay outside the installer's disposable data. Portable/test roots stay self-contained.</summary>
@@ -81,7 +88,7 @@ public sealed class AppPaths
 
     public void EnsureCreated()
     {
-        foreach (var dir in new[] { RoamingRoot, LocalRoot, MediaDir, EngineCacheDir, ToolsDir, LogsDir, RuntimeDir, WebViewDataDir })
+        foreach (var dir in new[] { RoamingRoot, LocalRoot, MediaDir, RecordingLibraryDir, EngineCacheDir, ToolsDir, LogsDir, RuntimeDir, WebViewDataDir })
         {
             Directory.CreateDirectory(dir);
         }

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Tests.Engine;
 
 namespace StreamStudio.Core.Tests.Recording;
 
@@ -17,11 +18,13 @@ public sealed class SoundRecorderTests : IDisposable
     private readonly FakeRecorderHost _host = new();
     private readonly RecorderTestSettings _settings = new();
     private readonly AppPaths _paths;
+    private readonly RecordingLibrary _library;
     private readonly SoundRecorder _recorder;
 
     public SoundRecorderTests()
     {
         _paths = AppPaths.ForRoot(_root);
+        _library = new RecordingLibrary(_paths, _time, NullLogger<RecordingLibrary>.Instance);
         _recorder = NewRecorder();
     }
 
@@ -283,23 +286,171 @@ public sealed class SoundRecorderTests : IDisposable
     {
         var log = NullLogger<SoundRecorder>.Instance;
 
-        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(null!, _catalog, _host, _settings, _paths, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, null!, _host, _settings, _paths, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, _catalog, null!, _settings, _paths, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, _catalog, _host, null!, _paths, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, _catalog, _host, _settings, null!, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, _catalog, _host, _settings, _paths, null!, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, _catalog, _host, _settings, _paths, _time, null!));
+        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(null!, _catalog, _host, _settings, _paths, _library, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, null!, _host, _settings, _paths, _library, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, _catalog, null!, _settings, _paths, _library, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, _catalog, _host, null!, _paths, _library, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, _catalog, _host, _settings, null!, _library, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, _catalog, _host, _settings, _paths, null!, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, _catalog, _host, _settings, _paths, _library, null!, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundRecorder(_factory, _catalog, _host, _settings, _paths, _library, _time, null!));
+    }
+
+    [Fact]
+    public async Task A_recording_she_saves_is_kept_in_my_recordings_as_well_as_going_to_the_page()
+    {
+        var sound = await RecordAndSaveAsync(name: "Boss pull");
+
+        try
+        {
+            Assert.Null(sound.LibraryProblem);
+            Assert.True(File.Exists(sound.FilePath));
+            var kept = Assert.Single(_library.List());
+            Assert.Equal("Boss pull", kept.Name);
+            Assert.Equal(sound.Name, kept.Name);
+            Assert.Equal(RecordingSource.Recorded, kept.Source);
+            Assert.Equal("wav", kept.Format);
+            Assert.Equal(new FileInfo(sound.FilePath).Length, kept.Bytes);
+            Assert.Equal(File.ReadAllBytes(sound.FilePath), File.ReadAllBytes(Path.Combine(_paths.RecordingLibraryDir, kept.Id + ".wav")));
+        }
+        finally
+        {
+            sound.Discard();
+        }
+
+        // The page is finished with its file, and what she kept is still there.
+        Assert.False(File.Exists(sound.FilePath));
+        var stillKept = Assert.Single(_library.List());
+        Assert.True(File.Exists(Path.Combine(_paths.RecordingLibraryDir, stillKept.Id + ".wav")));
+    }
+
+    [Fact]
+    public async Task Every_recording_is_kept_whichever_page_asked_for_it()
+    {
+        var first = await RecordAndSaveAsync(name: "First");
+        var second = await RecordAndSaveAsync(name: "Second");
+        try
+        {
+            Assert.Equal(["Second", "First"], _library.List().Select(item => item.Name));
+        }
+        finally
+        {
+            first.Discard();
+            second.Discard();
+        }
+    }
+
+    [Fact]
+    public async Task A_recording_that_cannot_be_kept_still_goes_to_the_page_and_the_reason_is_noted()
+    {
+        var library = new FakeRecordingLibrary { AddFails = RecordingProblem.DiskFull };
+        var log = new CaptureLogger<SoundRecorder>();
+        var recorder = new SoundRecorder(_factory, _catalog, _host, _settings, _paths, library, _time, log);
+
+        var sound = await RecordAndSaveAsync(recorder, "Secret boss pull");
+
+        try
+        {
+            Assert.True(File.Exists(sound.FilePath));
+            Assert.Equal(RecordingProblem.DiskFull, sound.LibraryProblem);
+            Assert.Equal("Secret boss pull", Assert.Single(library.Added).Name);
+            Assert.Contains("DiskFull", log.AllText, StringComparison.Ordinal);
+            Assert.DoesNotContain("Secret boss pull", log.AllText, StringComparison.Ordinal);
+        }
+        finally
+        {
+            sound.Discard();
+        }
+    }
+
+    [Fact]
+    public async Task A_library_that_throws_does_not_stop_the_recording_reaching_the_page()
+    {
+        var library = new FakeRecordingLibrary { AddThrows = new InvalidOperationException("Secret boss pull is in the message") };
+        var log = new CaptureLogger<SoundRecorder>();
+        var recorder = new SoundRecorder(_factory, _catalog, _host, _settings, _paths, library, _time, log);
+
+        var sound = await RecordAndSaveAsync(recorder, "Secret boss pull");
+
+        try
+        {
+            Assert.True(File.Exists(sound.FilePath));
+            Assert.Equal(RecordingProblem.CouldNotAccess, sound.LibraryProblem);
+            Assert.Contains("InvalidOperationException", log.AllText, StringComparison.Ordinal);
+            Assert.DoesNotContain("Secret boss pull", log.AllText, StringComparison.Ordinal);
+        }
+        finally
+        {
+            sound.Discard();
+        }
+
+        Assert.False(File.Exists(sound.FilePath));
+    }
+
+    [Fact]
+    public async Task A_recording_she_cancels_is_not_kept()
+    {
+        var (recording, session) = Open();
+
+        session.Cancel();
+
+        Assert.Null(await recording);
+        Assert.Empty(_library.List());
+        Assert.False(Directory.Exists(_paths.RecordingLibraryDir) && Directory.EnumerateFileSystemEntries(_paths.RecordingLibraryDir).Any());
+    }
+
+    [Fact]
+    public async Task Copies_of_sounds_picked_from_my_recordings_are_tidied_up_too_when_they_are_left_behind()
+    {
+        var folder = _recorder.RecordingsFolder;
+        var old = Leftover(folder, Guid.NewGuid().ToString("N"), TimeSpan.FromDays(2), "a.mp3", "b.ogg", "c.wav", "keep.txt");
+        var recent = Leftover(folder, Guid.NewGuid().ToString("N"), TimeSpan.FromHours(2), "d.mp3");
+
+        var (recording, session) = Open();
+        SessionRig.WaitFor(() => !File.Exists(Path.Combine(old, "a.mp3")) && !File.Exists(Path.Combine(old, "b.ogg")) && !File.Exists(Path.Combine(old, "c.wav")), "the old copies to be tidied up");
+
+        Assert.True(File.Exists(Path.Combine(old, "keep.txt")));
+        Assert.True(File.Exists(Path.Combine(recent, "d.mp3")));
+
+        session.Cancel();
+        await recording;
     }
 
     private SoundRecorder NewRecorder() =>
-        new(_factory, _catalog, _host, _settings, _paths, _time, NullLogger<SoundRecorder>.Instance);
+        new(_factory, _catalog, _host, _settings, _paths, _library, _time, NullLogger<SoundRecorder>.Instance);
 
     /// <summary>Opens the recorder; the window is opened by the time the call returns.</summary>
-    private (Task<RecordedSound?> Recording, RecorderSession Session) Open(CancellationToken cancellationToken = default)
+    private (Task<RecordedSound?> Recording, RecorderSession Session) Open(CancellationToken cancellationToken = default, SoundRecorder? recorder = null)
     {
-        var recording = _recorder.RecordAsync(cancellationToken);
+        var recording = (recorder ?? _recorder).RecordAsync(cancellationToken);
         return (recording, _host.Last);
+    }
+
+    /// <summary>Records a second of a tone, names it and saves it, as she would; what the page would be handed comes back.</summary>
+    private async Task<RecordedSound> RecordAndSaveAsync(SoundRecorder? recorder = null, string? name = null)
+    {
+        var micsBefore = _factory.Opened(RecorderSource.Microphone);
+        var (recording, session) = Open(default, recorder);
+        FakeAudioInput? mic = null;
+        SessionRig.WaitFor(
+            () =>
+            {
+                var mics = _factory.Inputs.Where(i => i.Source == RecorderSource.Microphone).ToList();
+                mic = mics.Count > micsBefore ? mics[micsBefore] : null;
+                return mic is { StartCalls: > 0 };
+            },
+            "this recording's microphone to be listened to");
+        session.Record();
+        Hear(mic!, 1);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        session.Stop();
+        if (name is not null)
+        {
+            session.SetName(name);
+        }
+
+        await session.SaveAsync();
+        return await recording ?? throw new InvalidOperationException("Nothing was saved.");
     }
 
     private FakeAudioInput ListeningToMicrophone()

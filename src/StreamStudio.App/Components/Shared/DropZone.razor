@@ -1,12 +1,15 @@
 @* Drag-and-drop target plus a Browse button. Files dropped anywhere inside arrive through the WPF shell
    (data-drop-zone → IFileDropService) as real file paths, so validation happens in C#. A zone that takes sounds can
-   also offer a Record button: the recording is handed to OnFiles as a file, just like a picked one. *@
+   also offer a Record button and a My recordings button (every sound recorded in Stream Studio, from any page): a recording
+   is handed to OnFiles as a file, just like a picked one, so the page can't tell the difference. *@
 @using StreamStudio.Core.Presentation.Recording
 @using StreamStudio.Core.Recording
 @implements IDisposable
 @inject IFileDropService Drops
 @inject IFilePickerService Picker
 @inject ISoundRecorder Recorder
+@inject IRecordingLibrary Library
+@inject IJSRuntime JS
 @inject IToastService Toasts
 @inject ILogger<DropZone> Logger
 
@@ -26,7 +29,7 @@
             }
         </div>
     }
-    @* One group, so Browse and Record always wrap together instead of Record dropping on its own. *@
+    @* One group, so Browse, Record and My recordings always wrap together instead of one dropping on its own. *@
     <div class="ss-dropzone-actions">
         <FluentButton Appearance="Appearance.Outline" OnClick="BrowseAsync" Disabled="@Disabled" IconStart="@(new Icons.Regular.Size16.FolderOpen())">
             @BrowseText
@@ -38,9 +41,19 @@
                           Title="@(Recorder.IsOpen ? RecorderPresenter.ButtonBusyHint : RecorderPresenter.ButtonHint)">
                 @RecorderPresenter.ButtonLabel
             </FluentButton>
+            <FluentButton Id="@_libraryButtonId" Appearance="Appearance.Outline" OnClick="OpenPicker" Disabled="@Disabled"
+                          Title="@RecordingsPickerPresenter.ButtonHint">
+                @RecordingsPickerPresenter.ButtonText(Library.Count)
+            </FluentButton>
         }
     </div>
 </div>
+
+@* Outside the drop target on purpose: a file dropped on this window must not count as dropped on the zone. *@
+@if (_pickerOpen)
+{
+    <RecordingsPicker Multiple="@Multiple" Use="UseRecordingsAsync" OnClose="ClosePicker" />
+}
 
 @code {
     /// <summary>Unique on the page, e.g. "soundboard:{boardId}".</summary>
@@ -78,10 +91,45 @@
     // Cancelled when this zone goes away (for example the page is left), which closes a recorder opened from it.
     private readonly CancellationTokenSource _gone = new();
 
+    // The My recordings button needs an id of its own, so focus can go back to it when the picker closes.
+    private readonly string _libraryButtonId = "my-recordings-" + Guid.NewGuid().ToString("N")[..8];
+
+    private bool _pickerOpen;
+    private bool _returnFocus;
+    private bool _watchingLibrary;
+
     protected override void OnInitialized()
     {
         Drops.FilesDropped += OnDropped;
         Recorder.Changed += OnRecorderChanged;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!Recordable || _watchingLibrary) return;
+
+        // The button shows how many recordings there are, so it follows the library, which is read on first use.
+        _watchingLibrary = true;
+        Library.Changed += OnLibraryChanged;
+        _ = Library.PrepareAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_returnFocus) return;
+
+        _returnFocus = false;
+        try
+        {
+            // Closing the picker leaves nothing focused; the button that opened it is where she was.
+            await Task.Delay(60, _gone.Token);
+            await using var ui = await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
+            await ui.InvokeVoidAsync("focusElement", "#" + _libraryButtonId);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or ObjectDisposedException or OperationCanceledException)
+        {
+            // The page was left meanwhile: there is nothing to focus.
+        }
     }
 
     private void OnDropped(object? sender, FilesDroppedEventArgs e)
@@ -121,15 +169,65 @@
         {
             sound.Discard();
         }
+
+        // It still went to the page; only the copy in My recordings is missing, which she should know.
+        if (sound.LibraryProblem is { } notKept) Toasts.ShowInfo(RecordingsPickerPresenter.NotKeptText(notKept));
+    }
+
+    private void OpenPicker()
+    {
+        if (!Disabled) _pickerOpen = true;
+    }
+
+    private void ClosePicker()
+    {
+        _pickerOpen = false;
+        _returnFocus = true;
+    }
+
+    /// <summary>
+    /// Hands the chosen recordings to OnFiles, each as its own temporary file named after the recording, exactly like files from
+    /// Browse; the page never sees the original. Returns null when that worked, or a plain message for the picker to show.
+    /// </summary>
+    private async Task<string?> UseRecordingsAsync(IReadOnlyList<string> ids)
+    {
+        var wanted = Multiple ? ids : ids.Take(1).ToArray();
+        var sounds = new List<RecordedSound>();
+        string? problem = null;
+        try
+        {
+            foreach (var id in wanted)
+            {
+                var use = await Library.OpenForUseAsync(id);
+                if (use.Sound is { } sound) sounds.Add(sound);
+                else problem ??= RecordingsPickerPresenter.ProblemText(use.Problem ?? RecordingProblem.NotFound);
+            }
+
+            if (sounds.Count > 0) await OnFiles.InvokeAsync(sounds.Select(sound => sound.FilePath).ToArray());
+        }
+        finally
+        {
+            foreach (var sound in sounds) sound.Discard();
+        }
+
+        if (sounds.Count == 0) return problem ?? RecordingsPickerPresenter.ProblemText(RecordingProblem.NotFound);
+
+        // Some were used and some couldn't be: the picker closes, so say so here.
+        if (problem is not null) Toasts.ShowInfo(problem);
+        return null;
     }
 
     // The recorder can open or close at any time, from any thread; the button's hint follows it.
     private void OnRecorderChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
+    // A recording was kept, renamed, deleted or brought in, from any thread; the button's count follows it.
+    private void OnLibraryChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
     public void Dispose()
     {
         Drops.FilesDropped -= OnDropped;
         Recorder.Changed -= OnRecorderChanged;
+        if (_watchingLibrary) Library.Changed -= OnLibraryChanged;
         _gone.Cancel();
         _gone.Dispose();
     }
