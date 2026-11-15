@@ -5,6 +5,7 @@ using System.Windows;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
+using StreamStudio.Core.Shell;
 
 namespace StreamStudio.App.Shell;
 
@@ -69,7 +70,7 @@ internal sealed class ShellService(ILogger<ShellService> logger) : IShellService
 
     public void OpenExternal(string url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme is not ("http" or "https" or "mailto"))) return;
+        if (ExternalUrlPolicy.ParseAllowed(url) is not { } uri) return;
         try { Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true }); }
         catch (Exception ex) { logger.LogWarning(ex, "Could not open external URL"); }
     }

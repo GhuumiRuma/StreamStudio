@@ -53,6 +53,7 @@ public sealed class MediaCleanupTests : IDisposable
 
     private sealed class FakeStudioService(StudioState current, string? warning) : IStudioService
     {
+        public Task<bool> FlushAndConfirmAsync() => Task.FromResult(false);
         public StudioState Current { get; } = current;
         public string? LoadWarning { get; } = warning;
         public event EventHandler<StudioChangedEventArgs>? Changed { add { } remove { } }

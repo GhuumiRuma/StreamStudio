@@ -93,6 +93,7 @@ public sealed class AppSettings
 
     public BuiltInEngineSettings BuiltInEngine { get; set; } = new();
     public RelaySettings Relay { get; set; } = new();
+    public StreamRecordingSettings StreamRecording { get; set; } = new();
     public List<DestinationSettings> Destinations { get; set; } = DestinationSettings.CreateDefaults();
     public OverlaySettings Overlay { get; set; } = new();
 

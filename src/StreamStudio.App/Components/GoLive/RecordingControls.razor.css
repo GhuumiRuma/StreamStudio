@@ -1,0 +1,16 @@
+.recording-controls { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--app-border); padding-top: 16px; }
+.recording-controls p { margin: 0; line-height: 1.45; }
+.recording-switch { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
+.recording-switch input { flex-shrink: 0; width: 18px; height: 18px; accent-color: var(--app-accent); }
+.recording-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.recording-actions a { color: var(--app-accent); text-underline-offset: 3px; }
+.recording-limits { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; max-width: 430px; }
+.recording-limits label { line-height: 1.35; }
+.recording-limits span { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.recording-limits .recording-limit-input { display: grid; gap: 4px; }
+.recording-limits .ss-problem { white-space: normal; }
+.recording-limits input { width: 110px; }
+@media (max-width: 520px) {
+    .recording-limits { grid-template-columns: 1fr; }
+    .recording-limits span { margin-bottom: 4px; }
+}

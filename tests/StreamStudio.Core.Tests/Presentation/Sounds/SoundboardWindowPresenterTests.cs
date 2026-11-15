@@ -15,6 +15,28 @@ public sealed class SoundboardWindowPresenterTests
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-10-23T19:30:00-07:00", CultureInfo.InvariantCulture);
 
     [Fact]
+    public void Groups_supply_their_sounds_colour_and_unassigned_sounds_keep_their_own()
+    {
+        var state = HerBoards();
+        var board = state.Soundboards[0];
+        board.Groups.Add(new SoundGroup { Id = "g", Name = "Funny", Color = "#123456" });
+        board.Sounds[0].GroupId = "g";
+        var view = SoundboardWindowPresenter.View(state, "b1", SoundKeysState.Off, Now);
+
+        Assert.Equal(new SoundGroupView("g", "Funny", "#123456"), Assert.Single(view.Groups));
+        Assert.Equal(("g", "#123456"), (view.Sounds[0].GroupId, view.Sounds[0].Color));
+        Assert.Null(view.Sounds[1].GroupId);
+        Assert.Equal("#F59E0B", view.Sounds[1].Color);
+
+        board.Groups[0].Color = "#AA0000";
+        Assert.NotEqual(view, SoundboardWindowPresenter.View(state, "b1", SoundKeysState.Off, Now));
+        board.Groups.Clear();
+        var removed = SoundboardWindowPresenter.View(state, "b1", SoundKeysState.Off, Now);
+        Assert.Null(removed.Sounds[0].GroupId);
+        Assert.Equal("#7C3AED", removed.Sounds[0].Color);
+    }
+
+    [Fact]
     public void It_shows_the_board_she_picked_with_its_sounds_and_her_other_boards_to_switch_to()
     {
         var view = SoundboardWindowPresenter.View(HerBoards(), "b2", SoundKeysState.Off, Now);

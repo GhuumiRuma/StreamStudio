@@ -28,6 +28,38 @@ public sealed class StudioServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Confirmed_save_reports_failure_and_can_retry()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 17);
+        Directory.CreateDirectory(paths.StudioFile);
+
+        Assert.False(await service.FlushAndConfirmAsync());
+        Directory.Delete(paths.StudioFile);
+        Assert.True(await service.FlushAndConfirmAsync());
+        Assert.Contains("\"maxMessages\": 17", File.ReadAllText(paths.StudioFile));
+    }
+
+    [Fact]
+    public async Task Stale_confirmed_save_cannot_overwrite_a_newer_snapshot()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        var gate = (SemaphoreSlim)typeof(StudioService).GetField("_saveGate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(service)!;
+        await gate.WaitAsync();
+        service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 2);
+        var older = service.FlushAndConfirmAsync();
+        service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 17);
+        var newer = service.FlushAndConfirmAsync();
+        gate.Release();
+
+        Assert.False(await older);
+        Assert.True(await newer);
+        Assert.Contains("\"maxMessages\": 17", File.ReadAllText(paths.StudioFile));
+    }
+
+    [Fact]
     public void NormalizationPreservesContentButFixesReferencesAndValues()
     {
         var state = StudioState.CreateDefault();
@@ -45,6 +77,30 @@ public sealed class StudioServiceTests : IDisposable
         Assert.Null(normalized.ActiveScreenId);
         Assert.Equal(50, normalized.Chat.MaxMessages);
         Assert.DoesNotContain("missing", normalized.StickerGroups[0].StickerIds);
+    }
+
+    [Fact]
+    public async Task Sound_groups_and_membership_survive_saving_and_invalid_memberships_become_unassigned()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using (var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance))
+        {
+            service.Update(StudioAreas.Soundboards, state =>
+            {
+                var board = state.Soundboards[0];
+                board.Groups.Add(new SoundGroup { Id = "group", Name = "Funny", Color = "#123456" });
+                board.Sounds.Add(new SoundItem { Id = "assigned", GroupId = "group", Color = "#ABCDEF" });
+                board.Sounds.Add(new SoundItem { Id = "missing", GroupId = "other" });
+            });
+            await service.FlushAsync();
+        }
+
+        using var reloaded = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        var saved = reloaded.Current.Soundboards[0];
+        Assert.Equal(("Funny", "#123456"), (saved.Groups[0].Name, saved.Groups[0].Color));
+        Assert.Equal("group", saved.Sounds[0].GroupId);
+        Assert.Equal("#ABCDEF", saved.Sounds[0].Color);
+        Assert.Null(saved.Sounds[1].GroupId);
     }
 }
 

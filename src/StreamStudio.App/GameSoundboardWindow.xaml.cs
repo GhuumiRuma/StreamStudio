@@ -45,6 +45,8 @@ internal sealed partial class GameSoundboardWindow : Window
     private readonly DispatcherTimer _playingTimer;
     private readonly DispatcherTimer _countdownTimer;
     private readonly Dictionary<string, (Brush Fill, Brush Border)> _shades = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _openGroups = new(StringComparer.Ordinal);
+    private readonly List<Button> _visibleSoundButtons = [];
     private readonly Style _toolButton;
     private readonly Style _accentButton;
     private readonly Style _soundButton;
@@ -118,7 +120,7 @@ internal sealed partial class GameSoundboardWindow : Window
     internal int ActivationsRefused => _refusals?.Count ?? 0;
 
     /// <summary>The buttons of the sounds showing (for checks).</summary>
-    internal IReadOnlyList<Button> SoundButtonsShowing => SoundButtons.Children.OfType<Button>().ToList();
+    internal IReadOnlyList<Button> SoundButtonsShowing => _visibleSoundButtons;
 
     /// <summary>Shows it where she left it, without taking the keyboard from the game.</summary>
     public void Open()
@@ -157,7 +159,8 @@ internal sealed partial class GameSoundboardWindow : Window
     /// <summary>Plays a sound as if she clicked its button (for checks).</summary>
     internal bool ClickSound(int index)
     {
-        if (_closed || index < 0 || index >= SoundButtons.Children.Count || SoundButtons.Children[index] is not Button button) return false;
+        if (_closed || index < 0 || index >= _visibleSoundButtons.Count) return false;
+        var button = _visibleSoundButtons[index];
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
         return true;
     }
@@ -292,9 +295,9 @@ internal sealed partial class GameSoundboardWindow : Window
             RenderBoards(view.Boards);
         }
 
-        if (shown is null || !shown.Sounds.SequenceEqual(view.Sounds))
+        if (shown is null || shown.BoardId != view.BoardId || !shown.Sounds.SequenceEqual(view.Sounds) || !shown.Groups.SequenceEqual(view.Groups))
         {
-            RenderSounds(view.Sounds);
+            RenderSounds(view);
         }
 
         if (shown is not null && shown.BoardId != view.BoardId)
@@ -353,7 +356,7 @@ internal sealed partial class GameSoundboardWindow : Window
         }
     }
 
-    private void RenderSounds(IReadOnlyList<SoundButtonView> sounds)
+    private void RenderSounds(SoundboardWindowView view)
     {
         if (_playing is not null)
         {
@@ -362,9 +365,46 @@ internal sealed partial class GameSoundboardWindow : Window
         }
 
         SoundButtons.Children.Clear();
-        foreach (var sound in sounds)
+        SoundGroups.Children.Clear();
+        _visibleSoundButtons.Clear();
+        foreach (var group in view.Groups)
         {
-            SoundButtons.Children.Add(SoundButton(sound));
+            var groupSounds = view.Sounds.Where(s => s.GroupId == group.Id).ToList();
+            var open = _openGroups.Contains(group.Id);
+            var (fill, border) = Shade(group.Color);
+            var header = new Button
+            {
+                Style = _toolButton,
+                Background = fill,
+                BorderBrush = border,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 0, 4),
+                Content = $"{(open ? "▾" : "▸")} {group.Name} ({groupSounds.Count})",
+            };
+            AutomationProperties.SetName(header, $"{group.Name}, {groupSounds.Count} sounds, {(open ? "collapse" : "expand")}");
+            header.Click += (_, _) =>
+            {
+                if (!_openGroups.Add(group.Id)) _openGroups.Remove(group.Id);
+                RenderSounds(_model.View);
+            };
+            SoundGroups.Children.Add(header);
+            if (open)
+            {
+                var panel = new WrapPanel();
+                foreach (var sound in groupSounds)
+                {
+                    var button = SoundButton(sound);
+                    panel.Children.Add(button);
+                    _visibleSoundButtons.Add(button);
+                }
+                SoundGroups.Children.Add(panel);
+            }
+        }
+        foreach (var sound in view.Sounds.Where(s => s.GroupId is null))
+        {
+            var button = SoundButton(sound);
+            SoundButtons.Children.Add(button);
+            _visibleSoundButtons.Add(button);
         }
     }
 

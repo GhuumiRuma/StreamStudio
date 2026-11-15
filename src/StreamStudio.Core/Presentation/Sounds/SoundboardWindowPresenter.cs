@@ -8,7 +8,9 @@ namespace StreamStudio.Core.Presentation.Sounds;
 /// <summary>One sound button in the pop-out soundboard. Everything in it is plain text.</summary>
 /// <param name="Color">The button's colour as #RRGGBB.</param>
 /// <param name="Keys">Its key in words ("Ctrl + Alt + 1"), or "Not set".</param>
-public sealed record SoundButtonView(string Id, string Name, string Emoji, string Color, string Keys);
+public sealed record SoundButtonView(string Id, string Name, string Emoji, string Color, string Keys, string? GroupId = null);
+
+public sealed record SoundGroupView(string Id, string Name, string Color);
 
 /// <summary>One of her boards, to switch to.</summary>
 public sealed record SoundboardTabView(string Id, string Name, bool Selected);
@@ -31,11 +33,14 @@ public sealed record SoundboardWindowView(
     string TestLabel,
     bool Testing)
 {
+    public IReadOnlyList<SoundGroupView> Groups { get; init; } = [];
+
     public bool Equals(SoundboardWindowView? other) =>
         other is not null
         && Boards.SequenceEqual(other.Boards)
         && BoardId == other.BoardId
         && Sounds.SequenceEqual(other.Sounds)
+        && Groups.SequenceEqual(other.Groups)
         && Empty == other.Empty
         && KeysStatus == other.KeysStatus
         && ShowsTest == other.ShowsTest
@@ -96,10 +101,15 @@ public static class SoundboardWindowPresenter
         var tabs = state.Soundboards
             .Select(b => new SoundboardTabView(b.Id, Plain(b.Name, "Soundboard"), ReferenceEquals(b, board)))
             .ToList();
+        var groups = board?.Groups.Select(g => new SoundGroupView(g.Id, Plain(g.Name, "Group"), Color(g.Color))).ToList() ?? [];
         var sounds = board?.Sounds
-            .Select(s => new SoundButtonView(s.Id, Plain(s.Name, "Sound"), Emoji(s.Emoji), Color(s.Color), KeyText(s.Hotkey)))
+            .Select(s =>
+            {
+                var group = groups.FirstOrDefault(g => g.Id == s.GroupId);
+                return new SoundButtonView(s.Id, Plain(s.Name, "Sound"), Emoji(s.Emoji), group?.Color ?? Color(s.Color), KeyText(s.Hotkey), group?.Id);
+            })
             .ToList() ?? [];
-        var empty = board is null ? NoBoards : sounds.Count == 0 ? NoSounds : null;
+        var empty = board is null ? NoBoards : sounds.Count == 0 && groups.Count == 0 ? NoSounds : null;
         var hasKeys = SoundKeysPresenter.HasKeys(state);
         return new SoundboardWindowView(
             tabs,
@@ -109,7 +119,7 @@ public static class SoundboardWindowPresenter
             SoundKeysPresenter.ShortStatus(keys, now, hasKeys),
             SoundKeysPresenter.ShowsTest(keys, hasKeys),
             SoundKeysPresenter.TestButtonLabel(keys),
-            keys.Testing);
+            keys.Testing) { Groups = groups };
     }
 
     /// <summary>A sound's key in words, or "Not set". A key that can't be read shows as she typed it.</summary>

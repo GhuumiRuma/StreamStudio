@@ -1,0 +1,7 @@
+.sticker-maker-feed { max-width: 640px; aspect-ratio: 16 / 9; border: 1px solid var(--app-border); border-radius: 12px; overflow: hidden; margin: 8px 0; }
+.sticker-maker-stage { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.sticker-maker-canvas { max-width: 100%; border: 1px solid var(--app-border); border-radius: 12px; touch-action: none; cursor: crosshair; background: #000; }
+.sticker-maker-preview-wrap { display: grid; gap: 4px; }
+.sticker-maker-preview { max-width: 220px; max-height: 220px; border: 1px solid var(--app-border); border-radius: 12px; background: repeating-conic-gradient(rgba(255,255,255,.12) 0 25%, transparent 0 50%) 50% / 16px 16px; }
+.sticker-maker-options { display: grid; gap: 12px; margin-top: 12px; max-width: 420px; }
+.sticker-maker-swatch { display: inline-block; width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--app-border); }

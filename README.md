@@ -501,6 +501,60 @@ go live if you can. Stream Studio never closes other apps for you.
 You can also go live and stop with a key or a Stream Deck button: see
 [Shortcuts and Stream Deck](#shortcuts-and-stream-deck).
 
+### Record streams, save highlights and edit in ReelForge
+
+**Record every stream to this PC**, beside **Go live**, is on by default. Turn it off before going live
+if you do not want a recording; your choice is remembered. The built-in engine and your own OBS both
+use the same recording feature. It saves the normal landscape stream, including the sound viewers
+hear, as an MP4 in **Videos → Stream Studio**. It stops recording when the stream stops. Recording
+copies the incoming picture without another video encoder or any upload.
+
+**Automatically remove old full stream recordings** is off by default, so an update never removes
+recordings you already have. If you turn it on, the starting defaults are **30 days** and **100 GB**.
+Before a new recording starts, Stream Studio removes only completed full-stream MP4s that it created
+and marked after this feature was installed, directly in **Videos → Stream Studio**: first ones older
+than the age limit, then the oldest until the full-stream total is at or below the storage limit.
+Reaching either limit is enough. The recording in progress, clips, ReelForge projects and exports,
+imported videos, files with other names, subfolders and linked folders or files are never cleanup
+targets. A cleanup error is shown and the stream still starts.
+
+When the recordings drive has less than **10 GB** free, the Go Live page warns before recording starts
+and keeps checking while recording. The warning never interrupts the stream; make room in Windows if
+you want to protect the rest of the recording.
+
+Turn on **Save a clip when I say "CLIP THAT"** to use your default Windows microphone while recording.
+Speech recognition happens on this PC, not in a cloud service. It is off until you choose it and stops
+listening when recording stops. English speech recognition must be installed in Windows; if it cannot
+listen, the page explains what to check. **Save last 5 minutes** works without a microphone.
+
+Either the voice command or the button saves the preceding five minutes as an MP4 in
+**Videos → Stream Studio → Clips**. For a shorter stream, it saves everything recorded so far. It uses
+the latest complete piece of video (normally within a quarter second of the command) and freezes that
+moment before making the clip. Only one clip is made at a time. Saving a clip can take a little while;
+its decoder, filter, and encoder pools are each limited to two threads and it can finish after you stop
+streaming. Your full recording is never trimmed or replaced.
+
+Open **Recordings & clips** in the sidebar, then **Edit in ReelForge**. The real
+[ReelForge editor](https://github.com/GhuumiRuma/reelforge) is included in Stream Studio and opens in its
+own in-app window, with the selected recording already on its timeline. Trim, split, add captions, text
+and music, change the canvas shape, and export there. Editing is offered after streaming so it does not
+compete with the live picture. **Open ReelForge** opens its project library; **Open a recording or clip**
+inside its window can choose another local MP4.
+
+ReelForge runs locally, without a website sign-in, and keeps its projects in
+`%APPDATA%\StreamStudio\reelforge`. Its project library is separate from ReelForge in your web browser
+or phone. Original recordings remain in Videos and are kept on uninstall. Optional auto-captions
+download ReelForge's speech model the first time they are used. Use ReelForge's backup feature to keep
+an extra copy of editing projects. Closing the editor normally waits for pending changes to save.
+A failed save or unfinished import keeps the editor open and cancels normal Stream Studio quits;
+Windows shutdown can still force it closed.
+
+Nothing uploads clips automatically in this version. YouTube and other account connections are a
+separate follow-up; TikTok's official posting rules require approval for each post, rather than
+unattended posting for a private-use tool. Export the clip locally and upload it yourself for now.
+Recordings can be large (about 2.8 GB per hour at 6000 kbps plus sound). Nothing deletes old recordings
+for you. A full disk or a recording problem is shown beside Go Live and does not stop the livestream.
+
 Stream keys are like passwords. Stream Studio hides them on screen, encrypts them on disk and masks them
 in every log and error message. It sends them to Twitch, YouTube and Kick only over a secure connection
 it has checked: see [How Stream Studio keeps your keys safe](#how-stream-studio-keeps-your-keys-safe).
@@ -1522,13 +1576,21 @@ exactly what the overlay shows.
 - **Soundboard:** make as many boards as you like and drag in MP3, WAV or OGG files (up to 20 MB each),
   click **Record** to make a sound yourself (see [Record a sound](#record-a-sound)), or click **My
   recordings** to use one you've recorded or brought in before (see [My recordings](#my-recordings)).
-  Give each sound a name, emoji, colour, volume and a key that works while you're live (see
-  [Sound keys](#sound-keys)). Switch between **On stream** and **Only me** (plays in the app, not on
+  Give each sound a name, emoji, volume and a key that works while you're live (see
+  [Sound keys](#sound-keys)). Use **+ New group** to make a named, coloured group on a board, then
+  **✏️ Edit** a sound and choose its **Group**. Click the group to show or hide its sounds; unassigned
+  sounds stay outside groups and keep their own colour. **Edit group** changes its name or colour;
+  deleting a group leaves its sounds unassigned and can be undone. Groups work in the pop-out too.
+  Switch between **On stream** and **Only me** (plays in the app, not on
   stream), and use **Stop all sounds** at any time. **Pop out** puts your sound buttons in a small window
   over your game (see [Soundboard over your game](#soundboard-over-your-game)).
 - **Stickers:** drag in PNG, JPG, GIF or WebP images (up to 25 MB) or transparent WebM videos (up to
   50 MB). Drag, resize, rotate and layer them on the stage, show and hide them with an animation, hide
   them automatically after a few seconds, group them into presets and give them hotkeys.
+- **Sticker maker:** grab a moment from your stream or drop in a picture, drag to choose the part you
+  want, optionally clear a plain background and pick a circle or rounded outline, then make a sticker
+  (added hidden on Stickers) or save Twitch emote files: square 28, 56 and 112 pixel PNGs in
+  `Pictures\Stream Studio emotes\<name>\`. Animated GIFs stay animated (emotes are trimmed to Twitch's 60 frames and 5 seconds).
 - **Goals:** followers, subs, tips or anything else. Show them as a bar, a ring or text, update them with
   +/− or by typing a number, and celebrate with confetti and an optional sound when a goal is reached.
   Goals are updated by hand for now.
@@ -1609,6 +1671,37 @@ switch accounts, click **Disconnect Twitch** first). Turning on another kind lat
 Raids need no approval. If Twitch refuses a kind, the Alerts page says which and offers **Connect Twitch
 again** (the Twitch page does too). After you approve, Stream Studio asks Twitch for that kind again, and
 if Twitch still says no it stops asking until you connect again or your alerts or permissions change.
+
+**Channel point sound rewards.** Under **Sound rewards**, turn on **Use sound rewards** and reconnect
+Twitch to approve seeing and managing channel point rewards. Twitch requires an Affiliate or Partner
+channel. Add a reward with a name, point cost, sound, volume and optional cooldown; you can edit, pause,
+resume, test or delete rewards created here. Twitch allows up to 50 rewards per channel. Stream Studio
+can manage only rewards created with the same Twitch app Client ID; existing rewards aren't imported.
+
+These rewards play the entire sound without a popup and replace the general channel point alert for that
+reward. They share the alert queue, master volume and **When it listens** setting above. Turn on **Play
+alerts**, choose **On stream** on the Soundboard page, and connect an OBS stream overlay. With more than
+one eligible overlay connected, Stream Studio sends each reward to the oldest connection only, so it
+doesn't play twice. A test doesn't affect Twitch redemptions. The overlay's completion report marks a
+redemption fulfilled; it doesn't prove that viewers heard the sound. Ending the stream cancels active and
+waiting real rewards (manual tests still work), and playback failure, skipping or the four-hour timeout
+leaves the redemption pending for review or refund on Twitch. Keep Twitch's request queue enabled for
+these rewards; if changed to fulfill automatically, Twitch may fulfill even an unplayed sound.
+
+On a graceful quit, Stream Studio tries to pause only its enabled, unpaused managed rewards and remembers exactly
+which ones it changed. It resumes only those marked rewards when alert listening starts again; rewards
+that were already disabled or paused stay that way. Twitch doesn't resend redemptions missed while the
+app wasn't listening. If a creation is interrupted or local saving fails, a disabled reward may be left
+on Twitch; check and remove it there before creating another. If a sound file goes missing, edit the
+reward to choose a new sound before resuming it.
+
+Pausing needs a working Twitch connection and is limited by the app's shutdown time budget. If Twitch is
+unreachable, quitting is forced, or pausing takes too long, rewards may remain available; pause them on
+Twitch when you cannot play them.
+
+Deleting first pauses the reward and checks Twitch for pending redemptions; review or refund any pending
+requests before deleting. Twitch says deleting a reward can mark its pending requests fulfilled, including
+if requests arrive concurrently or the reward is deleted directly on Twitch.
 
 Tips and donations through Streamlabs or StreamElements aren't Twitch events, so they aren't here. If you
 use their alerts (for example a Streamlabs alert box copied into your scenes), turn those off, or your
@@ -1993,13 +2086,27 @@ serves the overlay on `127.0.0.1` and shares one set of services with the UI.
 | `src/StreamStudio.Overlay` | The overlay server (HTTP + WebSocket) and renderer, shown on stream as a browser source (in the video engine or OBS) and in the in-app preview. |
 | `tests/*` | Unit tests (`StreamStudio.Engine.Tests` checks the libobs bindings' struct layouts against the 32.2.2 headers, the pipe protocol and the request handlers), plus opt-in integration tests (real MediaMTX/FFmpeg, the real engine, Playwright with Microsoft Edge, and every way of quitting the built app). `StreamStudio.TestGame` is a tiny Direct3D 11 "game" for the game capture test, and `StreamStudio.VelopackUpdateTestApp` is a stand-in app for the update test. |
 
-It needs Windows and the .NET 10 SDK. Run these from the repo root:
+It needs Windows, the .NET 10 SDK, PowerShell 7, and Node.js 22.12 or newer with npm. Run these from the repo root:
 
 ```powershell
 dotnet build StreamStudio.slnx
 dotnet test --solution StreamStudio.slnx
 dotnet run --project src/StreamStudio.App
 ```
+
+Building the app also runs `build\reelforge.ps1`: it downloads the owner's editor at pinned commit
+`ea21949a77bb3ecef5606b51d4fbea5e59953d21`, restores its lockfile, adds the local-file import bridge,
+and builds the editor into `artifacts\reelforge\dist`. Later builds reuse it until the pin or bridge
+changes. Build and publish both include those assets under `reelforge\`; the installed app does not
+download the editor at runtime. Dependency licences and corresponding Mediabunny source are included
+under `reelforge\licences`. Internet access is needed for the first build, not for ordinary editing.
+
+Recording checks are in `Core.Tests\Recording\StreamRecordingTests` and `Core.Tests\Settings\RecorderSettingsTests`.
+The opt-in `IntegrationTests\Recording\StreamRecordingIntegrationTests` uses real media tools to check
+short clips, exact five-minute clips, sound, incomplete final fragments, concurrent requests, and capture.
+Set `STREAMSTUDIO_INTEGRATION=1`, `STREAMSTUDIO_TEST_FFMPEG`, and `STREAMSTUDIO_TEST_FFPROBE`.
+`ReelForgeIntegrationTests` additionally needs `STREAMSTUDIO_TEST_REELFORGE_DIR` pointing at the built
+app's `reelforge` folder; it uses headless Edge to import a recording offline and reload the saved project.
 
 - Set `STREAMSTUDIO_DATA_ROOT` to a scratch folder to run with separate settings and media (it also
   skips the "Start with Windows" registry entry). A copy started like this shows no message boxes: they
@@ -2091,9 +2198,9 @@ dotnet run --project src/StreamStudio.App
 - Set `STREAMSTUDIO_SHOTS_DIR` to a folder to keep the screenshots the Playwright overlay tests take
   (they go in its `overlay` subfolder), the ones the quit-path tests take of the close questions and
   Settings → App, and the screenshot tour's (below).
-- `STREAMSTUDIO_DEVTOOLS_PORT=<port>` opens the WebView2 DevTools protocol on that port so UI tests
-  can drive the app (for example with Playwright's `ConnectOverCDPAsync`). Only set it while testing:
-  while it's set, other programs on this PC can control the app.
+- `STREAMSTUDIO_DEVTOOLS_PORT=<port>` opens the WebView2 DevTools protocol on that port for test
+  copies (with `STREAMSTUDIO_DATA_ROOT` set), so UI tests can drive the app (for example with
+  Playwright's `ConnectOverCDPAsync`). Other programs on this PC can control the test copy while it is enabled.
 - Set `STREAMSTUDIO_SLOBS_CONFIG_DIR` to a folder laid out like `%APPDATA%\slobs-client` (a
   `SceneCollections` folder with `manifest.json` and the collection files) to test **Copy from
   Streamlabs** with made-up collections. With `STREAMSTUDIO_DATA_ROOT` set, it never reads the real
@@ -2453,7 +2560,8 @@ dotnet run --project src/StreamStudio.App
   (`StageEditorMath.IsMediaReferenced` asks it too). `Alerts/AlertCatalog` has each kind's EventSub type
   and version, the scope it needs, its default words and its minimum. `TwitchAccount` asks for
   `channel:manage:broadcast` plus what `ITwitchScopeNeeds` (`AlertScopeNeeds`: the kinds that are on, only
-  while alerts are on) says, keeps the scopes `/oauth2/validate` returns (`ITwitchAccount.Scopes`), and while
+  while alerts are on, plus `channel:read:redemptions` and `channel:manage:redemptions` when sound rewards
+  are enabled) says, keeps the scopes `/oauth2/validate` returns (`ITwitchAccount.Scopes`), and while
   connected `StartConnect` runs a second device-code sign-in (`TwitchAccountStatus.Approving`): the old one
   keeps working until the new one is approved, and cancel, decline, expiry or a code approved on another
   Twitch account (`TwitchConnectProblem.DifferentAccount`) leave it as it was; the hourly check changes
@@ -2477,6 +2585,10 @@ dotnet run --project src/StreamStudio.App
   asked again after a new sign-in or a change in the approved permissions (`TwitchAccount.SignIns` and the
   scopes), when it is turned off and on, or on a new connection, never in a loop; when Twitch refuses every
   kind it stops until her alerts or scopes change.
+  `TwitchSoundRewards` creates rewards disabled and persists their audio mapping before enabling them.
+  `AlertQueue` serializes reward audio with other alerts; `OverlayHub` requires one OBS client and waits
+  for its playback acknowledgement before `TwitchAlerts` marks the redemption fulfilled. Missed or
+  unconfirmed playback remains pending on Twitch.
   `TwitchEventSubParser` reads the frames and events (a `channel.subscribe` with `is_gift` is skipped: the
   gift's own event counts it; a message whose `payload` is missing or isn't an object is skipped, never
   thrown on). `AlertQueue` plays one alert at a time on an injected `TimeProvider`: her

@@ -63,11 +63,23 @@ loads OBS's libobs.
 | Microsoft.AspNetCore.Components.WebView | 10.0.9 | MIT | .NET Foundation and Contributors | https://github.com/dotnet/aspnetcore |
 | Microsoft.AspNetCore.Components.WebView.Wpf (Blazor Hybrid for WPF) | 10.0.110 | MIT | .NET Foundation and Contributors | https://github.com/dotnet/maui |
 | System.Security.Cryptography.ProtectedData | 10.0.9 | MIT | .NET Foundation and Contributors | https://github.com/dotnet/runtime |
+| System.Speech (local Windows speech recognition) | 10.0.9 | MIT | .NET Foundation and Contributors | https://github.com/dotnet/runtime |
 | Fluent UI Blazor components and icons | 4.14.4 | MIT | Microsoft Corporation | https://github.com/microsoft/fluentui-blazor |
 | Velopack (installer and updates) | 1.2.158 | MIT | Velopack Ltd. | https://github.com/velopack/velopack |
 | NAudio.Wasapi and NAudio.Core (the sound recorder listens to the microphone and speakers with them) | 3.3.0 | MIT | Mark Heath | https://github.com/naudio/NAudio |
 | Microsoft.Web.WebView2 (SDK) | 1.0.3179.45 | BSD-style (below) | Microsoft Corporation | https://aka.ms/webview |
 | Simple Icons: the Twitch logo shape (`platform-twitch.svg`, see Platform logos below) | 16.35.0 | CC0-1.0 (public domain) | Simple Icons contributors | https://github.com/simple-icons/simple-icons |
+
+### Embedded ReelForge editor
+
+The owner's [ReelForge](https://github.com/GhuumiRuma/reelforge) is built at commit
+`ea21949a77bb3ecef5606b51d4fbea5e59953d21` and included locally, with a Stream Studio file-import bridge.
+Its dependency lockfile and dependency licence texts are included in `reelforge\licences`.
+This includes React, Zustand, Immer, idb and Lucide (MIT), the editor's fonts under their packaged licences,
+and [Mediabunny](https://github.com/Vanilagy/mediabunny) 1.61.0 and its AAC encoder (MPL-2.0).
+The corresponding Mediabunny source from the locked npm packages is included beside those licence texts.
+ReelForge's own repository does not currently declare a distribution licence; this integration is for its
+owner's use, not a grant to redistribute the owner's editor.
 
 ### MIT License (applies to the MIT components above)
 

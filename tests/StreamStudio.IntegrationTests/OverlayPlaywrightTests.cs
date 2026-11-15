@@ -25,6 +25,7 @@ public sealed class OverlayPlaywrightTests
 {
     internal const string PngId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png";
     internal const string Mp3Id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.mp3";
+    internal const string WavId = "cccccccccccccccccccccccccccccccc.wav";
 
     [Fact]
     public async Task StageRenders()
@@ -258,6 +259,41 @@ public sealed class OverlayPlaywrightTests
         var page = await OpenOverlayAsync(browser, fx, audio: true);
         fx.Events.PlaySound("sound");
         await page.WaitForFunctionAsync("() => window.__played.length > 0", null, new PageWaitForFunctionOptions { Timeout = 1000 });
+    }
+
+    [Fact]
+    public async Task RewardSoundWaitsForBrowserPlaybackCompletion()
+    {
+        AssertIntegration();
+        await using var fx = await IntegrationOverlayHost.StartAsync();
+        fx.Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = true);
+        await using var browser = await LaunchBrowserAsync(withAudioStub: true);
+        var page = await OpenOverlayAsync(browser, fx, audio: true);
+        var info = fx.App.Services.GetRequiredService<IOverlayInfo>();
+        await EventuallyAsync(() => info.ObsClientCount == 1);
+        var playback = fx.App.Services.GetRequiredService<IConfirmedSoundPlayback>();
+
+        var result = playback.PlayAsync("reward-test", Mp3Id, 0.5, CancellationToken.None);
+        await page.WaitForFunctionAsync("() => window.__sounds.length === 1", null, new PageWaitForFunctionOptions { Timeout = 5000 });
+        Assert.False(result.IsCompleted);
+        Assert.Equal(0, await page.Locator(".ss-alert").CountAsync());
+        await page.EvaluateAsync("() => window.__sounds[0].onended()");
+        Assert.True(await result.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task RewardSoundCompletesWithRealBrowserAudio()
+    {
+        AssertIntegration();
+        await using var fx = await IntegrationOverlayHost.StartAsync();
+        fx.Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = true);
+        await using var browser = await LaunchBrowserAsync(allowAutoplay: true);
+        var context = await browser.NewContextAsync();
+        await context.AddInitScriptAsync("window.obsstudio = {};");
+        await OpenOverlayAsync(browser, fx);
+        await EventuallyAsync(() => fx.App.Services.GetRequiredService<IOverlayInfo>().ObsClientCount == 1);
+        var playback = fx.App.Services.GetRequiredService<IConfirmedSoundPlayback>();
+        Assert.True(await playback.PlayAsync("real-reward-test", WavId, 0.5, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
     [Fact]
@@ -521,14 +557,14 @@ public sealed class OverlayPlaywrightTests
     /// <summary>Optional folder for review screenshots (STREAMSTUDIO_SHOTS_DIR); null when not set.</summary>
     private static string? ShotsDir() => Environment.GetEnvironmentVariable("STREAMSTUDIO_SHOTS_DIR") is { Length: > 0 } dir ? Path.Combine(dir, "overlay") : null;
 
-    private static async Task<IBrowser> LaunchBrowserAsync(bool withAudioStub = false)
+    private static async Task<IBrowser> LaunchBrowserAsync(bool withAudioStub = false, bool allowAutoplay = false)
     {
         var playwright = await Playwright.CreateAsync();
-        var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Channel = "msedge", Headless = true });
+        var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Channel = "msedge", Headless = true, Args = allowAutoplay ? ["--autoplay-policy=no-user-gesture-required"] : [] });
         if (withAudioStub)
         {
             var context = await browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new ViewportSize { Width = 1280, Height = 720 } });
-            await context.AddInitScriptAsync("window.obsstudio = {}; window.__played = []; window.Audio = function(src){ this.src=src; this.volume=1; this.loop=false; this.pause=function(){}; this.play=function(){ window.__played.push(this.src); return Promise.resolve(); }; }; ");
+            await context.AddInitScriptAsync("window.obsstudio = {}; window.__played = []; window.__sounds = []; window.Audio = function(src){ this.src=src; this.volume=1; this.loop=false; this.pause=function(){}; this.play=function(){ window.__played.push(this.src); return Promise.resolve(); }; window.__sounds.push(this); }; ");
         }
 
         return browser;
@@ -688,6 +724,7 @@ internal sealed class IntegrationSecrets : ISecretStore
 
 internal sealed class IntegrationStudio : IStudioService
 {
+    public Task<bool> FlushAndConfirmAsync() => Task.FromResult(false);
     public StudioState Current { get; private set; } = StudioState.CreateDefault();
     public string? LoadWarning => null;
     public event EventHandler<StudioChangedEventArgs>? Changed;
@@ -721,7 +758,7 @@ internal sealed class IntegrationChat : IChatFeed
 
 internal sealed class IntegrationMedia : IMediaLibrary, IDisposable
 {
-    private readonly string _root = Path.Combine(Directory.GetCurrentDirectory(), "integration-media");
+    private readonly string _root = Path.Combine(Directory.GetCurrentDirectory(), "integration-media-" + Guid.NewGuid().ToString("N"));
     private readonly Dictionary<string, string> _paths = new(StringComparer.Ordinal);
 
     public IntegrationMedia()
@@ -729,6 +766,16 @@ internal sealed class IntegrationMedia : IMediaLibrary, IDisposable
         Directory.CreateDirectory(_root);
         Add(OverlayPlaywrightTests.PngId, CreateStickerPng());
         Add(OverlayPlaywrightTests.Mp3Id, [0x49, 0x44, 0x33, 0x03]);
+        using var wav = new MemoryStream();
+        using (var writer = new BinaryWriter(wav, System.Text.Encoding.ASCII, leaveOpen: true))
+        {
+            const int samples = 4000;
+            writer.Write("RIFF"u8); writer.Write(36 + samples * 2); writer.Write("WAVEfmt "u8);
+            writer.Write(16); writer.Write((short)1); writer.Write((short)1); writer.Write(16000);
+            writer.Write(32000); writer.Write((short)2); writer.Write((short)16);
+            writer.Write("data"u8); writer.Write(samples * 2); writer.Write(new byte[samples * 2]);
+        }
+        Add(OverlayPlaywrightTests.WavId, wav.ToArray());
     }
 
     public void Add(string id, byte[] bytes)

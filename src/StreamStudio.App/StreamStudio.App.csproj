@@ -29,6 +29,7 @@
     <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components.Icons" />
     <!-- Only for the sound recorder (listening to the microphone and speakers); Core stays free of it. -->
     <PackageReference Include="NAudio.Wasapi" />
+    <PackageReference Include="System.Speech" />
     <PackageReference Include="Velopack" />
   </ItemGroup>
 
@@ -61,6 +62,27 @@
   <ItemGroup>
     <Content Include="Assets\*.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <Target Name="PrepareReelForge" BeforeTargets="PrepareForBuild"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(MSBuildProjectName)' == 'StreamStudio.App'">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\..\build\reelforge.ps1&quot;" />
+  </Target>
+
+  <Target Name="CopyReelForgeBuild" AfterTargets="Build" DependsOnTargets="PrepareReelForge"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(MSBuildProjectName)' == 'StreamStudio.App'">
+    <ItemGroup>
+      <_ReelForgeFile Include="$(MSBuildProjectDirectory)\..\..\artifacts\reelforge\dist\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ReelForgeFile)"
+          DestinationFiles="@(_ReelForgeFile->'$(OutDir)reelforge\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyReelForgePublish" AfterTargets="Publish" DependsOnTargets="PrepareReelForge">
+    <ItemGroup>
+      <_ReelForgePublishFile Include="$(MSBuildProjectDirectory)\..\..\artifacts\reelforge\dist\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ReelForgePublishFile)"
+          DestinationFiles="@(_ReelForgePublishFile->'$(PublishDir)reelforge\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>
 

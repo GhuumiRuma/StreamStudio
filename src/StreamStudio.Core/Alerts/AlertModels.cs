@@ -27,6 +27,12 @@ public sealed record AlertEvent(AlertKind Kind, string Name)
     /// <summary>The channel point reward's title.</summary>
     public string? Reward { get; init; }
 
+    /// <summary>Twitch's stable ID for the custom reward, when supplied.</summary>
+    public string? RewardId { get; init; }
+
+    /// <summary>Twitch's ID for this redemption, when supplied.</summary>
+    public string? RedemptionId { get; init; }
+
     /// <summary>The charity's name.</summary>
     public string? Charity { get; init; }
 

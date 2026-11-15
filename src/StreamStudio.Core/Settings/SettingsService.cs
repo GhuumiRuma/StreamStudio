@@ -66,6 +66,17 @@ internal sealed class SettingsService : ISettingsService
         settings.ChatWindow = NormalizeChatWindow(settings.ChatWindow);
         settings.SoundboardWindow = NormalizeSoundboardWindow(settings.SoundboardWindow);
         settings.Recorder = NormalizeRecorder(settings.Recorder);
+        settings.StreamRecording ??= new StreamRecordingSettings();
+        settings.StreamRecording.CleanupAgeDays = SafeLimit(
+            settings.StreamRecording.CleanupAgeDays,
+            StreamRecordingSettings.MinCleanupAgeDays,
+            StreamRecordingSettings.MaxCleanupAgeDays,
+            StreamRecordingSettings.DefaultCleanupAgeDays);
+        settings.StreamRecording.MaxStorageGb = SafeLimit(
+            settings.StreamRecording.MaxStorageGb,
+            StreamRecordingSettings.MinMaxStorageGb,
+            StreamRecordingSettings.MaxMaxStorageGb,
+            StreamRecordingSettings.DefaultMaxStorageGb);
         settings.Hotkeys.Scenes = Shortcuts(settings.Hotkeys.Scenes);
         settings.Hotkeys.Sources = (settings.Hotkeys.Sources ?? [])
             .Where(scene => !string.IsNullOrEmpty(scene.Key))
@@ -270,6 +281,9 @@ internal sealed class SettingsService : ISettingsService
 
         return Math.Clamp(value, min, max);
     }
+
+    private static int SafeLimit(int value, int min, int max, int fallback) =>
+        value >= min && value <= max ? value : fallback;
 
     /// <summary>A name → shortcut map without blank names or shortcuts (a cleared shortcut is removed, not kept empty).</summary>
     private static Dictionary<string, string> Shortcuts(Dictionary<string, string>? shortcuts) =>

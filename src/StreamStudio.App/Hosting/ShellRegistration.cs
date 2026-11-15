@@ -58,6 +58,10 @@ public static class ShellRegistration
         services.AddSingleton<ISoundRecorder>(sp => sp.GetRequiredService<SoundRecorder>());
         services.AddSingleton<RecordingPlayer>();
         services.AddSingleton<IRecordingPlayer>(sp => sp.GetRequiredService<RecordingPlayer>());
+        services.AddSingleton<VoiceClips>();
+        services.AddSingleton<IVoiceClips>(sp => sp.GetRequiredService<VoiceClips>());
+        services.AddHostedService(sp => sp.GetRequiredService<VoiceClips>());
+        services.AddSingleton<IReelForgeEditor, ReelForgeEditor>();
         services.AddSingleton<TrayIconService>();
         services.AddHostedService(sp => sp.GetRequiredService<TrayIconService>());
         services.AddSingleton<CloseQuestions>();

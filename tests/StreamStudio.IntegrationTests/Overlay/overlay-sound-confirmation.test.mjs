@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const source = readFileSync(new URL('../../../src/StreamStudio.Overlay/wwwroot/overlay-renderer.js', import.meta.url), 'utf8');
+
+function setup(play = () => Promise.resolve()) {
+  const sounds = [];
+  const results = [];
+  const element = () => ({ classList: { add() {} }, style: {}, appendChild() {}, textContent: '', clientWidth: 1920, clientHeight: 1080 });
+  class Audio {
+    constructor() { sounds.push(this); }
+    play() { return play(); }
+    pause() {}
+  }
+  const sandbox = { Audio, document: { createElement: element }, window: { addEventListener() {}, setInterval() { return 1; } } };
+  vm.runInNewContext(source, sandbox);
+  const renderer = sandbox.window.StreamStudioOverlay.create(element(), { audio: true, soundFinished: (id, ok) => results.push([id, ok]) });
+  return { renderer, sounds, results };
+}
+
+const message = { type: 'sound', playId: 'reward', mediaId: 'sound.mp3', confirm: true };
+
+test('only the end of playback confirms success', () => {
+  const { renderer, sounds, results } = setup();
+  renderer.handleMessage(message);
+  assert.deepEqual(results, []);
+  sounds[0].onended();
+  sounds[0].onerror();
+  assert.deepEqual(results, [['reward', true]]);
+});
+
+test('an error, rejected play, or stop reports failure once', async () => {
+  const error = setup();
+  error.renderer.handleMessage(message);
+  error.sounds[0].onerror();
+  error.sounds[0].onended();
+  assert.deepEqual(error.results, [['reward', false]]);
+
+  const rejected = setup(() => Promise.reject(new Error('blocked')));
+  rejected.renderer.handleMessage(message);
+  await Promise.resolve();
+  assert.deepEqual(rejected.results, [['reward', false]]);
+
+  const stopped = setup();
+  stopped.renderer.handleMessage(message);
+  stopped.renderer.handleMessage({ type: 'stopSounds' });
+  stopped.sounds[0].onended();
+  assert.deepEqual(stopped.results, [['reward', false]]);
+});
+
+test('a sound displaced by the audio limit reports failure', () => {
+  const { renderer, results } = setup();
+  renderer.handleMessage(message);
+  for (let i = 0; i < 16; i++) renderer.handleMessage({ type: 'sound', playId: `other-${i}`, mediaId: 'other.mp3' });
+  assert.deepEqual(results, [['reward', false]]);
+});

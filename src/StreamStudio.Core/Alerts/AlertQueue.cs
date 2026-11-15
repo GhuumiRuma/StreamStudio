@@ -56,6 +56,9 @@ public interface IAlertQueue
     /// </summary>
     AlertAddResult Test(AlertKind kind);
 
+    /// <summary>Queues a reward sound. The callback reports confirmed playback, never just delivery.</summary>
+    AlertAddResult AddSoundReward(AlertEvent alert, SoundReward reward, Action<bool>? completed = null) => AlertAddResult.Off;
+
     /// <summary>
     /// Plays a recent alert again. Like a test, it goes ahead of the alerts waiting and plays even while paused.
     /// False when it's no longer in the list.
@@ -67,6 +70,9 @@ public interface IAlertQueue
 
     /// <summary>Drops every alert that's waiting. The one on stream finishes.</summary>
     void ClearWaiting();
+
+    /// <summary>Stops and drops real sound rewards when a stream ends. Manual tests and other alerts remain.</summary>
+    void CancelSoundRewards() { }
 
     /// <summary>Paused: alerts keep coming in and wait; only tests and replays play.</summary>
     void SetPaused(bool paused);
@@ -86,6 +92,7 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
     private readonly IStudioEvents _events;
     private readonly TimeProvider _time;
     private readonly ILogger<AlertQueue> _logger;
+    private readonly IConfirmedSoundPlayback? _confirmedSound;
     private readonly object _gate = new();
     private readonly List<Entry> _waiting = [];
     private readonly List<Entry> _recent = [];
@@ -99,8 +106,9 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
     private int _skipped;
     private bool _draining;
     private bool _disposed;
+    private CancellationTokenSource? _soundStop;
 
-    public AlertQueue(IStudioStateProvider studio, IStudioEvents events, TimeProvider time, ILogger<AlertQueue> logger)
+    public AlertQueue(IStudioStateProvider studio, IStudioEvents events, TimeProvider time, ILogger<AlertQueue> logger, IConfirmedSoundPlayback? confirmedSound = null)
     {
         ArgumentNullException.ThrowIfNull(studio);
         ArgumentNullException.ThrowIfNull(events);
@@ -110,6 +118,7 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
         _events = events;
         _time = time;
         _logger = logger;
+        _confirmedSound = confirmedSound;
         _studio.Changed += OnStudioChanged;
     }
 
@@ -174,6 +183,32 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
 
     public AlertAddResult Test(AlertKind kind) => Add(Sample(kind));
 
+    public AlertAddResult AddSoundReward(AlertEvent alert, SoundReward reward, Action<bool>? completed = null)
+    {
+        ArgumentNullException.ThrowIfNull(alert);
+        ArgumentNullException.ThrowIfNull(reward);
+        var state = _studio.Current;
+        if (!alert.Test && state.Alerts is not { Enabled: true, SoundRewardsEnabled: true }) return AlertAddResult.Off;
+        if (reward.SoundMediaId is null || MediaIds.KindOf(reward.SoundMediaId) != MediaKind.Audio || _confirmedSound is null) return AlertAddResult.NothingToShow;
+        var show = new AlertShow(Guid.NewGuid().ToString("N"), AlertKind.Redemption, false, AlertText.Fill("{name} redeemed {reward}!", alert),
+            null, null, MediaKind.Image, reward.SoundMediaId, Clamp01(reward.Volume * state.MasterVolume),
+            (state.Alerts?.Box ?? new AlertSettings().Box).Clone(), TimeSpan.FromHours(4), alert.Test);
+        lock (_gate)
+        {
+            if (_disposed) return AlertAddResult.Off;
+            if (_waiting.Count >= MaxWaiting) return SkipLocked(alert.Kind);
+            var entry = new Entry(new AlertHistoryItem(show.Id, alert.Kind, show.Text, _time.GetUtcNow(), alert.Test), show, reward.RewardId, completed);
+            _waiting.Add(entry);
+            _recent.Insert(0, entry);
+            if (_recent.Count > MaxRecent) _recent.RemoveAt(_recent.Count - 1);
+            StartNextLocked();
+        }
+
+        Drain();
+        RaiseChanged();
+        return AlertAddResult.Queued;
+    }
+
     public bool Replay(string historyId)
     {
         lock (_gate)
@@ -183,7 +218,7 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
             if (entry is null) return false;
             if (_waiting.Count >= MaxWaiting) return false;
             var id = StudioIds.New();
-            _waiting.Add(new Entry(entry.Item with { Id = id, At = _time.GetUtcNow() }, entry.Show with { Id = id, Test = true }));
+            _waiting.Add(new Entry(entry.Item with { Id = id, At = _time.GetUtcNow() }, entry.Show with { Id = id, Test = true }, entry.RewardId));
             StartNextLocked();
         }
 
@@ -209,10 +244,34 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
         lock (_gate)
         {
             if (_disposed || _waiting.Count == 0) return;
+            foreach (var entry in _waiting)
+                if (entry.Completed is { } completed) _outbox.Enqueue(() => completed(false));
             _waiting.Clear();
         }
 
+        Drain();
         RaiseChanged();
+    }
+
+    public void CancelSoundRewards()
+    {
+        bool changed;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            var removed = _waiting.Where(static entry => entry.RewardId is not null && !entry.Show.Test).ToArray();
+            foreach (var entry in removed)
+                if (entry.Completed is { } completed) _outbox.Enqueue(() => completed(false));
+            changed = _waiting.RemoveAll(entry => removed.Contains(entry)) > 0;
+            if (_playing is { RewardId: not null } playing && !playing.Show.Test)
+            {
+                EndPlayingLocked();
+                changed = true;
+            }
+        }
+
+        Drain();
+        if (changed) RaiseChanged();
     }
 
     public void SetPaused(bool paused)
@@ -235,6 +294,9 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
             if (_disposed) return;
             _disposed = true;
             _turn++;
+            _soundStop?.Cancel();
+            _soundStop?.Dispose();
+            _soundStop = null;
             _timer?.Dispose();
             _timer = null;
             _waiting.Clear();
@@ -306,14 +368,24 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
             _waiting.RemoveAt(index);
 
             // Turned off while it waited: it doesn't play.
-            if (!entry.Show.Test && !StillOn(entry.Show.Kind)) continue;
+            if (!entry.Show.Test && !StillOn(entry))
+            {
+                if (entry.Completed is { } completed) _outbox.Enqueue(() => completed(false));
+                continue;
+            }
 
             _playing = entry;
             var turn = ++_turn;
             _timer?.Dispose();
             _timer = _time.CreateTimer(static state => OnTimer(state!), new TimerState(this, turn), entry.Show.Duration, Timeout.InfiniteTimeSpan);
             var show = entry.Show;
-            _outbox.Enqueue(() =>
+            if (entry.RewardId is not null)
+            {
+                _soundStop = new CancellationTokenSource();
+                var token = _soundStop.Token;
+                _outbox.Enqueue(() => _ = PlayRewardAsync(entry, turn, token));
+            }
+            else _outbox.Enqueue(() =>
             {
                 _logger.LogDebug("Alerts: a {Kind} alert plays.", show.Kind);
                 _events.ShowAlert(show);
@@ -324,9 +396,14 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
 
     // Under _gate. The alert on stream comes off and its sound stops, so a sound longer than the alert's time can't play
     // into the gap or over the next alert. Then the gap starts.
-    private void EndPlayingLocked()
+    private void EndPlayingLocked(bool succeeded = false)
     {
-        var id = _playing!.Show.Id;
+        var entry = _playing!;
+        var id = entry.Show.Id;
+        if (entry.Completed is { } completed) _outbox.Enqueue(() => completed(succeeded));
+        _soundStop?.Cancel();
+        _soundStop?.Dispose();
+        _soundStop = null;
         _playing = null;
         _outbox.Enqueue(() => _events.EndAlert(id, stopSound: true));
         var gap = TimeSpan.FromSeconds(Math.Clamp(_studio.Current.Alerts?.GapSeconds ?? 1, 0, StudioService.MaxAlertGapSeconds));
@@ -371,10 +448,35 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
         RaiseChanged();
     }
 
-    private bool StillOn(AlertKind kind)
+    private async Task PlayRewardAsync(Entry entry, int turn, CancellationToken token)
+    {
+        var success = false;
+        try
+        {
+            success = await _confirmedSound!.PlayAsync(entry.Show.Id, entry.Show.SoundMediaId!, entry.Show.Volume, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "A reward sound could not be played.");
+        }
+
+        lock (_gate)
+        {
+            if (_disposed || turn != _turn || _playing != entry) return;
+            EndPlayingLocked(success);
+        }
+
+        Drain();
+        RaiseChanged();
+    }
+
+    private bool StillOn(Entry entry)
     {
         var alerts = _studio.Current.Alerts;
-        return alerts is { Enabled: true } && alerts.Rule(kind) is { Enabled: true };
+        return alerts is { Enabled: true } && (entry.RewardId is not null
+            ? alerts.SoundRewardsEnabled && alerts.SoundRewards.Any(reward => reward?.RewardId == entry.RewardId)
+            : alerts.Rule(entry.Show.Kind) is { Enabled: true });
     }
 
     private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
@@ -384,9 +486,18 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
         lock (_gate)
         {
             if (_disposed) return;
-            changed = _waiting.RemoveAll(entry => !entry.Show.Test && !StillOn(entry.Show.Kind)) > 0;
+            var removed = _waiting.Where(entry => !entry.Show.Test && !StillOn(entry)).ToArray();
+            foreach (var entry in removed)
+                if (entry.Completed is { } completed) _outbox.Enqueue(() => completed(false));
+            changed = _waiting.RemoveAll(entry => removed.Contains(entry)) > 0;
+            if (_playing is { RewardId: not null } playing && !playing.Show.Test && !StillOn(playing))
+            {
+                EndPlayingLocked();
+                changed = true;
+            }
         }
 
+        Drain();
         if (changed) RaiseChanged();
     }
 
@@ -438,7 +549,7 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
 
     private static double Clamp01(double value) => double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1);
 
-    private sealed record Entry(AlertHistoryItem Item, AlertShow Show);
+    private sealed record Entry(AlertHistoryItem Item, AlertShow Show, string? RewardId = null, Action<bool>? Completed = null);
 
     private sealed record TimerState(AlertQueue Queue, int Turn);
 }

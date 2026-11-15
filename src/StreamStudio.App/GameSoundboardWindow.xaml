@@ -188,7 +188,10 @@
             <Grid Margin="0,8,0,0">
                 <ScrollViewer x:Name="Scroller" Focusable="False" IsTabStop="False" PanningMode="None" CanContentScroll="False"
                               HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                    <WrapPanel x:Name="SoundButtons" />
+                    <StackPanel>
+                        <StackPanel x:Name="SoundGroups" />
+                        <WrapPanel x:Name="SoundButtons" />
+                    </StackPanel>
                 </ScrollViewer>
                 <TextBlock x:Name="EmptyText" Style="{StaticResource ToolLabel}" TextWrapping="Wrap" TextAlignment="Center"
                            HorizontalAlignment="Center" Margin="12,0" Visibility="Collapsed" />

@@ -15,6 +15,9 @@ public interface IStudioService : IStudioStateProvider
 
     /// <summary>Writes any debounced in-memory changes to studio.json immediately.</summary>
     Task FlushAsync() => Task.CompletedTask;
+
+    /// <summary>Writes pending changes and reports whether the save succeeded.</summary>
+    Task<bool> FlushAndConfirmAsync();
 }
 
 public static class StudioAreas
@@ -62,6 +65,12 @@ public interface IStudioEvents
     void EndAlert(string alertId, bool stopSound)
     {
     }
+}
+
+/// <summary>Plays one sound through an on-stream overlay and reports completion, not just delivery.</summary>
+public interface IConfirmedSoundPlayback
+{
+    Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken);
 }
 
 /// <summary>Facts about the local overlay server, e.g. for OBS setup and the Go Live pre-flight checklist.</summary>

@@ -143,6 +143,8 @@ internal static class TwitchEventSubParser
                     ? new AlertEvent(AlertKind.Redemption, redeemer)
                     {
                         Reward = evt.TryGetProperty("reward", out var reward) && reward.ValueKind == JsonValueKind.Object ? Text(reward, "title") : null,
+                        RewardId = reward.ValueKind == JsonValueKind.Object ? Text(reward, "id") : null,
+                        RedemptionId = Text(evt, "id"),
                         Message = Text(evt, "user_input"),
                     }
                     : null;

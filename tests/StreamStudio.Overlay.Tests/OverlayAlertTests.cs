@@ -1,4 +1,5 @@
 using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json;
 using StreamStudio.Core.Alerts;
 using StreamStudio.Core.Studio;
@@ -111,6 +112,98 @@ public sealed class OverlayAlertTests
         lock (preview) Assert.Single(Of(preview, "alert"));
         lock (audio) Assert.Single(Of(audio, "sound"));
     }
+
+    [Fact]
+    public async Task Reward_sound_requires_one_stream_overlay_and_its_own_completion()
+    {
+        using var fx = new OverlayFixture();
+        Assert.False(await fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None));
+        var client = fx.Server.CreateWebSocketClient();
+        client.ConfigureRequest = request =>
+        {
+            request.Headers.Host = $"127.0.0.1:{fx.Hub.Port}";
+            request.Headers.Origin = $"http://127.0.0.1:{fx.Hub.Port}";
+        };
+        using var socket = await client.ConnectAsync(new Uri("ws://127.0.0.1/overlay/ws?token=" + fx.Token), CancellationToken.None);
+        await Send(socket, """{"type":"hello","obs":true}""");
+        await UntilAsync(() => fx.Hub.ObsClientCount == 1);
+        var playing = fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None);
+        var buffer = new byte[16384];
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        JsonElement sound;
+        do
+        {
+            var message = await socket.ReceiveAsync(buffer, timeout.Token);
+            sound = Json(Encoding.UTF8.GetString(buffer, 0, message.Count));
+        }
+        while (sound.GetProperty("type").GetString() != "sound");
+        Assert.Equal(Id, sound.GetProperty("playId").GetString());
+        Assert.True(sound.GetProperty("confirm").GetBoolean());
+        await Send(socket, """{"type":"soundFinished","id":"wrong","success":true}""");
+        Assert.False(playing.IsCompleted);
+        await Send(socket, """{"type":"soundFinished","id":"abc123def456","success":true}""");
+        Assert.True(await playing.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task Reward_sound_ignores_other_clients_and_fails_if_its_overlay_disconnects()
+    {
+        using var fx = new OverlayFixture();
+        using var obs = await Connect(fx);
+        using var browser = await Connect(fx);
+        await Send(obs, """{"type":"hello","obs":true}""");
+        await Send(browser, """{"type":"hello","obs":false}""");
+        await UntilAsync(() => fx.Hub.ObsClientCount == 1 && fx.Hub.BrowserClientCount == 1);
+        var playing = fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None);
+        await Send(browser, """{"type":"soundFinished","id":"abc123def456","success":true}""");
+        await Task.Delay(100);
+        Assert.False(playing.IsCompleted);
+
+        obs.Abort();
+        Assert.False(await playing.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task Multiple_stream_overlays_route_each_reward_to_the_oldest_eligible_connection_only()
+    {
+        using var fx = new OverlayFixture();
+        using var first = await Connect(fx);
+        using var second = await Connect(fx);
+        await Send(first, """{"type":"hello","obs":true}""");
+        await Send(second, """{"type":"hello","obs":true}""");
+        await UntilAsync(() => fx.Hub.ObsClientCount == 2);
+
+        var playing = fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None);
+        var buffer = new byte[16384];
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        JsonElement received;
+        do
+        {
+            var message = await first.ReceiveAsync(buffer, timeout.Token);
+            received = Json(Encoding.UTF8.GetString(buffer, 0, message.Count));
+        }
+        while (received.GetProperty("type").GetString() != "sound");
+        Assert.Equal("sound", received.GetProperty("type").GetString());
+        await Send(second, """{"type":"soundFinished","id":"abc123def456","success":true}""");
+        await Task.Delay(100);
+        Assert.False(playing.IsCompleted);
+        await Send(first, """{"type":"soundFinished","id":"abc123def456","success":true}""");
+        Assert.True(await playing.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    private static async Task<WebSocket> Connect(OverlayFixture fx)
+    {
+        var client = fx.Server.CreateWebSocketClient();
+        client.ConfigureRequest = request =>
+        {
+            request.Headers.Host = $"127.0.0.1:{fx.Hub.Port}";
+            request.Headers.Origin = $"http://127.0.0.1:{fx.Hub.Port}";
+        };
+        return await client.ConnectAsync(new Uri("ws://127.0.0.1/overlay/ws?token=" + fx.Token), CancellationToken.None);
+    }
+
+    private static Task Send(WebSocket socket, string text) =>
+        socket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, CancellationToken.None);
 
     private static AlertShow Show(bool popup, string? sound, string? picture) => new(
         Id,

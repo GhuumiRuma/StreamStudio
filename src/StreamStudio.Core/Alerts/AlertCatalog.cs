@@ -12,6 +12,7 @@ public static class TwitchScopes
     public const string Subscriptions = "channel:read:subscriptions";
     public const string Bits = "bits:read";
     public const string Redemptions = "channel:read:redemptions";
+    public const string ManageRedemptions = "channel:manage:redemptions";
     public const string HypeTrain = "channel:read:hype_train";
     public const string Charity = "channel:read:charity";
 
@@ -32,6 +33,7 @@ public static class TwitchScopes
         Subscriptions => "see your subs and gifted subs",
         Bits => "see your cheers",
         Redemptions => "see your channel point rewards",
+        ManageRedemptions => "manage your channel point rewards",
         HypeTrain => "see your hype trains",
         Charity => "see your charity donations",
         _ => "see more of your channel",

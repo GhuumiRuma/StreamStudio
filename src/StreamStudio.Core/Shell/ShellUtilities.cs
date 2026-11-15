@@ -300,3 +300,25 @@ public static class WebViewRuntimeAvailability
         }
     }
 }
+
+public static class WebViewBrowserArguments
+{
+    public static string Build(bool isTestCopy, string? devToolsPort)
+    {
+        var args = "--autoplay-policy=no-user-gesture-required";
+        if (!isTestCopy) return args;
+
+        if (int.TryParse(devToolsPort, out var port) && port is > 1024 and < 65536)
+            args += $" --remote-debugging-port={port}";
+        return args + " --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows";
+    }
+}
+
+public static class ExternalUrlPolicy
+{
+    public static Uri? ParseAllowed(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        return uri.Scheme is "http" or "https" or "mailto" ? uri : null;
+    }
+}

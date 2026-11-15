@@ -37,6 +37,7 @@ public partial class App : Application
     private CancellationTokenSource? _watchCts;
     private Task? _quit;
     private bool _quitting;
+    private bool _signingOut;
     private bool _hostStopped;
     private bool _fatalStartup;
     private DateTimeOffset _lastUiExceptionDialog = DateTimeOffset.MinValue;
@@ -136,8 +137,12 @@ public partial class App : Application
                 : Dispatcher.InvokeAsync(() => ShutdownGracefullyAsync(reason, beforeCleanup)).Task.Unwrap();
         }
 
+        if (reason == QuitReason.SignOut) _signingOut = true;
         if (_quitting)
         {
+            if (reason == QuitReason.SignOut
+                && _host?.Services.GetService<StreamStudio.App.Recording.IReelForgeEditor>() is { } editor)
+                _ = editor.CloseAsync(force: true);
             return _quit ?? Task.CompletedTask;
         }
 
@@ -147,14 +152,33 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// The window goes straight away. Behind it, Stream Studio stops everything it started; whatever of its own is still
-    /// running after the plan's time limit is ended. OBS is never ended: it's only ever asked to close.
+    /// The editor is checked before a user-requested quit commits. Then Stream Studio stops everything it started;
+    /// whatever of its own is still running after the plan's time limit is ended. OBS is never ended: it's only asked to close.
     /// </summary>
     private async Task QuitAsync(QuitReason reason, Func<Task>? beforeCleanup)
     {
         var stopwatch = Stopwatch.StartNew();
         var plan = QuitPlan.For(reason);
         _logger?.LogInformation("Quitting ({Reason}): closing everything Stream Studio started.", reason);
+        var editor = _host?.Services.GetService<StreamStudio.App.Recording.IReelForgeEditor>();
+        if (editor is not null)
+        {
+            var canQuit = false;
+            try { canQuit = await editor.CloseAsync(force: reason == QuitReason.SignOut); }
+            catch (Exception ex) { _logger?.LogWarning(ex, "ReelForge could not save before Stream Studio quit"); }
+            if (!canQuit && !_signingOut)
+            {
+                _logger?.LogInformation("Stream Studio stayed open because ReelForge could not close safely.");
+                _quitting = false;
+                _quit = null;
+                return;
+            }
+        }
+        if (_signingOut)
+        {
+            reason = QuitReason.SignOut;
+            plan = QuitPlan.For(reason);
+        }
         TrySet(_signals.Closing);
         _watchCts?.Cancel();
         HideWindowForQuit();
@@ -622,11 +646,11 @@ public partial class App : Application
                 case 2:
                     _logger?.LogInformation("An update is being installed, so Stream Studio is quitting.");
                     _ = ShutdownGracefullyAsync(QuitReason.Update);
-                    return;
+                    break;
                 case 3:
                     _logger?.LogInformation("Stream Studio is being uninstalled, so it's quitting.");
                     _ = ShutdownGracefullyAsync(QuitReason.Uninstall);
-                    return;
+                    break;
                 case 4:
                     // The end-to-end tests' stand-in for clicking Quit on the tray icon.
                     _ = Dispatcher.InvokeAsync(() => _host?.Services.GetService<IShellService>()?.RequestQuit());

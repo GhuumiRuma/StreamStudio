@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -7,6 +8,7 @@ using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Platforms;
 using StreamStudio.Core.Platforms.Twitch;
 using StreamStudio.Core.Security;
+using StreamStudio.Core.Storage;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Alerts;
@@ -122,6 +124,84 @@ public sealed class TwitchAlertsTests
         await rig.UntilAsync(() => rig.Alerts.Status.Listening == AlertsListening.Listening, "listening");
         Assert.Single(server.Connections);
         rig.Twitch.AssertClean();
+    }
+
+    [Fact]
+    public async Task Sound_rewards_listen_and_route_by_id_even_with_the_generic_reward_alert_off()
+    {
+        FakeTwitchApi? fake = null;
+        await using var server = await FakeEventSubServer.StartAsync(async connection =>
+        {
+            await connection.WelcomeAsync();
+            await Checks.UntilAsync(() => fake!.Subscriptions.Any(s => s.Type == "channel.channel_points_custom_reward_redemption.add"), "reward subscription");
+            await connection.NotifyAsync("channel.channel_points_custom_reward_redemption.add",
+                """{"id":"redemption","user_name":"Viewer","reward":{"id":"reward-1","title":"Bell"}}""");
+            await connection.NotifyAsync("channel.channel_points_custom_reward_redemption.add",
+                """{"id":"other-redemption","user_name":"Viewer","reward":{"id":"other","title":"Bell"}}""");
+        });
+        await using var rig = new AlertsRig(server, Everything, state =>
+        {
+            state.Alerts.ListenWhenNotLive = true;
+            state.Alerts.SoundRewardsEnabled = true;
+            foreach (var rule in state.Alerts.Rules) rule.Enabled = false;
+            state.Alerts.SoundRewards.Add(new SoundReward
+            {
+                BroadcasterId = FakeTwitchApi.UserId,
+                ClientIdFingerprint = TwitchSoundRewards.Fingerprint(FakeTwitchApi.ClientId),
+                RewardId = "reward-1",
+                SoundMediaId = MediaIds.New(".wav"),
+            });
+        });
+        fake = rig.Twitch.Fake;
+        rig.Start();
+        await rig.UntilAsync(() => rig.Queue.Rewards.Count == 1 && rig.Queue.Added.Count == 1, "both redemptions to be routed");
+        Assert.Equal("reward-1", rig.Queue.Rewards.Single().RewardId);
+        Assert.Equal("other", rig.Queue.Added.Single().RewardId);
+    }
+
+    [Fact]
+    public async Task Only_confirmed_playback_attempts_fulfillment_and_disconnect_prevents_it()
+    {
+        FakeTwitchApi? fake = null;
+        await using var server = await FakeEventSubServer.StartAsync(async connection =>
+        {
+            await connection.WelcomeAsync();
+            await Checks.UntilAsync(() => fake!.Subscriptions.Any(s => s.Type == "channel.channel_points_custom_reward_redemption.add"), "reward subscription");
+            for (var i = 0; i < 3; i++)
+                await connection.NotifyAsync("channel.channel_points_custom_reward_redemption.add",
+                    JsonSerializer.Serialize(new { id = "redemption-" + i, user_name = "Viewer", reward = new { id = "reward-1", title = "Bell" } }));
+        });
+        await using var rig = new AlertsRig(server, Everything, state =>
+        {
+            state.Alerts.ListenWhenNotLive = true;
+            state.Alerts.SoundRewardsEnabled = true;
+            state.Alerts.SoundRewards.Add(new SoundReward
+            {
+                BroadcasterId = FakeTwitchApi.UserId,
+                ClientIdFingerprint = TwitchSoundRewards.Fingerprint(FakeTwitchApi.ClientId),
+                RewardId = "reward-1",
+                SoundMediaId = MediaIds.New(".wav"),
+            });
+        });
+        fake = rig.Twitch.Fake;
+        rig.Start();
+        await rig.UntilAsync(() => rig.Queue.Completions.Count == 3, "three queued redemptions");
+        var completions = rig.Queue.Completions.ToArray();
+        completions[0](false);
+        Assert.Equal(0, fake.Count("unknown"));
+        Assert.NotNull(rig.Alerts.SoundRewardProblem);
+
+        completions[1](true);
+        await rig.UntilAsync(() => fake.Count("unknown") == 1, "fulfillment attempt");
+        await rig.UntilAsync(() => rig.Alerts.SoundRewardProblem?.Contains("didn't confirm", StringComparison.Ordinal) == true, "failed fulfillment warning");
+        var request = fake.Requests.Single(r => r.Endpoint == "unknown");
+        Assert.Equal("PATCH", request.Method);
+        Assert.Contains("redemption-1", request.Query);
+
+        await rig.Twitch.Account.DisconnectAsync();
+        completions[2](true);
+        await rig.UntilAsync(() => rig.Alerts.SoundRewardProblem?.Contains("didn't confirm", StringComparison.Ordinal) == true, "disconnected fulfillment warning");
+        Assert.Equal(1, fake.Count("unknown"));
     }
 
     [Fact]
@@ -566,6 +646,8 @@ public sealed class TwitchAlertsTests
             .AddSingleton(new TwitchApiOptions())
             .AddSingleton(sp => new TwitchApi(sp.GetRequiredService<TwitchApiOptions>(), sp.GetRequiredService<ILogger<TwitchApi>>(), fake))
             .AddSingleton<IStudioStateProvider>(studio)
+            .AddSingleton<IStudioService>(studio)
+            .AddSingleton<StreamStudio.Core.Storage.IMediaLibrary>(new TwitchSoundRewardsTests.FakeRewardMedia())
             .AddSingleton<IStudioEvents>(new RecordingEvents())
             .AddStreamStudioPlatforms()
             .AddStreamStudioAlerts();
@@ -575,7 +657,14 @@ public sealed class TwitchAlertsTests
         Assert.Same(provider.GetRequiredService<AlertQueue>(), provider.GetRequiredService<IAlertQueue>());
         Assert.IsType<AlertScopeNeeds>(provider.GetRequiredService<ITwitchScopeNeeds>());
         var hosted = provider.GetServices<IHostedService>().ToArray();
-        Assert.Collection(hosted, static h => Assert.IsType<PlatformsHostedService>(h), static h => Assert.IsType<AlertsHostedService>(h));
+        Assert.Collection(hosted,
+            static h => Assert.IsType<PlatformsHostedService>(h),
+            static h => Assert.IsType<AlertsHostedService>(h),
+            static h => Assert.IsType<SoundRewardLifecycle>(h));
+        Assert.Collection(hosted.Reverse(),
+            static h => Assert.IsType<SoundRewardLifecycle>(h),
+            static h => Assert.IsType<AlertsHostedService>(h),
+            static h => Assert.IsType<PlatformsHostedService>(h));
         foreach (var service in hosted) await service.StartAsync(CancellationToken.None);
 
         keys.GoLive();
@@ -660,8 +749,12 @@ public sealed class TwitchAlertsTests
     private sealed class RecordingQueue : IAlertQueue
     {
         private readonly ConcurrentQueue<AlertEvent> _added = new();
+        private readonly ConcurrentQueue<SoundReward> _rewards = new();
+        private readonly ConcurrentQueue<Action<bool>> _completions = new();
 
         public IReadOnlyList<AlertEvent> Added => [.. _added];
+        public IReadOnlyList<SoundReward> Rewards => [.. _rewards];
+        public IReadOnlyList<Action<bool>> Completions => [.. _completions];
 
         public AlertQueueStatus Status => AlertQueueStatus.Idle;
 
@@ -677,6 +770,13 @@ public sealed class TwitchAlertsTests
         }
 
         public AlertAddResult Test(AlertKind kind) => AlertAddResult.Queued;
+
+        public AlertAddResult AddSoundReward(AlertEvent alert, SoundReward reward, Action<bool>? completed = null)
+        {
+            if (completed is not null) _completions.Enqueue(completed);
+            _rewards.Enqueue(reward);
+            return AlertAddResult.Queued;
+        }
 
         public bool Replay(string historyId) => false;
 

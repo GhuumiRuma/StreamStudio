@@ -1,0 +1,99 @@
+@page "/recordings"
+@implements IDisposable
+@using StreamStudio.Core.Recording
+@using StreamStudio.App.Recording
+@inject IStreamRecording Recording
+@inject IReelForgeEditor Editor
+@inject IRelayEngine Relay
+@inject IShellService Shell
+@inject ILogger<Recordings> Logger
+
+<PageTitle>Recordings &amp; clips</PageTitle>
+<PageHeader Title="Recordings &amp; clips">
+    <Description>Your streams and five-minute clips stay on this PC. Open one in ReelForge to trim, caption and export after streaming.</Description>
+    <Actions>
+        <FluentButton Appearance="Appearance.Outline" OnClick="OpenFolder">Open recordings folder</FluentButton>
+        <FluentButton Appearance="Appearance.Accent" Disabled="@Live" OnClick="() => OpenEditorAsync(null)">Open ReelForge</FluentButton>
+    </Actions>
+</PageHeader>
+
+@if (_problem is not null)
+{
+    <p class="ss-problem" role="alert">@_problem</p>
+}
+@if (Live)
+{
+    <p class="ss-note" role="status">ReelForge editing is available after you stop streaming so it does not compete with your live picture.</p>
+}
+<p class="ss-muted">Saved in Videos / Stream Studio. Nothing is uploaded automatically.</p>
+@if (_files.Count == 0)
+{
+    <section class="ss-card ss-stack">
+        <h2 class="ss-card-title">Your first recording starts with your next stream</h2>
+        <p>Turn on recording beside Go Live. Say "CLIP THAT" with voice clipping on, or press Save last 5 minutes, to keep a highlight.</p>
+        <a href="/">Go to Go Live</a>
+    </section>
+}
+else
+{
+    <section class="recording-list" aria-label="Saved recordings and clips">
+        @foreach (var file in _files)
+        {
+            var active = file.FilePath == Recording.Status.FilePath
+                && Recording.Status.Phase is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing;
+            <article class="recording-row">
+                <div>
+                    <h2>@(file.IsClip ? "Clip" : "Stream") - @file.LastWritten.ToString("g")</h2>
+                    <p class="ss-muted">@(active ? "Recording now" : file.IsClip ? "Five-minute highlight (or shorter)" : "Full stream") · @((file.Bytes / 1024.0 / 1024.0).ToString("0")) MB</p>
+                    <p class="recording-name">@file.Name</p>
+                </div>
+                <FluentButton Appearance="Appearance.Outline" Disabled="@(Live || active || _opening)" OnClick="() => OpenEditorAsync(file.FilePath)">Edit in ReelForge</FluentButton>
+            </article>
+        }
+    </section>
+}
+
+@code {
+    private IReadOnlyList<StreamRecordingFile> _files = [];
+    private string? _problem;
+    private bool _opening;
+    private bool Live => Relay.Status.Phase == RelayPhase.Live;
+
+    protected override void OnInitialized()
+    {
+        Recording.Changed += OnChanged;
+        Relay.StatusChanged += OnChanged;
+        Refresh();
+    }
+    private void OpenFolder()
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(Recording.Folder);
+            Shell.OpenFolder(Recording.Folder);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        { Logger.LogWarning(ex, "Could not open recordings folder"); _problem = "The recordings folder could not open. Check that your Videos folder is available."; }
+    }
+    private void Refresh()
+    {
+        try { _files = Recording.Files(); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        { Logger.LogWarning(ex, "Could not list recordings"); _problem = "Your recordings could not be listed. Check that your Videos folder is available."; }
+    }
+    private async Task OpenEditorAsync(string? file)
+    {
+        _opening = true;
+        _problem = null;
+        try { await Editor.OpenAsync(file); }
+        catch (Exception ex) when (ex is System.IO.IOException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        { Logger.LogWarning(ex, "Could not open ReelForge"); _problem = "ReelForge could not open. Close its window and try again; reinstall Stream Studio if it is missing."; }
+        finally { _opening = false; }
+    }
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() => { Refresh(); StateHasChanged(); });
+    public void Dispose()
+    {
+        Recording.Changed -= OnChanged;
+        Relay.StatusChanged -= OnChanged;
+    }
+}
