@@ -94,6 +94,27 @@ public sealed class SoundRewardQueueTests
     }
 
     [Fact]
+    public async Task Stream_end_cancels_real_rewards_but_keeps_manual_tests()
+    {
+        var (studio, reward) = Setup();
+        var playback = new Playback();
+        using var queue = new AlertQueue(studio, new RecordingEvents(), new FakeTimeProvider(), NullLogger<AlertQueue>.Instance, playback);
+        var playing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Assert.Equal(AlertAddResult.Queued, queue.AddSoundReward(Event(), reward, value => playing.TrySetResult(value)));
+        Assert.Equal(AlertAddResult.Queued, queue.AddSoundReward(Event(), reward, value => waiting.TrySetResult(value)));
+        var test = Event() with { Test = true };
+        Assert.Equal(AlertAddResult.Queued, queue.AddSoundReward(test, reward));
+
+        queue.CancelSoundRewards();
+
+        Assert.False(await playing.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(playback.Token.IsCancellationRequested);
+        Assert.Equal(1, queue.Status.Waiting);
+    }
+
+    [Fact]
     public void Full_queue_rejects_reward_without_playing_it()
     {
         var (studio, reward) = Setup();

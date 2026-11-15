@@ -109,6 +109,80 @@ public sealed class TwitchSoundRewardsTests
         Assert.Equal(hasPending ? 1 : 0, studio.Current.Alerts.SoundRewards.Count);
     }
 
+    [Fact]
+    public async Task Shutdown_pauses_only_active_managed_rewards_and_marks_only_successes()
+    {
+        using var rig = new TwitchRig(connected: true);
+        var state = StudioService.Normalize(StudioState.CreateDefault());
+        AddMapping(state, "active");
+        AddMapping(state, "disabled");
+        AddMapping(state, "paused");
+        var studio = new RewardStudio(state) { SaveSucceeds = true };
+        var handler = new LifecycleRewardHandler(
+            new RemoteReward("active", true, false),
+            new RemoteReward("disabled", false, false),
+            new RemoteReward("paused", true, true),
+            new RemoteReward("other", true, false));
+        using var api = new TwitchApi(new TwitchApiOptions(), NullLogger<TwitchApi>.Instance, handler);
+        var service = new TwitchSoundRewards(rig.Account, api, studio, new FakeRewardMedia(), NullLogger<TwitchSoundRewards>.Instance);
+
+        await service.PauseManagedAsync(CancellationToken.None);
+
+        Assert.Equal(["active"], handler.Patched);
+        Assert.True(studio.Current.Alerts.SoundRewards.Single(r => r.RewardId == "active").PausedByStreamStudio);
+        Assert.False(studio.Current.Alerts.SoundRewards.Single(r => r.RewardId == "disabled").PausedByStreamStudio);
+        Assert.False(studio.Current.Alerts.SoundRewards.Single(r => r.RewardId == "paused").PausedByStreamStudio);
+    }
+
+    [Fact]
+    public async Task Shutdown_leaves_rewards_available_when_resume_markers_cannot_be_saved()
+    {
+        using var rig = new TwitchRig(connected: true);
+        var state = StudioService.Normalize(StudioState.CreateDefault());
+        AddMapping(state, "active");
+        var studio = new RewardStudio(state);
+        var handler = new LifecycleRewardHandler(new RemoteReward("active", true, false));
+        using var api = new TwitchApi(new TwitchApiOptions(), NullLogger<TwitchApi>.Instance, handler);
+        var service = new TwitchSoundRewards(rig.Account, api, studio, new FakeRewardMedia(), NullLogger<TwitchSoundRewards>.Instance);
+
+        await service.PauseManagedAsync(CancellationToken.None);
+
+        Assert.Empty(handler.Patched);
+        Assert.False(studio.Current.Alerts.SoundRewards.Single().PausedByStreamStudio);
+    }
+
+    [Fact]
+    public async Task Listening_resume_restores_only_app_marked_rewards_that_are_still_enabled_and_paused()
+    {
+        using var rig = new TwitchRig(connected: true);
+        var state = StudioService.Normalize(StudioState.CreateDefault());
+        AddMapping(state, "restore", pausedByApp: true);
+        AddMapping(state, "user-disabled", pausedByApp: true);
+        AddMapping(state, "user-paused");
+        var studio = new RewardStudio(state) { SaveSucceeds = true };
+        var handler = new LifecycleRewardHandler(
+            new RemoteReward("restore", true, true),
+            new RemoteReward("user-disabled", false, true),
+            new RemoteReward("user-paused", true, true));
+        using var api = new TwitchApi(new TwitchApiOptions(), NullLogger<TwitchApi>.Instance, handler);
+        var service = new TwitchSoundRewards(rig.Account, api, studio, new FakeRewardMedia(), NullLogger<TwitchSoundRewards>.Instance);
+
+        await service.RestoreManagedAsync(CancellationToken.None);
+
+        Assert.Equal(["restore"], handler.Patched);
+        Assert.All(studio.Current.Alerts.SoundRewards, static reward => Assert.False(reward.PausedByStreamStudio));
+    }
+
+    private static void AddMapping(StudioState state, string id, bool pausedByApp = false) =>
+        state.Alerts.SoundRewards.Add(new SoundReward
+        {
+            BroadcasterId = FakeTwitchApi.UserId,
+            ClientIdFingerprint = TwitchSoundRewards.Fingerprint(FakeTwitchApi.ClientId),
+            RewardId = id,
+            SoundMediaId = MediaIds.New(".wav"),
+            PausedByStreamStudio = pausedByApp,
+        });
+
     internal sealed class FakeRewardMedia : IMediaLibrary
     {
         public bool Missing { get; init; }
@@ -167,6 +241,54 @@ public sealed class TwitchSoundRewardsTests
 
             var json = JsonSerializer.Serialize(new { data = new[] { new { id = "reward", title = "Bell", cost = 100, is_enabled = Enabled, is_paused = Paused, should_redemptions_skip_request_queue = false, global_cooldown_setting = new { is_enabled = true, global_cooldown_seconds = 60 } } } });
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    private sealed record RemoteReward(string Id, bool Enabled, bool Paused);
+
+    private sealed class LifecycleRewardHandler(params RemoteReward[] rewards) : HttpMessageHandler
+    {
+        private readonly Dictionary<string, RemoteReward> _rewards = rewards.ToDictionary(static reward => reward.Id, StringComparer.Ordinal);
+
+        public List<string> Patched { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Patch)
+            {
+                var id = request.RequestUri!.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(static part => part.Split('=', 2))
+                    .First(static part => part[0] == "id")[1];
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                var current = _rewards[id];
+                _rewards[id] = current with
+                {
+                    Enabled = body.RootElement.GetProperty("is_enabled").GetBoolean(),
+                    Paused = body.RootElement.GetProperty("is_paused").GetBoolean(),
+                };
+                Patched.Add(id);
+                return Json([_rewards[id]]);
+            }
+
+            return Json(_rewards.Values);
+        }
+
+        private static HttpResponseMessage Json(IEnumerable<RemoteReward> rewards)
+        {
+            var data = rewards.Select(static reward => new
+            {
+                id = reward.Id,
+                title = reward.Id,
+                cost = 100,
+                is_enabled = reward.Enabled,
+                is_paused = reward.Paused,
+                should_redemptions_skip_request_queue = false,
+                global_cooldown_setting = new { is_enabled = false, global_cooldown_seconds = 0 },
+            });
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { data }), Encoding.UTF8, "application/json"),
+            };
         }
     }
 }

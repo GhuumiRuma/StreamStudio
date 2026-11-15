@@ -26,7 +26,13 @@ public interface ITwitchSoundRewards
     Task<SoundRewardResult> DeleteAsync(string id, CancellationToken cancellationToken = default);
 }
 
-internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, IStudioService studio, IMediaLibrary media, ILogger<TwitchSoundRewards> logger) : ITwitchSoundRewards
+internal interface ITwitchSoundRewardLifecycle
+{
+    Task RestoreManagedAsync(CancellationToken cancellationToken);
+    Task PauseManagedAsync(CancellationToken cancellationToken);
+}
+
+internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, IStudioService studio, IMediaLibrary media, ILogger<TwitchSoundRewards> logger) : ITwitchSoundRewards, ITwitchSoundRewardLifecycle
 {
     private readonly SemaphoreSlim _change = new(1, 1);
     private IReadOnlyList<SoundRewardView> _rewards = [];
@@ -151,7 +157,110 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
                 ? api.SetRewardAvailabilityAsync(s, id, true, paused, ct)
                 : Task.FromResult(TwitchReply<TwitchReward>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
             if (!reply.Ok) return Problem(reply.Kind);
+            if (mapping.PausedByStreamStudio)
+            {
+                studio.Update(StudioAreas.Alerts, state =>
+                {
+                    var current = state.Alerts.SoundRewards.FirstOrDefault(r => r is not null && Matches(r, session) && r.RewardId == id);
+                    if (current is not null) current.PausedByStreamStudio = false;
+                });
+                if (!await studio.FlushAndConfirmAsync().ConfigureAwait(false))
+                    return SoundRewardResult.Failed("Twitch changed the reward, but the local change couldn't be saved.");
+            }
             return WithRefreshWarning(await RefreshCoreAsync(cancellationToken).ConfigureAwait(false));
+        }
+        finally { _change.Release(); }
+    }
+
+    public async Task PauseManagedAsync(CancellationToken cancellationToken)
+    {
+        await _change.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var session = account.Session;
+            if (session is null) return;
+            var reply = await account.CallAsync(api.GetManageableRewardsAsync, cancellationToken).ConfigureAwait(false);
+            if (!reply.Ok || !SameAccount(session))
+            {
+                logger.LogWarning("Twitch sound rewards could not be paused while quitting ({Kind}).", reply.Kind);
+                return;
+            }
+
+            var managed = Mappings(session).ToDictionary(static reward => reward.RewardId, StringComparer.Ordinal);
+            var candidates = reply.Value!.Items.Where(reward => reward.Enabled && !reward.Paused && managed.ContainsKey(reward.Id)).ToArray();
+            if (candidates.Length == 0) return;
+            var candidateIds = candidates.Select(static reward => reward.Id).ToArray();
+            SetPauseMarkers(session, candidateIds, pausedByStreamStudio: true);
+            if (!await studio.FlushAndConfirmAsync().ConfigureAwait(false))
+            {
+                SetPauseMarkers(session, candidateIds, pausedByStreamStudio: false);
+                logger.LogWarning("Twitch sound rewards stayed available because their resume markers could not be saved.");
+                return;
+            }
+
+            var results = await Task.WhenAll(candidates.Select(async reward =>
+            {
+                var changed = await account.CallAsync((current, ct) => SameAccount(session, current)
+                    ? api.SetRewardAvailabilityAsync(current, reward.Id, true, true, ct)
+                    : Task.FromResult(TwitchReply<TwitchReward>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
+                if (!changed.Ok)
+                    logger.LogWarning("Twitch sound reward {RewardId} could not be paused while quitting ({Kind}).", reward.Id, changed.Kind);
+                return changed.Ok ? reward.Id : null;
+            })).ConfigureAwait(false);
+            var paused = results.OfType<string>().ToArray();
+            var failed = candidateIds.Except(paused, StringComparer.Ordinal).ToArray();
+            if (failed.Length > 0)
+            {
+                SetPauseMarkers(session, failed, pausedByStreamStudio: false);
+                if (!await studio.FlushAndConfirmAsync().ConfigureAwait(false))
+                    logger.LogWarning("Failed Twitch sound reward pause markers could not be cleared.");
+            }
+        }
+        finally { _change.Release(); }
+    }
+
+    public async Task RestoreManagedAsync(CancellationToken cancellationToken)
+    {
+        await _change.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var session = account.Session;
+            if (session is null) return;
+            var marked = Mappings(session).Where(static reward => reward.PausedByStreamStudio).ToDictionary(static reward => reward.RewardId, StringComparer.Ordinal);
+            if (marked.Count == 0) return;
+            var reply = await account.CallAsync(api.GetManageableRewardsAsync, cancellationToken).ConfigureAwait(false);
+            if (!reply.Ok || !SameAccount(session))
+            {
+                logger.LogWarning("Twitch sound rewards could not be restored when listening resumed ({Kind}).", reply.Kind);
+                return;
+            }
+
+            var remote = reply.Value!.Items.ToDictionary(static reward => reward.Id, StringComparer.Ordinal);
+            var clear = new List<string>();
+            foreach (var mapping in marked.Values)
+            {
+                if (!remote.TryGetValue(mapping.RewardId, out var reward) || !reward.Enabled || !reward.Paused
+                    || mapping.SoundMediaId is null || MediaIds.KindOf(mapping.SoundMediaId) != MediaKind.Audio || media.GetPath(mapping.SoundMediaId) is null)
+                {
+                    clear.Add(mapping.RewardId);
+                    continue;
+                }
+
+                var changed = await account.CallAsync((current, ct) => SameAccount(session, current)
+                    ? api.SetRewardAvailabilityAsync(current, reward.Id, true, false, ct)
+                    : Task.FromResult(TwitchReply<TwitchReward>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
+                if (changed.Ok) clear.Add(mapping.RewardId);
+                else logger.LogWarning("Twitch sound reward {RewardId} could not be restored ({Kind}).", reward.Id, changed.Kind);
+            }
+
+            if (clear.Count == 0) return;
+            studio.Update(StudioAreas.Alerts, state =>
+            {
+                foreach (var mapping in state.Alerts.SoundRewards.Where(r => r is not null && Matches(r, session) && clear.Contains(r.RewardId, StringComparer.Ordinal)))
+                    mapping.PausedByStreamStudio = false;
+            });
+            if (!await studio.FlushAndConfirmAsync().ConfigureAwait(false))
+                logger.LogWarning("Restored Twitch sound reward markers could not be saved.");
         }
         finally { _change.Release(); }
     }
@@ -208,6 +317,13 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
             mapping.SoundMediaId = mediaId;
             mapping.SoundName = name;
             mapping.Volume = volume;
+        });
+
+    private void SetPauseMarkers(TwitchSession session, IReadOnlyCollection<string> ids, bool pausedByStreamStudio) =>
+        studio.Update(StudioAreas.Alerts, state =>
+        {
+            foreach (var mapping in state.Alerts.SoundRewards.Where(r => r is not null && Matches(r, session) && ids.Contains(r.RewardId)))
+                mapping.PausedByStreamStudio = pausedByStreamStudio;
         });
 
     private SoundReward[] Mappings(TwitchSession session) =>

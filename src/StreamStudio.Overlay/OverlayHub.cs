@@ -51,6 +51,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
     private string _currentState = "";
     private int _obsClients;
     private int _browserClients;
+    private long _nextClientOrder;
 
     public OverlayHub(
         IStudioStateProvider stateProvider,
@@ -194,7 +195,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
 
     public async Task AcceptWebSocketAsync(WebSocket socket, CancellationToken cancellationToken)
     {
-        var client = new SocketClient(socket, RemoveClientAsync, _logger);
+        var client = new SocketClient(socket, Interlocked.Increment(ref _nextClientOrder), RemoveClientAsync, _logger);
         _clients[client.Id] = client;
         client.KindChanged += OnClientKindChanged;
         client.SoundFinished += OnSoundFinished;
@@ -247,9 +248,8 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
     public async Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken)
     {
         if (!_stateProvider.Current.SoundsOnStream || !MediaIds.IsValid(mediaId)) return false;
-        var clients = _clients.Values.Where(static client => client.Obs == true).ToArray();
-        if (clients.Length != 1) return false;
-        var client = clients[0];
+        var client = _clients.Values.Where(static client => client.Obs == true).MinBy(static client => client.Order);
+        if (client is null) return false;
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var pending = new PendingSound(client.Id, completion);
         if (!_pendingSounds.TryAdd(id, pending)) return false;
@@ -881,7 +881,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         }
     }
 
-    private sealed class SocketClient(WebSocket socket, Func<SocketClient, Task> remove, ILogger logger) : IAsyncDisposable
+    private sealed class SocketClient(WebSocket socket, long order, Func<SocketClient, Task> remove, ILogger logger) : IAsyncDisposable
     {
         private readonly Channel<string> _sendQueue = Channel.CreateBounded<string>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
         private readonly CancellationTokenSource _cts = new();
@@ -891,6 +891,8 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         private Task? _sendLoop;
 
         public Guid Id { get; } = Guid.NewGuid();
+
+        public long Order { get; } = order;
 
         public bool? Obs { get; private set; }
 

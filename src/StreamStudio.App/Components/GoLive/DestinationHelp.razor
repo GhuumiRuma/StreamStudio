@@ -2,13 +2,13 @@
 
 <div class="destination-help ss-note">
     <span aria-hidden="true">💡</span>
-    <div>@((MarkupString)HelpHtml)</div>
+    <div>@HelpText</div>
 </div>
 
 @code {
     [Parameter, EditorRequired] public DestinationSettings Destination { get; set; } = new();
 
-    private string HelpHtml => StudioUi.Say(Destination.Kind switch
+    private string HelpText => StudioUi.Say(Destination.Kind switch
     {
         DestinationKind.Twitch => "Twitch: Creator Dashboard → Settings → Stream → Primary Stream key → Copy. Stream Studio sends Twitch your OBS stream unchanged.",
         DestinationKind.TikTok => "TikTok: In LIVE Producer or Stream to PC, copy the Server URL and Stream Key. The key changes every time you go live.",

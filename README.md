@@ -475,6 +475,19 @@ use the same recording feature. It saves the normal landscape stream, including 
 hear, as an MP4 in **Videos → Stream Studio**. It stops recording when the stream stops. Recording
 copies the incoming picture without another video encoder or any upload.
 
+**Automatically remove old full stream recordings** is off by default, so an update never removes
+recordings you already have. If you turn it on, the starting defaults are **30 days** and **100 GB**.
+Before a new recording starts, Stream Studio removes only completed full-stream MP4s that it created
+and marked after this feature was installed, directly in **Videos → Stream Studio**: first ones older
+than the age limit, then the oldest until the full-stream total is at or below the storage limit.
+Reaching either limit is enough. The recording in progress, clips, ReelForge projects and exports,
+imported videos, files with other names, subfolders and linked folders or files are never cleanup
+targets. A cleanup error is shown and the stream still starts.
+
+When the recordings drive has less than **10 GB** free, the Go Live page warns before recording starts
+and keeps checking while recording. The warning never interrupts the stream; make room in Windows if
+you want to protect the rest of the recording.
+
 Turn on **Save a clip when I say "CLIP THAT"** to use your default Windows microphone while recording.
 Speech recognition happens on this PC, not in a cloud service. It is off until you choose it and stops
 listening when recording stops. English speech recognition must be installed in Windows; if it cannot
@@ -1632,17 +1645,24 @@ can manage only rewards created with the same Twitch app Client ID; existing rew
 
 These rewards play the entire sound without a popup and replace the general channel point alert for that
 reward. They share the alert queue, master volume and **When it listens** setting above. Turn on **Play
-alerts**, choose **On stream** on the Soundboard page, and connect exactly one OBS stream overlay. A test
-doesn't affect Twitch redemptions. The overlay's completion report marks a redemption fulfilled; it doesn't
-prove that viewers heard the sound. If playback fails, is skipped, times out after four hours, or Stream
-Studio isn't listening, review or refund the pending redemption on Twitch. Keep Twitch's request queue
-enabled for these rewards; if changed to fulfill automatically, Twitch may fulfill even an unplayed sound.
+alerts**, choose **On stream** on the Soundboard page, and connect an OBS stream overlay. With more than
+one eligible overlay connected, Stream Studio sends each reward to the oldest connection only, so it
+doesn't play twice. A test doesn't affect Twitch redemptions. The overlay's completion report marks a
+redemption fulfilled; it doesn't prove that viewers heard the sound. Ending the stream cancels active and
+waiting real rewards (manual tests still work), and playback failure, skipping or the four-hour timeout
+leaves the redemption pending for review or refund on Twitch. Keep Twitch's request queue enabled for
+these rewards; if changed to fulfill automatically, Twitch may fulfill even an unplayed sound.
 
-Rewards remain available on Twitch when Stream Studio is closed or not listening, and Twitch doesn't
-resend missed redemptions. Pause them in Stream Studio or on Twitch when you can't play them. If a
-creation is interrupted or local saving fails, a disabled reward may be left on Twitch; check and remove
-it there before creating another. If a sound file goes missing, edit the reward to choose a new sound
-before resuming it.
+On a graceful quit, Stream Studio tries to pause only its enabled, unpaused managed rewards and remembers exactly
+which ones it changed. It resumes only those marked rewards when alert listening starts again; rewards
+that were already disabled or paused stay that way. Twitch doesn't resend redemptions missed while the
+app wasn't listening. If a creation is interrupted or local saving fails, a disabled reward may be left
+on Twitch; check and remove it there before creating another. If a sound file goes missing, edit the
+reward to choose a new sound before resuming it.
+
+Pausing needs a working Twitch connection and is limited by the app's shutdown time budget. If Twitch is
+unreachable, quitting is forced, or pausing takes too long, rewards may remain available; pause them on
+Twitch when you cannot play them.
 
 Deleting first pauses the reward and checks Twitch for pending redemptions; review or refund any pending
 requests before deleting. Twitch says deleting a reward can mark its pending requests fulfilled, including
@@ -2072,9 +2092,9 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
 - Set `STREAMSTUDIO_SHOTS_DIR` to a folder to keep the screenshots the Playwright overlay tests take
   (they go in its `overlay` subfolder), the ones the quit-path tests take of the close questions and
   Settings → App, and the screenshot tour's (below).
-- `STREAMSTUDIO_DEVTOOLS_PORT=<port>` opens the WebView2 DevTools protocol on that port so UI tests
-  can drive the app (for example with Playwright's `ConnectOverCDPAsync`). Only set it while testing:
-  while it's set, other programs on this PC can control the app.
+- `STREAMSTUDIO_DEVTOOLS_PORT=<port>` opens the WebView2 DevTools protocol on that port for test
+  copies (with `STREAMSTUDIO_DATA_ROOT` set), so UI tests can drive the app (for example with
+  Playwright's `ConnectOverCDPAsync`). Other programs on this PC can control the test copy while it is enabled.
 - Set `STREAMSTUDIO_SLOBS_CONFIG_DIR` to a folder laid out like `%APPDATA%\slobs-client` (a
   `SceneCollections` folder with `manifest.json` and the collection files) to test **Copy from
   Streamlabs** with made-up collections. With `STREAMSTUDIO_DATA_ROOT` set, it never reads the real

@@ -108,7 +108,7 @@ internal static partial class TwitchChatParser
             foreach (var range in parts[1].Split(',', StringSplitOptions.RemoveEmptyEntries))
             {
                 var bounds = range.Split('-', 2);
-                if (bounds.Length == 2 && int.TryParse(bounds[0], out var start) && int.TryParse(bounds[1], out var end))
+                if (bounds.Length == 2 && int.TryParse(bounds[0], out var start) && int.TryParse(bounds[1], out var end) && end >= start)
                 {
                     ranges.Add((start, end, parts[0]));
                 }

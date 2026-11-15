@@ -164,7 +164,7 @@ public sealed class OverlayAlertTests
     }
 
     [Fact]
-    public async Task Multiple_stream_overlays_do_not_play_or_fulfill_a_reward()
+    public async Task Multiple_stream_overlays_route_each_reward_to_the_oldest_eligible_connection_only()
     {
         using var fx = new OverlayFixture();
         using var first = await Connect(fx);
@@ -173,7 +173,22 @@ public sealed class OverlayAlertTests
         await Send(second, """{"type":"hello","obs":true}""");
         await UntilAsync(() => fx.Hub.ObsClientCount == 2);
 
-        Assert.False(await fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None));
+        var playing = fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None);
+        var buffer = new byte[16384];
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        JsonElement received;
+        do
+        {
+            var message = await first.ReceiveAsync(buffer, timeout.Token);
+            received = Json(Encoding.UTF8.GetString(buffer, 0, message.Count));
+        }
+        while (received.GetProperty("type").GetString() != "sound");
+        Assert.Equal("sound", received.GetProperty("type").GetString());
+        await Send(second, """{"type":"soundFinished","id":"abc123def456","success":true}""");
+        await Task.Delay(100);
+        Assert.False(playing.IsCompleted);
+        await Send(first, """{"type":"soundFinished","id":"abc123def456","success":true}""");
+        Assert.True(await playing.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     private static async Task<WebSocket> Connect(OverlayFixture fx)

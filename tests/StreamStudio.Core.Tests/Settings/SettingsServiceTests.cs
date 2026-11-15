@@ -44,6 +44,29 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void Recording_cleanup_defaults_off_and_damaged_limits_return_to_safe_values()
+    {
+        var defaults = new SettingsService(Paths, NullLogger<SettingsService>.Instance).Current.StreamRecording;
+        Assert.False(defaults.AutoCleanup);
+        Assert.Equal(StreamRecordingSettings.DefaultCleanupAgeDays, defaults.CleanupAgeDays);
+        Assert.Equal(StreamRecordingSettings.DefaultMaxStorageGb, defaults.MaxStorageGb);
+
+        var normalized = SettingsService.Normalize(new AppSettings
+        {
+            StreamRecording = new StreamRecordingSettings
+            {
+                AutoCleanup = true,
+                CleanupAgeDays = 0,
+                MaxStorageGb = int.MaxValue,
+            },
+        }).StreamRecording;
+
+        Assert.True(normalized.AutoCleanup);
+        Assert.Equal(StreamRecordingSettings.DefaultCleanupAgeDays, normalized.CleanupAgeDays);
+        Assert.Equal(StreamRecordingSettings.DefaultMaxStorageGb, normalized.MaxStorageGb);
+    }
+
+    [Fact]
     public void CorruptSettingsUsesBackupAndMovesBadFileAside()
     {
         var paths = Paths; paths.EnsureCreated();
