@@ -66,6 +66,7 @@ internal sealed class SettingsService : ISettingsService
         settings.ChatWindow = NormalizeChatWindow(settings.ChatWindow);
         settings.SoundboardWindow = NormalizeSoundboardWindow(settings.SoundboardWindow);
         settings.Recorder = NormalizeRecorder(settings.Recorder);
+        settings.StreamRecording ??= new StreamRecordingSettings();
         settings.Hotkeys.Scenes = Shortcuts(settings.Hotkeys.Scenes);
         settings.Hotkeys.Sources = (settings.Hotkeys.Sources ?? [])
             .Where(scene => !string.IsNullOrEmpty(scene.Key))

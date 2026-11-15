@@ -467,6 +467,47 @@ go live if you can. Stream Studio never closes other apps for you.
 You can also go live and stop with a key or a Stream Deck button: see
 [Shortcuts and Stream Deck](#shortcuts-and-stream-deck).
 
+### Record streams, save highlights and edit in ReelForge
+
+**Record every stream to this PC**, beside **Go live**, is on by default. Turn it off before going live
+if you do not want a recording; your choice is remembered. The built-in engine and your own OBS both
+use the same recording feature. It saves the normal landscape stream, including the sound viewers
+hear, as an MP4 in **Videos → Stream Studio**. It stops recording when the stream stops. Recording
+copies the incoming picture without another video encoder or any upload.
+
+Turn on **Save a clip when I say "CLIP THAT"** to use your default Windows microphone while recording.
+Speech recognition happens on this PC, not in a cloud service. It is off until you choose it and stops
+listening when recording stops. English speech recognition must be installed in Windows; if it cannot
+listen, the page explains what to check. **Save last 5 minutes** works without a microphone.
+
+Either the voice command or the button saves the preceding five minutes as an MP4 in
+**Videos → Stream Studio → Clips**. For a shorter stream, it saves everything recorded so far. It uses
+the latest complete piece of video (normally within a quarter second of the command) and freezes that
+moment before making the clip. Only one clip is made at a time. Saving a clip can take a little while;
+its decoder, filter, and encoder pools are each limited to two threads and it can finish after you stop
+streaming. Your full recording is never trimmed or replaced.
+
+Open **Recordings & clips** in the sidebar, then **Edit in ReelForge**. The real
+[ReelForge editor](https://github.com/GhuumiRuma/reelforge) is included in Stream Studio and opens in its
+own in-app window, with the selected recording already on its timeline. Trim, split, add captions, text
+and music, change the canvas shape, and export there. Editing is offered after streaming so it does not
+compete with the live picture. **Open ReelForge** opens its project library; **Open a recording or clip**
+inside its window can choose another local MP4.
+
+ReelForge runs locally, without a website sign-in, and keeps its projects in
+`%APPDATA%\StreamStudio\reelforge`. Its project library is separate from ReelForge in your web browser
+or phone. Original recordings remain in Videos and are kept on uninstall. Optional auto-captions
+download ReelForge's speech model the first time they are used. Use ReelForge's backup feature to keep
+an extra copy of editing projects. Closing the editor normally waits for pending changes to save.
+A failed save or unfinished import keeps the editor open and cancels normal Stream Studio quits;
+Windows shutdown can still force it closed.
+
+Nothing uploads clips automatically in this version. YouTube and other account connections are a
+separate follow-up; TikTok's official posting rules require approval for each post, rather than
+unattended posting for a private-use tool. Export the clip locally and upload it yourself for now.
+Recordings can be large (about 2.8 GB per hour at 6000 kbps plus sound). Nothing deletes old recordings
+for you. A full disk or a recording problem is shown beside Go Live and does not stop the livestream.
+
 Stream keys are like passwords. Stream Studio hides them on screen, encrypts them on disk and masks them
 in every log and error message. It sends them to Twitch, YouTube and Kick only over a secure connection
 it has checked: see [How Stream Studio keeps your keys safe](#how-stream-studio-keeps-your-keys-safe).
@@ -1915,13 +1956,27 @@ serves the overlay on `127.0.0.1` and shares one set of services with the UI.
 | `src/StreamStudio.Overlay` | The overlay server (HTTP + WebSocket) and renderer, shown on stream as a browser source (in the video engine or OBS) and in the in-app preview. |
 | `tests/*` | Unit tests (`StreamStudio.Engine.Tests` checks the libobs bindings' struct layouts against the 32.2.2 headers, the pipe protocol and the request handlers), plus opt-in integration tests (real MediaMTX/FFmpeg, the real engine, Playwright with Microsoft Edge, and every way of quitting the built app). `StreamStudio.TestGame` is a tiny Direct3D 11 "game" for the game capture test, and `StreamStudio.VelopackUpdateTestApp` is a stand-in app for the update test. |
 
-It needs Windows and the .NET 10 SDK. Run these from the repo root:
+It needs Windows, the .NET 10 SDK, PowerShell 7, and Node.js 22.12 or newer with npm. Run these from the repo root:
 
 ```powershell
 dotnet build StreamStudio.slnx
 dotnet test --solution StreamStudio.slnx
 dotnet run --project src/StreamStudio.App
 ```
+
+Building the app also runs `build\reelforge.ps1`: it downloads the owner's editor at pinned commit
+`ea21949a77bb3ecef5606b51d4fbea5e59953d21`, restores its lockfile, adds the local-file import bridge,
+and builds the editor into `artifacts\reelforge\dist`. Later builds reuse it until the pin or bridge
+changes. Build and publish both include those assets under `reelforge\`; the installed app does not
+download the editor at runtime. Dependency licences and corresponding Mediabunny source are included
+under `reelforge\licences`. Internet access is needed for the first build, not for ordinary editing.
+
+Recording checks are in `Core.Tests\Recording\StreamRecordingTests` and `Core.Tests\Settings\RecorderSettingsTests`.
+The opt-in `IntegrationTests\Recording\StreamRecordingIntegrationTests` uses real media tools to check
+short clips, exact five-minute clips, sound, incomplete final fragments, concurrent requests, and capture.
+Set `STREAMSTUDIO_INTEGRATION=1`, `STREAMSTUDIO_TEST_FFMPEG`, and `STREAMSTUDIO_TEST_FFPROBE`.
+`ReelForgeIntegrationTests` additionally needs `STREAMSTUDIO_TEST_REELFORGE_DIR` pointing at the built
+app's `reelforge` folder; it uses headless Edge to import a recording offline and reload the saved project.
 
 - Set `STREAMSTUDIO_DATA_ROOT` to a scratch folder to run with separate settings and media (it also
   skips the "Start with Windows" registry entry). A copy started like this shows no message boxes: they

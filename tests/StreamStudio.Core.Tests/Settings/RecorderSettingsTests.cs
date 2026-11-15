@@ -179,6 +179,18 @@ public sealed class RecorderSettingsTests : IDisposable
 
     private SettingsService Reload() => new(Paths, NullLogger<SettingsService>.Instance);
 
+    [Fact]
+    public void Stream_recording_upgrades_with_recording_on_but_never_starts_voice_listening_by_default()
+    {
+        var service = Load(Her0120Settings);
+        Assert.True(service.Current.StreamRecording.AutoRecord);
+        Assert.False(service.Current.StreamRecording.VoiceClips);
+        service.Update(s => { s.StreamRecording.AutoRecord = false; s.StreamRecording.VoiceClips = true; });
+        Assert.False(Reload().Current.StreamRecording.AutoRecord);
+        Assert.True(Reload().Current.StreamRecording.VoiceClips);
+        Assert.True(Load("""{"streamRecording":null}""").Current.StreamRecording.AutoRecord);
+    }
+
     private SettingsService Load(string json)
     {
         var paths = Paths;

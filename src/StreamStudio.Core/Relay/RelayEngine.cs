@@ -8,6 +8,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Processes;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay.Native;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
@@ -46,6 +47,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private readonly VerticalPictureLink? _verticalLink;
     private readonly ISecureConnectionCheck? _secureCheck;
     private readonly ITrustedRootsFile? _trustedRoots;
+    private readonly StreamRecording? _recording;
     private string? _apiPass;
     private string? _readerPass;
     private int _runGeneration;
@@ -69,7 +71,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private string? _lastMediaMtxLine;
     private DateTimeOffset _lastRaised = DateTimeOffset.MinValue;
 
-    public RelayEngine(ISettingsService settings, ISecretStore secrets, IToolLocator tools, ISecretRegistry secretRegistry, ISecretMasker masker, AppPaths paths, TimeProvider time,     ILogger<RelayEngine> logger, IProcessLauncher? processLauncher = null, IMediaMtxApi? mediaMtxApi = null, HelperProcesses? helpers = null, VerticalPictureLink? verticalLink = null, ISecureConnectionCheck? secureCheck = null, ITrustedRootsFile? trustedRoots = null)
+    public RelayEngine(ISettingsService settings, ISecretStore secrets, IToolLocator tools, ISecretRegistry secretRegistry, ISecretMasker masker, AppPaths paths, TimeProvider time,     ILogger<RelayEngine> logger, IProcessLauncher? processLauncher = null, IMediaMtxApi? mediaMtxApi = null, HelperProcesses? helpers = null, VerticalPictureLink? verticalLink = null, ISecureConnectionCheck? secureCheck = null, ITrustedRootsFile? trustedRoots = null, StreamRecording? recording = null)
     {
         _settings = settings;
         _secrets = secrets;
@@ -85,6 +87,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         _verticalLink = verticalLink;
         _secureCheck = secureCheck;
         _trustedRoots = trustedRoots;
+        _recording = recording;
         _cachedEncoderPreference = settings.Current.Relay.Encoder;
         _settings.Changed += OnSettingsChanged;
         _secrets.Changed += OnSecretChanged;
@@ -243,6 +246,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
             await WaitNoThrowAsync(_pollTask).ConfigureAwait(false);
         }
         await StopAllDestinationsAsync(cancellationToken).ConfigureAwait(false);
+        if (_recording is not null) await _recording.StopAsync().ConfigureAwait(false);
         await StopMediaMtxOnlyAsync(cancellationToken).ConfigureAwait(false);
         _keepAwake.SetActive(false);
     }
@@ -364,6 +368,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
                 else if (wasLive)
                 {
                     wasLive = false;
+                    if (_recording is not null) await _recording.StopAsync().ConfigureAwait(false);
                     await StopAllDestinationsAsync(cancellationToken).ConfigureAwait(false);
                     _keepAwake.SetActive(false);
                     SetStatus(BuildOfflineStatus(RelayPhase.WaitingForObs, null), force: true);
@@ -533,6 +538,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private static string NamesKey(IReadOnlyList<string> names) => string.Join('\n', names);
     private async Task StartLiveAsync(MediaMtxConfigDocument config, IngestInfo ingest, CancellationToken cancellationToken)
     {
+        if (_recording is not null) await _recording.StartAsync(config.ReaderUrl, cancellationToken).ConfigureAwait(false);
         _keepAwake.SetActive(true);
         var now = _time.GetUtcNow();
         SetStatus(new RelayStatus(RelayPhase.Live, now, ingest, BuildDestinationStatuses(), null, WarningsForIngest(ingest, _settings.Current)), force: true);

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using StreamStudio.Core.Processes;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Relay;
@@ -14,6 +15,8 @@ public static class RelayRegistration
         services.TryAddSingleton<VerticalPictureLink>();
         services.TryAddSingleton<ISecureConnectionCheck, WindowsSecureConnectionCheck>();
         services.TryAddSingleton<ITrustedRootsFile, WindowsTrustedRootsFile>();
+        services.AddSingleton<StreamRecording>();
+        services.AddSingleton<IStreamRecording>(static sp => sp.GetRequiredService<StreamRecording>());
         services.AddSingleton<RelayEngine>();
         services.AddSingleton<IRelayEngine>(static sp => sp.GetRequiredService<RelayEngine>());
         services.AddSingleton<IStreamRuntimeInfo>(static sp => sp.GetRequiredService<RelayEngine>());
