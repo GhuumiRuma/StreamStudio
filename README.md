@@ -503,6 +503,41 @@ go live if you can. Stream Studio never closes other apps for you.
 You can also go live and stop with a key or a Stream Deck button: see
 [Shortcuts and Stream Deck](#shortcuts-and-stream-deck).
 
+### Record commentary videos without going live
+
+Open **Record** in the sidebar to record the built-in engine's current scene and sound to
+**Videos → Stream Studio** without sending it to any platform. It shows what's being recorded, your
+sound, your scenes and a recording clock.
+
+- **Start recording** / **Stop recording**. Stop recording before going live; Go Live waits until
+  you do.
+- **Pause** and **Resume**: nothing is recorded while paused, so the video has no dead time to cut
+  later (for example, while a game loads).
+- **Mark this moment** remembers a time in the video, such as a funny moment or a new topic. Marks
+  are saved beside the video as `<video>.mp4.streamstudio.json`, so they survive a crash.
+- **Your voice on its own track.** Every microphone in your sound list is also recorded on a second,
+  voice-only sound track. The first track is the full mix, so the video plays normally anywhere; other
+  editors can use the second track too.
+- Recordings use constant quality (the graphics card's encoder when available) with a picture change
+  point every 2 seconds, which suits editing better than a stream's fixed bitrate.
+- **Shortcuts and Stream Deck:** set **Start/stop recording**, **Pause/resume recording** and
+  **Mark this moment** on the Shortcuts page to control recording from a game.
+
+When you stop, **Edit this video** appears (it's also under **Edit in ReelForge** on
+**Recordings & clips**):
+
+- **Cut out my pauses** finds the moments you aren't talking, using the voice-only track, and removes
+  pauses longer than half a second, 1 second (the default) or 2 seconds. A little time is kept before
+  and after your words so sentences aren't clipped. Videos without a voice track (such as recorded
+  streams) can use it too, but loud game moments then count as talking, so it's off by default.
+- **Start a new piece at each marked moment** splits the video at your marks.
+- ReelForge opens with the result as separate pieces on the timeline, so you can trim, delete or
+  restore any cut, then add captions, text and music. Your original video is never changed.
+
+This requires the built-in video engine; it does not control recording in a separate OBS
+installation. Videos you record here are kept even when automatic cleanup is on. The five-minute and
+voice-activated clip controls apply to recorded streams, not these videos.
+
 ### Record streams, save highlights and edit in ReelForge
 
 **Record every stream to this PC**, beside **Go live**, is on by default. Turn it off before going live
@@ -1254,6 +1289,7 @@ clears the key; the **×** next to the box clears it too. **Lock/unlock chat win
 | Card | What the keys do |
 |---|---|
 | **Going live** | **Go live** starts your stream. **Stop streaming** stops it straight away, without asking, so give it a key you won't press by mistake. |
+| **Recording videos** | **Start/stop recording**, **Pause/resume recording** and **Mark this moment** control a recording made on the Record page, without going live (built-in video engine only). A key pressed when it can't do anything explains why in a notification. |
 | **Sound, screen and chat** | **Mute/unmute mic**, **Stop all sounds**, **Clear screen** (hides the Starting soon, Be right back or Ending screen) and **Lock/unlock chat window** (it works while the [chat window over your game](#chat-window-over-your-game) is open, and does nothing while it's closed). If you have more than one mic, choose which one the mic key mutes in Studio, under **Sound**. |
 | **Scenes** | One key per scene. Each key switches straight to its scene, so viewers see it at once. |
 | **Show or hide** | One key for each thing in a scene, grouped by scene. Press it once to hide that thing, and again to show it. |

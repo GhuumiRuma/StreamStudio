@@ -37,6 +37,7 @@ internal sealed class HotkeyCoordinator(
     TrayIconService tray,
     IChatWindow chatWindow,
     ISoundKeys soundKeys,
+    Core.Recording.IOfflineRecording recording,
     TimeProvider timeProvider,
     ILogger<HotkeyCoordinator> logger) : IHostedService
 {
@@ -218,6 +219,9 @@ internal sealed class HotkeyCoordinator(
                 case HotkeyIntentKind.ToggleMicMute: _ = ToggleMicMuteAsync(); break;
                 case HotkeyIntentKind.GoLive: _ = ChangeStreamingAsync(start: true); break;
                 case HotkeyIntentKind.StopStreaming: _ = ChangeStreamingAsync(start: false); break;
+                case HotkeyIntentKind.ToggleRecording: _ = RecordingShortcutAsync(intent.Kind); break;
+                case HotkeyIntentKind.PauseRecording: _ = RecordingShortcutAsync(intent.Kind); break;
+                case HotkeyIntentKind.MarkMoment: _ = RecordingShortcutAsync(intent.Kind); break;
                 case HotkeyIntentKind.SwitchScene when intent.TargetId is not null: _ = SwitchSceneAsync(intent.TargetId); break;
                 case HotkeyIntentKind.ToggleSource when intent.TargetId is not null && intent.SourceName is not null: _ = ToggleSourceAsync(intent.TargetId, intent.SourceName); break;
                 case HotkeyIntentKind.ToggleChatWindow: chatWindow.ToggleLock(); break;
@@ -245,6 +249,46 @@ internal sealed class HotkeyCoordinator(
         {
             logger.LogWarning(ex, "The mute shortcut couldn't reach the mic");
             Problem("Mic shortcut didn't work", Describe(ex));
+        }
+    }
+
+    /// <summary>
+    /// Recording keys: start/stop, pause/resume and mark. A key pressed when it can't do anything says why in a balloon,
+    /// because she's probably in a game.
+    /// </summary>
+    private async Task RecordingShortcutAsync(HotkeyIntentKind kind)
+    {
+        const string title = "Recording shortcut didn't work";
+        try
+        {
+            var status = recording.Status;
+            switch (kind)
+            {
+                case HotkeyIntentKind.ToggleRecording:
+                    await recording.ToggleAsync();
+                    if (recording.Status.Phase == Core.Recording.StreamRecordingPhase.Failed && recording.Status.Problem is { } problem) Problem(title, problem);
+                    break;
+                case HotkeyIntentKind.PauseRecording when status.Phase == Core.Recording.StreamRecordingPhase.Recording:
+                    await recording.SetPausedAsync(!status.Paused);
+                    break;
+                case HotkeyIntentKind.MarkMoment:
+                    if (await recording.MarkAsync() is null)
+                    {
+                        Problem(title, "Start recording a video first, then mark moments while you record.");
+                        return;
+                    }
+
+                    logger.LogInformation("Mark shortcut: marked a moment.");
+                    break;
+                default:
+                    Problem(title, "Start recording a video first.");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "A recording shortcut failed");
+            Problem(title, Describe(ex));
         }
     }
 

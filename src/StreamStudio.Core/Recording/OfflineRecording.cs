@@ -1,0 +1,289 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Obs;
+using StreamStudio.Core.Relay;
+using StreamStudio.Core.Storage;
+
+namespace StreamStudio.Core.Recording;
+
+/// <param name="Elapsed">How long the video is so far (pauses aren't counted).</param>
+/// <param name="VoiceTrack">The video has a second, voice-only sound track (her microphones).</param>
+/// <param name="Marks">Moments she marked, as times in the video.</param>
+public sealed record OfflineRecordingStatus(
+    StreamRecordingPhase Phase = StreamRecordingPhase.Idle,
+    string? FilePath = null,
+    string? Problem = null,
+    bool Paused = false,
+    TimeSpan Elapsed = default,
+    bool VoiceTrack = false,
+    IReadOnlyList<TimeSpan>? Marks = null)
+{
+    public IReadOnlyList<TimeSpan> MarkList => Marks ?? [];
+
+    public bool Active => Phase is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing;
+}
+
+/// <summary>Records the built-in engine's picture and sound to a local video, without going live.</summary>
+public interface IOfflineRecording
+{
+    OfflineRecordingStatus Status { get; }
+    event EventHandler? Changed;
+    Task StartAsync(CancellationToken cancellationToken = default);
+    Task StopAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Starts a recording, or stops the one in progress.</summary>
+    Task ToggleAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Pauses or resumes; nothing is recorded while paused.</summary>
+    Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default);
+
+    /// <summary>Marks this moment for editing later. Returns its time in the video, or null when not recording.</summary>
+    Task<TimeSpan?> MarkAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Which mixer sources are her voice: every microphone, so a guest's mic is on the voice track too.</summary>
+public static class OfflineRecordingVoices
+{
+    public static IReadOnlyList<string> Names(ObsAudioState? audio) =>
+        audio is null ? [] : audio.Channels.Where(c => c.IsMicrophone || c.IsMainMic).Select(c => c.Name).Distinct(StringComparer.Ordinal).ToArray();
+}
+
+internal sealed class OfflineRecording : IOfflineRecording, IDisposable
+{
+    private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
+    private readonly IObsConnection _connection;
+    private readonly IObsController _obs;
+    private readonly IRelayEngine _relay;
+    private readonly IObsAudio? _audio;
+    private readonly AppPaths _paths;
+    private readonly ILogger<OfflineRecording> _logger;
+    private readonly ITimer _ticker;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _statusGate = new();
+    private OfflineRecordingStatus _status = new();
+    private int _ticking;
+
+    public OfflineRecording(IObsConnection connection, IObsController obs, IRelayEngine relay, AppPaths paths, ILogger<OfflineRecording> logger, IObsAudio? audio = null, TimeProvider? time = null)
+    {
+        _connection = connection;
+        _obs = obs;
+        _relay = relay;
+        _audio = audio;
+        _paths = paths;
+        _logger = logger;
+        _ticker = (time ?? TimeProvider.System).CreateTimer(_ => _ = TickAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _connection.EventReceived += OnEvent;
+        _connection.Disconnected += OnDisconnected;
+        _connection.Connected += OnConnected;
+    }
+
+    public OfflineRecordingStatus Status { get { lock (_statusGate) return _status; } }
+    public event EventHandler? Changed;
+
+    public async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Status.Active)
+                throw new InvalidOperationException("A recording is already in progress.");
+            if (!_connection.IsConnected || !_obs.Status.BuiltInEngine)
+                throw new InvalidOperationException("Start the built-in video engine before recording.");
+            if (_obs.Status.Streaming || _relay.Status.Phase == RelayPhase.Live)
+                throw new InvalidOperationException("Stop streaming before starting an offline recording.");
+
+            Directory.CreateDirectory(_paths.StreamRecordingsDir);
+            var file = Path.Combine(_paths.StreamRecordingsDir, $"Video-{DateTime.Now:yyyy-MM-dd-HHmmss}-{Guid.NewGuid():N}.mp4");
+            Set(new(StreamRecordingPhase.Starting, file));
+            var voices = new JsonArray(OfflineRecordingVoices.Names(_audio?.State).Select(n => (JsonNode?)JsonValue.Create(n)).ToArray());
+            var answer = await _connection.RequestAsync("EngineStartRecording", new JsonObject { ["path"] = file, ["voiceSources"] = voices }, cancellationToken).ConfigureAwait(false);
+            var voiceTrack = answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("voiceTrack", out var voice) && voice.ValueKind == JsonValueKind.True;
+            Set(Status with { VoiceTrack = voiceTrack });
+            SaveDetails();
+            _ticker.Change(TickInterval, TickInterval);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
+        {
+            _logger.LogWarning(ex, "Could not start offline recording");
+            await ReconcileAsync(ex is InvalidOperationException ? ex.Message : "The recording could not start. Check the video engine and free space, then try again.").ConfigureAwait(false);
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Status.Phase is not (StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Failed))
+                throw new InvalidOperationException("There is no recording to stop.");
+            Set(Status with { Phase = StreamRecordingPhase.Finishing });
+            await _connection.RequestAsync("EngineStopRecording", cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
+        {
+            _logger.LogWarning(ex, "Could not stop offline recording");
+            await ReconcileAsync("The recording could not be stopped. Check the video engine; footage already saved is kept.").ConfigureAwait(false);
+        }
+        finally { _gate.Release(); }
+    }
+
+    public Task ToggleAsync(CancellationToken cancellationToken = default) =>
+        Status.Phase is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording ? StopAsync(cancellationToken)
+        : Status.Phase == StreamRecordingPhase.Finishing ? Task.CompletedTask
+        : StartAsync(cancellationToken);
+
+    public async Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Status.Phase != StreamRecordingPhase.Recording || Status.Paused == paused) return;
+            var answer = await _connection.RequestAsync("EnginePauseRecording", new JsonObject { ["paused"] = paused }, cancellationToken).ConfigureAwait(false);
+            Apply(answer);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
+        {
+            _logger.LogWarning(ex, "Could not pause or resume offline recording");
+            Set(Status with { Problem = paused ? "The recording couldn't pause. It's still recording." : "The recording couldn't resume. Try again." });
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<TimeSpan?> MarkAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Status.Phase != StreamRecordingPhase.Recording) return null;
+            var answer = await _connection.RequestAsync("GetRecordStatus", cancellationToken: cancellationToken).ConfigureAwait(false);
+            Apply(answer);
+            var at = Status.Elapsed;
+            var marks = Status.MarkList.Append(at).Order().ToArray();
+            Set(Status with { Marks = marks });
+            SaveDetails();
+            return at;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
+        {
+            _logger.LogWarning(ex, "Could not mark the recording");
+            return null;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task TickAsync()
+    {
+        if (Status.Phase != StreamRecordingPhase.Recording || !_connection.IsConnected || Interlocked.Exchange(ref _ticking, 1) != 0) return;
+        try { Apply(await _connection.RequestAsync("GetRecordStatus").ConfigureAwait(false)); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
+        {
+            _logger.LogDebug(ex, "Could not read the recording's length");
+        }
+        finally { Volatile.Write(ref _ticking, 0); }
+    }
+
+    /// <summary>Takes the length and paused state from the engine's answer, when it's about this recording.</summary>
+    private void Apply(JsonElement answer)
+    {
+        if (answer.ValueKind != JsonValueKind.Object) return;
+        if (answer.TryGetProperty("outputPath", out var path) && path.ValueKind == JsonValueKind.String && path.GetString() != Status.FilePath) return;
+        var status = Status;
+        if (answer.TryGetProperty("outputDuration", out var duration) && duration.TryGetDouble(out var ms) && double.IsFinite(ms) && ms >= 0)
+            status = status with { Elapsed = TimeSpan.FromMilliseconds(ms) };
+        if (answer.TryGetProperty("outputPaused", out var paused) && paused.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            status = status with { Paused = paused.ValueKind == JsonValueKind.True };
+        Set(status);
+    }
+
+    private void SaveDetails()
+    {
+        if (Status.FilePath is not { } file) return;
+        try { new RecordingDetails(Status.VoiceTrack, Status.MarkList.Select(m => Math.Round(m.TotalSeconds, 3)).ToArray()).Write(file); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Could not save the recording's marks");
+        }
+    }
+
+    private void OnEvent(object? sender, ObsEvent e)
+    {
+        if (e.EventType != "RecordStateChanged") return;
+        var data = e.EventData;
+        if (!_obs.Status.BuiltInEngine || Status.FilePath is not { } path
+            || !data.TryGetProperty("outputPath", out var eventPath)
+            || eventPath.GetString() != path) return;
+        if (!data.TryGetProperty("outputActive", out var active)) return;
+        if (active.ValueKind == JsonValueKind.True)
+        {
+            var paused = data.TryGetProperty("outputPaused", out var p) && p.ValueKind == JsonValueKind.True;
+            Set(Status with { Phase = Status.Phase == StreamRecordingPhase.Finishing ? StreamRecordingPhase.Finishing : StreamRecordingPhase.Recording, Paused = paused, Problem = null });
+        }
+        else if (active.ValueKind == JsonValueKind.False)
+        {
+            _ticker.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            var success = data.TryGetProperty("success", out var result) && result.ValueKind == JsonValueKind.True;
+            Set(Status with
+            {
+                Phase = success ? StreamRecordingPhase.Idle : StreamRecordingPhase.Failed,
+                Paused = false,
+                Problem = success ? null : "Recording stopped unexpectedly. Check free space; footage already saved is kept.",
+            });
+        }
+    }
+
+    private void OnDisconnected(object? sender, EventArgs e)
+    {
+        if (Status.Active)
+            Set(Status with { Phase = StreamRecordingPhase.Failed, Problem = "The video engine disconnected. Footage already saved is kept." });
+    }
+
+    private void OnConnected(object? sender, EventArgs e)
+    {
+        if (Status.Phase == StreamRecordingPhase.Failed && Status.FilePath is not null && _obs.Status.BuiltInEngine)
+            _ = ReconcileAsync("The video engine disconnected. Check your saved footage.");
+    }
+
+    private async Task ReconcileAsync(string problem)
+    {
+        try
+        {
+            if (_connection.IsConnected && _obs.Status.BuiltInEngine)
+            {
+                var response = await _connection.RequestAsync("GetRecordStatus").ConfigureAwait(false);
+                if (response.TryGetProperty("outputActive", out var active) && active.ValueKind == JsonValueKind.True
+                    && response.TryGetProperty("outputPath", out var path) && path.ValueKind == JsonValueKind.String
+                    && path.GetString() == Status.FilePath)
+                {
+                    Set(Status with { Phase = StreamRecordingPhase.Recording, Problem = problem });
+                    Apply(response);
+                    _ticker.Change(TickInterval, TickInterval);
+                    return;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException or IOException or InvalidOperationException)
+        {
+            _logger.LogWarning(ex, "Could not check offline recording status");
+        }
+
+        _ticker.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        Set(Status with { Phase = StreamRecordingPhase.Failed, Paused = false, Problem = problem });
+    }
+
+    private void Set(OfflineRecordingStatus status)
+    {
+        lock (_statusGate) { if (_status == status) return; _status = status; }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Dispose()
+    {
+        _connection.EventReceived -= OnEvent;
+        _connection.Disconnected -= OnDisconnected;
+        _connection.Connected -= OnConnected;
+        _ticker.Dispose();
+        _gate.Dispose();
+    }
+}

@@ -12,6 +12,7 @@ using StreamStudio.Core.Engine;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Relay;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
@@ -166,11 +167,53 @@ public sealed class BuiltInEngineIntegrationTests
             await CreateInputAsync(controller, scene, "Engine test page", "browser_source", new JsonObject { ["is_local_file"] = true, ["local_file"] = page, ["width"] = 640, ["height"] = 180, ["reroute_audio"] = true }, ct);
             Log($"Scene \"{scene}\" has a color, a text and a web page");
 
+            // The web page stands in for her microphone, so the recording gets a voice-only second sound track.
+            var voice = new ObsAudioState(true, false, [new ObsAudioChannel("Engine test page", ObsSourceKind.Microphone, 0, false, ObsAudioMath.MonitorNone, true, false, true, null, null)]);
+            using (var offline = new OfflineRecording(controller, controller, relay, paths, provider.GetRequiredService<ILogger<OfflineRecording>>(), new VoiceOnly(voice)))
+            {
+                await offline.StartAsync(ct);
+                await Until("offline recording starts", () => Task.FromResult(offline.Status.Phase == StreamRecordingPhase.Recording), TimeSpan.FromSeconds(30));
+                Assert.True(offline.Status.VoiceTrack, offline.Status.Problem);
+                await Task.Delay(TimeSpan.FromSeconds(3), ct);
+                Assert.Equal(RelayPhase.WaitingForObs, relay.Status.Phase);
+                Assert.False(await SinkPathAvailableAsync(sinkApi, "app/" + TwitchKey, ct));
+                await Assert.ThrowsAsync<ObsException>(() => controller.StartStreamingAsync(ct));
+                var mark = Assert.IsType<TimeSpan>(await offline.MarkAsync(ct));
+                await offline.SetPausedAsync(true, ct);
+                Assert.True(offline.Status.Paused, offline.Status.Problem);
+                var pausedAt = offline.Status.Elapsed;
+                await Task.Delay(TimeSpan.FromSeconds(3), ct);
+                await offline.SetPausedAsync(false, ct);
+                Assert.False(offline.Status.Paused, offline.Status.Problem);
+                Assert.InRange((offline.Status.Elapsed - pausedAt).TotalSeconds, 0, 0.5);
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                await offline.StopAsync(ct);
+                await Until("offline recording finishes", () => Task.FromResult(offline.Status.Phase == StreamRecordingPhase.Idle), TimeSpan.FromSeconds(30));
+                var recordingFile = Assert.IsType<string>(offline.Status.FilePath);
+                Assert.True(File.Exists(recordingFile));
+                var library = new StreamRecording(settings, tools, paths, provider.GetRequiredService<ISecretMasker>(), provider.GetRequiredService<ILogger<StreamRecording>>());
+                Assert.Contains(library.Files(), file => file.FilePath == recordingFile);
+                var details = RecordingDetails.Read(recordingFile);
+                Assert.True(details.VoiceTrack);
+                Assert.Equal(Math.Round(mark.TotalSeconds, 3), Assert.Single(details.Marks));
+                using var recorded = await ProbeAsync(ffprobe, ["-show_entries", "stream=codec_type,codec_name,width,height:format=duration", recordingFile], root, ct);
+                var tracks = recorded.RootElement.GetProperty("streams").EnumerateArray().ToArray();
+                Assert.Contains(tracks, track => Text(track, "codec_type") == "video" && Text(track, "codec_name") == "h264");
+                Assert.Equal(2, tracks.Count(track => Text(track, "codec_type") == "audio" && Text(track, "codec_name") == "aac"));
+
+                // The paused seconds aren't in the file: about 5 s recorded, not 8.
+                var fileSeconds = double.Parse(Text(recorded.RootElement.GetProperty("format"), "duration")!, CultureInfo.InvariantCulture);
+                Log($"Recorded {fileSeconds:0.0} s with a 3 s pause; the mark is at {mark.TotalSeconds:0.0} s");
+                Assert.InRange(fileSeconds, 4, 6.5);
+            }
+
             // 5. One click: the engine goes live and the stream reaches the platform through the relay.
             // Like OBS, the engine answers StartStream at once and reports the stream as running (StreamStateChanged)
             // when its RTMP connection is up.
             await controller.StartStreamingAsync(ct);
             await Until("the engine is streaming", () => Task.FromResult(controller.Status.Streaming), TimeSpan.FromSeconds(30));
+            await Assert.ThrowsAsync<ObsRequestException>(() => controller.RequestAsync("EngineStartRecording", new JsonObject { ["path"] = Path.Combine(root, "refused.mp4") }, ct));
+            Assert.False(File.Exists(Path.Combine(root, "refused.mp4")));
             var streamingSince = Stopwatch.StartNew();
             var cpuAtStart = engineProcess.TotalProcessorTime;
             await Until("the relay is live", () => Task.FromResult(relay.Status.Phase == RelayPhase.Live), TimeSpan.FromSeconds(30));
@@ -235,6 +278,9 @@ public sealed class BuiltInEngineIntegrationTests
             await controller.StopStreamingAsync(ct);
             await Until("the engine stopped streaming", () => Task.FromResult(!controller.Status.Streaming), TimeSpan.FromSeconds(30));
             await Until("the relay waits for the picture again", () => Task.FromResult(relay.Status.Phase == RelayPhase.WaitingForObs), TimeSpan.FromSeconds(30));
+            var quitRecording = Path.Combine(root, "quit-recording.mp4");
+            await controller.RequestAsync("EngineStartRecording", new JsonObject { ["path"] = quitRecording }, ct);
+            await Task.Delay(TimeSpan.FromSeconds(3), ct);
             await controller.DisposeAsync();
             controller = null;
             var quitting = Stopwatch.StartNew();
@@ -247,6 +293,8 @@ public sealed class BuiltInEngineIntegrationTests
 
             Log($"Engine exited with code {engineProcess.ExitCode} {quitting.ElapsedMilliseconds} ms after Stream Studio asked it to");
             Assert.Equal(0, engineProcess.ExitCode);
+            using (var afterQuit = await ProbeAsync(ffprobe, ["-show_entries", "stream=codec_type", quitRecording], root, ct))
+                Assert.Contains(afterQuit.RootElement.GetProperty("streams").EnumerateArray(), track => Text(track, "codec_type") == "video");
             await Until("no engine helper processes are left", () => Task.FromResult(CountAndRelease(ProcessesUnder(root)) == 0), TimeSpan.FromSeconds(10));
             var saved = await File.ReadAllTextAsync(paths.EngineScenesFile, ct);
             Assert.Contains("Engine test text", saved);
@@ -464,6 +512,22 @@ public sealed class BuiltInEngineIntegrationTests
         public string? Get(string name) => _values.GetValueOrDefault(name);
         public bool Has(string name) => _values.ContainsKey(name);
         public void Set(string name, string? value) { if (value is null) _values.Remove(name); else _values[name] = value; }
+    }
+
+    /// <summary>Only the mixer's list of sources matters to the recorder (it picks the voice track from it).</summary>
+    private sealed class VoiceOnly(ObsAudioState state) : IObsAudio
+    {
+        public ObsAudioState State => state;
+        public event EventHandler? StateChanged { add { } remove { } }
+        public IReadOnlyDictionary<string, ObsAudioLevel> Levels => new Dictionary<string, ObsAudioLevel>();
+        public event EventHandler? LevelsChanged { add { } remove { } }
+        public IDisposable WatchLevels() => throw new NotSupportedException();
+        public Task SetVolumeDbAsync(string inputName, double volumeDb, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task SetMutedAsync(string inputName, bool muted, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task SetMonitoringAsync(string inputName, bool hearInHeadphones, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task SetNoiseSuppressionAsync(string inputName, bool enabled, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task SetNoiseGateAsync(string inputName, bool enabled, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool?> ToggleMicMuteAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class FakeOverlay : IOverlayInfo

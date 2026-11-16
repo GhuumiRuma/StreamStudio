@@ -98,6 +98,15 @@ internal static unsafe partial class Obs
     [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool obs_output_active(nint output);
 
+    /// <summary>Pauses or resumes an output that can pause (a recording); false when it can't.</summary>
+    [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool obs_output_pause(nint output, [MarshalAs(UnmanagedType.U1)] bool pause);
+
+    [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool obs_output_paused(nint output);
+
     [LibraryImport(Library)]
     [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool obs_output_reconnecting(nint output);

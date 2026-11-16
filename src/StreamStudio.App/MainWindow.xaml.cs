@@ -11,6 +11,7 @@ using StreamStudio.App.Shell;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
@@ -196,7 +197,16 @@ public partial class MainWindow : Window, IMainWindowController
         await QuitAsync(endStream: live);
     }
 
-    private Task QuitAsync(bool endStream) => ((App)Application.Current).ShutdownGracefullyAsync(QuitReason.User, endStream ? StopStreamBeforeQuitAsync : null);
+    private Task QuitAsync(bool endStream)
+    {
+        var recording = _services.GetService<IOfflineRecording>()?.Status.Phase;
+        if (recording is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing)
+        {
+            var answer = MessageBox.Show("Your recording will stop and be saved when Stream Studio closes.", "Stop recording and quit?", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
+            if (answer != MessageBoxResult.OK) return Task.CompletedTask;
+        }
+        return ((App)Application.Current).ShutdownGracefullyAsync(QuitReason.User, endStream ? StopStreamBeforeQuitAsync : null);
+    }
 
     private async Task StopStreamBeforeQuitAsync()
     {

@@ -227,7 +227,7 @@ internal sealed class SettingsService : ISettingsService
             return;
         }
 
-        var taken = new[] { settings.Hotkeys.StopAllSounds, settings.Hotkeys.ClearScreen, settings.Hotkeys.MuteMic, settings.Hotkeys.GoLive, settings.Hotkeys.StopStreaming }
+        var taken = new[] { settings.Hotkeys.StopAllSounds, settings.Hotkeys.ClearScreen, settings.Hotkeys.MuteMic, settings.Hotkeys.GoLive, settings.Hotkeys.StopStreaming, settings.Hotkeys.ToggleRecording, settings.Hotkeys.PauseRecording, settings.Hotkeys.MarkMoment }
             .Concat(settings.Hotkeys.Scenes.Values)
             .Concat(settings.Hotkeys.Sources.Values.SelectMany(shortcuts => shortcuts.Values))
             .Any(text => HotkeyGesture.TryParse(text, out var other, out _) && other == gesture);

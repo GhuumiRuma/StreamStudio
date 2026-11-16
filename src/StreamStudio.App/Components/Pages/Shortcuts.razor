@@ -28,6 +28,14 @@
         }
     </article>
 
+    <article class="ss-card ss-stack" aria-labelledby="shortcuts-record-title">
+        <h2 class="ss-card-title" id="shortcuts-record-title">Recording videos</h2>
+        <HotkeyRecorder BindingId="@HotkeyBindingMapper.ToggleRecordingId" Label="Start/stop recording" Value="@hotkeys.ToggleRecording" ValueChanged="v => Set(h => h.ToggleRecording = v)" />
+        <HotkeyRecorder BindingId="@HotkeyBindingMapper.PauseRecordingId" Label="Pause/resume recording" Value="@hotkeys.PauseRecording" ValueChanged="v => Set(h => h.PauseRecording = v)" />
+        <HotkeyRecorder BindingId="@HotkeyBindingMapper.MarkMomentId" Label="Mark this moment" Value="@hotkeys.MarkMoment" ValueChanged="v => Set(h => h.MarkMoment = v)" />
+        <p class="ss-muted">Records with the built-in video engine without going live. Marked moments start a new piece when you edit the video.</p>
+    </article>
+
     <article class="ss-card ss-stack" aria-labelledby="shortcuts-sound-title">
         <h2 class="ss-card-title" id="shortcuts-sound-title">Sound, screen and chat</h2>
         <HotkeyRecorder BindingId="app:mute-mic" Label="Mute/unmute mic" Value="@hotkeys.MuteMic" ValueChanged="v => Set(h => h.MuteMic = v)" />

@@ -1,0 +1,8 @@
+.edit-options { display: flex; flex-direction: column; gap: 10px; }
+.edit-options p { margin: 0; line-height: 1.45; }
+.edit-check { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
+.edit-check input { flex-shrink: 0; width: 18px; height: 18px; accent-color: var(--app-accent); }
+.edit-check:has(input:disabled) { cursor: default; color: var(--app-muted); }
+.edit-pause { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding-left: 28px; }
+.edit-pause select { min-width: 210px; }
+.edit-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }

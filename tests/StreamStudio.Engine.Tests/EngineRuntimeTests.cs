@@ -175,6 +175,38 @@ public sealed class EngineRuntimeTests : IDisposable
         Assert.Equal("scenecut=0", x264["x264opts"]);
     }
 
+    [Fact]
+    public void Recording_voice_track_holds_only_the_chosen_microphones()
+    {
+        var changes = new Dictionary<string, uint>();
+        var other = (1u << 0) | RecordOutput.VoiceMixBit;
+        var sources = new (string Name, uint Flags, uint Mixers, Action<uint> SetMixers)[]
+        {
+            ("Mic", ObsConst.SourceAudio, 1u, m => changes["Mic"] = m),
+            ("Desktop Audio", ObsConst.SourceAudio, other, m => changes["Desktop Audio"] = m),
+            ("Game capture", ObsConst.SourceVideo, other, m => changes["Game capture"] = m),
+        };
+
+        var count = RecordOutput.AssignVoiceSources(new HashSet<string> { "Mic" }, sources);
+
+        Assert.Equal(1, count);
+        Assert.Equal(1u | RecordOutput.VoiceMixBit, changes["Mic"]);
+        Assert.Equal(1u, changes["Desktop Audio"]);
+        Assert.False(changes.ContainsKey("Game capture"));
+    }
+
+    [Theory]
+    [InlineData(StreamOutput.NvencEncoderId, "CQP")]
+    [InlineData(StreamOutput.X264EncoderId, "CRF")]
+    public void Recording_uses_constant_quality_with_regular_keyframes_for_editing(string encoder, string rateControl)
+    {
+        var settings = RecordOutput.VideoEncoderSettings(encoder).ToDictionary(p => p.Name, p => p.Value);
+
+        Assert.Equal(rateControl, settings["rate_control"]);
+        Assert.Equal(2L, settings["keyint_sec"]);
+        Assert.False(settings.ContainsKey("bitrate"));
+    }
+
     [Theory]
     [InlineData(ObsConst.OutputSuccess, "normally")]
     [InlineData(ObsConst.OutputConnectFailed, "connect")]

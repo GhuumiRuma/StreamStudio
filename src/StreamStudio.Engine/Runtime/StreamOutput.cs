@@ -260,7 +260,7 @@ internal sealed unsafe class StreamOutput : IDisposable
 
     public void Dispose() => Release();
 
-    private static nint CreateEncoder(string id, IReadOnlyList<(string Name, object Value)> values, string encoderName, bool audio)
+    internal static nint CreateEncoder(string id, IReadOnlyList<(string Name, object Value)> values, string encoderName, bool audio, int mixIndex = 0)
     {
         var settings = Obs.obs_data_create();
         try
@@ -284,7 +284,7 @@ internal sealed unsafe class StreamOutput : IDisposable
             }
 
             return audio
-                ? Obs.obs_audio_encoder_create(id, encoderName, settings, 0, 0)
+                ? Obs.obs_audio_encoder_create(id, encoderName, settings, (nuint)mixIndex, 0)
                 : Obs.obs_video_encoder_create(id, encoderName, settings, 0);
         }
         finally

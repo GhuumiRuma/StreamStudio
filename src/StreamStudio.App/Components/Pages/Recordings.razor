@@ -3,6 +3,7 @@
 @using StreamStudio.Core.Recording
 @using StreamStudio.App.Recording
 @inject IStreamRecording Recording
+@inject IOfflineRecording Offline
 @inject IReelForgeEditor Editor
 @inject IRelayEngine Relay
 @inject IShellService Shell
@@ -10,10 +11,10 @@
 
 <PageTitle>Recordings &amp; clips</PageTitle>
 <PageHeader Title="Recordings &amp; clips">
-    <Description>Your streams and five-minute clips stay on this PC. Open one in ReelForge to trim, caption and export after streaming.</Description>
+    <Description>Your videos, streams and clips stay on this PC. Open one in ReelForge to trim, caption and export.</Description>
     <Actions>
         <FluentButton Appearance="Appearance.Outline" OnClick="OpenFolder">Open recordings folder</FluentButton>
-        <FluentButton Appearance="Appearance.Accent" Disabled="@Live" OnClick="() => OpenEditorAsync(null)">Open ReelForge</FluentButton>
+        <FluentButton Appearance="Appearance.Accent" Disabled="@(Live || _opening)" OnClick="() => OpenEditorAsync(null)">Open ReelForge</FluentButton>
     </Actions>
 </PageHeader>
 
@@ -23,15 +24,15 @@
 }
 @if (Live)
 {
-    <p class="ss-note" role="status">ReelForge editing is available after you stop streaming so it does not compete with your live picture.</p>
+    <p class="ss-note" role="status">Stop streaming or recording before opening ReelForge.</p>
 }
 <p class="ss-muted">Saved in Videos / Stream Studio. Nothing is uploaded automatically.</p>
 @if (_files.Count == 0)
 {
     <section class="ss-card ss-stack">
-        <h2 class="ss-card-title">Your first recording starts with your next stream</h2>
-        <p>Turn on recording beside Go Live. Say "CLIP THAT" with voice clipping on, or press Save last 5 minutes, to keep a highlight.</p>
-        <a href="/">Go to Go Live</a>
+        <h2 class="ss-card-title">Make your first recording</h2>
+        <p>Open Record to record a video without streaming, or turn on recording for your next stream on Go Live.</p>
+        <a href="/record">Go to Record</a>
     </section>
 }
 else
@@ -40,14 +41,29 @@ else
         @foreach (var file in _files)
         {
             var active = file.FilePath == Recording.Status.FilePath
-                && Recording.Status.Phase is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing;
+                && Recording.Status.Phase is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing
+                || file.FilePath == Offline.Status.FilePath
+                && Offline.Status.Phase is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing;
+            var video = file.Name.StartsWith("Video-", StringComparison.OrdinalIgnoreCase);
+            var details = video ? RecordingDetails.Read(file.FilePath) : RecordingDetails.Empty;
+            var expanded = _expanded == file.FilePath;
             <article class="recording-row">
-                <div>
-                    <h2>@(file.IsClip ? "Clip" : "Stream") - @file.LastWritten.ToString("g")</h2>
-                    <p class="ss-muted">@(active ? "Recording now" : file.IsClip ? "Five-minute highlight (or shorter)" : "Full stream") · @((file.Bytes / 1024.0 / 1024.0).ToString("0")) MB</p>
-                    <p class="recording-name">@file.Name</p>
+                <div class="recording-summary">
+                    <div>
+                        <h2>@(file.IsClip ? "Clip" : video ? "Video" : "Stream") - @file.LastWritten.ToString("g")</h2>
+                        <p class="ss-muted">@(active ? "Recording now" : file.IsClip ? "Five-minute highlight (or shorter)" : video ? VideoLine(details) : "Full stream") · @((file.Bytes / 1024.0 / 1024.0).ToString("0")) MB</p>
+                        <p class="recording-name">@file.Name</p>
+                    </div>
+                    <FluentButton Appearance="@(expanded ? Appearance.Stealth : Appearance.Outline)" Disabled="@(Live || active)" OnClick="() => _expanded = expanded ? null : file.FilePath">
+                        @(expanded ? "Close" : "Edit in ReelForge")
+                    </FluentButton>
                 </div>
-                <FluentButton Appearance="Appearance.Outline" Disabled="@(Live || active || _opening)" OnClick="() => OpenEditorAsync(file.FilePath)">Edit in ReelForge</FluentButton>
+                @if (expanded && !active && !Live)
+                {
+                    <div class="recording-edit">
+                        <EditVideoOptions FilePath="@file.FilePath" />
+                    </div>
+                }
             </article>
         }
     </section>
@@ -55,13 +71,20 @@ else
 
 @code {
     private IReadOnlyList<StreamRecordingFile> _files = [];
+    private string? _expanded;
+
+    private static string VideoLine(RecordingDetails details) =>
+        (details.VoiceTrack ? "Recorded video with your voice track" : "Recorded video")
+        + (details.Marks.Count > 0 ? " · " + StreamStudio.Core.Presentation.Recording.RecordWords.Marks(details.Marks.Count) : "");
     private string? _problem;
     private bool _opening;
-    private bool Live => Relay.Status.Phase == RelayPhase.Live;
+    private bool Live => Relay.Status.Phase == RelayPhase.Live || Offline.Status.Phase is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing;
 
     protected override void OnInitialized()
     {
         Recording.Changed += OnChanged;
+        _offlinePhase = Offline.Status.Phase;
+        Offline.Changed += OnOfflineChanged;
         Relay.StatusChanged += OnChanged;
         Refresh();
     }
@@ -91,9 +114,20 @@ else
         finally { _opening = false; }
     }
     private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() => { Refresh(); StateHasChanged(); });
+
+    // The recorder reports its clock every second; the list only needs reading again when a recording starts or ends.
+    private StreamRecordingPhase _offlinePhase;
+    private void OnOfflineChanged(object? sender, EventArgs e)
+    {
+        var phase = Offline.Status.Phase;
+        if (phase == _offlinePhase) return;
+        _offlinePhase = phase;
+        OnChanged(sender, e);
+    }
     public void Dispose()
     {
         Recording.Changed -= OnChanged;
+        Offline.Changed -= OnOfflineChanged;
         Relay.StatusChanged -= OnChanged;
     }
 }
