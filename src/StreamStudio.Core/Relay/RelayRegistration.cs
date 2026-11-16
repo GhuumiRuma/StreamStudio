@@ -17,6 +17,8 @@ public static class RelayRegistration
         services.TryAddSingleton<ITrustedRootsFile, WindowsTrustedRootsFile>();
         services.AddSingleton<StreamRecording>();
         services.AddSingleton<IStreamRecording>(static sp => sp.GetRequiredService<StreamRecording>());
+        services.AddSingleton<IOfflineRecording, OfflineRecording>();
+        services.AddSingleton<ICommentaryEditPlanner, CommentaryEditPlanner>();
         services.AddSingleton<RelayEngine>();
         services.AddSingleton<IRelayEngine>(static sp => sp.GetRequiredService<RelayEngine>());
         services.AddSingleton<IStreamRuntimeInfo>(static sp => sp.GetRequiredService<RelayEngine>());

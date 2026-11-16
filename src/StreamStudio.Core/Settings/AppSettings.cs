@@ -221,6 +221,15 @@ public sealed class HotkeySettings
     /// <summary>Stops streaming straight away: a shortcut can't ask first, so it's a separate key from <see cref="GoLive"/>.</summary>
     public string? StopStreaming { get; set; }
 
+    /// <summary>Starts a recording without going live, or stops the one in progress.</summary>
+    public string? ToggleRecording { get; set; }
+
+    /// <summary>Pauses or resumes the recording.</summary>
+    public string? PauseRecording { get; set; }
+
+    /// <summary>Marks this moment in the recording, to find it when editing.</summary>
+    public string? MarkMoment { get; set; }
+
     /// <summary>
     /// Locks or unlocks the chat window over a game while it's open (it does nothing while the window is closed, and is
     /// only registered while it's open). Ctrl+Alt+C unless she changed or cleared it (see

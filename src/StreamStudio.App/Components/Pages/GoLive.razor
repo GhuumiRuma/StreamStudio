@@ -19,6 +19,7 @@
 @inject IDialogService Dialogs
 @inject TimeProvider TimeProvider
 @inject ILogger<GoLive> Logger
+@inject StreamStudio.Core.Recording.IOfflineRecording OfflineRecording
 
 <PageTitle>Go Live</PageTitle>
 
@@ -105,7 +106,7 @@
         }
         else if (CanControlObs)
         {
-            <FluentButton Appearance="@(IsLive ? Appearance.Outline : Appearance.Accent)" Class="go-live-button" Disabled="@(Busy || GoLiveDisabledReason is not null)" OnClick="ToggleLiveAsync">@ControlButtonText</FluentButton>
+            <FluentButton Appearance="@(IsLive ? Appearance.Outline : Appearance.Accent)" Class="go-live-button" Disabled="@(Busy || GoLiveDisabledReason is not null || OfflineBusy)" OnClick="ToggleLiveAsync">@ControlButtonText</FluentButton>
         }
         else if (BuiltIn)
         {
@@ -302,6 +303,7 @@
     private bool CanControlObs => Obs.Status.State == ObsConnectionState.Connected
         && (BuiltIn ? Obs.Status.BuiltInEngine : Current.Obs.ControlStreaming);
     private bool IsLive => Relay.Status.Phase == RelayPhase.Live || Obs.Status.Streaming;
+    private bool OfflineBusy => OfflineRecording.Status.Phase is StreamStudio.Core.Recording.StreamRecordingPhase.Starting or StreamStudio.Core.Recording.StreamRecordingPhase.Recording or StreamStudio.Core.Recording.StreamRecordingPhase.Finishing;
     private string ControlButtonText => IsLive ? "Stop streaming" : "Go live";
     private string BuiltInHeroText => IsLive
         ? LiveDetailText
@@ -345,6 +347,7 @@
         LoadKeys();
         _obsConnected = ObsStudio.State.Connected;
         Settings.Changed += OnAnyChanged;
+        OfflineRecording.Changed += OnOfflineChanged;
         Secrets.Changed += OnSecretChanged;
         Relay.StatusChanged += OnAnyChanged;
         Obs.StatusChanged += OnAnyChanged;
@@ -562,6 +565,15 @@
 
     private void OnAnyChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
+    // The recorder reports its clock every second; this page only needs to know when a recording starts or ends.
+    private bool _offlineBusySeen;
+    private void OnOfflineChanged(object? sender, EventArgs e)
+    {
+        if (OfflineBusy == _offlineBusySeen) return;
+        _offlineBusySeen = OfflineBusy;
+        OnAnyChanged(sender, e);
+    }
+
     private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
     {
         if (e.Area is "chat" or "all") _ = InvokeAsync(StateHasChanged);
@@ -583,6 +595,7 @@
     public void Dispose()
     {
         Settings.Changed -= OnAnyChanged;
+        OfflineRecording.Changed -= OnOfflineChanged;
         Secrets.Changed -= OnSecretChanged;
         Relay.StatusChanged -= OnAnyChanged;
         Obs.StatusChanged -= OnAnyChanged;

@@ -5,8 +5,25 @@
 @inject IStreamRecording Recording
 @inject IVoiceClips Voice
 @inject IRelayEngine Relay
+@inject IOfflineRecording Offline
 
 <div class="recording-controls">
+    <div class="recording-actions">
+        @if (Offline.Status.Active)
+        {
+            <span role="status"><strong>@StreamStudio.Core.Presentation.Recording.RecordWords.Headline(Offline.Status)</strong> · @StreamStudio.Core.Presentation.Recording.RecordWords.Clock(Offline.Status.Elapsed)</span>
+            <a href="/record">Open Record</a>
+        }
+        else
+        {
+            <a href="/record">Record a video without going live</a>
+            <span class="ss-muted">Pause, mark moments and cut your pauses later.</span>
+        }
+    </div>
+    @if (Offline.Status.Problem is { } offlineProblem)
+    {
+        <p class="ss-problem" role="alert">@offlineProblem</p>
+    }
     <label class="recording-switch">
         <input type="checkbox" checked="@Settings.Current.StreamRecording.AutoRecord" disabled="@Live" @onchange="SetRecording" />
         Record every stream to this PC
@@ -94,7 +111,7 @@
         StreamRecordingPhase.Finishing => "Finishing your recording...",
         StreamRecordingPhase.Failed => "Recording needs attention",
         _ when Recording.Status.FilePath is not null => "Your recording is saved",
-        _ => Settings.Current.StreamRecording.AutoRecord ? "Recording will start with your stream" : "Recording is off",
+        _ => Settings.Current.StreamRecording.AutoRecord ? "Stream recording will start with your next stream" : "Stream recording is off",
     };
 
     protected override void OnInitialized()
@@ -103,6 +120,7 @@
         Recording.Changed += OnChanged;
         Voice.Changed += OnChanged;
         Relay.StatusChanged += OnChanged;
+        Offline.Changed += OnChanged;
     }
 
     private void SetRecording(ChangeEventArgs e) => Settings.Update(s => s.StreamRecording.AutoRecord = e.Value is true);
@@ -150,5 +168,6 @@
         Recording.Changed -= OnChanged;
         Voice.Changed -= OnChanged;
         Relay.StatusChanged -= OnChanged;
+        Offline.Changed -= OnChanged;
     }
 }

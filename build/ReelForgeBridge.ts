@@ -4,14 +4,25 @@ import { openProject } from './lib/route';
 import { toast, useEditor } from './state/store';
 import { importFiles } from './lib/media';
 import { insertMedia } from './ui/actions';
+import { clonePlain } from './lib/layout';
+import { uid } from './lib/util';
+import type { VideoItem } from './types';
+
+/** Pieces of the recording to keep, in seconds of the source video (from Stream Studio's commentary tools). */
+interface EditPlan {
+  segments: { start: number; end: number }[];
+}
 
 declare global {
   interface Window {
     chrome?: { webview?: { postMessage(message: unknown): void } };
     streamstudioSave(requestId?: string, expectedProjectId?: string): Promise<boolean>;
     streamstudioSetInteractionEnabled(enabled: boolean): void;
+    streamstudioSetPlan(plan: EditPlan | null): void;
   }
 }
+
+let pendingPlan: EditPlan | null = null;
 
 // WebView2 supplies a native File, not a fetched copy of an hours-long recording.
 const input = document.createElement('input');
@@ -27,6 +38,8 @@ input.addEventListener('change', () => {
 });
 
 async function importRecording(file: File) {
+  const plan = pendingPlan;
+  pendingPlan = null;
   try {
     const currentProjectId = useEditor.getState().project?.id;
     if (!(await saveCurrentProject(currentProjectId)))
@@ -42,6 +55,7 @@ async function importRecording(file: File) {
     if (useEditor.getState().project?.id !== project.id)
       throw new Error('The editing project changed while the recording was importing.');
     insertMedia(assets.filter((asset) => asset.kind === 'video'), 'main', { autoAspect: true });
+    if (plan) applyPlan(plan);
     const imported = useEditor.getState().project;
     if (imported?.id !== project.id || !imported.main.some((item) => item.type === 'video'))
       throw new Error('The recording did not import.');
@@ -53,6 +67,36 @@ async function importRecording(file: File) {
   } finally {
     input.value = '';
   }
+}
+
+/**
+ * Replaces the whole recording on the main track with only the pieces to keep, back to back (jump cuts). Each piece
+ * is an ordinary clip, so she can trim, delete or put back any cut in the editor.
+ */
+function applyPlan(plan: EditPlan) {
+  const project = useEditor.getState().project;
+  const base = project?.main.find((item): item is VideoItem => item.type === 'video');
+  if (!project || !base) return;
+  const length = base.in + base.duration * base.speed;
+  const pieces = plan.segments
+    .map((s) => ({ start: Math.max(0, s.start), end: Math.min(length, s.end) }))
+    .filter((s) => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end - s.start >= 0.1);
+  if (!pieces.length) return;
+  useEditor.getState().apply((draft) => {
+    const index = draft.main.findIndex((item) => item.id === base.id);
+    if (index < 0) return;
+    const clips = pieces.map((piece, i) => {
+      const clip = clonePlain(base);
+      clip.id = i === 0 ? base.id : uid('v_');
+      clip.in = piece.start;
+      clip.duration = (piece.end - piece.start) / base.speed;
+      if (i > 0) clip.fadeIn = 0;
+      if (i < pieces.length - 1) clip.fadeOut = 0;
+      delete clip.transition;
+      return clip;
+    });
+    draft.main.splice(index, 1, ...clips);
+  });
 }
 
 async function waitForProject(id: string) {
@@ -96,6 +140,10 @@ window.streamstudioSave = async (requestId, expectedProjectId) => {
 
 window.streamstudioSetInteractionEnabled = (enabled) => {
   document.body.inert = !enabled;
+};
+
+window.streamstudioSetPlan = (plan) => {
+  pendingPlan = plan && Array.isArray(plan.segments) ? plan : null;
 };
 
 window.chrome?.webview?.postMessage({ type: 'ready' });

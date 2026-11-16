@@ -1,8 +1,10 @@
 .recording-folder, .recording-name { overflow-wrap: anywhere; }
 .recording-list { display: flex; flex-direction: column; }
-.recording-row { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 20px 0; border-bottom: 1px solid var(--app-border); }
+.recording-row { display: flex; flex-direction: column; gap: 14px; padding: 20px 0; border-bottom: 1px solid var(--app-border); }
+.recording-summary { display: flex; justify-content: space-between; align-items: center; gap: 18px; }
+.recording-summary > div { min-width: 0; }
+.recording-edit { max-width: 560px; padding: 16px; border-radius: var(--app-radius); background: var(--app-panel-2); }
 .recording-row h2 { font-size: 18px; margin: 0 0 8px; }
 .recording-row p { margin: 4px 0; }
 .recording-name { color: var(--app-muted); font-size: 13px; }
-.recording-row > div { min-width: 0; }
-@media (max-width: 760px) { .recording-row { align-items: flex-start; flex-direction: column; gap: 12px; } }
+@media (max-width: 760px) { .recording-summary { align-items: flex-start; flex-direction: column; gap: 12px; } }

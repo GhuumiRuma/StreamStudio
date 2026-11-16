@@ -1,0 +1,126 @@
+@implements IDisposable
+@using StreamStudio.Core.Recording
+@using StreamStudio.Core.Presentation.Recording
+@using StreamStudio.App.Recording
+@inject ICommentaryEditPlanner Planner
+@inject IReelForgeEditor Editor
+@inject ILogger<EditVideoOptions> Logger
+
+<div class="edit-options">
+    <label class="edit-check">
+        <input type="checkbox" checked="@_cutPauses" disabled="@Busy" @onchange="e => _cutPauses = e.Value is true" />
+        <span>Cut out my pauses</span>
+    </label>
+    @if (_cutPauses)
+    {
+        <label class="edit-pause" for="@($"pause-{_id}")">
+            <span>Cut pauses longer than</span>
+            <select id="@($"pause-{_id}")" class="ss-input" disabled="@Busy" @onchange="SetPause">
+                @foreach (var choice in CommentaryEditOptions.PauseChoices)
+                {
+                    <option value="@choice.ToString(System.Globalization.CultureInfo.InvariantCulture)" selected="@(choice == _pause)">@RecordWords.PauseChoice(choice)</option>
+                }
+            </select>
+        </label>
+        @if (!_details.VoiceTrack)
+        {
+            <p class="ss-muted">This video has no separate voice track, so loud game moments count as talking.</p>
+        }
+    }
+    <label class="edit-check">
+        <input type="checkbox" checked="@_splitAtMarks" disabled="@(Busy || _details.Marks.Count == 0)" @onchange="e => _splitAtMarks = e.Value is true" />
+        <span>Start a new piece at each marked moment@(_details.Marks.Count > 0 ? $" ({_details.Marks.Count})" : "")</span>
+    </label>
+    <div class="edit-actions">
+        <FluentButton Appearance="Appearance.Accent" Disabled="@(Disabled || Busy)" OnClick="OpenAsync">
+            @(_preparing ? "Finding your pauses..." : _opening ? "Opening ReelForge..." : "Edit in ReelForge")
+        </FluentButton>
+        @if (Busy)
+        {
+            <FluentProgressRing Width="20px" />
+        }
+    </div>
+    @if (_result is not null)
+    {
+        <p class="@(_failed ? "ss-problem" : "ss-muted")" role="status">@_result</p>
+    }
+</div>
+
+@code {
+    private readonly string _id = Guid.NewGuid().ToString("N")[..8];
+    private RecordingDetails _details = RecordingDetails.Empty;
+    private string? _loadedFor;
+    private bool _cutPauses = true;
+    private double _pause = 1.0;
+    private bool _splitAtMarks = true;
+    private bool _preparing;
+    private bool _opening;
+    private string? _result;
+    private bool _failed;
+    private CancellationTokenSource? _cts;
+
+    [Parameter, EditorRequired] public string FilePath { get; set; } = "";
+    [Parameter] public bool Disabled { get; set; }
+
+    private bool Busy => _preparing || _opening;
+
+    protected override void OnParametersSet()
+    {
+        if (_loadedFor == FilePath) return;
+        _loadedFor = FilePath;
+        _details = RecordingDetails.Read(FilePath);
+        _cutPauses = _details.VoiceTrack;
+        _splitAtMarks = _details.Marks.Count > 0;
+        _result = null;
+    }
+
+    private void SetPause(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            && CommentaryEditOptions.PauseChoices.Contains(value))
+            _pause = value;
+    }
+
+    private async Task OpenAsync()
+    {
+        _result = null;
+        _failed = false;
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        CommentaryEditPlan? plan = null;
+        try
+        {
+            if (_cutPauses || (_splitAtMarks && _details.Marks.Count > 0))
+            {
+                _preparing = true;
+                StateHasChanged();
+                plan = await Planner.PlanAsync(FilePath, new CommentaryEditOptions(_cutPauses, _pause, _splitAtMarks), _cts.Token);
+            }
+
+            _preparing = false;
+            _opening = true;
+            StateHasChanged();
+            await Editor.OpenAsync(FilePath, plan?.Segments);
+            if (plan is not null) _result = RecordWords.PlanResult(plan, plan.Segments?.Count ?? 1);
+            _failed = plan?.Problem is not null;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is System.IO.IOException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            Logger.LogWarning(ex, "Could not open the video in ReelForge");
+            _result = "ReelForge could not open. Close its window and try again; reinstall Stream Studio if it is missing.";
+            _failed = true;
+        }
+        finally
+        {
+            _preparing = false;
+            _opening = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

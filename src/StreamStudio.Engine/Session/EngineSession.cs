@@ -47,6 +47,9 @@ internal sealed partial class EngineSession : IEngineEvents
     private PreviewRenderer? _renderer;
     private bool _previewActive = true;
     private StreamOutput? _stream;
+    private RecordOutput? _recording;
+    private TaskCompletionSource? _recordingStopped;
+    private string? _recordingPath;
     private string? _streamServer;
     private string? _streamKey;
     private Task<int>? _cleanUp;
@@ -326,6 +329,18 @@ internal sealed partial class EngineSession : IEngineEvents
         while (_inFlight > 0 && Stopwatch.GetElapsedTime(started) < InFlightWait)
         {
             await Task.Delay(20);
+        }
+
+        if (_recording is { } recording)
+        {
+            recording.Stop();
+            if (_recordingStopped is { } stopped)
+            {
+                try { await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch (TimeoutException) { recording.Stop(force: true); }
+            }
+            _recording = null;
+            recording.Dispose();
         }
 
         Step("stream", () =>

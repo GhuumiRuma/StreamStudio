@@ -1,0 +1,44 @@
+/* The record room: the picture and sound on the left; the recorder on the right, like Go Live. */
+.record-room { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: var(--app-gap); align-items: start; }
+.record-main, .record-side { display: flex; flex-direction: column; gap: var(--app-gap); min-width: 0; }
+@media (max-width: 1100px) { .record-room { grid-template-columns: minmax(0, 1fr); } }
+
+.record-link { color: var(--app-accent); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+
+.recorder { display: flex; flex-direction: column; gap: 14px; transition: border-color .3s cubic-bezier(.16, 1, .3, 1); }
+.recorder.is-recording { border-color: color-mix(in srgb, var(--app-live) 55%, var(--app-border)); }
+.recorder.is-paused { border-color: color-mix(in srgb, var(--app-warn) 55%, var(--app-border)); }
+
+.recorder-state { display: flex; align-items: center; gap: 10px; }
+.recorder-state h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.recorder-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--app-muted); opacity: .45; flex-shrink: 0; }
+.is-recording .recorder-dot { background: var(--app-live); opacity: 1; animation: recorder-pulse 1.6s cubic-bezier(.16, 1, .3, 1) infinite; }
+.is-paused .recorder-dot { background: var(--app-warn); opacity: 1; }
+.is-failed .recorder-dot { background: var(--app-live); opacity: 1; }
+@keyframes recorder-pulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--app-live) 55%, transparent); }
+    100% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--app-live) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .is-recording .recorder-dot { animation: none; } }
+
+/* Tabular figures keep the clock from shifting as the digits change. */
+.recorder-clock { font-size: clamp(44px, 5vw, 64px); font-weight: 700; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.is-idle .recorder-clock { color: var(--app-muted); }
+.is-paused .recorder-clock { color: var(--app-warn); }
+
+/* The main button gets its own row; pause and mark share the next one, so nothing wraps unevenly in the side column. */
+.recorder-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.recorder-actions ::deep fluent-button { flex: 1 1 0; min-width: max-content; }
+.recorder-actions ::deep .record-button { flex: 1 1 100%; height: 44px; font-size: 16px; font-weight: 650; }
+.recorder-flash { color: var(--app-ok); font-weight: 600; }
+
+.recorder p { margin: 0; line-height: 1.45; }
+.recorder-voice { color: var(--app-muted); }
+
+.recorder-marks { border-top: 1px solid var(--app-border); padding-top: 12px; }
+.recorder-marks h3 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+.recorder-marks ol { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; counter-reset: mark; }
+.recorder-marks li { counter-increment: mark; padding: 3px 10px; border-radius: 999px; background: var(--app-panel-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.recorder-marks li::before { content: counter(mark) " · "; color: var(--app-muted); }
+
+.recorder-keys { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; border-top: 1px solid var(--app-border); padding-top: 12px; color: var(--app-muted); font-size: 13.5px; }

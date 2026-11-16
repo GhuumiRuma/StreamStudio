@@ -157,6 +157,34 @@ public sealed class ReelForgeIntegrationTests
             Assert.Equal(1, await page.Locator(".frame-empty").CountAsync());
             Assert.True(await page.EvaluateAsync<bool>("async () => { const r = indexedDB.open('reelforge', 2); const d = await new Promise(resolve => { r.onsuccess = () => resolve(r.result); }); const read = d.transaction('projects').objectStore('projects').get('unrelated-import-test'); const project = await new Promise(resolve => { read.onsuccess = () => resolve(read.result); }); d.close(); return project.main.length === 0; }"));
             await page.EvaluateAsync("() => { Blob.prototype.slice = window.streamstudioOriginalSlice; delete window.streamstudioOriginalSlice; }");
+
+            // Commentary cuts: the planned pieces arrive as back-to-back clips of the same recording.
+            var cutFile = Path.Combine(root, "Cut recording.mp4");
+            File.Copy(file, cutFile);
+            await page.EvaluateAsync("() => { window.streamstudioMessages = []; window.streamstudioSetPlan({ segments: [{ start: 0, end: 0.8 }, { start: 1.2, end: 2 }, { start: 2.4, end: 3 }] }); }");
+            await page.Locator("#streamstudio-recording").SetInputFilesAsync(cutFile);
+            await page.WaitForFunctionAsync("() => window.streamstudioMessages.some(message => message.type === 'imported')");
+            var cuts = await page.EvaluateAsync<string>("""
+                async () => {
+                    const request = indexedDB.open('reelforge', 2);
+                    const db = await new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = reject; });
+                    const read = db.transaction('projects').objectStore('projects').getAll();
+                    const projects = await new Promise((resolve, reject) => { read.onsuccess = () => resolve(read.result); read.onerror = reject; });
+                    db.close();
+                    const project = projects.find(p => p.name === 'Cut recording');
+                    return project.main.map(m => `${m.type}:${m.in.toFixed(1)}+${m.duration.toFixed(1)}@${m.start.toFixed(1)}`).join(' ');
+                }
+                """);
+            Assert.Equal("video:0.0+0.8@0.0 video:1.2+0.8@0.8 video:2.4+0.6@1.6", cuts);
+
+            // The plan is used once: the next import is the whole recording again.
+            var plainFile = Path.Combine(root, "Plain recording.mp4");
+            File.Copy(file, plainFile);
+            await page.EvaluateAsync("() => { window.streamstudioMessages = []; }");
+            await page.Locator("#streamstudio-recording").SetInputFilesAsync(plainFile);
+            await page.WaitForFunctionAsync("() => window.streamstudioMessages.some(message => message.type === 'imported')");
+            Assert.True(await page.EvaluateAsync<bool>("async () => { const r = indexedDB.open('reelforge', 2); const d = await new Promise(resolve => { r.onsuccess = () => resolve(r.result); }); const read = d.transaction('projects').objectStore('projects').getAll(); const projects = await new Promise(resolve => { read.onsuccess = () => resolve(read.result); }); d.close(); return projects.find(p => p.name === 'Plain recording').main.length === 1; }"));
+
             await page.GotoAsync(currentProjectUrl);
             await page.WaitForFunctionAsync("() => !document.querySelector('.frame-empty') && Number(document.querySelector('.timeline canvas')?.getAttribute('aria-valuemax')) >= 3");
             Assert.Empty(failures);

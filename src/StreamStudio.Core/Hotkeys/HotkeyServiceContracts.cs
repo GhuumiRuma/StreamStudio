@@ -12,7 +12,7 @@ public enum HotkeyStatusKind { Registered, UsedByAnotherApp, DuplicateInApp, Inv
 
 public sealed record HotkeyCheckResult(HotkeyStatusKind Status, string? Message, string? ConflictingBindingId = null);
 
-public enum HotkeyIntentKind { PlaySound, ToggleSticker, ToggleStickerGroup, ToggleText, ToggleScreen, StopAllSounds, ClearScreen, ToggleMicMute, GoLive, StopStreaming, SwitchScene, ToggleSource, ToggleChatWindow }
+public enum HotkeyIntentKind { PlaySound, ToggleSticker, ToggleStickerGroup, ToggleText, ToggleScreen, StopAllSounds, ClearScreen, ToggleMicMute, GoLive, StopStreaming, SwitchScene, ToggleSource, ToggleChatWindow, ToggleRecording, PauseRecording, MarkMoment }
 
 /// <summary>What a shortcut does. <see cref="TargetId"/> is the item id, or the scene name for scenes and sources.</summary>
 public sealed record HotkeyIntent(HotkeyIntentKind Kind, string? TargetId = null, string Area = StudioAreas.All, string? SourceName = null);
@@ -40,6 +40,9 @@ public static class HotkeyBindingMapper
 {
     public const string GoLiveId = "app:go-live";
     public const string StopStreamingId = "app:stop-streaming";
+    public const string ToggleRecordingId = "app:toggle-recording";
+    public const string PauseRecordingId = "app:pause-recording";
+    public const string MarkMomentId = "app:mark-moment";
     public const string ChatWindowId = "app:chat-window";
     public const string ChatWindowName = "Lock/unlock chat window";
     public const string SoundIdPrefix = "sound:";
@@ -85,6 +88,9 @@ public static class HotkeyBindingMapper
 
         Add(settings.GoLive, GoLiveId, "Go live", new HotkeyIntent(HotkeyIntentKind.GoLive));
         Add(settings.StopStreaming, StopStreamingId, "Stop streaming", new HotkeyIntent(HotkeyIntentKind.StopStreaming));
+        Add(settings.ToggleRecording, ToggleRecordingId, "Start/stop recording", new HotkeyIntent(HotkeyIntentKind.ToggleRecording));
+        Add(settings.PauseRecording, PauseRecordingId, "Pause/resume recording", new HotkeyIntent(HotkeyIntentKind.PauseRecording));
+        Add(settings.MarkMoment, MarkMomentId, "Mark this moment", new HotkeyIntent(HotkeyIntentKind.MarkMoment));
         if (scenes is { Connected: true })
         {
             foreach (var scene in scenes.Scenes)
