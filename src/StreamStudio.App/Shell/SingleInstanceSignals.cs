@@ -84,7 +84,10 @@ internal sealed class SingleInstanceSignals : IDisposable
 /// <summary>The installer's side: asks the copy of Stream Studio that's running to quit, and waits until it has.</summary>
 internal static class SingleInstanceHandoff
 {
-    /// <summary>Enough for a clean quit (about 3 seconds, at most 8) and well inside the installer's 15 second limit.</summary>
+    /// <summary>
+    /// Enough for any quit: one usually takes about 3 seconds, and even a stuck one ends within
+    /// <see cref="QuitPlan.EndBy"/> (10 seconds) of being asked. Well inside the installer's 15 second limit.
+    /// </summary>
     public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(12);
 
     /// <returns>True when no copy is running any more.</returns>

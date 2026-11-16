@@ -46,6 +46,24 @@ public sealed partial class ExitWatchdog : IDisposable
         }
     }
 
+    /// <summary>How long until time runs out, or null when it isn't counting down.</summary>
+    public TimeSpan? TimeLeft
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_deadline == 0 || _fired || _disposed)
+                {
+                    return null;
+                }
+
+                var left = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), _deadline);
+                return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+            }
+        }
+    }
+
     /// <summary>
     /// Starts the countdown. Arming it again while it runs only ever brings the end closer (Windows signing out during
     /// a quit, say), never further away.

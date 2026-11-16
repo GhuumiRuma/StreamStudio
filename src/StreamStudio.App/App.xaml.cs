@@ -155,9 +155,14 @@ public partial class App : Application
     {
         if (!Dispatcher.CheckAccess())
         {
-            return Dispatcher.HasShutdownStarted
-                ? Task.CompletedTask
-                : Dispatcher.InvokeAsync(() => ShutdownGracefullyAsync(reason, beforeCleanup)).Task.Unwrap();
+            if (Dispatcher.HasShutdownStarted)
+            {
+                return Task.CompletedTask;
+            }
+
+            // The time limit counts from the request (the installer is already waiting), even if the window's thread is busy.
+            _exitWatchdog.Arm(QuitPlan.For(reason).EndBy);
+            return Dispatcher.InvokeAsync(() => ShutdownGracefullyAsync(reason, beforeCleanup)).Task.Unwrap();
         }
 
         if (reason == QuitReason.SignOut) _signingOut = true;
@@ -182,15 +187,18 @@ public partial class App : Application
     /// <summary>
     /// The editor is checked before a user-requested quit commits. Then Stream Studio stops everything it started;
     /// whatever of its own is still running after the plan's time limit is ended. OBS is never ended: it's only asked to close.
-    /// If anything is still stuck at the plan's <see cref="QuitPlan.EndBy"/>, Stream Studio ends itself.
+    /// If anything is still stuck at the plan's <see cref="QuitPlan.EndBy"/>, counted from when the quit was asked for
+    /// (the editor's time included), Stream Studio ends itself.
     /// </summary>
     private async Task QuitAsync(QuitReason reason, Func<Task>? beforeCleanup)
     {
         var stopwatch = Stopwatch.StartNew();
         var plan = QuitPlan.For(reason);
         _logger?.LogInformation("Quitting ({Reason}): closing everything Stream Studio started.", reason);
+        _exitWatchdog.Arm(plan.EndBy);
         if (!await EditorAllowsQuitAsync(reason))
         {
+            _exitWatchdog.Disarm();
             _logger?.LogInformation("Stream Studio stayed open because ReelForge could not close safely.");
             _quitting = false;
             _quit = null;
@@ -203,7 +211,6 @@ public partial class App : Application
             plan = QuitPlan.For(reason);
         }
 
-        _exitWatchdog.Arm(plan.EndBy);
         TrySet(_signals.Closing);
         _watchCts?.Cancel();
         HideWindowForQuit();
@@ -212,9 +219,12 @@ public partial class App : Application
         FreezeIfATestAsks();
 
         var cleanup = CleanUpAsync(plan, beforeCleanup);
-        if (await Task.WhenAny(cleanup, Task.Delay(plan.HardCap)) != cleanup)
+
+        // Shorter when ReelForge took a while, so the last steps below still finish before the time limit.
+        var cleanupWait = plan.CleanUpWait(_exitWatchdog.TimeLeft ?? plan.EndBy);
+        if (await Task.WhenAny(cleanup, Task.Delay(cleanupWait)) != cleanup)
         {
-            _logger?.LogWarning("Closing everything took longer than {Seconds} seconds, so Stream Studio stopped waiting.", plan.HardCap.TotalSeconds);
+            _logger?.LogWarning("Closing everything took longer than {Seconds} seconds, so Stream Studio stopped waiting.", Math.Round(cleanupWait.TotalSeconds, 1));
         }
 
         if (_helpers is { } helpers)

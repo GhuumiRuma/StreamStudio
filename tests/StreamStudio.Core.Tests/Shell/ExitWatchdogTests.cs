@@ -31,6 +31,22 @@ public sealed class ExitWatchdogTests
     }
 
     [Fact]
+    public void ItSaysHowMuchTimeIsLeftOnlyWhileItCountsDown()
+    {
+        using var watchdog = new ExitWatchdog(_ => { });
+        Assert.Null(watchdog.TimeLeft);
+
+        watchdog.Arm(TimeSpan.FromMinutes(5));
+        var left = watchdog.TimeLeft;
+        Assert.NotNull(left);
+        Assert.InRange(left.Value, TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5));
+
+        // ReelForge kept Stream Studio open, so the quit is off.
+        watchdog.Disarm();
+        Assert.Null(watchdog.TimeLeft);
+    }
+
+    [Fact]
     public async Task ArmingAgainOnlyEverBringsTheEndCloser()
     {
         var expired = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);

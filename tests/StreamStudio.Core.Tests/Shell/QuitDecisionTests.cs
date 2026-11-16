@@ -144,7 +144,19 @@ public sealed class QuitDecisionTests
         Assert.True(plan.HardCap > plan.ObsWait, "OBS gets its chance to close before the cap.");
         Assert.True(plan.HardCap <= TimeSpan.FromSeconds(10), "Quitting never takes long.");
         Assert.True(plan.EndBy > plan.HardCap, "The last steps after the cap get their time before Stream Studio ends itself.");
-        Assert.True(plan.EndBy < SingleInstanceInstallerWait, "Stream Studio has ended before the installer stops waiting for it.");
+        Assert.True(plan.EndBy < SingleInstanceInstallerWait, "EndBy counts from the installer's request, so Stream Studio has ended before the installer stops waiting for it.");
+    }
+
+    [Theory]
+    [InlineData(QuitReason.User, 10, 8)] // Nothing held the quit up: the clean-up gets all of its time.
+    [InlineData(QuitReason.Update, 4, 2)] // ReelForge took its longest: 5 seconds to answer, then 1 to close.
+    [InlineData(QuitReason.SignOut, 3.5, 2.5)] // ReelForge took its second to close as Windows signed out.
+    [InlineData(QuitReason.Uninstall, 1, 0)] // No time is left for it.
+    public void TheCleanUpOnlyGetsTheTimeThatIsLeft(QuitReason reason, double secondsLeft, double expectedSeconds)
+    {
+        var plan = QuitPlan.For(reason);
+
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), plan.CleanUpWait(TimeSpan.FromSeconds(secondsLeft)));
     }
 
     [Fact]

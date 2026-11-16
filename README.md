@@ -2109,8 +2109,12 @@ A clip reads only the recording's box headers and parses just the fragments near
 `FragmentIndex` keeps what an earlier clip found, so later clips in the same stream only read what was recorded
 since, and it holds only the last few minutes' fragments however long the stream runs.
 
-Quitting always ends. When a quit commits, `ExitWatchdog` is armed with `QuitPlan.EndBy` (10 seconds, 4.5
-when Windows signs out). It waits on a thread of its own, so a frozen window or a busy thread pool can't hold
+Quitting always ends. As soon as a quit is asked for, `ExitWatchdog` is armed with `QuitPlan.EndBy` (10
+seconds, 4.5 when Windows signs out), so the wait for ReelForge to save counts too, and Stream Studio has
+always ended before an update or uninstall stops waiting for it (12 seconds, `SingleInstanceHandoff.DefaultWait`).
+If ReelForge keeps Stream Studio open, the watchdog is disarmed. The clean-up is waited for at most
+`QuitPlan.HardCap`, and less when ReelForge took a while (`QuitPlan.CleanUpWait`), so the last steps still
+finish in time. The watchdog waits on a thread of its own, so a frozen window or a busy thread pool can't hold
 it up. If the quit is still stuck then, it logs "Closing took longer than…" and ends the process with exit
 code 2. The helpers' kill-on-close job then ends the engine, MediaMTX and FFmpeg. Once `Main` has finished,
 anything that would keep the process running (a stray thread, say) ends it within 3 seconds. `WindowStallLog`
