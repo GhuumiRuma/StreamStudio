@@ -16,44 +16,7 @@
 }
 .chat-list:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
 
-.chat-message { line-height: 1.45; overflow-wrap: anywhere; }
-.chat-message.is-action .chat-text { font-style: italic; color: color-mix(in srgb, var(--chat-name, var(--app-text)) 72%, var(--app-text)); }
-
-/* Each part is followed by a real space, so the margins here only top it up. */
-.chat-platform { display: inline-block; width: 16px; height: 16px; vertical-align: -3px; margin-right: 2px; }
-.chat-platform-text {
-    display: inline-block;
-    margin-right: 2px;
-    padding: 0 6px;
-    border-radius: 999px;
-    border: 1px solid var(--app-border);
-    background: var(--app-panel-2);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 16px;
-    vertical-align: 1px;
-}
-
-.chat-badge {
-    display: inline-block;
-    padding: 0 5px;
-    border-radius: 4px;
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: .02em;
-    line-height: 16px;
-    vertical-align: 1px;
-    color: #fff;
-    background: #6b7280;
-}
-.chat-badge-streamer { background: #b91c1c; }
-.chat-badge-mod { background: #047857; }
-.chat-badge-vip { background: #be185d; }
-.chat-badge-sub { background: #6d28d9; }
-
-/* Names keep their Twitch colour, mixed a little with the text colour so every colour stays readable in both themes. */
-.chat-name { font-weight: 700; color: color-mix(in srgb, var(--chat-name, var(--app-accent)) 72%, var(--app-text)); }
-.chat-emote { height: 1.6em; width: auto; vertical-align: -0.45em; }
+/* Each message's own styles are in ChatMessageRow.razor.css: scoped styles only reach what their own component draws. */
 
 .chat-newest {
     position: absolute;
@@ -79,7 +42,5 @@
 .chat-newest:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
 
 @media (forced-colors: active) {
-    .chat-name, .chat-message.is-action .chat-text { color: CanvasText; }
-    .chat-badge { forced-color-adjust: none; border: 1px solid ButtonText; background: ButtonFace; color: ButtonText; }
     .chat-newest { border-color: ButtonText; }
 }

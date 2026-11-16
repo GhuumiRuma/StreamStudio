@@ -66,6 +66,10 @@ public sealed class ChatPanelE2ETests : StudioAppTestBase
                     color: li.style.getPropertyValue('--chat-name').trim(),
                     action: li.classList.contains('is-action'),
                     read: read(li),
+                    // Whether the row's own styles reach it: they're scoped to the component that draws the row.
+                    nameWeight: getComputedStyle(li.querySelector('.chat-name')).fontWeight,
+                    textStyle: getComputedStyle(li.querySelector('.chat-text')).fontStyle,
+                    badgeDisplays: [...li.querySelectorAll('.chat-badge')].map(b => getComputedStyle(b).display),
                 })),
             });
         }
@@ -304,6 +308,10 @@ public sealed class ChatPanelE2ETests : StudioAppTestBase
         Assert.Equal("Twitch moderator HelpfulMod Welcome in, everyone!", mod.Read);
         Assert.Equal("Twitch Viewer first", panel.Rows[1].Read);
         Assert.Equal("Twitch Waver waves hello", panel.Rows[2].Read);
+        Assert.All(panel.Rows, row => Assert.Equal("700", row.NameWeight));
+        Assert.Equal(["inline-block"], mod.BadgeDisplays);
+        Assert.Equal("normal", mod.TextStyle);
+        Assert.Equal("italic", panel.Rows[2].TextStyle);
         Assert.True(panel.Announced is "" or "Twitch chat: connected", "Only changes to the connection are read out, never messages.");
         await WaitForAsync(LogosLoadedScript, TimeSpan.FromSeconds(10), "the Twitch logos to load", ct);
         var list = await ReadListAsync();
@@ -577,7 +585,7 @@ public sealed class ChatPanelE2ETests : StudioAppTestBase
 
     private sealed record PanelView(bool Collapsed, string Expanded, string Title, string Chip, string Empty, string[] Notes, string Announced, string Newest, MessageRow[] Rows);
 
-    private sealed record MessageRow(string Platform, string Logo, string Name, string Text, string[] Badges, string[] Spoken, string Color, bool Action, string Read);
+    private sealed record MessageRow(string Platform, string Logo, string Name, string Text, string[] Badges, string[] Spoken, string Color, bool Action, string Read, string NameWeight, string TextStyle, string[] BadgeDisplays);
 
     private sealed record ListState(double Top, double Height, double Client, bool Focused, int TabIndex, string Label)
     {
