@@ -461,6 +461,8 @@ the tray** or **Cancel**. **Quit** on the tray icon asks **End stream and quit?*
 
 - The window goes away straight away, and closing usually takes 1 to 3 seconds. Stream Studio saves
   your scenes, stops the video engine the proper way and closes the streaming tools.
+- If something gets stuck while closing, Stream Studio ends itself after 10 seconds (sooner when Windows
+  is signing out), and everything it started ends with it, so nothing is left running in the background.
 - Signing out of Windows or shutting down the PC closes everything the same way, as fast as Windows
   allows.
 - If you open Stream Studio again while it's still closing, it waits for the old copy to finish and then
@@ -547,7 +549,8 @@ or phone. Original recordings remain in Videos and are kept on uninstall. Option
 download ReelForge's speech model the first time they are used. Use ReelForge's backup feature to keep
 an extra copy of editing projects. Closing the editor normally waits for pending changes to save.
 A failed save or unfinished import keeps the editor open and cancels normal Stream Studio quits;
-Windows shutdown can still force it closed.
+Windows shutdown can still force it closed. If ReelForge doesn't answer at all within 5 seconds when you
+quit Stream Studio, it's closed without saving, so a stuck editor can't stop Stream Studio from closing.
 
 Nothing uploads clips automatically in this version. YouTube and other account connections are a
 separate follow-up; TikTok's official posting rules require approval for each post, rather than
@@ -2102,6 +2105,29 @@ download the editor at runtime. Dependency licences and corresponding Mediabunny
 under `reelforge\licences`. Internet access is needed for the first build, not for ordinary editing.
 
 Recording checks are in `Core.Tests\Recording\StreamRecordingTests` and `Core.Tests\Settings\RecorderSettingsTests`.
+A clip reads only the recording's box headers and parses just the fragments near the end (`FragmentedMp4`);
+`FragmentIndex` keeps what an earlier clip found, so later clips in the same stream only read what was recorded
+since, and it holds only the last few minutes' fragments however long the stream runs.
+
+Quitting always ends. As soon as a quit is asked for, `ExitWatchdog` is armed with `QuitPlan.EndBy` (10
+seconds, 4.5 when Windows signs out), so the wait for ReelForge to save counts too, and Stream Studio has
+always ended before an update or uninstall stops waiting for it (12 seconds, `SingleInstanceHandoff.DefaultWait`).
+If ReelForge keeps Stream Studio open, the watchdog is disarmed. The clean-up is waited for at most
+`QuitPlan.HardCap`, and less when ReelForge took a while (`QuitPlan.CleanUpWait`), so the last steps still
+finish in time. The watchdog waits on a thread of its own, so a frozen window or a busy thread pool can't hold
+it up. If the quit is still stuck then, it logs "Closing took longer than…" and ends the process with exit
+code 2. The helpers' kill-on-close job then ends the engine, MediaMTX and FFmpeg. Once `Main` has finished,
+anything that would keep the process running (a stray thread, say) ends it within 3 seconds. `WindowStallLog`
+asks the window for a moment once a second and logs "The window hasn't answered for…" and "…answered again
+after…" when it stops answering for 5 seconds or more (`StallWatch` decides), so a freeze can be matched
+with the lines around it.
+
+Go Live (redrawn every second) and Studio ask `StreamingAppDetector` whether OBS or Streamlabs is open while
+they draw. One look counts for 3 seconds. It takes the names Windows lists, and opens only programs named like
+OBS or Streamlabs, reading OBS's folder with one `QueryFullProcessImageName` call. Reading every program's
+modules instead (`Process.MainModule`) took most of a second on the window's thread when one program was stuck
+starting, because .NET retries 50 times. That kept the window too busy to quit on time and made Windows
+report it as "Not responding".
 The opt-in `IntegrationTests\Recording\StreamRecordingIntegrationTests` uses real media tools to check
 short clips, exact five-minute clips, sound, incomplete final fragments, concurrent requests, and capture.
 Set `STREAMSTUDIO_INTEGRATION=1`, `STREAMSTUDIO_TEST_FFMPEG`, and `STREAMSTUDIO_TEST_FFPROBE`.
@@ -2182,9 +2208,12 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
 - The quit-path tests (`Shell/QuitPathsIntegrationTests`) check that every way of quitting closes
   everything Stream Studio started, and nothing else. They cover the X (asked once, then remembered), the
   X while live, the tray's Quit, the taskbar's Close window, Alt+F4, signing out of Windows while live,
-  Update and restart while live, starting again while the last copy is still closing, and starting again
-  after Task Manager ended it. They need the same three zips as the engine test and a Release build of the
-  app (or `STREAMSTUDIO_TEST_APP_DIR` set to a built app folder). Each test runs a copy of the app on a
+  Update and restart while live, starting again while the last copy is still closing, starting again
+  after Task Manager ended it, and a quit whose window freezes (`STREAMSTUDIO_TEST_STUCK_QUIT=1`, which
+  only a copy with `STREAMSTUDIO_DATA_ROOT` set looks at): it must end itself, with exit code 2, once
+  `QuitPlan.EndBy` has passed, and take everything it started with it. They need the same three zips as
+  the engine test and a Release build of the app (or `STREAMSTUDIO_TEST_APP_DIR` set to a built app
+  folder). Each test runs a copy of the app on a
   hidden desktop, with its own data folder, profile folders and ports in `127.0.0.1:19500-19599`, so the
   installed Stream Studio, OBS and Streamlabs are never touched. The own-OBS tests start small portable
   OBS copies (OBS's websocket is played by `FakeObsServer`), plus stand-ins for an OBS you opened yourself

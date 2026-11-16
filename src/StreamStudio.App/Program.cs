@@ -71,6 +71,10 @@ public static partial class Program
             }
         }
 
+        // The window and everything Stream Studio started have closed, so the quit's time limit is off: the note below
+        // waits for her.
+        app.QuitFinished();
+
         // Said once Stream Studio has gone, so opening it again isn't held up by the message. A test copy only logs it:
         // a message box plays a Windows sound, and that could be heard on a stream that's live on the same PC.
         if (app.ObsLeftOpenMessage is { } message && !SingleInstanceSignals.IsTestCopy)
@@ -78,6 +82,7 @@ public static partial class Program
             MessageBox.Show(message, "OBS is still open", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
+        app.EndSoonIfStillRunning(exitCode);
         return exitCode;
     }
 

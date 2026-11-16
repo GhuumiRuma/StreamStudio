@@ -30,7 +30,10 @@ internal sealed class ObsConnectException(ObsConnectFailureKind kind, Exception?
 
 internal sealed class ObsWebSocketClient : IObsTransport
 {
+    private const int ReceiveBufferBytes = 8192;
+    private const int MaxKeptReceiveBytes = 256 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonElement s_emptyObject = ParseEmptyObject();
     private readonly ClientWebSocket _socket;
     private readonly ILogger _logger;
     private readonly ObsWebSocketOptions _options;
@@ -44,6 +47,9 @@ internal sealed class ObsWebSocketClient : IObsTransport
     private int _requestId;
     private volatile bool _closed;
     private volatile int _eventSubscriptions = ObsEventSubscriptions.Legacy;
+
+    // Each whole message is read into this and parsed in place (see ReceiveDocumentAsync).
+    private byte[] _receiveBuffer = new byte[ReceiveBufferBytes];
 
     public ObsWebSocketClient(ILogger logger, ObsWebSocketOptions? options = null)
     {
@@ -92,29 +98,32 @@ internal sealed class ObsWebSocketClient : IObsTransport
         try
         {
             await _socket.ConnectAsync(new Uri($"ws://{host}:{port}"), linked.Token).ConfigureAwait(false);
-            using var hello = await ReceiveDocumentAsync(linked.Token).ConfigureAwait(false);
-            if (!hello.RootElement.TryGetProperty("op", out var op) || op.GetInt32() != 0 || !hello.RootElement.TryGetProperty("d", out var data))
-            {
-                throw new ObsConnectException(ObsConnectFailureKind.Other);
-            }
-
             var identify = new JsonObject
             {
                 ["rpcVersion"] = 1,
                 ["eventSubscriptions"] = _eventSubscriptions,
             };
 
-            if (data.TryGetProperty("authentication", out var authentication))
+            // Each message is parsed in the receive buffer, so it's finished with before the next one is read.
+            using (var hello = await ReceiveDocumentAsync(linked.Token).ConfigureAwait(false))
             {
-                if (string.IsNullOrWhiteSpace(password))
+                if (!hello.RootElement.TryGetProperty("op", out var op) || op.GetInt32() != 0 || !hello.RootElement.TryGetProperty("d", out var data))
                 {
-                    throw new ObsConnectException(ObsConnectFailureKind.PasswordRequired);
+                    throw new ObsConnectException(ObsConnectFailureKind.Other);
                 }
 
-                identify["authentication"] = ComputeAuthentication(
-                    password,
-                    authentication.GetProperty("salt").GetString() ?? string.Empty,
-                    authentication.GetProperty("challenge").GetString() ?? string.Empty);
+                if (data.TryGetProperty("authentication", out var authentication))
+                {
+                    if (string.IsNullOrWhiteSpace(password))
+                    {
+                        throw new ObsConnectException(ObsConnectFailureKind.PasswordRequired);
+                    }
+
+                    identify["authentication"] = ComputeAuthentication(
+                        password,
+                        authentication.GetProperty("salt").GetString() ?? string.Empty,
+                        authentication.GetProperty("challenge").GetString() ?? string.Empty);
+                }
             }
 
             await SendAsync(new JsonObject { ["op"] = 1, ["d"] = identify }, linked.Token).ConfigureAwait(false);
@@ -277,7 +286,13 @@ internal sealed class ObsWebSocketClient : IObsTransport
         }
     }
 
-    private static JsonElement EmptyObject() => JsonDocument.Parse("{}").RootElement.Clone();
+    private static JsonElement EmptyObject() => s_emptyObject;
+
+    private static JsonElement ParseEmptyObject()
+    {
+        using var document = JsonDocument.Parse("{}");
+        return document.RootElement.Clone();
+    }
 
     public async Task CloseAsync()
     {
@@ -325,7 +340,7 @@ internal sealed class ObsWebSocketClient : IObsTransport
             if (!_pending.TryGetValue(id, out var pending) || !data.TryGetProperty("requestStatus", out var status)) return;
             if (status.TryGetProperty("result", out var result) && result.GetBoolean())
             {
-                pending.TryResult(data.TryGetProperty("responseData", out var response) ? response.Clone() : JsonDocument.Parse("{}").RootElement.Clone());
+                pending.TryResult(data.TryGetProperty("responseData", out var response) ? response.Clone() : EmptyObject());
             }
             else
             {
@@ -350,9 +365,9 @@ internal sealed class ObsWebSocketClient : IObsTransport
             if (handler is null) return;
             var obsEvent = new ObsEvent(eventType.GetString() ?? string.Empty, data.TryGetProperty("eventData", out var eventData) ? eventData.Clone() : EmptyObject());
             // A failing listener must never end the receive loop (that would look like OBS disconnecting).
-            foreach (var listener in handler.GetInvocationList())
+            foreach (var listener in Delegate.EnumerateInvocationList(handler))
             {
-                try { ((EventHandler<ObsEvent>)listener)(this, obsEvent); }
+                try { listener(this, obsEvent); }
                 catch (Exception ex) { _logger.LogDebug(ex, "An OBS event listener failed for {EventType}.", obsEvent.EventType); }
             }
         }
@@ -366,30 +381,32 @@ internal sealed class ObsWebSocketClient : IObsTransport
         finally { _sendLock.Release(); }
     }
 
+    /// <summary>
+    /// Reads one whole message into this client's buffer and parses it there, without copying. Only the receive loop
+    /// calls this, and it disposes each document (keeping clones of what it needs) before reading the next message.
+    /// </summary>
     private async Task<JsonDocument> ReceiveDocumentAsync(CancellationToken cancellationToken)
     {
-        var buffer = ArrayPool<byte>.Shared.Rent(8192);
-        try
+        // Don't hold on to the room a big message (a screenshot) needed once it's been handled.
+        if (_receiveBuffer.Length > MaxKeptReceiveBytes) _receiveBuffer = new byte[ReceiveBufferBytes];
+        var length = 0;
+        while (true)
         {
-            using var ms = new MemoryStream();
-            while (true)
+            if (length == _receiveBuffer.Length) Array.Resize(ref _receiveBuffer, _receiveBuffer.Length * 2);
+            var result = await _socket.ReceiveAsync(_receiveBuffer.AsMemory(length), cancellationToken).ConfigureAwait(false);
+            if (result.MessageType == WebSocketMessageType.Close)
             {
-                var result = await _socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
-                if (result.MessageType == WebSocketMessageType.Close)
-                {
-                    if ((int?)_socket.CloseStatus == 4009) throw new AuthenticationException("Wrong OBS WebSocket password.");
-                    if ((int?)_socket.CloseStatus == 4010) throw new NotSupportedException("Unsupported OBS WebSocket RPC version.");
-                    throw new WebSocketException($"OBS closed the connection ({(int?)_socket.CloseStatus}).");
-                }
-                ms.Write(buffer, 0, result.Count);
-                if (result.EndOfMessage)
-                {
-                    ms.Position = 0;
-                    return await JsonDocument.ParseAsync(ms, cancellationToken: cancellationToken).ConfigureAwait(false);
-                }
+                if ((int?)_socket.CloseStatus == 4009) throw new AuthenticationException("Wrong OBS WebSocket password.");
+                if ((int?)_socket.CloseStatus == 4010) throw new NotSupportedException("Unsupported OBS WebSocket RPC version.");
+                throw new WebSocketException($"OBS closed the connection ({(int?)_socket.CloseStatus}).");
+            }
+
+            length += result.Count;
+            if (result.EndOfMessage)
+            {
+                return JsonDocument.Parse(_receiveBuffer.AsMemory(0, length));
             }
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     public async ValueTask DisposeAsync()

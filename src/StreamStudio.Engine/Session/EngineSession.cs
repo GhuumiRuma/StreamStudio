@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using StreamStudio.Engine.Contracts.Ipc;
 using StreamStudio.Engine.Contracts.Preview;
@@ -178,6 +179,14 @@ internal sealed partial class EngineSession : IEngineEvents
         if (Wants(eventType))
         {
             _channel.SendEvent(eventType, data, droppable);
+        }
+    }
+
+    public void Emit<TState>(string eventType, TState state, Action<Utf8JsonWriter, TState> writeData, bool droppable = false)
+    {
+        if (Wants(eventType))
+        {
+            _channel.SendEvent(eventType, state, writeData, droppable);
         }
     }
 

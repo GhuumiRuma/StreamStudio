@@ -71,7 +71,9 @@ internal sealed class ShellService(ILogger<ShellService> logger) : IShellService
     public void OpenExternal(string url)
     {
         if (ExternalUrlPolicy.ParseAllowed(url) is not { } uri) return;
-        try { Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true }); }
+
+        // The browser isn't Stream Studio's to watch: holding on to it would keep its record in Windows after it closes.
+        try { Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true })?.Dispose(); }
         catch (Exception ex) { logger.LogWarning(ex, "Could not open external URL"); }
     }
 
@@ -79,7 +81,7 @@ internal sealed class ShellService(ILogger<ShellService> logger) : IShellService
     {
         try
         {
-            if (Directory.Exists(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            if (Directory.Exists(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex) { logger.LogWarning(ex, "Could not open folder {Path}", path); }
     }

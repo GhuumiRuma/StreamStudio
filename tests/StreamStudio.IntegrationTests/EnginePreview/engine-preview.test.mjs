@@ -123,3 +123,41 @@ test('counts pictures the page never drew, but not across an engine restart', ()
   assert.equal(framesSkipped(8, 2), 0);
   assert.equal(framesSkipped(1, 50000), 0);
 });
+
+test('how old pictures were when drawn is reported over the last 300 drawn', async () => {
+  const listeners = {};
+  const ticks = [];
+  const realNow = Date.now;
+  globalThis.chrome = { webview: { addEventListener: (type, fn) => { listeners[type] = fn; }, postMessage() { }, releaseBuffer() { } } };
+  globalThis.requestAnimationFrame = fn => ticks.push(fn);
+  globalThis.cancelAnimationFrame = () => { };
+  globalThis.ImageData = class { constructor(width, height) { Object.assign(this, { width, height, data: new Uint8ClampedArray(width * height * 4) }); } };
+  try {
+    // A second copy of the page script, which finds the window's shared buffer when it loads.
+    const preview = await import('../../../src/StreamStudio.App/wwwroot/js/engine-preview.js?latency');
+    const target = newBuffer(4, 4);
+    listeners.sharedbufferreceived({ additionalData: { kind: 'ss-preview' }, getBuffer: () => target.buffer });
+    preview.attach({ width: 0, height: 0, classList: { add() { } }, getContext: () => ({ putImageData() { } }) });
+    const now = 5_000_000;
+    Date.now = () => now;
+    const ages = Array.from({ length: 1000 }, (_, i) => (i < 700 ? 5000 + i : (i * 37) % 500));
+    const percentiles = drawn => {
+      const sorted = drawn.slice(-300).sort((a, b) => a - b);
+      return { median: sorted[Math.floor(sorted.length / 2)], p95: sorted[Math.floor(sorted.length * 0.95)] };
+    };
+    ages.forEach((age, i) => {
+      writeFrame(target, 4, 4, 1, now - age);
+      ticks.shift()(i + 1);
+      if (i === 9) { assert.deepEqual({ ...preview.stats().latencyMs }, percentiles(ages.slice(0, 10))); }
+    });
+    const stats = preview.stats();
+    assert.equal(stats.drawn, 1000);
+    assert.deepEqual({ ...stats.latencyMs }, percentiles(ages));
+  } finally {
+    Date.now = realNow;
+    delete globalThis.chrome;
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+    delete globalThis.ImageData;
+  }
+});

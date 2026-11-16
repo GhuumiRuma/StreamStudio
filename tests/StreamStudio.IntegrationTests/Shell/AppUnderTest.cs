@@ -42,11 +42,11 @@ internal sealed class AppUnderTest : IAsyncDisposable
 
     public IPage Page => _page ?? throw new InvalidOperationException("Connect to Stream Studio's page first.");
 
-    public static AppUnderTest Start(QuitPathsFixture fixture, string? arguments = null)
+    public static AppUnderTest Start(QuitPathsFixture fixture, string? arguments = null, IReadOnlyDictionary<string, string>? environment = null)
     {
         var port = TestPorts.Next();
         var commandLine = $"\"{fixture.AppExe}\"" + (string.IsNullOrWhiteSpace(arguments) ? string.Empty : " " + arguments);
-        var (processId, processHandle, threadHandle) = E2ENative.StartSuspended(fixture.AppExe, commandLine, fixture.AppDir, fixture.Desktop.FullName, fixture.EnvironmentBlock(port), 0);
+        var (processId, processHandle, threadHandle) = E2ENative.StartSuspended(fixture.AppExe, commandLine, fixture.AppDir, fixture.Desktop.FullName, fixture.EnvironmentBlock(port, environment), 0);
         Process? process = null;
         try
         {

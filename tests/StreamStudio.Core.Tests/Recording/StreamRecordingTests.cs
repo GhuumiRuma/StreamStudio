@@ -96,6 +96,132 @@ public sealed class StreamRecordingTests
         return box;
     }
 
+    [Fact]
+    public async Task A_clip_starts_at_the_last_keyframe_before_its_length_and_skips_fragments_without_video()
+    {
+        // 250 ms fragments with a keyframe every 2 seconds; fragment 30 only has sound.
+        var recording = Recording(40, video: i => i != 30);
+        using var scratch = new Scratch();
+        var source = await scratch.WriteAsync(recording.Bytes);
+        var clip = await SnapshotAsync(source, limit: null, index: null);
+
+        // The newest fragment is at 9.75 s, so the 5-second clip starts at the keyframe at 4 s (fragment 16).
+        Assert.Equal(recording.Expected(Enumerable.Range(16, 24).Where(i => i != 30)), clip);
+    }
+
+    [Fact]
+    public async Task Later_clips_only_read_what_was_recorded_since_and_keep_only_the_last_few_minutes()
+    {
+        var recording = Recording(40);
+        using var scratch = new Scratch();
+        var source = await scratch.WriteAsync(recording.Bytes);
+        var index = new FragmentIndex();
+        var limits = recording.Fragments.Skip(1).SelectMany(f => new[] { f.Offset + 20, f.End - 10, f.End });
+        foreach (var limit in limits)
+        {
+            var reused = await SnapshotAsync(source, limit, index);
+            Assert.Equal(await SnapshotAsync(source, limit, index: null), reused);
+        }
+
+        Assert.Equal(recording.Bytes.Length, index.ScannedTo);
+        Assert.Equal(24, index.Fragments.Count);
+    }
+
+    [Fact]
+    public async Task A_clip_after_the_recording_times_jump_back_reads_the_whole_recording_again()
+    {
+        var recording = Recording(48, time: i => (ulong)(i < 40 ? i : i - 40) * 250);
+        using var scratch = new Scratch();
+        var source = await scratch.WriteAsync(recording.Bytes);
+        var index = new FragmentIndex();
+        await SnapshotAsync(source, recording.Fragments[39].End, index);
+        Assert.Equal(24, index.Fragments.Count);
+
+        var clip = await SnapshotAsync(source, limit: null, index);
+
+        // No keyframe is 5 seconds before the newest fragment's time any more, so everything is kept, as without an index.
+        Assert.Equal(recording.Expected(Enumerable.Range(0, 48)), clip);
+        Assert.Equal(48, index.Fragments.Count);
+    }
+
+    private sealed record SyntheticRecording(byte[] Bytes, int HeaderLength, IReadOnlyList<(long Offset, long End)> Fragments)
+    {
+        public byte[] Expected(IEnumerable<int> fragments) =>
+            [.. Bytes.AsSpan(0, HeaderLength), .. fragments.SelectMany(i => Bytes[(int)Fragments[i].Offset..(int)Fragments[i].End])];
+    }
+
+    private static SyntheticRecording Recording(int count, Func<int, ulong>? time = null, Func<int, bool>? video = null)
+    {
+        var headers = MovieBox("ftyp", "isom"u8.ToArray(), new byte[4])
+            .Concat(MovieBox("moov", Track(2, "soun", 48000), Track(1, "vide", 1000))).ToArray();
+        var bytes = new List<byte>(headers);
+        bytes.AddRange(MovieBox("free", new byte[24]));
+        var fragments = new List<(long, long)>();
+        for (var i = 0; i < count; i++)
+        {
+            var start = bytes.Count;
+            var sound = TrackFragment(2, (ulong)i * 12000, keyframe: true);
+            bytes.AddRange(video?.Invoke(i) == false
+                ? MovieBox("moof", MovieBox("mfhd", new byte[8]), sound)
+                : MovieBox("moof", MovieBox("mfhd", new byte[8]), sound, TrackFragment(1, time?.Invoke(i) ?? (ulong)i * 250, keyframe: i % 8 == 0)));
+            bytes.AddRange(MovieBox("mdat", Enumerable.Repeat((byte)i, 100 + i).ToArray()));
+            fragments.Add((start, bytes.Count));
+        }
+
+        return new SyntheticRecording([.. bytes], headers.Length, fragments);
+    }
+
+    private static byte[] Track(uint id, string handler, uint timescale)
+    {
+        var header = new byte[20];
+        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(12), id);
+        var media = new byte[20];
+        BinaryPrimitives.WriteUInt32BigEndian(media.AsSpan(12), timescale);
+        var kind = new byte[12];
+        Encoding.ASCII.GetBytes(handler).CopyTo(kind, 8);
+        return MovieBox("trak", MovieBox("tkhd", header), MovieBox("mdia", MovieBox("hdlr", kind), MovieBox("mdhd", media)));
+    }
+
+    private static byte[] TrackFragment(uint id, ulong time, bool keyframe)
+    {
+        var header = new byte[8];
+        BinaryPrimitives.WriteUInt32BigEndian(header, 0x020000);
+        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(4), id);
+        var decodeTime = new byte[12];
+        decodeTime[0] = 1;
+        BinaryPrimitives.WriteUInt64BigEndian(decodeTime.AsSpan(4), time);
+        var run = new byte[16];
+        BinaryPrimitives.WriteUInt32BigEndian(run, 0x000005);
+        BinaryPrimitives.WriteUInt32BigEndian(run.AsSpan(4), 1);
+        BinaryPrimitives.WriteUInt32BigEndian(run.AsSpan(12), keyframe ? 0x02000000u : 0x01010000u);
+        return MovieBox("traf", MovieBox("tfhd", header), MovieBox("tfdt", decodeTime), MovieBox("trun", run));
+    }
+
+    private static async Task<byte[]> SnapshotAsync(string source, long? limit, FragmentIndex? index)
+    {
+        var clip = Path.Combine(Path.GetDirectoryName(source)!, "clip-" + Guid.NewGuid().ToString("N") + ".mp4");
+        try
+        {
+            await FragmentedMp4.SnapshotTailAsync(source, clip, TimeSpan.FromSeconds(5), CancellationToken.None, limit, index);
+            return await File.ReadAllBytesAsync(clip);
+        }
+        finally { File.Delete(clip); }
+    }
+
+    private sealed class Scratch : IDisposable
+    {
+        public string Root { get; } = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "ss-stream-clip-" + Guid.NewGuid().ToString("N"))).FullName;
+
+        public async Task<string> WriteAsync(byte[] bytes)
+        {
+            var path = Path.Combine(Root, "recording.mp4");
+            await File.WriteAllBytesAsync(path, bytes);
+            return path;
+        }
+
+        public void Dispose() => Directory.Delete(Root, true);
+    }
+
     private sealed class MissingTools : IToolLocator
     {
         public string? MediaMtxPath => null;

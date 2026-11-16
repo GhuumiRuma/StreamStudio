@@ -91,7 +91,7 @@ public sealed class EngineChannel : IAsyncDisposable
         _pending[id] = pending;
         try
         {
-            Enqueue(EngineMessages.Request(id, type, data), droppable: false);
+            Enqueue(EngineMessages.RequestFrame(id, type, data), droppable: false);
 
             // Close() may have run between the check above and registering; it fails everything it finds, so make
             // sure this one isn't left waiting for a timeout.
@@ -117,7 +117,19 @@ public sealed class EngineChannel : IAsyncDisposable
     public bool SendEvent(string type, JsonNode? data = null, bool droppable = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(type);
-        return IsOpen && Enqueue(EngineMessages.Event(type, data), droppable);
+        return IsOpen && Enqueue(EngineMessages.EventFrame(type, data), droppable);
+    }
+
+    /// <summary>
+    /// Queues an event whose data <paramref name="writeData"/> writes straight to JSON (one value, normally an object),
+    /// for events sent many times a second. It runs before this returns, and not at all once the connection is closed.
+    /// </summary>
+    /// <returns>False when the connection is already closed.</returns>
+    public bool SendEvent<TState>(string type, TState state, Action<Utf8JsonWriter, TState> writeData, bool droppable = false)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(type);
+        ArgumentNullException.ThrowIfNull(writeData);
+        return IsOpen && Enqueue(EngineMessages.EventFrame(type, state, writeData), droppable);
     }
 
     /// <summary>Waits until everything queued so far has been written (or the connection ends).</summary>
@@ -166,18 +178,19 @@ public sealed class EngineChannel : IAsyncDisposable
     private async Task ReadLoopAsync()
     {
         Exception? reason;
+        var header = new byte[EngineFrames.HeaderSize];
         try
         {
             while (true)
             {
-                var payload = await EngineFrames.ReadAsync(_stream, _stop.Token).ConfigureAwait(false);
-                if (payload is null)
+                var message = await EngineFrames.ReadMessageAsync(_stream, header, _stop.Token).ConfigureAwait(false);
+                if (message is null)
                 {
                     reason = new EngineDisconnectedException("The other side closed the connection.");
                     break;
                 }
 
-                Dispatch(EngineMessages.Parse(payload));
+                Dispatch(message.Value);
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested)
@@ -264,7 +277,7 @@ public sealed class EngineChannel : IAsyncDisposable
                 {
                     try
                     {
-                        await EngineFrames.WriteAsync(_stream, frame, _stop.Token).ConfigureAwait(false);
+                        await EngineFrames.WriteFramedAsync(_stream, frame, _stop.Token).ConfigureAwait(false);
                     }
                     finally
                     {
@@ -388,7 +401,7 @@ public sealed class EngineIncomingRequest
     {
         if (Interlocked.Exchange(ref _answered, 1) == 0)
         {
-            _channel.Answer(Id, EngineMessages.Response(Id, data));
+            _channel.Answer(Id, EngineMessages.ResponseFrame(Id, data));
         }
     }
 
@@ -396,7 +409,7 @@ public sealed class EngineIncomingRequest
     {
         if (Interlocked.Exchange(ref _answered, 1) == 0)
         {
-            _channel.Answer(Id, EngineMessages.Error(Id, code, comment));
+            _channel.Answer(Id, EngineMessages.ErrorFrame(Id, code, comment));
         }
     }
 }

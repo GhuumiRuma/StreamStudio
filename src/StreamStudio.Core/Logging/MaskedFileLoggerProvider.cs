@@ -16,6 +16,8 @@ public interface ILogFlushService
 internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExternalScope, ILogFlushService
 {
     private const long MaxBytes = 10L * 1024 * 1024;
+    private const int MaxLinesPerFlush = 256;
+    private const int WriterBufferChars = 16 * 1024;
     private readonly ISecretMasker _masker;
     private readonly LogHistory _history;
     private readonly Channel<LogEntry> _channel;
@@ -125,43 +127,32 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
 
     private async Task WriteLoopAsync(string logDirectory, CancellationToken cancellationToken)
     {
-        StreamWriter? writer = null;
-        string? currentFile = null;
+        await using var file = new LogFile(logDirectory);
         try
         {
-            await foreach (var entry in _channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            var reader = _channel.Reader;
+            while (await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
             {
-                var file = GetLogFile(logDirectory);
-                if (!StringComparer.OrdinalIgnoreCase.Equals(file, currentFile) || writer is null)
+                // Lines that arrive together are written together and flushed once, then count as written.
+                var last = 0L;
+                for (var count = 0; count < MaxLinesPerFlush && reader.TryRead(out var entry); count++)
                 {
-                    if (writer is not null)
-                    {
-                        await writer.DisposeAsync().ConfigureAwait(false);
-                    }
-
-                    writer = new StreamWriter(new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite), Encoding.UTF8) { AutoFlush = true };
-                    currentFile = file;
+                    await file.WriteLineAsync(entry.Line, cancellationToken).ConfigureAwait(false);
+                    last = entry.Sequence;
                 }
 
-                await writer.WriteLineAsync(entry.Line.AsMemory(), cancellationToken).ConfigureAwait(false);
-                MarkWritten(entry.Sequence);
+                await file.FlushAsync(cancellationToken).ConfigureAwait(false);
+                MarkWritten(last);
             }
         }
         catch (OperationCanceledException)
         {
         }
-        finally
-        {
-            if (writer is not null)
-            {
-                await writer.DisposeAsync().ConfigureAwait(false);
-            }
-        }
     }
 
-    private static string GetLogFile(string logDirectory)
+    private static string GetLogFile(string logDirectory, DateTime today)
     {
-        var date = DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var date = today.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var basePath = Path.Combine(logDirectory, $"streamstudio-{date}.log");
         if (!File.Exists(basePath) || new FileInfo(basePath).Length < MaxBytes)
         {
@@ -207,6 +198,63 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
     };
 
     private readonly record struct LogEntry(long Sequence, string Line);
+
+    /// <summary>
+    /// Today's log file. It keeps count of its size instead of asking the disk before every line, and moves on to the
+    /// next file (by the same rules as before) at midnight or once the file reaches <see cref="MaxBytes"/>.
+    /// </summary>
+    private sealed class LogFile(string directory) : IAsyncDisposable
+    {
+        private static readonly int NewLineBytes = Encoding.UTF8.GetByteCount(Environment.NewLine);
+        private StreamWriter? _writer;
+        private DateTime _date;
+        private long _bytes;
+
+        public async ValueTask WriteLineAsync(string line, CancellationToken cancellationToken)
+        {
+            var today = DateTime.Now.Date;
+            if (_writer is null || today != _date || _bytes >= MaxBytes)
+            {
+                await OpenAsync(today).ConfigureAwait(false);
+            }
+
+            await _writer!.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
+            _bytes += Encoding.UTF8.GetByteCount(line) + NewLineBytes;
+        }
+
+        public async ValueTask FlushAsync(CancellationToken cancellationToken)
+        {
+            if (_writer is null)
+            {
+                return;
+            }
+
+            await _writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+
+            // The file's real size, including anything another copy of the app added.
+            _bytes = _writer.BaseStream.Length;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_writer is not null)
+            {
+                await _writer.DisposeAsync().ConfigureAwait(false);
+                _writer = null;
+            }
+        }
+
+        private async ValueTask OpenAsync(DateTime today)
+        {
+            // Everything written so far is on disk first, so the sizes the choice is based on are right.
+            await DisposeAsync().ConfigureAwait(false);
+            var path = GetLogFile(directory, today);
+            var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite, bufferSize: 0);
+            _writer = new StreamWriter(stream, Encoding.UTF8, WriterBufferChars);
+            _date = today;
+            _bytes = stream.Length;
+        }
+    }
 
     private sealed class MaskedFileLogger(string category, MaskedFileLoggerProvider provider) : ILogger
     {

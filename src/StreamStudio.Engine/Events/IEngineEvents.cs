@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace StreamStudio.Engine.Events;
@@ -11,6 +12,12 @@ internal interface IEngineEvents
 
     /// <summary>Sends an obs-websocket event to the app. Droppable events may be skipped when the pipe is busy.</summary>
     void Emit(string eventType, JsonNode? data, bool droppable = false);
+
+    /// <summary>
+    /// Like <see cref="Emit(string, JsonNode?, bool)"/>, with the data written straight to JSON by
+    /// <paramref name="writeData"/> (before this returns, and only when the event is sent).
+    /// </summary>
+    void Emit<TState>(string eventType, TState state, Action<Utf8JsonWriter, TState> writeData, bool droppable = false);
 
     /// <summary>Something saved in the scene collection changed.</summary>
     void MarkDirty();

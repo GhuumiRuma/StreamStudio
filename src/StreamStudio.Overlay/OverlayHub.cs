@@ -762,9 +762,11 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
 
     private void BroadcastToSockets(string message)
     {
+        // Encoded once for every overlay; each one only reads the bytes.
+        byte[]? bytes = null;
         foreach (var client in _clients.Values)
         {
-            client.TrySend(message);
+            client.TrySend(bytes ??= Encoding.UTF8.GetBytes(message));
         }
     }
 
@@ -883,7 +885,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
 
     private sealed class SocketClient(WebSocket socket, long order, Func<SocketClient, Task> remove, ILogger logger) : IAsyncDisposable
     {
-        private readonly Channel<string> _sendQueue = Channel.CreateBounded<string>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
+        private readonly Channel<byte[]> _sendQueue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
         private readonly CancellationTokenSource _cts = new();
         private readonly WebSocket _socket = socket;
         private readonly Func<SocketClient, Task> _remove = remove;
@@ -945,7 +947,10 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
             await _socket.SendAsync(bytes, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
         }
 
-        public void TrySend(string message)
+        public void TrySend(string message) => TrySend(Encoding.UTF8.GetBytes(message));
+
+        /// <summary>Queues a message already encoded as UTF-8; the bytes may be shared with other overlays and are never changed.</summary>
+        public void TrySend(byte[] message)
         {
             if (!_sendQueue.Writer.TryWrite(message))
             {
@@ -994,7 +999,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
             {
                 await foreach (var message in _sendQueue.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    await SendAsync(message, cancellationToken).ConfigureAwait(false);
+                    await _socket.SendAsync(message, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }

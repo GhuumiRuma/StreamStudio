@@ -72,6 +72,43 @@ public sealed class EngineChannelTests
     }
 
     [Fact]
+    public async Task SendEvent_with_a_writer_delivers_what_it_wrote()
+    {
+        await using var pair = await ChannelPair.CreateAsync();
+        var seen = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pair.Client.EventReceived += (type, data) => seen.TrySetResult(type + ":" + data.GetRawText());
+        pair.Start();
+
+        Assert.True(pair.Server.SendEvent("InputVolumeMeters", 0.5f, static (writer, level) =>
+        {
+            writer.WriteStartObject();
+            writer.WriteStartArray("inputs");
+            writer.WriteNumberValue(level);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }, droppable: true));
+
+        Assert.Equal("InputVolumeMeters:{\"inputs\":[0.5]}", await seen.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+        pair.Server.Close();
+        Assert.False(pair.Server.SendEvent("Late", 0, static (_, _) => throw new InvalidOperationException("Not written once closed.")));
+    }
+
+    [Fact]
+    public async Task Big_messages_and_the_small_ones_after_them_arrive_intact()
+    {
+        await using var pair = await ChannelPair.CreateAsync();
+        var big = new string('x', 300_000);
+        pair.Server.RequestReceived = request => request.Reply(new JsonObject { ["text"] = request.Type == "Big" ? big : "small" });
+        pair.Start();
+
+        var first = await pair.Client.RequestAsync("Big", timeout: TimeSpan.FromSeconds(5));
+        var second = await pair.Client.RequestAsync("Small", timeout: TimeSpan.FromSeconds(5));
+
+        Assert.Equal(big, first.GetProperty("text").GetString());
+        Assert.Equal("small", second.GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task Droppable_events_can_be_dropped_without_blocking_control_replies()
     {
         await using var pair = await ChannelPair.CreateAsync(droppableCapacity: 1);

@@ -85,8 +85,16 @@ public enum QuitReason
 /// <param name="SayWhyObsStayedOpen">Tell her in plain words when that OBS had to stay open (streaming, recording, a dialog).</param>
 /// <param name="ObsWait">How long to wait for that OBS to finish closing.</param>
 /// <param name="EngineWait">How long the video engine gets to save and close before it's ended.</param>
-/// <param name="HardCap">After this, Stream Studio's own helpers that are still running are ended (never OBS).</param>
-public sealed record QuitPlan(bool CloseOwnedObs, bool SayWhyObsStayedOpen, TimeSpan ObsWait, TimeSpan EngineWait, TimeSpan HardCap)
+/// <param name="HardCap">
+/// The longest the clean-up is waited for (less when ReelForge took a while to save, see <see cref="CleanUpWait"/>).
+/// After it, Stream Studio's own helpers that are still running are ended (never OBS).
+/// </param>
+/// <param name="EndBy">
+/// Counted from when the quit was asked for, so waiting for ReelForge counts too. If something is still stuck by then
+/// (the window, say), Stream Studio ends itself, and its helpers end with it. It leaves time for the last steps after
+/// <see cref="HardCap"/>, and comes before the installer stops waiting.
+/// </param>
+public sealed record QuitPlan(bool CloseOwnedObs, bool SayWhyObsStayedOpen, TimeSpan ObsWait, TimeSpan EngineWait, TimeSpan HardCap, TimeSpan EndBy)
 {
     /// <summary>
     /// She quit, or uninstalls: the OBS that Stream Studio opened closes too. An update keeps it open (the new version
@@ -95,12 +103,19 @@ public sealed record QuitPlan(bool CloseOwnedObs, bool SayWhyObsStayedOpen, Time
     /// </summary>
     public static QuitPlan For(QuitReason reason) => reason switch
     {
-        QuitReason.User => new(true, true, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8)),
-        QuitReason.Uninstall => new(true, false, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8)),
-        QuitReason.Update => new(false, false, TimeSpan.Zero, TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8)),
-        QuitReason.SignOut => new(false, false, TimeSpan.Zero, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3.5)),
+        QuitReason.User => new(true, true, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(10)),
+        QuitReason.Uninstall => new(true, false, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(10)),
+        QuitReason.Update => new(false, false, TimeSpan.Zero, TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(10)),
+        QuitReason.SignOut => new(false, false, TimeSpan.Zero, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3.5), TimeSpan.FromSeconds(4.5)),
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
     };
+
+    /// <summary>
+    /// How long to wait for the clean-up when <paramref name="timeLeft"/> is all that's left before Stream Studio would
+    /// end itself: at most <see cref="HardCap"/>, and short enough that the last steps keep the time they need.
+    /// </summary>
+    public TimeSpan CleanUpWait(TimeSpan timeLeft) =>
+        TimeSpan.FromTicks(Math.Clamp((timeLeft - (EndBy - HardCap)).Ticks, 0, HardCap.Ticks));
 }
 
 /// <summary>What a second copy got while waiting for the first one.</summary>

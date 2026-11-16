@@ -115,23 +115,20 @@ function shapePath(ctx, width, height, shape) {
     }
 }
 
-// Draws the crop at the output size, shrinking in halves first so small emotes stay sharp.
-function renderCrop(width, height, frame = editor.img) {
+// Draws the crop at the output size, shrinking in halves first so small emotes stay sharp. The preview passes its own
+// canvases, each only ever reused at the size it was made with (setting its size clears it back to how a new one starts).
+function renderCrop(width, height, frame = editor.img, canvases = null) {
     const { sel, options } = editor;
     let source = frame;
     let sx = sel.x, sy = sel.y, sw = sel.w, sh = sel.h;
-    while (sw / 2 > width * 1.5 && sh / 2 > height * 1.5) {
-        const step = document.createElement("canvas");
-        step.width = Math.max(1, Math.round(sw / 2));
-        step.height = Math.max(1, Math.round(sh / 2));
+    for (let n = 0; sw / 2 > width * 1.5 && sh / 2 > height * 1.5; n++) {
+        const step = canvasOf(canvases, "step" + n, Math.max(1, Math.round(sw / 2)), Math.max(1, Math.round(sh / 2)));
         const sctx = step.getContext("2d");
         sctx.imageSmoothingQuality = "high";
         sctx.drawImage(source, sx, sy, sw, sh, 0, 0, step.width, step.height);
         source = step; sx = 0; sy = 0; sw = step.width; sh = step.height;
     }
-    const out = document.createElement("canvas");
-    out.width = width;
-    out.height = height;
+    const out = canvasOf(canvases, "out", width, height);
     const ctx = out.getContext("2d", { willReadFrequently: true });
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(source, sx, sy, sw, sh, 0, 0, width, height);
@@ -147,6 +144,17 @@ function renderCrop(width, height, frame = editor.img) {
     return out;
 }
 
+function canvasOf(canvases, key, width, height) {
+    let canvas = canvases ? canvases[key] : null;
+    if (!canvas || canvas.width !== width || canvas.height !== height) {
+        canvas = document.createElement("canvas");
+        if (canvases) canvases[key] = canvas;
+    }
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+}
+
 function stickerSize() {
     const longest = Math.max(editor.sel.w, editor.sel.h);
     const scale = Math.min(1, 768 / longest);
@@ -158,7 +166,7 @@ function renderPreview() {
     if (!preview) return;
     const [w, h] = editor.options.aspect > 0 ? [160, 160] : stickerSize();
     const scale = Math.min(1, 220 / Math.max(w, h));
-    const out = renderCrop(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), editor.frames[editor.previewIndex % editor.frames.length].bitmap);
+    const out = renderCrop(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), editor.frames[editor.previewIndex % editor.frames.length].bitmap, editor.canvases);
     preview.width = out.width;
     preview.height = out.height;
     const ctx = preview.getContext("2d");
@@ -301,7 +309,7 @@ export async function open(canvas, preview, src, options, dotnet) {
     const sel = fitSelection({
         x: start.x + start.w * (1 - inset) / 2, y: start.y + start.h * (1 - inset) / 2, w: start.w * inset, h: start.h * inset,
     }, options.aspect, w, h);
-    editor = { canvas, preview, img: frames[0].bitmap, frames, previewIndex: 0, timer: null, w, h, sel, options: { ...options }, dotnet, drag: null, picking: false };
+    editor = { canvas, preview, img: frames[0].bitmap, frames, previewIndex: 0, timer: null, w, h, sel, options: { ...options }, dotnet, drag: null, picking: false, canvases: {} };
     canvas.addEventListener("pointerdown", onDown);
     canvas.addEventListener("pointermove", onMove);
     canvas.addEventListener("pointerup", onUp);
@@ -339,110 +347,158 @@ export function exportPng(size) {
 
 // One shared 255-colour palette (index 0 is "clear") picked from the most common colours in all frames.
 function buildPalette(images) {
-    const counts = new Map();
+    const counts = new Uint32Array(32768);
+    // Colours in the order they're first seen, so colours seen equally often keep that order after the sort.
+    const seen = [];
     for (const image of images) {
         const d = image.data;
         for (let i = 0; i < d.length; i += 8) {
             if (d[i + 3] < 128) continue;
             const key = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
-            counts.set(key, (counts.get(key) || 0) + 1);
+            if (counts[key]++ === 0) seen.push(key);
         }
     }
-    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 255).map(e => e[0]);
+    const top = seen.sort((a, b) => counts[b] - counts[a]).slice(0, 255);
     const palette = [[0, 0, 0]];
     for (const key of top) palette.push([((key >> 10) << 3) | 4, (((key >> 5) & 31) << 3) | 4, ((key & 31) << 3) | 4]);
     while (palette.length < 256) palette.push([0, 0, 0]);
     return palette;
 }
 
-function indexFrame(image, palette, cache) {
+// The palette index for every pixel. cache holds the index picked for each 15-bit colour (-1: none yet) and is shared
+// by all frames; out is reused when it has the right size.
+function indexFrame(image, palette, cache, out) {
     const d = image.data;
-    const out = new Uint8Array(d.length / 4);
+    if (!out || out.length !== d.length / 4) out = new Uint8Array(d.length / 4);
+    const rgb = new Int32Array(768);
+    for (let c = 0; c < 256; c++) { rgb[c * 3] = palette[c][0]; rgb[c * 3 + 1] = palette[c][1]; rgb[c * 3 + 2] = palette[c][2]; }
     for (let i = 0, p = 0; i < d.length; i += 4, p++) {
         if (d[i + 3] < 128) { out[p] = 0; continue; }
         const key = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
-        let index = cache.get(key);
-        if (index === undefined) {
+        let index = cache[key];
+        if (index < 0) {
             let best = 1, bestDistance = Infinity;
             for (let c = 1; c < 256; c++) {
-                const dr = d[i] - palette[c][0], dg = d[i + 1] - palette[c][1], db = d[i + 2] - palette[c][2];
+                const dr = d[i] - rgb[c * 3], dg = d[i + 1] - rgb[c * 3 + 1], db = d[i + 2] - rgb[c * 3 + 2];
                 const distance = dr * dr + dg * dg + db * db;
                 if (distance < bestDistance) { bestDistance = distance; best = c; }
             }
             index = best;
-            cache.set(key, index);
+            cache[key] = index;
         }
         out[p] = index;
     }
     return out;
 }
 
-function lzw(indices) {
-    const bytes = [];
-    let buffer = 0, bits = 0;
+// The GIF file as it's written: a byte array that doubles when it's full.
+class ByteWriter {
+    constructor(capacity) {
+        this.data = new Uint8Array(Math.max(256, capacity));
+        this.length = 0;
+    }
+
+    reserve(count) {
+        if (this.length + count <= this.data.length) return;
+        let size = this.data.length * 2;
+        while (size < this.length + count) size *= 2;
+        const grown = new Uint8Array(size);
+        grown.set(this.data.subarray(0, this.length));
+        this.data = grown;
+    }
+
+    push(...values) {
+        this.reserve(values.length);
+        for (const value of values) this.data[this.length++] = value;
+    }
+
+    u16(value) { this.push(value & 255, (value >> 8) & 255); }
+
+    ascii(text) { this.push(...[...text].map(c => c.charCodeAt(0))); }
+
+    bytes() { return this.data.subarray(0, this.length); }
+}
+
+// Writes one frame's LZW codes straight into out as GIF data sub-blocks (a length byte, then up to 255 bytes).
+// dictionary maps (prefix << 8) | index to its code (0: none); used lists what's in it, so it's emptied cheaply.
+function lzw(indices, out, dictionary, used) {
+    // At most one 12-bit code per index, plus the clear and end codes and a clear each time the dictionary fills.
+    const most = Math.ceil((indices.length + 3 + indices.length / 3838) * 1.5) + 1;
+    out.reserve(most + Math.ceil(most / 255) + 1);
+    const bytes = out.data;
+    let at = out.length, block = at++, filled = 0;
+    let buffer = 0, bits = 0, entries = 0;
+    const emit = byte => {
+        if (filled === 255) { bytes[block] = 255; block = at++; filled = 0; }
+        bytes[at++] = byte;
+        filled++;
+    };
     const write = (code, size) => {
         buffer |= code << bits;
         bits += size;
-        while (bits >= 8) { bytes.push(buffer & 255); buffer >>>= 8; bits -= 8; }
+        while (bits >= 8) { emit(buffer & 255); buffer >>>= 8; bits -= 8; }
     };
+    const forget = () => { while (entries > 0) dictionary[used[--entries]] = 0; };
     const clear = 256, end = 257;
     let size = 9, next = 258;
-    let dictionary = new Map();
     write(clear, size);
     let prefix = indices[0];
     for (let i = 1; i < indices.length; i++) {
         const byte = indices[i];
         const key = (prefix << 8) | byte;
-        const found = dictionary.get(key);
-        if (found !== undefined) { prefix = found; continue; }
+        const found = dictionary[key];
+        if (found !== 0) { prefix = found; continue; }
         write(prefix, size);
         if (next < 4096) {
-            dictionary.set(key, next++);
+            dictionary[key] = next++;
+            used[entries++] = key;
             if (next > (1 << size) && size < 12) size++;
         } else {
             write(clear, size);
-            dictionary = new Map();
+            forget();
             size = 9; next = 258;
         }
         prefix = byte;
     }
     write(prefix, size);
     write(end, size);
-    if (bits > 0) bytes.push(buffer & 255);
-    return bytes;
+    if (bits > 0) emit(buffer & 255);
+    bytes[block] = filled;
+    out.length = at;
+    forget();
 }
 
 function encodeGif(width, height, images, delays, palette) {
-    const out = [];
-    const u16 = v => out.push(v & 255, (v >> 8) & 255);
-    out.push(...[..."GIF89a"].map(c => c.charCodeAt(0)));
-    u16(width); u16(height);
+    const out = new ByteWriter(1024 + width * height);
+    out.ascii("GIF89a");
+    out.u16(width); out.u16(height);
     out.push(0xF7, 0, 0);
     for (const [r, g, b] of palette) out.push(r, g, b);
-    out.push(0x21, 0xFF, 11, ...[..."NETSCAPE2.0"].map(c => c.charCodeAt(0)), 3, 1, 0, 0, 0);
-    const cache = new Map();
+    out.push(0x21, 0xFF, 11);
+    out.ascii("NETSCAPE2.0");
+    out.push(3, 1, 0, 0, 0);
+    const cache = new Int16Array(32768).fill(-1);
+    const dictionary = new Uint16Array(4096 << 8);
+    const used = new Uint32Array(4096);
+    let indices = null;
     images.forEach((image, n) => {
-        out.push(0x21, 0xF9, 4, 0x09, 0, 0, 0, 0);
         const delay = Math.max(2, Math.round(delays[n] / 10));
-        out[out.length - 4] = delay & 255;
-        out[out.length - 3] = (delay >> 8) & 255;
-        out.push(0x2C); u16(0); u16(0); u16(width); u16(height); out.push(0);
+        out.push(0x21, 0xF9, 4, 0x09, delay & 255, (delay >> 8) & 255, 0, 0);
+        out.push(0x2C); out.u16(0); out.u16(0); out.u16(width); out.u16(height); out.push(0);
         out.push(8);
-        const data = lzw(indexFrame(image, palette, cache));
-        for (let i = 0; i < data.length; i += 255) {
-            const chunk = data.slice(i, i + 255);
-            out.push(chunk.length, ...chunk);
-        }
+        indices = indexFrame(image, palette, cache, indices);
+        lzw(indices, out, dictionary, used);
         out.push(0);
     });
     out.push(0x3B);
-    return Uint8Array.from(out);
+    return out.bytes();
 }
 
+// Whole 3-byte groups per piece, so the pieces join up into exactly what one btoa() of everything gives.
 function toBase64(bytes) {
     let text = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return btoa(text);
+    for (let i = 0; i < bytes.length; i += 0x7FFE) text += btoa(String.fromCharCode(...bytes.subarray(i, i + 0x7FFE)));
+    return text;
 }
 
 // Returns the picture as an animated GIF (base64). size > 0 makes a square emote of that many pixels. Emotes keep

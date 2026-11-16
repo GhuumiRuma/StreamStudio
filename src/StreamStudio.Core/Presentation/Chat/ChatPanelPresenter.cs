@@ -32,6 +32,12 @@ public static class ChatPanelPresenter
     /// <summary>The note for TikTok. TikTok has no official way for apps to read LIVE comments.</summary>
     public const string TikTokNote = "TikTok comments can't show here, because TikTok doesn't let apps read them yet. You can read them in the TikTok app.";
 
+    // Shared, since every message shown asks again.
+    private static readonly ChatBadgeView StreamerBadge = new("streamer", "STREAMER", "streamer");
+    private static readonly ChatBadgeView ModeratorBadge = new("mod", "MOD", "moderator");
+    private static readonly ChatBadgeView VipBadge = new("vip", "VIP", "VIP");
+    private static readonly ChatBadgeView SubscriberBadge = new("sub", "SUB", "subscriber");
+
     /// <summary>
     /// One note for each platform she streams to (turned on in Go Live) whose chat Stream Studio doesn't read, in the
     /// Go Live order, without the ones she dismissed. Notes are for her only; they never show on stream.
@@ -125,10 +131,10 @@ public static class ChatPanelPresenter
     /// <summary>A Twitch badge as shown next to a name, or null for badges that aren't shown.</summary>
     public static ChatBadgeView? Badge(string? badge) => (badge ?? string.Empty).ToLowerInvariant() switch
     {
-        "broadcaster" => new("streamer", "STREAMER", "streamer"),
-        "moderator" => new("mod", "MOD", "moderator"),
-        "vip" => new("vip", "VIP", "VIP"),
-        "subscriber" or "founder" => new("sub", "SUB", "subscriber"),
+        "broadcaster" => StreamerBadge,
+        "moderator" => ModeratorBadge,
+        "vip" => VipBadge,
+        "subscriber" or "founder" => SubscriberBadge,
         _ => null,
     };
 
@@ -150,7 +156,17 @@ public static class ChatPanelPresenter
 
     /// <summary>A name colour that's safe to put in a style: "#RRGGBB" from Twitch, or the fallback.</summary>
     public static string NameColor(string? color, string fallback = "#A78BFA") =>
-        color is { Length: 7 } && color[0] == '#' && color.Skip(1).All(Uri.IsHexDigit) ? color : fallback;
+        color is { Length: 7 } && color[0] == '#' && IsHex(color.AsSpan(1)) ? color : fallback;
+
+    private static bool IsHex(ReadOnlySpan<char> text)
+    {
+        foreach (var c in text)
+        {
+            if (!Uri.IsHexDigit(c)) return false;
+        }
+
+        return true;
+    }
 
     private static int Order(DestinationSettings destination)
     {
