@@ -1,0 +1,187 @@
+@page "/camera-window"
+@* The camera window: her camera, or everything viewers see, in a window of its own for TikTok LIVE Studio to
+   capture, because only one app can use a camera at a time. The window itself is drawn by CameraWindowHost. *@
+@implements IDisposable
+@using StreamStudio.Core.Camera
+@using StreamStudio.Core.Presentation.Camera
+@inject ICameraWindow CameraWindow
+@inject IObsStudio ObsStudio
+@inject IObsController Obs
+@inject ISettingsService Settings
+
+<PageTitle>@CameraWindowPresenter.PageTitle</PageTitle>
+<PageHeader Title="@CameraWindowPresenter.PageTitle">
+    <Description>@CameraWindowPresenter.PageDescription</Description>
+</PageHeader>
+
+@{
+    var builtIn = BuiltIn;
+    var open = CameraWindow.IsOpen;
+    var view = View;
+    var cameras = CameraWindow.Cameras;
+}
+
+@if (builtIn)
+{
+    <div class="camera-banner">
+        <ObsStatusBanner Compact="true" />
+    </div>
+}
+
+<div class="camera-room">
+    <section class="ss-card camera-card tone-@view.Tone.ToString().ToLowerInvariant()" aria-label="@CameraWindowPresenter.PageTitle">
+        <p class="camera-status" role="status">
+            <span class="camera-dot" aria-hidden="true"></span>
+            <span>@view.Text</span>
+        </p>
+        @if (view.TryAgain is { } busy)
+        {
+            <div>
+                <FluentButton Appearance="Appearance.Outline" Disabled="@_retrying" OnClick="() => TryAgainAsync(busy)">@CameraWindowPresenter.TryAgainLabel</FluentButton>
+            </div>
+        }
+        @if (_problem is not null)
+        {
+            <p class="ss-problem" role="alert">@_problem</p>
+        }
+        @if (!builtIn)
+        {
+            <a class="camera-link" href="/settings">@CameraWindowPresenter.SettingsLink</a>
+        }
+
+        <div class="camera-actions">
+            @if (open)
+            {
+                <FluentButton Appearance="Appearance.Outline" Class="camera-main-button" OnClick="Close">@CameraWindowPresenter.CloseLabel</FluentButton>
+                <FluentButton Appearance="Appearance.Outline" Class="camera-main-button" OnClick="BringToFront">@CameraWindowPresenter.BringToFrontLabel</FluentButton>
+            }
+            else
+            {
+                <FluentButton Appearance="Appearance.Accent" Class="camera-main-button" IconStart="@(new Icons.Regular.Size20.WindowNew())"
+                              Disabled="@(!builtIn)" OnClick="Open">@CameraWindowPresenter.PopOutLabel</FluentButton>
+            }
+        </div>
+
+        @if (builtIn)
+        {
+            <fieldset class="ss-fieldset">
+                <legend id="camera-shows-title">@CameraWindowPresenter.ShowsTitle</legend>
+                <div class="ss-choices" role="radiogroup" aria-labelledby="camera-shows-title">
+                    @foreach (var choice in CameraWindowPresenter.Choices(cameras, CameraWindow.Showing))
+                    {
+                        <label class="ss-check">
+                            <input type="radio" name="camera-window-shows" checked="@choice.Selected" @onchange="() => Show(choice)" />
+                            @choice.Label
+                        </label>
+                        @if (choice.Camera is null)
+                        {
+                            <span class="ss-field-hint camera-choice-hint">@CameraWindowPresenter.WholePictureHint</span>
+                        }
+                    }
+                </div>
+                @if (cameras.Count == 0)
+                {
+                    <a class="camera-link" href="/studio">@CameraWindowPresenter.StudioLink</a>
+                }
+            </fieldset>
+
+            <fieldset class="ss-fieldset">
+                <legend id="camera-size-title">@CameraWindowPresenter.SizeTitle</legend>
+                <div class="camera-sizes" role="group" aria-labelledby="camera-size-title">
+                    @foreach (var size in CameraWindowPresenter.Sizes)
+                    {
+                        <FluentButton Appearance="Appearance.Outline" Disabled="@(!open)" OnClick="() => Resize(size.Width)">@size.Label</FluentButton>
+                    }
+                </div>
+                <p class="ss-field-hint">@CameraWindowPresenter.SizeHint</p>
+            </fieldset>
+        }
+    </section>
+
+    <section class="ss-card ss-stack camera-steps" aria-labelledby="camera-steps-title">
+        <h2 class="ss-card-title" id="camera-steps-title">@CameraWindowPresenter.StepsTitle</h2>
+        <p class="ss-muted">@CameraWindowPresenter.Why</p>
+        <ol>
+            @foreach (var step in CameraWindowPresenter.TikTokSteps)
+            {
+                <li>@step</li>
+            }
+        </ol>
+    </section>
+</div>
+
+@code {
+    private bool _retrying;
+    private string? _problem;
+
+    private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
+    private bool EngineReady => Obs.Status.State == ObsConnectionState.Connected && Obs.Status.BuiltInEngine;
+
+    private CameraWindowStatusView View => CameraWindowPresenter.Status(
+        BuiltIn, EngineReady, CameraWindow.IsOpen, CameraWindow.Status, CameraWindow.Showing, ObsStudio.State);
+
+    protected override void OnInitialized()
+    {
+        CameraWindow.Changed += OnChanged;
+        ObsStudio.StateChanged += OnChanged;
+        Obs.StatusChanged += OnChanged;
+        Settings.Changed += OnChanged;
+    }
+
+    private void Open()
+    {
+        _problem = null;
+        CameraWindow.Open();
+    }
+
+    private void Close()
+    {
+        _problem = null;
+        CameraWindow.Close();
+    }
+
+    private void BringToFront() => CameraWindow.BringToFront();
+
+    private void Resize(int width) => CameraWindow.ResizePicture(width);
+
+    private void Show(CameraWindowChoiceView choice)
+    {
+        if (choice.Camera is { } camera)
+        {
+            CameraWindow.ShowCamera(camera);
+        }
+        else
+        {
+            CameraWindow.ShowWholePicture();
+        }
+    }
+
+    /// <summary>Another app had her camera. Once she's freed it, the engine opens it again.</summary>
+    private async Task TryAgainAsync(string camera)
+    {
+        _retrying = true;
+        _problem = null;
+        try
+        {
+            await ObsStudio.TryReopenInputAsync(camera);
+        }
+        catch (Exception ex)
+        {
+            _problem = CameraWindowPresenter.TryAgainFailed + " " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _retrying = false;
+        }
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        CameraWindow.Changed -= OnChanged;
+        ObsStudio.StateChanged -= OnChanged;
+        Obs.StatusChanged -= OnChanged;
+        Settings.Changed -= OnChanged;
+    }
+}

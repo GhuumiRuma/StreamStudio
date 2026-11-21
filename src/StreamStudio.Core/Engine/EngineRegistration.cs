@@ -46,6 +46,10 @@ public static class EngineRegistration
             sp.GetRequiredService<IAppVisibility>(),
             sp.GetRequiredService<ILogger<EnginePreviewService>>()));
         services.AddSingleton<IEnginePreview>(sp => sp.GetRequiredService<EnginePreviewService>());
+        services.AddSingleton(sp => new EngineFrameFeedService(
+            sp.GetRequiredService<IEngineSupervisor>(),
+            sp.GetRequiredService<ILogger<EngineFrameFeedService>>()));
+        services.AddSingleton<IEngineFrameFeed>(sp => sp.GetRequiredService<EngineFrameFeedService>());
         services.AddSingleton(sp => new TikTokLayoutService(
             sp.GetRequiredService<IEngineSupervisor>(),
             sp.GetRequiredService<IObsStudio>(),

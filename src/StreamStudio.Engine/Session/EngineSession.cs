@@ -77,6 +77,7 @@ internal sealed partial class EngineSession : IEngineEvents
         RegisterSources();
         RegisterOutputs();
         RegisterTikTok();
+        RegisterFrameFeed();
         channel.RequestReceived = request => _dispatcher.Post(_ => _ = HandleAsync(request), null);
         EngineLog.Current.EntryWritten += OnEngineLogEntry;
     }
@@ -382,6 +383,7 @@ internal sealed partial class EngineSession : IEngineEvents
             _bridge?.Dispose();
             _bridge = null;
         });
+        Step("camera window", DetachFrameFeed);
         Step("preview", DetachPreview);
         Step("tiktok", () =>
         {

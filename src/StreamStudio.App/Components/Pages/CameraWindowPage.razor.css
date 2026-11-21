@@ -1,0 +1,31 @@
+/* The camera window page: the window's controls on the left, how to show it in TikTok LIVE Studio on the right. */
+.camera-banner:not(:empty) { margin-bottom: var(--app-gap); }
+.camera-room { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr); gap: var(--app-gap); align-items: start; }
+@media (max-width: 1000px) { .camera-room { grid-template-columns: minmax(0, 1fr); } }
+
+.camera-card { display: flex; flex-direction: column; gap: 16px; transition: border-color .3s cubic-bezier(.16, 1, .3, 1); }
+.camera-card.tone-ok { border-color: color-mix(in srgb, var(--app-ok) 50%, var(--app-border)); }
+.camera-card.tone-warning { border-color: color-mix(in srgb, var(--app-warn) 50%, var(--app-border)); }
+.camera-card.tone-error { border-color: color-mix(in srgb, var(--app-live) 50%, var(--app-border)); }
+
+/* The dot repeats the sentence's tone; the sentence always says it in words too. */
+.camera-status { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 15.5px; font-weight: 600; line-height: 1.45; }
+.camera-dot { width: 12px; height: 12px; margin-top: 5px; border-radius: 50%; background: var(--app-muted); opacity: .45; flex: none; }
+.tone-ok .camera-dot { background: var(--app-ok); opacity: 1; }
+.tone-warning .camera-dot { background: var(--app-warn); opacity: 1; }
+.tone-error .camera-dot { background: var(--app-live); opacity: 1; }
+
+.camera-link { width: fit-content; color: var(--app-accent); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.camera-card .ss-problem { margin: 0; }
+
+.camera-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.camera-actions ::deep .camera-main-button { height: 44px; font-size: 16px; font-weight: 650; }
+
+.camera-sizes { display: flex; flex-wrap: wrap; gap: 8px; }
+.camera-sizes ::deep fluent-button { min-width: 88px; }
+.camera-card .ss-field-hint { margin: 0; }
+/* Lines up with the words of the choice above it (the 18px radio and its 8px gap). */
+.camera-card .camera-choice-hint { margin: -4px 0 0 26px; }
+
+.camera-steps p { margin: 0; line-height: 1.5; }
+.camera-steps ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; line-height: 1.45; }

@@ -328,7 +328,7 @@ public abstract class StudioAppTestBase
                 var result = await capture;
                 var data = result is { } json && json.TryGetProperty("data", out var value) ? value.GetString() : null;
                 if (string.IsNullOrEmpty(data)) throw new InvalidOperationException($"The picture of {label} came back empty.");
-                var folder = Environment.GetEnvironmentVariable("STREAMSTUDIO_SHOTS_DIR") is { Length: > 0 } shots ? shots : Path.Combine(_root, "shots");
+                var folder = ShotsFolder;
                 Directory.CreateDirectory(folder);
                 var file = $"{name}-{width}x{height}.png";
                 await File.WriteAllBytesAsync(Path.Combine(folder, file), Convert.FromBase64String(data), ct);
@@ -341,6 +341,19 @@ public abstract class StudioAppTestBase
             await Capped(session.DetachAsync());
         }
     }
+
+    /// <summary>Saves a picture the test read itself (top-down RGBA, 4 bytes a pixel) as a PNG with the others.</summary>
+    protected void SavePicture(string name, int width, int height, byte[] rgba)
+    {
+        ArgumentNullException.ThrowIfNull(rgba);
+        var folder = ShotsFolder;
+        Directory.CreateDirectory(folder);
+        var file = $"{name}-{width}x{height}.png";
+        File.WriteAllBytes(Path.Combine(folder, file), Png(width, height, rgba));
+        Log($"Saved {file}.");
+    }
+
+    private string ShotsFolder => Environment.GetEnvironmentVariable("STREAMSTUDIO_SHOTS_DIR") is { Length: > 0 } shots ? shots : Path.Combine(_root, "shots");
 
     /// <summary>
     /// The made-up stream key, widget token and widget links may never be anywhere in the page, and no folder under the

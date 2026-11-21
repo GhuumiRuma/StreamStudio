@@ -73,6 +73,10 @@ internal static unsafe partial class Win32
     [LibraryImport("kernel32.dll")]
     public static partial uint WaitForSingleObject(nint handle, uint milliseconds);
 
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetEvent(nint handle);
+
     // --- Shared memory -------------------------------------------------------------------------------------
 
     public const uint FILE_MAP_WRITE = 0x0002;

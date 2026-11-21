@@ -168,7 +168,9 @@ internal sealed partial class EngineSession
     private JsonNode? RemoveInput(RequestArgs args)
     {
         using var input = args.Input();
+        var name = ObsObjects.Name(input);
         Obs.obs_source_remove(input);
+        ForgetFrameFeedInput(name);
         return null;
     }
 
@@ -177,7 +179,9 @@ internal sealed partial class EngineSession
         using var input = args.Input();
         var newName = args.String("newInputName");
         ThrowIfNameTaken(newName, "A source already exists by that new input name.");
+        var name = ObsObjects.Name(input);
         Obs.obs_source_set_name(input, newName);
+        RenameFrameFeedInput(name, newName);
         return null;
     }
 

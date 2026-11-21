@@ -1,0 +1,198 @@
+using System.Text.Json.Nodes;
+using StreamStudio.Engine.Contracts.Ipc;
+using StreamStudio.Engine.Contracts.Preview;
+using StreamStudio.Engine.Frontend;
+using StreamStudio.Engine.Interop;
+using StreamStudio.Engine.Requests;
+using StreamStudio.Engine.Runtime;
+
+namespace StreamStudio.Engine.Session;
+
+/// <summary>
+/// The camera window's picture: her camera, or the whole picture, drawn into memory the app shares, so a
+/// window in the app can show it for another app (TikTok LIVE Studio) to capture. The camera stays with this engine.
+/// </summary>
+internal sealed partial class EngineSession
+{
+    private PreviewMemory? _feedMemory;
+    private PreviewBufferWriter? _feedWriter;
+    private FrameFeedRenderer? _frameFeed;
+    private nint _feedSignal;
+    private string? _feedSourceName;
+    private bool _feedProgram;
+    private int _feedMaxWidth = int.MaxValue;
+    private int _feedMaxHeight = int.MaxValue;
+
+    private void RegisterFrameFeed()
+    {
+        _router.Add(EngineProtocol.StartFrameFeed, StartFrameFeed, RouteFlags.Hidden);
+        _router.Add(EngineProtocol.SetFrameFeed, SetFrameFeed, RouteFlags.Hidden);
+        _router.Add(EngineProtocol.StopFrameFeed, StopFrameFeed, RouteFlags.AnyTime | RouteFlags.Hidden);
+    }
+
+    private unsafe JsonNode? StartFrameFeed(RequestArgs args)
+    {
+        var handle = (nint)args.Long("handle", 1, long.MaxValue);
+        nint signal;
+        int width;
+        int height;
+        long length;
+        try
+        {
+            signal = (nint)args.Long("signal", 1, long.MaxValue);
+        }
+        catch
+        {
+            Win32.CloseHandle(handle);
+            throw;
+        }
+
+        try
+        {
+            width = (int)args.Long("width", 16, 3840);
+            height = (int)args.Long("height", 16, 2160);
+            length = args.Long("length", 1, long.MaxValue);
+            if (length < PreviewBufferLayout.TotalSize(width, height))
+            {
+                throw new RequestFailure(EngineStatus.InvalidRequestField, "The camera window's buffer is too small for that picture size.");
+            }
+
+            ReadFrameFeedChoice(args);
+        }
+        catch
+        {
+            Win32.CloseHandle(handle);
+            Win32.CloseHandle(signal);
+            throw;
+        }
+
+        DetachFrameFeed();
+        PreviewMemory memory;
+        try
+        {
+            memory = PreviewMemory.FromHandle(handle, length);
+        }
+        catch
+        {
+            Win32.CloseHandle(signal);
+            throw;
+        }
+
+        try
+        {
+            _feedWriter = new PreviewBufferWriter(memory.Pointer, memory.Length, width, height);
+        }
+        catch
+        {
+            memory.Dispose();
+            Win32.CloseHandle(signal);
+            throw;
+        }
+
+        _feedMemory = memory;
+        _feedSignal = signal;
+        if (_runtime is { Started: true })
+        {
+            ObsVideoInfo info;
+            if (!Obs.obs_get_video_info(&info))
+            {
+                info = default;
+            }
+
+            var feed = new FrameFeedRenderer(_feedWriter, _feedSignal, info);
+            feed.Start();
+            _frameFeed = feed;
+        }
+
+        return new JsonObject { ["found"] = ApplyFrameFeed() };
+    }
+
+    private JsonNode? SetFrameFeed(RequestArgs args)
+    {
+        ReadFrameFeedChoice(args);
+        return new JsonObject { ["found"] = ApplyFrameFeed() };
+    }
+
+    private JsonNode? StopFrameFeed(RequestArgs args)
+    {
+        DetachFrameFeed();
+        return null;
+    }
+
+    private void ReadFrameFeedChoice(RequestArgs args)
+    {
+        var name = args.OptionalString("sourceName");
+        var program = args.OptionalBool("program") ?? false;
+        var maxWidth = args.Contains("maxWidth") ? (int)args.Long("maxWidth", 2, int.MaxValue) : int.MaxValue;
+        var maxHeight = args.Contains("maxHeight") ? (int)args.Long("maxHeight", 2, int.MaxValue) : int.MaxValue;
+        _feedSourceName = string.IsNullOrEmpty(name) ? null : name;
+        _feedProgram = _feedSourceName is null && program;
+        _feedMaxWidth = maxWidth;
+        _feedMaxHeight = maxHeight;
+    }
+
+    /// <summary>Points the picture at what the app chose. False when the chosen input isn't there (any more).</summary>
+    private bool ApplyFrameFeed()
+    {
+        if (_frameFeed is not { } feed)
+        {
+            return false;
+        }
+
+        if (_feedSourceName is not { } name)
+        {
+            feed.SetSource(0, _feedProgram, _feedMaxWidth, _feedMaxHeight);
+            return true;
+        }
+
+        using var source = new SourceRef(Obs.obs_get_source_by_name(name));
+        var found = !source.IsNull && !Obs.obs_source_removed(source) && Obs.obs_source_get_type(source) == ObsSourceType.Input;
+        feed.SetSource(found ? source.Handle : 0, false, _feedMaxWidth, _feedMaxHeight);
+        return found;
+    }
+
+    /// <summary>
+    /// A removed input stops being drawn now, rather than when the app next says what to show, so the picture doesn't
+    /// keep it counted as showing (a camera set to turn off when it isn't showing stays on while it's counted).
+    /// </summary>
+    private void ForgetFrameFeedInput(string name)
+    {
+        if (_frameFeed is not null && string.Equals(_feedSourceName, name, StringComparison.Ordinal))
+        {
+            ApplyFrameFeed();
+        }
+    }
+
+    /// <summary>A renamed input is still the same camera: the picture keeps showing it.</summary>
+    private void RenameFrameFeedInput(string name, string newName)
+    {
+        if (string.Equals(_feedSourceName, name, StringComparison.Ordinal))
+        {
+            _feedSourceName = newName;
+        }
+    }
+
+    /// <summary>After a video reset: how often frames go out follows the new frame rate.</summary>
+    private unsafe void UpdateFrameFeedVideo()
+    {
+        ObsVideoInfo info;
+        if (_frameFeed is { } feed && Obs.obs_get_video_info(&info))
+        {
+            feed.UpdateVideo(info);
+        }
+    }
+
+    private void DetachFrameFeed()
+    {
+        _frameFeed?.Dispose();
+        _frameFeed = null;
+        _feedWriter = null;
+        _feedMemory?.Dispose();
+        _feedMemory = null;
+        if (_feedSignal != 0)
+        {
+            Win32.CloseHandle(_feedSignal);
+            _feedSignal = 0;
+        }
+    }
+}

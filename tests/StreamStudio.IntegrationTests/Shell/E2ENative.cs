@@ -20,6 +20,7 @@ internal static unsafe partial class E2ENative
     public const uint WmSysKeyUp = 0x0105;
     public const uint WmSysCommand = 0x0112;
     public const nint ScClose = 0xF060;
+    public const nint ScMinimize = 0xF020;
     public const nint VkF4 = 0x73;
 
     // Keys the recorder window test presses, as the keyboard sends them.
@@ -51,14 +52,34 @@ internal static unsafe partial class E2ENative
     public const long WsExAppWindow = 0x00040000;
     public const long WsExLayered = 0x00080000;
     public const long WsExNoActivate = 0x08000000;
+
+    // Window styles the camera window test looks at.
+    public const long WsChild = 0x40000000;
+    public const long WsCaption = 0x00C00000;
+    public const long WsSysMenu = 0x00080000;
+    public const long WsThickFrame = 0x00040000;
+    public const long WsMinimizeBox = 0x00020000;
+    public const long WsMaximizeBox = 0x00010000;
+
+    /// <summary>DWM_CLOAKED_APP: the app itself hid the window from the screen, captures and the taskbar.</summary>
+    public const uint CloakedByApp = 0x1;
+    private const int GwlStyle = -16;
     private const int GwlExStyle = -20;
+    private const uint DwmwaCloaked = 14;
     private const uint MonitorDefaultToPrimary = 1;
     private const uint MonitorDefaultToNearest = 2;
     private const int MdtEffectiveDpi = 0;
     private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
+    private const uint GaRoot = 2;
+    private const uint DibRgbColors = 0;
+    private const uint SrcCopy = 0x00CC0020;
+    private const uint PwClientOnly = 0x1;
     private static readonly nint DpiAwarenessPerMonitorV2 = -4;
+    private static readonly nint HwndTopmost = -1;
+    private static readonly nint HwndNoTopmost = -2;
 
     /// <summary>A rectangle in screen pixels.</summary>
     public readonly record struct Box(int Left, int Top, int Right, int Bottom)
@@ -93,6 +114,17 @@ internal static unsafe partial class E2ENative
 
     public static long ExStyle(nint window) => GetWindowLongPtrW(window, GwlExStyle);
 
+    public static long Style(nint window) => GetWindowLongPtrW(window, GwlStyle);
+
+    public static bool IsMinimized(nint window) => IsIconic(window);
+
+    /// <summary>Why the window is hidden from the screen and captures (DWMWA_CLOAKED, see <see cref="CloakedByApp"/>): 0 when it isn't, null when Windows can't say.</summary>
+    public static uint? Cloaked(nint window)
+    {
+        uint reason;
+        return DwmGetWindowAttribute(window, DwmwaCloaked, &reason, sizeof(uint)) == 0 ? reason : null;
+    }
+
     public static Box WindowBox(nint window) => GetWindowRect(window, out var rect) ? rect.ToBox() : default;
 
     /// <summary>The whole screen the window is on (mostly).</summary>
@@ -103,6 +135,18 @@ internal static unsafe partial class E2ENative
 
     /// <summary>The window a click at this point would go to.</summary>
     public static nint WindowAt(int x, int y) => WindowFromPoint(new NativePoint { X = x, Y = y });
+
+    /// <summary>The top-level window <paramref name="window"/> is part of (itself when it's one), or 0.</summary>
+    public static nint RootOf(nint window) => window == 0 ? 0 : GetAncestor(window, GaRoot);
+
+    /// <summary>
+    /// Puts a window in front of the others that aren't always on top, without activating, moving or sizing it. It's
+    /// always on top for a moment, because Windows ignores a plain "put in front" unless the window's app is allowed to
+    /// come to the front.
+    /// </summary>
+    public static bool LiftToFront(nint window) =>
+        SetWindowPos(window, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate)
+        && SetWindowPos(window, HwndNoTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
 
     /// <summary>Every screen, with its DPI.</summary>
     public static List<ScreenDpi> Screens()
@@ -136,6 +180,69 @@ internal static unsafe partial class E2ENative
 
     /// <summary>How the window shows in screen captures (<see cref="WdaExcludeFromCapture"/> when it's left out), or null when Windows can't say.</summary>
     public static uint? DisplayAffinity(nint window) => GetWindowDisplayAffinity(window, out var affinity) ? affinity : null;
+
+    /// <summary>The size of a window's inside, without its title bar and borders.</summary>
+    public static (int Width, int Height) ClientSize(nint window) =>
+        GetClientRect(window, out var rect) ? (rect.Right - rect.Left, rect.Bottom - rect.Top) : (0, 0);
+
+    /// <summary>How <see cref="ClientPixels"/> gets a window's picture.</summary>
+    public enum PictureWay
+    {
+        /// <summary>Copies what the window painted from its own surface, as window capture does in OBS and TikTok LIVE Studio (BitBlt).</summary>
+        Copy,
+
+        /// <summary>Asks the window to draw itself into the test's memory (PrintWindow, which sends it WM_PRINTCLIENT).</summary>
+        Print,
+    }
+
+    /// <summary>
+    /// A window's inside as top-down BGRA pixels, 4 bytes each, or null when Windows couldn't get it. Call it from a
+    /// thread on the window's desktop.
+    /// </summary>
+    public static byte[]? ClientPixels(nint window, PictureWay way, out int width, out int height)
+    {
+        (width, height) = ClientSize(window);
+        if (width <= 0 || height <= 0) return null;
+        var windowDc = way == PictureWay.Copy ? GetDC(window) : 0;
+        if (way == PictureWay.Copy && windowDc == 0) return null;
+        try
+        {
+            var memory = CreateCompatibleDC(windowDc);
+            if (memory == 0) return null;
+            try
+            {
+                var header = new BitmapInfoHeader { Size = (uint)sizeof(BitmapInfoHeader), Width = width, Height = -height, Planes = 1, BitCount = 32 };
+                void* bits;
+                var bitmap = CreateDIBSection(memory, &header, DibRgbColors, &bits, 0, 0);
+                if (bitmap == 0) return null;
+                var old = SelectObject(memory, bitmap);
+                try
+                {
+                    var done = way == PictureWay.Copy
+                        ? BitBlt(memory, 0, 0, width, height, windowDc, 0, 0, SrcCopy)
+                        : PrintWindow(window, memory, PwClientOnly);
+                    if (!done || bits == null) return null;
+                    GdiFlush();
+                    var pixels = new byte[width * height * 4];
+                    Marshal.Copy((nint)bits, pixels, 0, pixels.Length);
+                    return pixels;
+                }
+                finally
+                {
+                    SelectObject(memory, old);
+                    DeleteObject(bitmap);
+                }
+            }
+            finally
+            {
+                DeleteDC(memory);
+            }
+        }
+        finally
+        {
+            if (windowDc != 0) ReleaseDC(window, windowDc);
+        }
+    }
 
     private static uint MonitorDpi(nint monitor) =>
         monitor != 0 && GetDpiForMonitor(monitor, MdtEffectiveDpi, out var dpi, out _) == 0 ? dpi : 0;
@@ -319,6 +426,22 @@ internal static unsafe partial class E2ENative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct BitmapInfoHeader
+    {
+        public uint Size;
+        public int Width;
+        public int Height;
+        public ushort Planes;
+        public ushort BitCount;
+        public uint Compression;
+        public uint SizeImage;
+        public int XPelsPerMeter;
+        public int YPelsPerMeter;
+        public uint ClrUsed;
+        public uint ClrImportant;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct GuiThreadInfo
     {
         public uint Size;
@@ -350,7 +473,49 @@ internal static unsafe partial class E2ENative
     private static partial bool GetWindowRect(nint window, out NativeRect rect);
 
     [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetClientRect(nint window, out NativeRect rect);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetDC(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial int ReleaseDC(nint window, nint dc);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PrintWindow(nint window, nint dc, uint flags);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateCompatibleDC(nint dc);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateDIBSection(nint dc, BitmapInfoHeader* info, uint usage, void** bits, nint section, uint offset);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial nint SelectObject(nint dc, nint item);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteObject(nint item);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteDC(nint dc);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool BitBlt(nint destination, int x, int y, int width, int height, nint source, int sourceX, int sourceY, uint operation);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GdiFlush();
+
+    [LibraryImport("user32.dll")]
     private static partial nint WindowFromPoint(NativePoint point);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetAncestor(nint window, uint flags);
 
     [LibraryImport("user32.dll")]
     private static partial nint MonitorFromWindow(nint window, uint flags);
@@ -422,6 +587,13 @@ internal static unsafe partial class E2ENative
 
     [LibraryImport("user32.dll")]
     private static partial nint GetWindow(nint window, uint command);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsIconic(nint window);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmGetWindowAttribute(nint window, uint attribute, void* value, uint size);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

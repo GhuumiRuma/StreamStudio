@@ -65,6 +65,7 @@ internal sealed class SettingsService : ISettingsService
         settings.ChatPanel.DismissedNotes = (settings.ChatPanel.DismissedNotes ?? []).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.Ordinal).ToList();
         settings.ChatWindow = NormalizeChatWindow(settings.ChatWindow);
         settings.SoundboardWindow = NormalizeSoundboardWindow(settings.SoundboardWindow);
+        settings.CameraWindow = NormalizeCameraWindow(settings.CameraWindow);
         settings.Recorder = NormalizeRecorder(settings.Recorder);
         settings.StreamRecording ??= new StreamRecordingSettings();
         settings.StreamRecording.CleanupAgeDays = SafeLimit(
@@ -195,6 +196,34 @@ internal sealed class SettingsService : ISettingsService
         window ??= new SoundboardWindowSettings();
         var board = window.BoardId?.Trim();
         window.BoardId = string.IsNullOrEmpty(board) || board.Length > SoundboardWindowSettings.MaxBoardIdLength || board.Any(char.IsControl) ? null : board;
+        if (window.Placement is { } placement)
+        {
+            if (IsCoordinate(placement.Left) && IsCoordinate(placement.Top) && IsSize(placement.Width) && IsSize(placement.Height))
+            {
+                placement.Maximized = false;
+            }
+            else
+            {
+                window.Placement = null;
+            }
+        }
+
+        return window;
+    }
+
+    /// <summary>
+    /// The camera window's settings, so a damaged or hand-edited file can't lose it: a spot or size that isn't a number
+    /// on a real desktop is dropped (it opens in its default spot), and a camera name that can't be one is dropped (it
+    /// shows her first camera).
+    /// </summary>
+    private static CameraWindowSettings NormalizeCameraWindow(CameraWindowSettings? window)
+    {
+        window ??= new CameraWindowSettings();
+        if (string.IsNullOrWhiteSpace(window.Camera) || window.Camera.Length > CameraWindowSettings.MaxCameraNameLength)
+        {
+            window.Camera = null;
+        }
+
         if (window.Placement is { } placement)
         {
             if (IsCoordinate(placement.Left) && IsCoordinate(placement.Top) && IsSize(placement.Width) && IsSize(placement.Height))

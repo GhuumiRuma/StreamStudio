@@ -107,6 +107,7 @@ public sealed class AppSettings
     public ChatPanelSettings ChatPanel { get; set; } = new();
     public ChatWindowSettings ChatWindow { get; set; } = new();
     public SoundboardWindowSettings SoundboardWindow { get; set; } = new();
+    public CameraWindowSettings CameraWindow { get; set; } = new();
     public RecorderSettings Recorder { get; set; } = new();
 
     /// <summary>Last main window position/size (restored on start), or null for the default.</summary>
@@ -176,6 +177,28 @@ public sealed class SoundboardWindowSettings
 
     /// <summary>The board it shows, or null for the first. A board that's been deleted shows the first one instead.</summary>
     public string? BoardId { get; set; }
+
+    /// <summary>Where it was, in screen pixels, or null for the default spot on the main screen.</summary>
+    public WindowPlacement? Placement { get; set; }
+}
+
+/// <summary>
+/// The camera window: her camera, or the whole picture, in a window another app (TikTok LIVE Studio) can
+/// capture, so two apps can use one camera. Remembered between runs: whether it's open, what it shows and where it is.
+/// </summary>
+public sealed class CameraWindowSettings
+{
+    /// <summary>Source names are short; a longer one in the file is damage, and her first camera shows instead.</summary>
+    public const int MaxCameraNameLength = 1024;
+
+    /// <summary>It was open when Stream Studio closed, so it opens again next time. Closing it herself turns this off.</summary>
+    public bool Open { get; set; }
+
+    /// <summary>The camera it shows (its source name), or null for her first camera. Follows renames.</summary>
+    public string? Camera { get; set; }
+
+    /// <summary>It shows the whole picture viewers see, instead of one camera.</summary>
+    public bool WholePicture { get; set; }
 
     /// <summary>Where it was, in screen pixels, or null for the default spot on the main screen.</summary>
     public WindowPlacement? Placement { get; set; }

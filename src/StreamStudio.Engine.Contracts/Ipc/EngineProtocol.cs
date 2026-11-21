@@ -8,8 +8,9 @@ namespace StreamStudio.Engine.Contracts.Ipc;
 public static class EngineProtocol
 {
     /// <summary>Bumped whenever a message changes shape. The app and the engine are built together, so a mismatch
-    /// means a stale engine file was left in the OBS runtime folder. 2 added TikTok's own picture; 3 kept chat off it.</summary>
-    public const int Version = 3;
+    /// means a stale engine file was left in the OBS runtime folder. 2 added TikTok's own picture; 3 kept chat off it;
+    /// 4 added the camera window's picture.</summary>
+    public const int Version = 4;
 
     public const string OpRequest = "req";
     public const string OpResponse = "res";
@@ -37,6 +38,25 @@ public static class EngineProtocol
 
     /// <summary>Request: <c>active</c>. Pauses or resumes preview frames (they stop while the window is hidden).</summary>
     public const string SetPreviewActive = "EngineSetPreviewActive";
+
+    /// <summary>
+    /// The camera window's picture, replacing any before it. Request: <c>handle</c> (a file-mapping handle
+    /// already duplicated into the engine process), <c>length</c>, <c>width</c> and <c>height</c> (the most it holds),
+    /// <c>signal</c> (an event handle already duplicated into the engine process, set after each frame), then what to
+    /// show as for <see cref="SetFrameFeed"/>. Frames use the preview's layout (see PreviewBufferLayout), in BGRA.
+    /// Response: <c>found</c>.
+    /// </summary>
+    public const string StartFrameFeed = "EngineStartFrameFeed";
+
+    /// <summary>
+    /// What the camera window shows. Request: <c>sourceName</c> (an input, shown on its own even when it isn't in the
+    /// live scene), or <c>program</c> true (the whole picture), or neither (nothing); <c>maxWidth</c> and
+    /// <c>maxHeight</c> (the window's picture area, in pixels). Response: <c>found</c> (false when the input is gone).
+    /// </summary>
+    public const string SetFrameFeed = "EngineSetFrameFeed";
+
+    /// <summary>Stops the camera window's picture and lets go of its memory and event.</summary>
+    public const string StopFrameFeed = "EngineStopFrameFeed";
 
     /// <summary>Writes the scene collection now instead of waiting for the debounce.</summary>
     public const string SaveCollection = "EngineSaveCollection";
