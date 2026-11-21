@@ -3,9 +3,11 @@ using System.IO;
 using System.Windows.Threading;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Camera;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Presentation.Camera;
 using StreamStudio.Core.Presentation.Chat;
 using StreamStudio.Core.Presentation.Engine;
 using StreamStudio.Core.Presentation.Sounds;
@@ -27,6 +29,7 @@ internal sealed class TrayIconService(
     IEngineSupervisor engine,
     IChatWindow chatWindow,
     ISoundboardWindow soundboardWindow,
+    ICameraWindow cameraWindow,
     TimeProvider timeProvider,
     ILogger<TrayIconService> logger) : IHostedService, IDisposable
 {
@@ -34,6 +37,7 @@ internal sealed class TrayIconService(
     private Forms.ToolStripMenuItem? _liveItem;
     private Forms.ToolStripMenuItem? _brbItem;
     private Forms.ToolStripMenuItem? _soundboardItem;
+    private Forms.ToolStripMenuItem? _cameraItem;
     private Forms.ToolStripMenuItem? _chatItem;
     private Forms.ToolStripMenuItem? _chatLockItem;
     private Icon? _normalIcon;
@@ -54,6 +58,8 @@ internal sealed class TrayIconService(
         engine.Notice += OnEngineNotice;
         chatWindow.Changed += OnChatWindowChanged;
         soundboardWindow.Changed += OnSoundboardWindowChanged;
+        cameraWindow.Changed += OnCameraWindowChanged;
+        settings.Changed += OnCameraWindowChanged;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -66,6 +72,8 @@ internal sealed class TrayIconService(
         engine.Notice -= OnEngineNotice;
         chatWindow.Changed -= OnChatWindowChanged;
         soundboardWindow.Changed -= OnSoundboardWindowChanged;
+        cameraWindow.Changed -= OnCameraWindowChanged;
+        settings.Changed -= OnCameraWindowChanged;
         await DisposeOnUiAsync(cancellationToken);
     }
 
@@ -99,6 +107,7 @@ internal sealed class TrayIconService(
         UpdateIcon();
         UpdateChatItems();
         UpdateSoundboardItem();
+        UpdateCameraItem();
         logger.LogInformation("Tray icon is visible; WinForms tray context window created for process {ProcessId}.", Environment.ProcessId);
     }
 
@@ -111,6 +120,8 @@ internal sealed class TrayIconService(
         menu.Items.Add("Stop all sounds", null, (_, _) => events.StopAllSounds());
         _soundboardItem = new Forms.ToolStripMenuItem(SoundboardWindowPresenter.TrayOpen, null, (_, _) => soundboardWindow.Toggle());
         menu.Items.Add(_soundboardItem);
+        _cameraItem = new Forms.ToolStripMenuItem(CameraWindowPresenter.TrayOpen, null, (_, _) => cameraWindow.Toggle());
+        menu.Items.Add(_cameraItem);
         _brbItem = new Forms.ToolStripMenuItem("Show \"Be right back\"", null, (_, _) => ToggleBrb()) { CheckOnClick = false };
         menu.Items.Add(_brbItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -142,6 +153,15 @@ internal sealed class TrayIconService(
     {
         if (_soundboardItem is null) return;
         _soundboardItem.Text = soundboardWindow.IsOpen ? SoundboardWindowPresenter.TrayClose : SoundboardWindowPresenter.TrayOpen;
+    }
+
+    /// <summary>Only the built-in engine can draw the camera window; an open one can always be closed from here.</summary>
+    private void UpdateCameraItem()
+    {
+        if (_cameraItem is null) return;
+        var open = cameraWindow.IsOpen;
+        _cameraItem.Text = open ? CameraWindowPresenter.TrayClose : CameraWindowPresenter.TrayOpen;
+        _cameraItem.Visible = open || settings.Current.UsesBuiltInEngine();
     }
 
     private async Task ToggleLiveAsync()
@@ -183,6 +203,7 @@ internal sealed class TrayIconService(
     private void OnStudioChanged(object? sender, StudioChangedEventArgs e) => _ = DispatchLoggedAsync(UpdateIcon);
     private void OnChatWindowChanged(object? sender, EventArgs e) => _ = DispatchLoggedAsync(UpdateChatItems);
     private void OnSoundboardWindowChanged(object? sender, EventArgs e) => _ = DispatchLoggedAsync(UpdateSoundboardItem);
+    private void OnCameraWindowChanged(object? sender, EventArgs e) => _ = DispatchLoggedAsync(UpdateCameraItem);
 
     // The banner in the window says it too; the balloon is for when the window is hidden or behind a game.
     private void OnEngineNotice(object? sender, EngineNotice notice)

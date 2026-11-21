@@ -34,6 +34,7 @@ This repository holds only Stream Studio. Its history up to 0.12.0 is in the `de
 - [Going live on Twitch and TikTok](#going-live-on-twitch-and-tiktok)
 - [Your viewers and stream title](#your-viewers-and-stream-title)
 - [Studio: change what viewers see](#studio-change-what-viewers-see)
+- [Camera window: share your camera with TikTok LIVE Studio](#camera-window-share-your-camera-with-tiktok-live-studio)
 - [Chat](#chat)
 - [Sound](#sound)
 - [Stream quality](#stream-quality)
@@ -642,6 +643,9 @@ it has checked: see [How Stream Studio keeps your keys safe](#how-stream-studio-
 - **No secure connection:** TikTok doesn't offer one for streaming from apps (its Server URL starts with
   `rtmp://`), so Stream Studio sends to TikTok the same way other streaming apps do, as before. The
   TikTok card on Go Live says so. TikTok gives you a new key every time you go live.
+- **Going live with TikTok LIVE Studio instead:** if you go live on TikTok with TikTok's own app for PCs,
+  Stream Studio can share your camera with it. See
+  [Camera window](#camera-window-share-your-camera-with-tiktok-live-studio).
 
 ### YouTube, Kick and custom platforms
 
@@ -914,6 +918,9 @@ says **Camera in use** (or **Capture card in use**) and the message says "Your c
 another app." If OBS or Streamlabs is open, it says so. Close the camera in that app (or close the
 app), then click **Try again**. Stream Studio never closes other apps for you.
 
+If that app is TikTok LIVE Studio, show your camera there with the
+[camera window](#camera-window-share-your-camera-with-tiktok-live-studio) instead, so both apps have it.
+
 ### Move and resize
 
 Turn on **Move and resize** above the picture, or pick something under **What's in this scene**. A
@@ -1016,6 +1023,60 @@ With your own OBS, Studio and Go Live tell you what's going on: **OBS is closed*
 **Connecting to OBS…**, **OBS needs its password** or **Stream Studio can't find OBS**. If your OBS is
 too old for something (for example the live picture or moving things), Studio says so and the rest
 keeps working.
+
+## Camera window: share your camera with TikTok LIVE Studio
+
+Only one app at a time can use a camera, so Stream Studio and TikTok LIVE Studio (TikTok's own app for
+going live from a PC) can't both have yours. The camera window gets around that. Stream Studio keeps your
+camera and shows it in a window of its own, and TikTok LIVE Studio shows that window, the way it would
+show a game. Twitch and TikTok both get your camera.
+
+It works with the built-in video engine (see [The video engine](#the-video-engine)). With
+[your own OBS](#my-own-obs-advanced), the **Camera window** page says so.
+
+**Pop it out** with **Pop out camera window** on the **Camera window** page (in the menu, below
+**Studio**), or right-click the Stream Studio icon next to the clock and choose **Pop out camera
+window**. The window is called **Stream Studio camera**. The first time, it opens in the middle of your
+main screen.
+
+**Show it in TikTok LIVE Studio:**
+
+1. Pop out the camera window and leave it open while you're live.
+2. In TikTok LIVE Studio, add a **Window capture** source.
+3. Pick **Stream Studio camera** as its window. It may be listed as
+   `[StreamStudio.exe]: Stream Studio camera`. If there's a **Capture cursor** box, untick it, so your
+   mouse pointer never shows on TikTok.
+4. Don't add your camera in TikTok LIVE Studio as well: it would take the camera away from Stream
+   Studio. If you already did, remove it there, then press **Try again** on the **Camera window** page.
+
+The **Camera window** page also has:
+
+- **What it shows:** one of your cameras, by its name in Stream Studio, or **Everything viewers see**,
+  your whole stream with your scenes, alerts and overlays, the same picture Twitch gets. A camera shows
+  with its effects, like a green screen. The parts a green screen takes away show black.
+- **Size:** **Small**, **Medium** or **Large** (640, 1280 or 1920 pixels wide, or as much as fits on its
+  screen). You can also drag the window's edges, and the picture keeps its shape. A bigger window looks
+  sharper on TikTok, because TikTok LIVE Studio shows it at the size it is on your screen.
+- **Close camera window** and **Bring to front**, while it's open.
+- A line that says how it's doing, like **Showing “Camera”.** When it can't show your camera, the line
+  says why and what to do, like "Another app is using your camera, so Stream Studio can't show it."
+
+Good to know:
+
+- Keep it open while you're live. It has no minimize button, because a minimized window gives TikTok
+  LIVE Studio nothing to show. Other windows, like your game, can cover it, and TikTok LIVE Studio still
+  shows it.
+- It's a normal window: it's on the taskbar, it never takes the keyboard from your game when it opens,
+  and **×** (or **Alt+F4**) closes it.
+- It remembers where you put it, its size, what it shows and whether it was open. If it was open when you
+  quit Stream Studio, it opens again next time, with the same name, so TikTok LIVE Studio can find it
+  again.
+- Your camera keeps running for the camera window even when it isn't in the scene you're showing. When
+  there's nothing to show, the window is black.
+- It shows about 30 pictures a second, drawn at the window's size, so it's light on your PC.
+- TikTok LIVE Studio needs to see it, so unlike the [chat window](#chat-window-over-your-game), it isn't
+  left out of captures of your whole screen. If a scene shows your whole screen, keep the camera window on
+  another screen, or behind your game.
 
 ## Chat
 
@@ -2075,7 +2136,10 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
 | The stream quality buttons are greyed out | They only work while the video engine is running (or Stream Studio is connected to your own OBS on this PC), and never while you're streaming or recording. Stop first, then try again. |
 | There's no live picture, or Studio says "Your OBS can't …" | Check that the sidebar says **Video engine: Ready** (with your own OBS: that OBS is open and connected). The picture also pauses while Stream Studio is minimized or you're on another page. If Studio says your OBS can't do something, update OBS from [obsproject.com](https://obsproject.com) (Studio needs OBS 28 or newer). |
 | The sidebar says **Setup needed** after an update | Updates keep the streaming tools and video engine, so this only happens if they were removed or damaged. Click it, or click **Install streaming tools** on Go Live. |
-| A camera or capture card says **Camera in use** (or **Capture card in use**) | Another app is using it: only one app at a time can. Close the camera in that app, or close the app (OBS, Streamlabs, Zoom, Teams, Discord or the camera's own app), then click **Try again**. |
+| A camera or capture card says **Camera in use** (or **Capture card in use**) | Another app is using it: only one app at a time can. Close the camera in that app, or close the app (OBS, Streamlabs, Zoom, Teams, Discord or the camera's own app), then click **Try again**. If that app is TikTok LIVE Studio, show your camera there with the [camera window](#camera-window-share-your-camera-with-tiktok-live-studio) instead. |
+| TikTok LIVE Studio doesn't list **Stream Studio camera** | The camera window has to be open: press **Pop out camera window** on the **Camera window** page, or right-click the Stream Studio icon next to the clock and choose it there. Then pick it again in the settings of the **Window capture** source in TikTok LIVE Studio. |
+| The camera window is black, in TikTok LIVE Studio or on screen | Open the **Camera window** page: it says why. If another app is using your camera (often TikTok LIVE Studio itself, when the camera is added there too), remove the camera from that app, then press **Try again**. The camera window needs the built-in video engine: check that the sidebar says **Video engine: Ready**. |
+| The camera looks blurry on TikTok | Make the camera window bigger: press **Large** on the **Camera window** page, or drag its edges. TikTok LIVE Studio shows it at the size it is on your screen. |
 | A game says **Game blocks capture** | The game (often its anti-cheat) doesn't let apps capture it this way. Click **Show the game's window instead** or **Show your whole screen instead**. |
 | A game shows up black | Check that it's on screen, and try **Any full-screen game** with the game in full screen. A few games that use Vulkan graphics show up black: add those with **A window or app** instead. |
 | Go Live says Streamlabs or OBS Studio is open | They can hold your camera and your graphics card's video encoder, which can make your stream stutter. Close them before you go live if you can. Stream Studio never closes them for you. |
@@ -2118,9 +2182,9 @@ serves the overlay on `127.0.0.1` and shares one set of services with the UI.
 
 | Project | What it does |
 |---|---|
-| `src/StreamStudio.App` | The WPF shell, Blazor pages, tray icon, hotkeys and app host, plus the chat window over a game (`GameChatWindow`, a plain WPF window with no web view, and `Shell/ChatWindowNative`) and the pop-out soundboard (`GameSoundboardWindow`, which shares `Shell/ChatWindowNative`). |
-| `src/StreamStudio.Core` | Settings, secrets (DPAPI), media library, studio model, tools download, relay engine (MediaMTX + one FFmpeg per platform), read-only chat (`Chat/`: `IChatFeed` merges every platform's chat into one list, each message tagged with its platform, with one connection per platform shared by the chat panel, the chat window over a game (`ChatWindow`, with its emote pictures in `EmoteImages`), the Chat overlay page and the overlay; Twitch, read anonymously in `TwitchChat/`, is its only source for now) and OBS: the WebSocket client, the Studio service (scenes, sources, layout, audio and live picture through `IObsStudio`, `IObsAudio` and `IObsPreview`), stream quality (`IObsQuality`), OBS's profile files (`IObsProfile`) and starting/closing OBS (`IObsProcess`). `Engine/` starts and watches the built-in video engine (`IEngineSupervisor`), reads its preview and keeps chat from other sites off TikTok's picture (`TikTokChatGuard`). Pages only talk to these interfaces and the presenters in `Presentation/`. |
-| `src/StreamStudio.Engine` | The built-in video engine: a windowless x64 process that runs libobs 32.2.2 (the engine inside OBS Studio) through P/Invoke, answers the app over a named pipe the way obs-websocket 5 would, streams to the relay's ingest and writes the live preview into shared memory. |
+| `src/StreamStudio.App` | The WPF shell, Blazor pages, tray icon, hotkeys and app host, plus the chat window over a game (`GameChatWindow`, a plain WPF window with no web view, and `Shell/ChatWindowNative`), the pop-out soundboard (`GameSoundboardWindow`, which shares `Shell/ChatWindowNative`) and the camera window (`Shell/CameraPopOutWindow`, a plain Win32 window with a fixed window class so TikTok LIVE Studio's window capture finds it again, painted with GDI from the engine's frames on its own thread by `Shell/CameraWindowHost`). |
+| `src/StreamStudio.Core` | Settings, secrets (DPAPI), media library, studio model, tools download, relay engine (MediaMTX + one FFmpeg per platform), read-only chat (`Chat/`: `IChatFeed` merges every platform's chat into one list, each message tagged with its platform, with one connection per platform shared by the chat panel, the chat window over a game (`ChatWindow`, with its emote pictures in `EmoteImages`), the Chat overlay page and the overlay; Twitch, read anonymously in `TwitchChat/`, is its only source for now) and OBS: the WebSocket client, the Studio service (scenes, sources, layout, audio and live picture through `IObsStudio`, `IObsAudio` and `IObsPreview`), stream quality (`IObsQuality`), OBS's profile files (`IObsProfile`) and starting/closing OBS (`IObsProcess`). `Engine/` starts and watches the built-in video engine (`IEngineSupervisor`), reads its preview, asks it for the camera window's frames (`IEngineFrameFeed`) and keeps chat from other sites off TikTok's picture (`TikTokChatGuard`). `Camera/` decides what the camera window shows and remembers it (`ICameraWindow`). Pages only talk to these interfaces and the presenters in `Presentation/`. |
+| `src/StreamStudio.Engine` | The built-in video engine: a windowless x64 process that runs libobs 32.2.2 (the engine inside OBS Studio) through P/Invoke, answers the app over a named pipe the way obs-websocket 5 would, streams to the relay's ingest and writes the live preview into shared memory, and the camera window's frames into another piece of shared memory (`Runtime/FrameFeedRenderer`). |
 | `src/StreamStudio.Engine.Contracts` | What the app and the engine share: the pipe protocol, the preview's shared-memory layout and the engine's exit codes. |
 | `src/StreamStudio.Overlay` | The overlay server (HTTP + WebSocket) and renderer, shown on stream as a browser source (in the video engine or OBS) and in the in-app preview. |
 | `tests/*` | Unit tests (`StreamStudio.Engine.Tests` checks the libobs bindings' struct layouts against the 32.2.2 headers, the pipe protocol and the request handlers), plus opt-in integration tests (real MediaMTX/FFmpeg, the real engine, Playwright with Microsoft Edge, and every way of quitting the built app). `StreamStudio.TestGame` is a tiny Direct3D 11 "game" for the game capture test, and `StreamStudio.VelopackUpdateTestApp` is a stand-in app for the update test. |
@@ -2762,6 +2826,23 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   (`RecordingLibraryTests`, `RecordingLibraryRecoveryTests`, `RecordingLibraryImportTests`,
   `RecordingFilesTests`, `SoundboardImporterTests`, `RecordingPlayerTests`, `SoundRecorderTests`),
   `Core.Tests/Presentation/Recording/RecordingsPickerPresenterTests` and `Core.Tests/Storage/AppPathsTests`.
+- The camera window (0.14) has `Core.Tests/Engine/EngineFrameFeedServiceTests` (with the engine played by
+  `FakeEngine`), `Core.Tests/Camera/CameraWindowControllerTests`,
+  `Core.Tests/Presentation/Camera/CameraWindowPresenterTests`, `Core.Tests/Settings/CameraWindowSettingsTests`
+  and `Core.Tests/Shell/CameraWindowPlacementTests`, plus two tests that are opt-in with
+  `STREAMSTUDIO_INTEGRATION=1`:
+  - `Engine/CameraWindowFeedIntegrationTests` also needs `STREAMSTUDIO_TEST_OBS_ZIP`. It drives the real
+    engine through `EngineFrameFeedService` and reads the window's pictures from shared memory, with a color
+    source outside the live scene standing in for her camera. It checks pixel by pixel that see-through parts
+    are black and half see-through parts look as they do over an empty scene. It also checks that closing the
+    window lets go of the source and stops the pictures, that deleting her camera (`RemoveInput`, or taking it
+    out of its last scene) stops them and sends one `EngineFrameFeedChanged`, and that a source by that name
+    coming back (Undo, or a rename) is shown again without being asked. It takes about 20 seconds and doesn't
+    start while anyone on the PC is live.
+  - `Shell/CameraWindowE2ETests` needs the three zips and a Release build, like `Shell/ChatPanelE2ETests`. It
+    pops the window out in the built app and checks that window capture can list and show it, its picture
+    pixel by pixel, **Bring to front**, the **Small** size, that it can't be minimized, its **×**, and that it
+    opens again where she left it, also at start. It takes about half a minute.
 - The page scripts have Node tests (`*.test.mjs` under `tests`, for example the chat panel's scrolling
   in `ChatPanel/chat-panel.test.mjs` and the overlay's chat in `Overlay/overlay-chat.test.mjs`).
   `Overlay/overlay-interop.test.mjs` and the first test in `StageEditor/stage-editor-math.test.mjs` check

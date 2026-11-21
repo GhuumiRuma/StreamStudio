@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using StreamStudio.App.Hosting;
 using StreamStudio.App.Shell;
+using StreamStudio.Core.Camera;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Logging;
@@ -132,6 +133,7 @@ public partial class App : Application
 
             RestoreChatWindow();
             RestoreSoundboardWindow();
+            RestoreCameraWindow();
         }
         catch (Exception ex)
         {
@@ -420,6 +422,7 @@ public partial class App : Application
     {
         CloseChatWindowForQuit();
         CloseSoundboardWindowForQuit();
+        CloseCameraWindowForQuit();
         CloseRecorderForQuit();
         StopRecordingPlaybackForQuit();
         try
@@ -489,6 +492,32 @@ public partial class App : Application
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "Couldn't close the soundboard window");
+        }
+    }
+
+    /// <summary>The camera window opens again, where she left it, if it was open when Stream Studio last closed.</summary>
+    private void RestoreCameraWindow()
+    {
+        try
+        {
+            _host?.Services.GetService<CameraWindowController>()?.RestoreAtStart();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Couldn't open the camera window again");
+        }
+    }
+
+    /// <summary>The camera window goes with the main window, and is remembered as open for next time.</summary>
+    private void CloseCameraWindowForQuit()
+    {
+        try
+        {
+            _host?.Services.GetService<CameraWindowController>()?.CloseForQuit();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Couldn't close the camera window");
         }
     }
 

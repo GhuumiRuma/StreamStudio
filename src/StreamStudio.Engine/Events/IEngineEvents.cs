@@ -25,6 +25,9 @@ internal interface IEngineEvents
     /// <summary>A scene was renamed, which changes the scene list.</summary>
     void SceneRenamed();
 
-    /// <summary>A public input was created (the volume meters may want it).</summary>
+    /// <summary>A public input was created (the volume meters, or the camera window, may want it).</summary>
     void InputCreated(nint source);
+
+    /// <summary>A public input was removed, or freed with its last scene item.</summary>
+    void InputRemoved(string name);
 }

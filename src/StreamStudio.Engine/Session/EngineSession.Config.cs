@@ -166,12 +166,14 @@ internal sealed partial class EngineSession
             }
 
             RecreateRenderer();
+            UpdateFrameFeedVideo();
             throw new RequestFailure(EngineStatus.RequestProcessingFailed, "Those video settings didn't work, so the old ones were kept.");
         }
 
         Settings.SetVideo(next);
         Settings.Save();
         RecreateRenderer();
+        UpdateFrameFeedVideo();
         MarkDirty();
         EngineLog.Current.Info(Category, $"Video is now {Describe(next)}.");
     }

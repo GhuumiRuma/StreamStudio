@@ -45,6 +45,12 @@ internal sealed record FakeEnginePlan
     /// <summary>EngineAttachPreview fails with this comment.</summary>
     public string? AttachPreviewFailure { get; init; }
 
+    /// <summary>EngineStartFrameFeed fails with this comment.</summary>
+    public string? StartFrameFeedFailure { get; init; }
+
+    /// <summary>Whether the camera window's input is one of its sources (asked each time); null finds every one.</summary>
+    public Func<string, bool>? FindsFrameFeedSource { get; init; }
+
     /// <summary>The headphones EngineGetDevices lists for listening in, after "Default".</summary>
     public IReadOnlyList<(string Id, string Name)> MonitoringDevices { get; init; } = [];
 
@@ -117,11 +123,16 @@ internal sealed class FakeEngineProcess : IEngineProcess
     private readonly List<(string Type, JsonElement Data)> _handled = [];
     private readonly List<int> _subscriptionChanges = [];
     private readonly List<(string Type, JsonObject Data)> _queuedEvents = [];
+    private readonly List<long> _closedHandles = [];
     private EngineChannel? _channel;
     private int _exitCode;
     private int _subscriptions;
     private int _previewAttaches;
     private int _previewActive = -1;
+    private int _frameFeedStarts;
+    private int _frameFeedChanges;
+    private int _frameFeedStops;
+    private int _handleCopies;
     private volatile bool _streaming;
     private volatile bool _killed;
     private volatile bool _disposed;
@@ -160,6 +171,21 @@ internal sealed class FakeEngineProcess : IEngineProcess
 
     /// <summary>What the last EngineSetPreviewActive said: true, false, or null if it never came.</summary>
     public bool? PreviewActive => Volatile.Read(ref _previewActive) switch { 1 => true, 0 => false, _ => null };
+
+    /// <summary>How many times the app shared the camera window's memory with it (refused ones don't count).</summary>
+    public int FrameFeedStarts => Volatile.Read(ref _frameFeedStarts);
+
+    /// <summary>How many EngineSetFrameFeed it received.</summary>
+    public int FrameFeedChanges => Volatile.Read(ref _frameFeedChanges);
+
+    /// <summary>How many EngineStopFrameFeed it received.</summary>
+    public int FrameFeedStops => Volatile.Read(ref _frameFeedStops);
+
+    /// <summary>Called as each handle is copied into it, with how many have been (1 for the first); throwing fails that copy.</summary>
+    public Action<int>? CopyingHandle { get; set; }
+
+    /// <summary>Copies of handles the app closed in it again, because it couldn't hand them over.</summary>
+    public IReadOnlyList<long> ClosedHandles { get { lock (_gate) return [.. _closedHandles]; } }
 
     /// <summary>Where "listen in" plays now (EngineSetMonitoringDevice changes it).</summary>
     public (string Id, string Name) Monitoring { get { lock (_gate) return _monitoring; } }
@@ -207,7 +233,17 @@ internal sealed class FakeEngineProcess : IEngineProcess
         Exit(-1);
     }
 
-    public long DuplicateHandleInto(IntPtr handle) => handle.ToInt64();
+    public long DuplicateHandleInto(IntPtr handle)
+    {
+        var copies = Interlocked.Increment(ref _handleCopies);
+        CopyingHandle?.Invoke(copies);
+        return handle.ToInt64();
+    }
+
+    public void CloseHandleIn(long handle)
+    {
+        lock (_gate) _closedHandles.Add(handle);
+    }
 
     public void Dispose() => _disposed = true;
 
@@ -483,6 +519,30 @@ internal sealed class FakeEngineProcess : IEngineProcess
         if (type == EngineProtocol.SetPreviewActive)
         {
             Volatile.Write(ref _previewActive, data.TryGetProperty("active", out var active) && active.ValueKind == JsonValueKind.True ? 1 : 0);
+            return (true, EngineStatus.Success, null, null);
+        }
+
+        if (type is EngineProtocol.StartFrameFeed or EngineProtocol.SetFrameFeed)
+        {
+            if (type == EngineProtocol.StartFrameFeed)
+            {
+                if (_plan.StartFrameFeedFailure is { } feedFailure) return (false, EngineStatus.InvalidRequestField, feedFailure, null);
+                Interlocked.Increment(ref _frameFeedStarts);
+            }
+            else
+            {
+                Interlocked.Increment(ref _frameFeedChanges);
+            }
+
+            var found = !data.TryGetProperty("sourceName", out var source)
+                || source.ValueKind != JsonValueKind.String
+                || _plan.FindsFrameFeedSource?.Invoke(source.GetString()!) != false;
+            return (true, EngineStatus.Success, null, new JsonObject { ["found"] = found });
+        }
+
+        if (type == EngineProtocol.StopFrameFeed)
+        {
+            Interlocked.Increment(ref _frameFeedStops);
             return (true, EngineStatus.Success, null, null);
         }
 

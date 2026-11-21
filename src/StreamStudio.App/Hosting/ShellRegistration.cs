@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using StreamStudio.App.Recording;
 using StreamStudio.App.Shell;
+using StreamStudio.Core.Camera;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Obs;
@@ -35,6 +36,10 @@ public static class ShellRegistration
         services.AddSingleton<ISoundboardWindowHost>(sp => sp.GetRequiredService<WpfSoundboardWindowHost>());
         services.AddSingleton<SoundboardWindowController>();
         services.AddSingleton<ISoundboardWindow>(sp => sp.GetRequiredService<SoundboardWindowController>());
+        services.AddSingleton<CameraWindowHost>();
+        services.AddSingleton<ICameraWindowHost>(sp => sp.GetRequiredService<CameraWindowHost>());
+        services.AddSingleton<CameraWindowController>();
+        services.AddSingleton<ICameraWindow>(sp => sp.GetRequiredService<CameraWindowController>());
         if (FakeAudioDevices.Enabled(Environment.GetEnvironmentVariable))
         {
             // Only for the checks that run the real app: pretend devices that play known tones, so nothing real is listened to.
