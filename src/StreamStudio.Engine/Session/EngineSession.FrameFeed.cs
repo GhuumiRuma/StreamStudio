@@ -22,6 +22,8 @@ internal sealed partial class EngineSession
     private bool _feedProgram;
     private int _feedMaxWidth = int.MaxValue;
     private int _feedMaxHeight = int.MaxValue;
+    private long _feedId;
+    private bool _feedFound;
 
     private void RegisterFrameFeed()
     {
@@ -37,6 +39,7 @@ internal sealed partial class EngineSession
         int width;
         int height;
         long length;
+        long feedId;
         try
         {
             signal = (nint)args.Long("signal", 1, long.MaxValue);
@@ -57,6 +60,7 @@ internal sealed partial class EngineSession
                 throw new RequestFailure(EngineStatus.InvalidRequestField, "The camera window's buffer is too small for that picture size.");
             }
 
+            feedId = args.Contains("feed") ? args.Long("feed", 1, long.MaxValue) : 0;
             ReadFrameFeedChoice(args);
         }
         catch
@@ -67,6 +71,7 @@ internal sealed partial class EngineSession
         }
 
         DetachFrameFeed();
+        _feedId = feedId;
         PreviewMemory memory;
         try
         {
@@ -100,17 +105,20 @@ internal sealed partial class EngineSession
             }
 
             var feed = new FrameFeedRenderer(_feedWriter, _feedSignal, info);
+            feed.Failed += OnFrameFeedFailed;
             feed.Start();
             _frameFeed = feed;
         }
 
-        return new JsonObject { ["found"] = ApplyFrameFeed() };
+        _feedFound = ApplyFrameFeed();
+        return new JsonObject { ["found"] = _feedFound };
     }
 
     private JsonNode? SetFrameFeed(RequestArgs args)
     {
         ReadFrameFeedChoice(args);
-        return new JsonObject { ["found"] = ApplyFrameFeed() };
+        _feedFound = ApplyFrameFeed();
+        return new JsonObject { ["found"] = _feedFound };
     }
 
     private JsonNode? StopFrameFeed(RequestArgs args)
@@ -152,24 +160,90 @@ internal sealed partial class EngineSession
     }
 
     /// <summary>
-    /// A removed input stops being drawn now, rather than when the app next says what to show, so the picture doesn't
-    /// keep it counted as showing (a camera set to turn off when it isn't showing stays on while it's counted).
+    /// A removed input (deleted, or freed with its last scene item) stops being drawn now, rather than when the app
+    /// next says what to show, so the picture doesn't keep it counted as showing (a camera set to turn off when it
+    /// isn't showing stays on while it's counted). The app hears that her camera is gone.
     /// </summary>
     private void ForgetFrameFeedInput(string name)
     {
-        if (_frameFeed is not null && string.Equals(_feedSourceName, name, StringComparison.Ordinal))
+        if (string.Equals(_feedSourceName, name, StringComparison.Ordinal))
         {
-            ApplyFrameFeed();
+            RefreshFrameFeed();
         }
     }
 
-    /// <summary>A renamed input is still the same camera: the picture keeps showing it.</summary>
+    /// <summary>An input added under the chosen name (Undo brings a deleted camera back that way) shows at once.</summary>
+    private void FrameFeedInputCreated(nint source)
+    {
+        if (_feedSourceName is { } name && string.Equals(ObsObjects.Name(source), name, StringComparison.Ordinal))
+        {
+            RefreshFrameFeed();
+        }
+    }
+
+    /// <summary>
+    /// A renamed input is still the same camera: the picture keeps showing it. One renamed to the chosen name (which
+    /// is free, so that camera is gone) shows instead.
+    /// </summary>
     private void RenameFrameFeedInput(string name, string newName)
     {
         if (string.Equals(_feedSourceName, name, StringComparison.Ordinal))
         {
             _feedSourceName = newName;
         }
+        else if (string.Equals(_feedSourceName, newName, StringComparison.Ordinal))
+        {
+            RefreshFrameFeed();
+        }
+    }
+
+    /// <summary>Looks for the chosen input again, and tells the app when that changes whether it's there.</summary>
+    private void RefreshFrameFeed()
+    {
+        if (_frameFeed is null)
+        {
+            return;
+        }
+
+        var found = ApplyFrameFeed();
+        if (found != _feedFound)
+        {
+            _feedFound = found;
+            SendFrameFeedChanged(failed: false);
+        }
+    }
+
+    /// <summary>On libobs's graphics thread, so it only queues telling the app.</summary>
+    private void OnFrameFeedFailed(FrameFeedRenderer renderer) =>
+        _dispatcher.Post(_ =>
+        {
+            // Not about a picture that's been replaced or stopped since, nor once the dispatcher has finished.
+            if (_dispatcher.IsDispatcherThread && ReferenceEquals(renderer, _frameFeed))
+            {
+                SendFrameFeedChanged(failed: true);
+            }
+        }, null);
+
+    /// <summary>What the app hears about the picture without asking (see <see cref="EngineProtocol.FrameFeedChanged"/>).</summary>
+    private void SendFrameFeedChanged(bool failed)
+    {
+        if (_shuttingDown)
+        {
+            return;
+        }
+
+        var data = new JsonObject { ["feed"] = _feedId, ["found"] = _feedFound };
+        if (_feedSourceName is { } name)
+        {
+            data["sourceName"] = name;
+        }
+
+        if (failed)
+        {
+            data["failed"] = true;
+        }
+
+        _channel.SendEvent(EngineProtocol.FrameFeedChanged, data);
     }
 
     /// <summary>After a video reset: how often frames go out follows the new frame rate.</summary>

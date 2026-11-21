@@ -64,6 +64,12 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
     public long FramesWritten => Interlocked.Read(ref _framesWritten);
 
     /// <summary>
+    /// Raised once, on libobs's graphics thread, when it can't make its graphics resources and stops drawing for good
+    /// (the window stays black). Handlers must return at once: libobs holds its locks while this runs.
+    /// </summary>
+    public event Action<FrameFeedRenderer>? Failed;
+
+    /// <summary>
     /// The size of the picture it sends: the source's shape, as big as fits inside the window and the buffer, never
     /// bigger. A source smaller than the window is scaled up here, on the graphics card, so the window shows it pixel
     /// for pixel instead of stretching it itself. (0, 0) when there's nothing to send.
@@ -336,6 +342,7 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
             EngineLog.Current.Error(Category, "The camera window couldn't create its graphics resources; it stays black.");
             DestroyResources();
             Unpublish();
+            Failed?.Invoke(this);
             return false;
         }
 

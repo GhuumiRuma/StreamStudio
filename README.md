@@ -2826,6 +2826,23 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   (`RecordingLibraryTests`, `RecordingLibraryRecoveryTests`, `RecordingLibraryImportTests`,
   `RecordingFilesTests`, `SoundboardImporterTests`, `RecordingPlayerTests`, `SoundRecorderTests`),
   `Core.Tests/Presentation/Recording/RecordingsPickerPresenterTests` and `Core.Tests/Storage/AppPathsTests`.
+- The camera window (0.14) has `Core.Tests/Engine/EngineFrameFeedServiceTests` (with the engine played by
+  `FakeEngine`), `Core.Tests/Camera/CameraWindowControllerTests`,
+  `Core.Tests/Presentation/Camera/CameraWindowPresenterTests`, `Core.Tests/Settings/CameraWindowSettingsTests`
+  and `Core.Tests/Shell/CameraWindowPlacementTests`, plus two tests that are opt-in with
+  `STREAMSTUDIO_INTEGRATION=1`:
+  - `Engine/CameraWindowFeedIntegrationTests` also needs `STREAMSTUDIO_TEST_OBS_ZIP`. It drives the real
+    engine through `EngineFrameFeedService` and reads the window's pictures from shared memory, with a color
+    source outside the live scene standing in for her camera. It checks pixel by pixel that see-through parts
+    are black and half see-through parts look as they do over an empty scene. It also checks that closing the
+    window lets go of the source and stops the pictures, that deleting her camera (`RemoveInput`, or taking it
+    out of its last scene) stops them and sends one `EngineFrameFeedChanged`, and that a source by that name
+    coming back (Undo, or a rename) is shown again without being asked. It takes about 20 seconds and doesn't
+    start while anyone on the PC is live.
+  - `Shell/CameraWindowE2ETests` needs the three zips and a Release build, like `Shell/ChatPanelE2ETests`. It
+    pops the window out in the built app and checks that window capture can list and show it, its picture
+    pixel by pixel, **Bring to front**, the **Small** size, that it can't be minimized, its **×**, and that it
+    opens again where she left it, also at start. It takes about half a minute.
 - The page scripts have Node tests (`*.test.mjs` under `tests`, for example the chat panel's scrolling
   in `ChatPanel/chat-panel.test.mjs` and the overlay's chat in `Overlay/overlay-chat.test.mjs`).
   `Overlay/overlay-interop.test.mjs` and the first test in `StageEditor/stage-editor-math.test.mjs` check

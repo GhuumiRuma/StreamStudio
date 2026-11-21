@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Engine;
 using StreamStudio.Engine.Contracts.Ipc;
@@ -283,6 +285,176 @@ public sealed partial class EngineFrameFeedServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task When_only_the_memory_reaches_the_engine_its_copy_there_is_closed_and_new_memory_gets_another_try()
+    {
+        await using var harness = new EngineTestHarness();
+        await harness.StartRunningAsync();
+        var engine = harness.Launcher.Latest!;
+        using var feed = NewFeed(harness);
+        engine.CopyingHandle = copy =>
+        {
+            if (copy == 2)
+            {
+                throw new Win32Exception(5);
+            }
+        };
+
+        feed.SetChoice(FrameFeedChoice.Source("Cam"));
+        feed.SetBuffer(Buffer);
+        await harness.WaitUntilAsync(() => feed.Status == FrameFeedStatus.Failed, "it couldn't hand over the event");
+        await feed.Settled;
+
+        // The engine was never told about the memory's copy, so it's closed there again.
+        var closed = Assert.Single(engine.ClosedHandles);
+        Assert.True(CompareObjectHandles(_memory.SafeMemoryMappedFileHandle.DangerousGetHandle(), new IntPtr(closed)), "it should be the memory's copy");
+        Assert.Equal(0, Starts(engine));
+
+        // The same memory isn't tried again; popping the window out again is.
+        feed.SetMaxSize(1920, 1080);
+        await feed.Settled;
+        Assert.Equal(0, Starts(engine));
+        engine.CopyingHandle = null;
+        using var memory = MemoryMappedFile.CreateNew(null, 4096);
+        feed.SetBuffer(BufferIn(memory));
+        await harness.WaitUntilAsync(() => feed.Status == FrameFeedStatus.Running, "the new memory works");
+        Assert.Equal(1, engine.FrameFeedStarts);
+        Assert.Single(engine.ClosedHandles);
+    }
+
+    [Fact]
+    public async Task Closing_the_window_while_its_handles_are_handed_over_still_hands_over_both_and_then_stops()
+    {
+        await using var harness = new EngineTestHarness();
+        await harness.StartRunningAsync();
+        var engine = harness.Launcher.Latest!;
+        using var feed = NewFeed(harness);
+        engine.CopyingHandle = copy =>
+        {
+            if (copy == 1)
+            {
+                feed.SetBuffer(null);
+            }
+        };
+
+        feed.SetChoice(FrameFeedChoice.Source("Cam"));
+        feed.SetBuffer(Buffer);
+        await harness.WaitUntilAsync(() => engine.FrameFeedStops == 1 && feed.Status == FrameFeedStatus.Off, "the engine was told the window closed");
+        await feed.Settled;
+
+        // Both reached the engine, which lets go of them when it stops, so nothing was left behind there.
+        Assert.Equal(1, engine.FrameFeedStarts);
+        Assert.Empty(engine.ClosedHandles);
+    }
+
+    [Fact]
+    public async Task When_her_camera_is_deleted_it_says_so_and_when_Undo_brings_it_back_it_shows_it_again()
+    {
+        var found = 1;
+        await using var harness = new EngineTestHarness();
+        harness.Launcher.DefaultPlan = new FakeEnginePlan { FindsFrameFeedSource = _ => Volatile.Read(ref found) == 1 };
+        await harness.StartRunningAsync();
+        var engine = harness.Launcher.Latest!;
+        using var feed = await RunningFeedAsync(harness, FrameFeedChoice.Source("Cam"));
+
+        // Deleted, with other cameras left so the window stays on it: the engine stops drawing it and says so.
+        Volatile.Write(ref found, 0);
+        Says(engine, FeedId(engine), found: false);
+        await harness.WaitUntilAsync(() => feed.Status == FrameFeedStatus.SourceMissing, "the page says her camera is gone");
+
+        // Her camera list changed, so the window passes on the same choice: the engine is asked again.
+        feed.SetChoice(FrameFeedChoice.Source("Cam"));
+        await feed.Settled;
+        Assert.Equal(FrameFeedStatus.SourceMissing, feed.Status);
+
+        // Undo adds it back under the same name: the engine draws it again and says so.
+        Volatile.Write(ref found, 1);
+        Says(engine, FeedId(engine), found: true);
+        await harness.WaitUntilAsync(() => feed.Status == FrameFeedStatus.Running, "it shows her camera again");
+        Assert.Equal(1, engine.FrameFeedStarts);
+    }
+
+    [Fact]
+    public async Task When_the_engine_cant_draw_the_window_any_more_it_says_so_until_the_window_opens_again()
+    {
+        await using var harness = new EngineTestHarness();
+        await harness.StartRunningAsync();
+        var engine = harness.Launcher.Latest!;
+        using var feed = await RunningFeedAsync(harness, FrameFeedChoice.Source("Cam"));
+
+        Says(engine, FeedId(engine), found: true, failed: true);
+        await harness.WaitUntilAsync(() => feed.Status == FrameFeedStatus.Failed, "the page says to pop it out again");
+
+        // That picture stays black, so the engine isn't asked to change it.
+        feed.SetChoice(FrameFeedChoice.Picture);
+        feed.SetMaxSize(1920, 1080);
+        await feed.Settled;
+        Assert.Equal(0, engine.FrameFeedChanges);
+        Assert.Equal(FrameFeedStatus.Failed, feed.Status);
+
+        // Popping the window out again starts a new picture.
+        using var memory = MemoryMappedFile.CreateNew(null, 4096);
+        feed.SetBuffer(BufferIn(memory));
+        await harness.WaitUntilAsync(() => engine.FrameFeedStarts == 2 && feed.Status == FrameFeedStatus.Running, "it draws again");
+        Assert.True(engine.LastHandled(EngineProtocol.StartFrameFeed)!.Value.GetProperty("program").GetBoolean());
+    }
+
+    [Fact]
+    public async Task News_about_the_picture_from_before_the_window_opened_again_is_ignored()
+    {
+        await using var harness = new EngineTestHarness();
+        await harness.StartRunningAsync();
+        var engine = harness.Launcher.Latest!;
+        using var feed = await RunningFeedAsync(harness, FrameFeedChoice.Source("Cam"));
+        var before = FeedId(engine);
+        using var memory = MemoryMappedFile.CreateNew(null, 4096);
+        feed.SetBuffer(BufferIn(memory));
+        await harness.WaitUntilAsync(() => engine.FrameFeedStarts == 2 && feed.Status == FrameFeedStatus.Running, "it draws into the new memory");
+        await feed.Settled;
+        var now = FeedId(engine);
+        Assert.NotEqual(before, now);
+
+        // The old picture's failure is passed over, so news about the new one after it still gets the engine asked again.
+        Says(engine, before, found: true, failed: true);
+        Says(engine, now, found: true);
+        await harness.WaitUntilAsync(() => engine.FrameFeedChanges == 1, "it asked the engine about the new picture");
+        await feed.Settled;
+        Assert.Equal(FrameFeedStatus.Running, feed.Status);
+    }
+
+    [Fact]
+    public async Task A_failure_arriving_while_the_window_opens_again_is_about_the_old_picture_and_ignored()
+    {
+        await using var harness = new EngineTestHarness();
+        await harness.StartRunningAsync();
+        var engine = harness.Launcher.Latest!;
+        using var feed = await RunningFeedAsync(harness, FrameFeedChoice.Source("Cam"));
+        var before = FeedId(engine);
+        using var heard = new SemaphoreSlim(0);
+        harness.Supervisor.Current!.Channel.EventReceived += (type, _) =>
+        {
+            if (type == EngineProtocol.FrameFeedChanged)
+            {
+                heard.Release();
+            }
+        };
+
+        // It arrives, and has been read, while the new memory is being handed over.
+        engine.CopyingHandle = copy =>
+        {
+            if (copy == 3)
+            {
+                Says(engine, before, found: true, failed: true);
+                Assert.True(heard.Wait(TimeSpan.FromSeconds(10)), "the failure should have arrived");
+            }
+        };
+        using var memory = MemoryMappedFile.CreateNew(null, 4096);
+        feed.SetBuffer(BufferIn(memory));
+        await harness.WaitUntilAsync(() => engine.FrameFeedStarts == 2, "it handed over the new memory");
+        await feed.Settled;
+        Assert.Equal(FrameFeedStatus.Running, feed.Status);
+    }
+
+    [Fact]
     public async Task Once_disposed_it_ignores_the_window()
     {
         await using var harness = new EngineTestHarness();
@@ -317,6 +489,26 @@ public sealed partial class EngineFrameFeedServiceTests : IDisposable
 
     /// <summary>Every EngineStartFrameFeed it was sent, refused ones too.</summary>
     private static int Starts(FakeEngineProcess engine) => engine.RequestTypes.Count(t => t == EngineProtocol.StartFrameFeed);
+
+    /// <summary>The window popped out again: new memory, the same event.</summary>
+    private FrameFeedBufferInfo BufferIn(MemoryMappedFile memory) =>
+        new(memory.SafeMemoryMappedFileHandle.DangerousGetHandle(), 4096, 640, 360, _signal.SafeWaitHandle.DangerousGetHandle());
+
+    /// <summary>The number the latest EngineStartFrameFeed gave its picture.</summary>
+    private static long FeedId(FakeEngineProcess engine) =>
+        engine.LastHandled(EngineProtocol.StartFrameFeed)!.Value.GetProperty("feed").GetInt64();
+
+    /// <summary>What the engine says about the picture without being asked.</summary>
+    private static void Says(FakeEngineProcess engine, long feed, bool found, bool failed = false)
+    {
+        var data = new JsonObject { ["feed"] = feed, ["found"] = found, ["sourceName"] = "Cam" };
+        if (failed)
+        {
+            data["failed"] = true;
+        }
+
+        Assert.True(engine.SendEvent(EngineProtocol.FrameFeedChanged, data), "the engine should be connected");
+    }
 
     [LibraryImport("kernelbase.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

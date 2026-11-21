@@ -40,10 +40,16 @@ public enum FrameFeedStatus
     /// <summary>The engine draws into the window (black while what it shows has no picture).</summary>
     Running,
 
-    /// <summary>The engine runs, but the chosen camera isn't one of its sources (it was deleted).</summary>
+    /// <summary>
+    /// The engine runs, but the chosen camera isn't one of its sources (it was deleted). The engine says when one by
+    /// that name is back (Undo brings it back that way), and shows it.
+    /// </summary>
     SourceMissing,
 
-    /// <summary>The engine couldn't take the window's memory; the next engine (after a restart) gets another try.</summary>
+    /// <summary>
+    /// The engine couldn't take the window's memory, or can't draw into it; opening the window again, or the next
+    /// engine (after a restart), gets another try.
+    /// </summary>
     Failed,
 }
 
@@ -90,6 +96,11 @@ public sealed partial class EngineFrameFeedService : IEngineFrameFeed, IDisposab
     private SharedFeed? _attachedBuffer;
     private Wanted? _sent;
     private EngineConnection? _failedOn;
+    private EngineChannel? _listening;
+    private long _lastFeedId;
+    private long _feedId;
+    private EngineConnection? _feedOn;
+    private SharedFeed? _feedBuffer;
     private FrameFeedStatus _status;
     private bool _queued;
     private bool _disposed;
@@ -232,7 +243,7 @@ public sealed partial class EngineFrameFeedService : IEngineFrameFeed, IDisposab
         await _syncGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            var connection = _supervisor.Current;
+            EngineConnection? connection;
             SharedFeed? buffer;
             Wanted wanted;
             bool resend;
@@ -240,13 +251,15 @@ public sealed partial class EngineFrameFeedService : IEngineFrameFeed, IDisposab
             EngineConnection? stopOn = null;
             lock (_sync)
             {
-                // Read after taking the gate, so a change made from here on queues another sync.
+                // Read after taking the gate and clearing the flag, so a change made from here on (the engine
+                // connecting too) queues another sync.
                 _queued = false;
                 if (_disposed)
                 {
                     return;
                 }
 
+                connection = _supervisor.Current;
                 buffer = _buffer;
                 wanted = _wanted;
                 resend = _resend;
@@ -302,12 +315,25 @@ public sealed partial class EngineFrameFeedService : IEngineFrameFeed, IDisposab
         SetStatus(FrameFeedStatus.Starting);
         try
         {
+            Listen(connection.Channel);
             var data = ChoiceData(wanted);
-            data["handle"] = ShareWith(connection, buffer.Memory);
-            data["signal"] = ShareWith(connection, buffer.Signal);
+            var (memory, signal) = ShareWith(connection, buffer);
+            data["handle"] = memory;
+            data["signal"] = signal;
             data["width"] = buffer.Info.CapacityWidth;
             data["height"] = buffer.Info.CapacityHeight;
             data["length"] = buffer.Info.Length;
+            long feed;
+            lock (_sync)
+            {
+                // What the engine later says about this picture carries this number, so news about an older one is ignored.
+                feed = ++_lastFeedId;
+                _feedId = feed;
+                _feedOn = connection;
+                _feedBuffer = buffer;
+            }
+
+            data["feed"] = feed;
             var reply = await connection.Channel.RequestAsync(EngineProtocol.StartFrameFeed, data, RequestTimeout).ConfigureAwait(false);
             lock (_sync)
             {
@@ -369,6 +395,67 @@ public sealed partial class EngineFrameFeedService : IEngineFrameFeed, IDisposab
         }
     }
 
+    private void Listen(EngineChannel channel)
+    {
+        lock (_sync)
+        {
+            if (_disposed || ReferenceEquals(_listening, channel))
+            {
+                return;
+            }
+
+            if (_listening is not null)
+            {
+                _listening.EventReceived -= OnEngineEvent;
+            }
+
+            _listening = channel;
+            channel.EventReceived += OnEngineEvent;
+        }
+    }
+
+    /// <summary>
+    /// On the engine's read loop: keep it quick. The engine says when her camera went or came back (the window then
+    /// asks it again, so the answer is in step with what it was last told), or that it can't draw the window any more.
+    /// </summary>
+    private void OnEngineEvent(string type, JsonElement data)
+    {
+        if (!string.Equals(type, EngineProtocol.FrameFeedChanged, StringComparison.Ordinal)
+            || data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("feed", out var feed)
+            || feed.ValueKind != JsonValueKind.Number
+            || !feed.TryGetInt64(out var id))
+        {
+            return;
+        }
+
+        var failed = data.TryGetProperty("failed", out var flag) && flag.ValueKind == JsonValueKind.True;
+        lock (_sync)
+        {
+            // Not about a picture started before the latest one, nor (once it failed) a window that has closed since.
+            if (_disposed || id != _feedId || (failed && !ReferenceEquals(_buffer, _feedBuffer)))
+            {
+                return;
+            }
+
+            if (failed)
+            {
+                _failedOn = _feedOn;
+            }
+            else
+            {
+                _resend = true;
+            }
+        }
+
+        if (failed)
+        {
+            _logger.LogWarning("The video engine can't draw the camera window any more; it stays black.");
+        }
+
+        QueueSync();
+    }
+
     private static JsonObject ChoiceData(Wanted wanted)
     {
         var data = new JsonObject { ["program"] = wanted.Choice.SourceName is null && wanted.Choice.WholePicture };
@@ -410,6 +497,7 @@ public sealed partial class EngineFrameFeedService : IEngineFrameFeed, IDisposab
     public void Dispose()
     {
         SharedFeed? buffer;
+        EngineChannel? listening;
         lock (_sync)
         {
             if (_disposed)
@@ -420,27 +508,53 @@ public sealed partial class EngineFrameFeedService : IEngineFrameFeed, IDisposab
             _disposed = true;
             buffer = _buffer;
             _buffer = null;
+            listening = _listening;
+            _listening = null;
         }
 
         _supervisor.Connected -= OnConnected;
         _supervisor.StatusChanged -= OnStatusChanged;
+        if (listening is not null)
+        {
+            listening.EventReceived -= OnEngineEvent;
+        }
+
         buffer?.Dispose();
     }
 
-    /// <summary>Gives the engine its own copy of a handle, keeping ours open while it's copied.</summary>
-    private static long ShareWith(EngineConnection connection, SafeHandle handle)
+    /// <summary>
+    /// Gives the engine its own copies of the window's memory and event, keeping ours open until both are copied (the
+    /// window may close meanwhile). Both or neither: a copy made before the other fails is closed again there.
+    /// </summary>
+    private static (long Memory, long Signal) ShareWith(EngineConnection connection, SharedFeed buffer)
     {
-        var added = false;
+        var memoryAdded = false;
+        var signalAdded = false;
         try
         {
-            handle.DangerousAddRef(ref added);
-            return connection.ShareHandle(handle.DangerousGetHandle());
+            buffer.Memory.DangerousAddRef(ref memoryAdded);
+            buffer.Signal.DangerousAddRef(ref signalAdded);
+            var memory = connection.ShareHandle(buffer.Memory.DangerousGetHandle());
+            try
+            {
+                return (memory, connection.ShareHandle(buffer.Signal.DangerousGetHandle()));
+            }
+            catch
+            {
+                connection.UnshareHandle(memory);
+                throw;
+            }
         }
         finally
         {
-            if (added)
+            if (signalAdded)
             {
-                handle.DangerousRelease();
+                buffer.Signal.DangerousRelease();
+            }
+
+            if (memoryAdded)
+            {
+                buffer.Memory.DangerousRelease();
             }
         }
     }

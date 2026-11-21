@@ -205,7 +205,13 @@ internal sealed partial class EngineSession : IEngineEvents
 
     public void SceneRenamed() => _collection?.NotifySceneListChanged();
 
-    public void InputCreated(nint source) => _meters?.Add(source);
+    public void InputCreated(nint source)
+    {
+        _meters?.Add(source);
+        FrameFeedInputCreated(source);
+    }
+
+    public void InputRemoved(string name) => ForgetFrameFeedInput(name);
 
     /// <summary>Builds the event's data only when the app wants the event.</summary>
     private void Raise(string eventType, Func<JsonNode?> build)

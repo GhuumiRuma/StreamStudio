@@ -123,6 +123,7 @@ internal sealed class FakeEngineProcess : IEngineProcess
     private readonly List<(string Type, JsonElement Data)> _handled = [];
     private readonly List<int> _subscriptionChanges = [];
     private readonly List<(string Type, JsonObject Data)> _queuedEvents = [];
+    private readonly List<long> _closedHandles = [];
     private EngineChannel? _channel;
     private int _exitCode;
     private int _subscriptions;
@@ -131,6 +132,7 @@ internal sealed class FakeEngineProcess : IEngineProcess
     private int _frameFeedStarts;
     private int _frameFeedChanges;
     private int _frameFeedStops;
+    private int _handleCopies;
     private volatile bool _streaming;
     private volatile bool _killed;
     private volatile bool _disposed;
@@ -179,6 +181,12 @@ internal sealed class FakeEngineProcess : IEngineProcess
     /// <summary>How many EngineStopFrameFeed it received.</summary>
     public int FrameFeedStops => Volatile.Read(ref _frameFeedStops);
 
+    /// <summary>Called as each handle is copied into it, with how many have been (1 for the first); throwing fails that copy.</summary>
+    public Action<int>? CopyingHandle { get; set; }
+
+    /// <summary>Copies of handles the app closed in it again, because it couldn't hand them over.</summary>
+    public IReadOnlyList<long> ClosedHandles { get { lock (_gate) return [.. _closedHandles]; } }
+
     /// <summary>Where "listen in" plays now (EngineSetMonitoringDevice changes it).</summary>
     public (string Id, string Name) Monitoring { get { lock (_gate) return _monitoring; } }
 
@@ -225,7 +233,17 @@ internal sealed class FakeEngineProcess : IEngineProcess
         Exit(-1);
     }
 
-    public long DuplicateHandleInto(IntPtr handle) => handle.ToInt64();
+    public long DuplicateHandleInto(IntPtr handle)
+    {
+        var copies = Interlocked.Increment(ref _handleCopies);
+        CopyingHandle?.Invoke(copies);
+        return handle.ToInt64();
+    }
+
+    public void CloseHandleIn(long handle)
+    {
+        lock (_gate) _closedHandles.Add(handle);
+    }
 
     public void Dispose() => _disposed = true;
 

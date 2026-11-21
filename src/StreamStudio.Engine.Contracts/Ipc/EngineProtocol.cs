@@ -42,8 +42,9 @@ public static class EngineProtocol
     /// <summary>
     /// The camera window's picture, replacing any before it. Request: <c>handle</c> (a file-mapping handle
     /// already duplicated into the engine process), <c>length</c>, <c>width</c> and <c>height</c> (the most it holds),
-    /// <c>signal</c> (an event handle already duplicated into the engine process, set after each frame), then what to
-    /// show as for <see cref="SetFrameFeed"/>. Frames use the preview's layout (see PreviewBufferLayout), in BGRA.
+    /// <c>signal</c> (an event handle already duplicated into the engine process, set after each frame), <c>feed</c>
+    /// (optional: a number the app picks, sent back in <see cref="FrameFeedChanged"/>), then what to show as for
+    /// <see cref="SetFrameFeed"/>. Frames use the preview's layout (see PreviewBufferLayout), in BGRA.
     /// Response: <c>found</c>.
     /// </summary>
     public const string StartFrameFeed = "EngineStartFrameFeed";
@@ -57,6 +58,15 @@ public static class EngineProtocol
 
     /// <summary>Stops the camera window's picture and lets go of its memory and event.</summary>
     public const string StopFrameFeed = "EngineStopFrameFeed";
+
+    /// <summary>
+    /// The camera window's picture changed without being asked. Data: <c>feed</c> (the number
+    /// <see cref="StartFrameFeed"/> was given), <c>found</c> (false once the chosen input is removed, true again when
+    /// an input with its name comes back, which it then shows), <c>sourceName</c> (the chosen input, when there is
+    /// one) and <c>failed</c> (true, sent once, when the engine can't draw the picture any more: the window stays
+    /// black until the next <see cref="StartFrameFeed"/>). Not raised for what a response already says.
+    /// </summary>
+    public const string FrameFeedChanged = "EngineFrameFeedChanged";
 
     /// <summary>Writes the scene collection now instead of waiting for the debounce.</summary>
     public const string SaveCollection = "EngineSaveCollection";

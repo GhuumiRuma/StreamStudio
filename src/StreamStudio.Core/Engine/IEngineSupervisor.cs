@@ -114,6 +114,9 @@ public sealed class EngineConnection
     /// <summary>Copies a handle (e.g. the preview's shared memory) into the engine process; returns its value there.</summary>
     public long ShareHandle(IntPtr handle) => _process.DuplicateHandleInto(handle);
 
+    /// <summary>Closes a copy <see cref="ShareHandle"/> made that the engine was never told about (best effort).</summary>
+    public void UnshareHandle(long handle) => _process.CloseHandleIn(handle);
+
     /// <summary>
     /// True once, for the first caller, when the engine had no saved scenes and made a fresh starter scene: the
     /// caller then adds Stream Studio's overlay to it.

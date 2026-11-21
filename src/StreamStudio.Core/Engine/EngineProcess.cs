@@ -33,6 +33,12 @@ internal interface IEngineProcess : IDisposable
 
     /// <summary>Copies a handle into this process (same access rights); returns its value there.</summary>
     long DuplicateHandleInto(IntPtr handle);
+
+    /// <summary>
+    /// Closes a copy <see cref="DuplicateHandleInto"/> made that it was never told about. Best effort: one it can't
+    /// close goes when it exits.
+    /// </summary>
+    void CloseHandleIn(long handle);
 }
 
 /// <summary>
@@ -75,6 +81,7 @@ internal sealed class Win32EngineProcessLauncher(HelperProcesses? helpers = null
 
 internal sealed partial class Win32EngineProcess(Process process) : IEngineProcess
 {
+    private const uint DuplicateCloseSource = 0x00000001;
     private const uint DuplicateSameAccess = 0x00000002;
 
     public int Id => process.Id;
@@ -133,6 +140,19 @@ internal sealed partial class Win32EngineProcess(Process process) : IEngineProce
         return target.ToInt64();
     }
 
+    public void CloseHandleIn(long handle)
+    {
+        try
+        {
+            // With no target process, DUPLICATE_CLOSE_SOURCE just closes it there.
+            _ = CloseRemoteHandle(process.SafeHandle, new IntPtr(handle), IntPtr.Zero, IntPtr.Zero, 0, false, DuplicateCloseSource);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or ObjectDisposedException)
+        {
+            // Already gone, and its handles with it.
+        }
+    }
+
     public void Dispose() => process.Dispose();
 
     [LibraryImport("kernel32.dll")]
@@ -145,6 +165,17 @@ internal sealed partial class Win32EngineProcess(Process process) : IEngineProce
         IntPtr sourceHandle,
         SafeProcessHandle targetProcess,
         out IntPtr targetHandle,
+        uint desiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool inheritHandle,
+        uint options);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "DuplicateHandle", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseRemoteHandle(
+        SafeProcessHandle sourceProcess,
+        IntPtr sourceHandle,
+        IntPtr targetProcess,
+        IntPtr targetHandle,
         uint desiredAccess,
         [MarshalAs(UnmanagedType.Bool)] bool inheritHandle,
         uint options);

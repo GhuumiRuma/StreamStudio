@@ -97,11 +97,22 @@ internal sealed unsafe partial class EventBridge
         switch (type)
         {
             case ObsSourceType.Input:
-                Send("InputRemoved", Data("InputRemoved", () => new JsonObject
+                var name = ObsObjects.Name(source);
+                var payload = Data("InputRemoved", () => new JsonObject
                 {
-                    ["inputName"] = ObsObjects.Name(source),
+                    ["inputName"] = name,
                     ["inputUuid"] = ObsObjects.Uuid(source),
-                }), dirty: true);
+                });
+                Dispatch(() =>
+                {
+                    _events.MarkDirty();
+                    if (payload is not null && _events.Wants("InputRemoved"))
+                    {
+                        _events.Emit("InputRemoved", payload);
+                    }
+
+                    _events.InputRemoved(name);
+                });
                 break;
             case ObsSourceType.Scene:
                 Send("SceneRemoved", Data("SceneRemoved", () => SceneEntry(source)), dirty: true);
