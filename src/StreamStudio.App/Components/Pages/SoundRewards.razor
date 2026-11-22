@@ -128,6 +128,14 @@
                     </div>
                     <DropZone ZoneId="reward-sound" Title="Add a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose a reward sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="ImportSound" />
                     <p class="ss-muted">The sound plays without a popup. It replaces the general channel point alert for this reward.</p>
+                    @if (_editId is not null)
+                    {
+                        <StickerTriggerPicker Label="Show stickers when it's redeemed" Value="@_stickers" ValueChanged="@(t => _stickers = t)" />
+                    }
+                    else
+                    {
+                        <p class="ss-muted">Save the reward first, then edit it to choose stickers.</p>
+                    }
                     <div class="ss-row">
                         <FluentButton Appearance="Appearance.Accent" OnClick="Save" Disabled="@_busy">Save reward</FluentButton>
                         <FluentButton OnClick="@(() => _editing = false)" Disabled="@_busy">Cancel</FluentButton>
@@ -145,6 +153,7 @@
     private string _name = "", _soundId = "";
     private int _cost = 100, _cooldown;
     private double _volume = 0.8;
+    private StickerTrigger? _stickers;
     private string? _accountKey, _loadedAccountKey;
     private bool Enabled => Studio.Current.Alerts.SoundRewardsEnabled;
     private IEnumerable<SoundItem> Sounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => MediaIds.IsValid(s.MediaId));
@@ -194,6 +203,7 @@
         _cost = 100;
         _cooldown = 0;
         _volume = 0.8;
+        _stickers = null;
         _notice = null;
     }
 
@@ -207,7 +217,20 @@
         _soundId = reward.SoundMediaId ?? "";
         _soundName = reward.SoundName;
         _volume = reward.Volume;
+        _stickers = RewardStickers(reward.Id)?.Clone();
         _notice = null;
+    }
+
+    private StickerTrigger? RewardStickers(string rewardId) =>
+        Studio.Current.Alerts.SoundRewards.FirstOrDefault(r => r?.RewardId == rewardId)?.Stickers;
+
+    private void SetRewardStickers(string id, StickerTrigger? trigger)
+    {
+        var copy = trigger?.Clone();
+        Studio.Update(StudioAreas.Alerts, state =>
+        {
+            foreach (var reward in state.Alerts.SoundRewards.Where(r => r?.RewardId == id)) reward.Stickers = copy;
+        });
     }
 
     private async Task ImportSound(IReadOnlyList<string> paths)
@@ -231,7 +254,11 @@
                 ? await Rewards.CreateAsync(_name, _cost, _cooldown == 0 ? null : _cooldown, _soundId, soundName, _volume)
                 : await Rewards.UpdateAsync(_editId, _name, _cost, _cooldown == 0 ? null : _cooldown, _soundId, soundName, _volume);
             Show(result, "Sound reward saved.");
-            if (result.Success) _editing = false;
+            if (result.Success)
+            {
+                if (_editId is not null) SetRewardStickers(_editId, _stickers);
+                _editing = false;
+            }
         }
         finally { _busy = false; }
     }
@@ -258,7 +285,7 @@
     private void Test(SoundRewardView reward)
     {
         var result = Queue.AddSoundReward(new AlertEvent(AlertKind.Redemption, "TestViewer") { Reward = reward.Name, Test = true },
-            new SoundReward { RewardId = reward.Id, SoundMediaId = reward.SoundMediaId, SoundName = reward.SoundName, Volume = reward.Volume },
+            new SoundReward { RewardId = reward.Id, SoundMediaId = reward.SoundMediaId, SoundName = reward.SoundName, Volume = reward.Volume, Stickers = RewardStickers(reward.Id) },
             success => _ = InvokeAsync(() =>
             {
                 if (_disposed) return;

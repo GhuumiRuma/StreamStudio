@@ -116,6 +116,7 @@
                         {
                             <div class="ss-warning">Used by the @string.Join(", ", usedBy) screen. Delete will clear the screen link; Undo restores it.</div>
                         }
+                        <StickerTriggerPicker Label="Show stickers when it ends" Value="@timer.EndStickers" ValueChanged="v => UpdateTimer(timer.Id, t => t.EndStickers = v)" />
                         <DropZone ZoneId="@($"timer-audio-{timer.Id}")" Title="Drop an end sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportEndSound(timer.Id, paths))" />
                         @if (_problems.TryGetValue(timer.Id, out var problem)) { <div class="ss-problem">@problem</div> }
                         <div class="ss-row compact-row">

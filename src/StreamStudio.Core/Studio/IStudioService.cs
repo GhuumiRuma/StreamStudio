@@ -65,6 +65,11 @@ public interface IStudioEvents
     void EndAlert(string alertId, bool stopSound)
     {
     }
+
+    /// <summary>Shows the stickers an event is set to show (see <see cref="StickerTrigger"/>). Null or empty does nothing.</summary>
+    void TriggerStickers(StickerTrigger? trigger)
+    {
+    }
 }
 
 /// <summary>Plays one sound through an on-stream overlay and reports completion, not just delivery.</summary>

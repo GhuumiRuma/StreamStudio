@@ -180,6 +180,9 @@ public sealed class SoundItem
 
     /// <summary>Global hotkey such as "Ctrl+Alt+1", or null.</summary>
     public string? Hotkey { get; set; }
+
+    /// <summary>Stickers shown whenever this sound plays.</summary>
+    public StickerTrigger? Stickers { get; set; }
 }
 
 public sealed class Sticker
@@ -216,6 +219,37 @@ public sealed class StickerGroup
     public string? Hotkey { get; set; }
 }
 
+/// <summary>
+/// Stickers an event shows alongside its sound: a sound button played, an alert, a Twitch sound reward, a goal reached
+/// or a timer ending. Empty = shows nothing.
+/// </summary>
+public sealed class StickerTrigger
+{
+    public const int MaxHideAfterSeconds = 3600;
+
+    public List<string> StickerIds { get; set; } = [];
+
+    /// <summary>A sticker group shown together (an exclusive group hides the other stickers), or null.</summary>
+    public string? GroupId { get; set; }
+
+    /// <summary>Hide what this event showed after this many seconds. Null: each sticker's own auto-hide decides.</summary>
+    public int? HideAfterSeconds { get; set; }
+
+    public bool IsEmpty => StickerIds.Count == 0 && GroupId is null;
+
+    public StickerTrigger Clone() => new() { StickerIds = [.. StickerIds], GroupId = GroupId, HideAfterSeconds = HideAfterSeconds };
+
+    /// <summary>Drops unknown stickers and groups and puts the time in range. Returns null when nothing is left to show.</summary>
+    public static StickerTrigger? Clean(StickerTrigger? trigger, ISet<string> stickerIds, ISet<string> groupIds)
+    {
+        if (trigger is null) return null;
+        trigger.StickerIds = (trigger.StickerIds ?? []).Where(stickerIds.Contains).Distinct(StringComparer.Ordinal).ToList();
+        if (trigger.GroupId is not null && !groupIds.Contains(trigger.GroupId)) trigger.GroupId = null;
+        if (trigger.HideAfterSeconds is { } seconds) trigger.HideAfterSeconds = seconds < 1 ? null : Math.Min(seconds, MaxHideAfterSeconds);
+        return trigger.IsEmpty ? null : trigger;
+    }
+}
+
 public enum GoalKind { Followers, Subscribers, Tips, Custom }
 
 public enum GoalStyle { Bar, Ring, Text }
@@ -243,6 +277,9 @@ public sealed class Goal
     public LayoutBox Box { get; set; } = LayoutBox.CenteredInSafeZone(560, 110, 40);
     public bool CelebrateWhenReached { get; set; } = true;
     public string? CelebrationSoundMediaId { get; set; }
+
+    /// <summary>Stickers shown when the goal is reached.</summary>
+    public StickerTrigger? CelebrationStickers { get; set; }
 
     /// <summary>Set once the goal has been reached and celebrated, so it celebrates only once (reset clears it).</summary>
     public bool Celebrated { get; set; }
@@ -274,6 +311,9 @@ public sealed class StreamTimer
     public string Label { get; set; } = "";
     public string? EndText { get; set; } = "Time's up!";
     public string? EndSoundMediaId { get; set; }
+
+    /// <summary>Stickers shown when a countdown ends.</summary>
+    public StickerTrigger? EndStickers { get; set; }
     public bool HideWhenDone { get; set; }
     public bool Visible { get; set; }
     public LayoutBox Box { get; set; } = LayoutBox.CenteredInSafeZone(420, 140, 60);
@@ -409,6 +449,9 @@ public sealed class SoundReward
     public string? SoundName { get; set; }
     public double Volume { get; set; } = 0.8;
 
+    /// <summary>Stickers shown when a viewer redeems this reward.</summary>
+    public StickerTrigger? Stickers { get; set; }
+
     /// <summary>Stream Studio paused this reward while quitting and may safely resume it when alert listening returns.</summary>
     public bool PausedByStreamStudio { get; set; }
 }
@@ -427,6 +470,9 @@ public sealed class AlertRule
 
     /// <summary>0..1, multiplied by <see cref="StudioState.MasterVolume"/>.</summary>
     public double Volume { get; set; } = 0.8;
+
+    /// <summary>Stickers shown when this alert plays.</summary>
+    public StickerTrigger? Stickers { get; set; }
 
     public bool ShowPopup { get; set; } = true;
 

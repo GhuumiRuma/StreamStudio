@@ -214,7 +214,21 @@ internal sealed class StudioService : IStudioService, IDisposable
         state.Chat.BotNames ??= [];
         state.Chat.BlockedUsers ??= [];
         NormalizeAlerts(state);
+        NormalizeStickerTriggers(state);
         return state;
+    }
+
+    private static void NormalizeStickerTriggers(StudioState state)
+    {
+        var stickers = state.Stickers.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        var groups = state.StickerGroups.Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var board in state.Soundboards)
+            foreach (var sound in board.Sounds) sound.Stickers = StickerTrigger.Clean(sound.Stickers, stickers, groups);
+        foreach (var goal in state.Goals) goal.CelebrationStickers = StickerTrigger.Clean(goal.CelebrationStickers, stickers, groups);
+        foreach (var timer in state.Timers) timer.EndStickers = StickerTrigger.Clean(timer.EndStickers, stickers, groups);
+        foreach (var rule in state.Alerts.Rules) rule.Stickers = StickerTrigger.Clean(rule.Stickers, stickers, groups);
+        foreach (var reward in state.Alerts.SoundRewards.Where(static reward => reward is not null))
+            reward.Stickers = StickerTrigger.Clean(reward.Stickers, stickers, groups);
     }
 
     internal const int MinAlertSeconds = 2;

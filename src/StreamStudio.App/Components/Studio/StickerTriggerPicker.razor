@@ -1,0 +1,68 @@
+@using StreamStudio.Core.Studio
+@implements IDisposable
+@inject IStudioService Studio
+
+@* Choose which stickers (or sticker group) an event shows, and how long they stay. Used by sounds, alerts, rewards, goals and timers. *@
+
+<fieldset class="sticker-trigger">
+    <legend class="ss-field-label">@Label</legend>
+    @if (Stickers.Count == 0 && Groups.Count == 0)
+    {
+        <p class="ss-muted">No stickers yet. <a href="/stickers">Add stickers</a> to show them here.</p>
+    }
+    else
+    {
+        <div class="sticker-checks">
+            @foreach (var sticker in Stickers)
+            {
+                <label class="ss-check"><input type="checkbox" checked="@Current.StickerIds.Contains(sticker.Id)" @onchange="e => ToggleSticker(sticker.Id, e.Value is true)" /> @(string.IsNullOrWhiteSpace(sticker.Name) ? "Sticker" : sticker.Name)</label>
+            }
+        </div>
+        @if (Groups.Count > 0)
+        {
+            <label>Sticker group
+                <select class="ss-input" value="@(Current.GroupId ?? "")" @onchange="e => Change(t => t.GroupId = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value!.ToString())">
+                    <option value="">No group</option>
+                    @foreach (var group in Groups) { <option value="@group.Id">@(string.IsNullOrWhiteSpace(group.Name) ? "Group" : group.Name)</option> }
+                </select>
+            </label>
+        }
+        <label>Hide them again
+            <select class="ss-input" value="@(Current.HideAfterSeconds?.ToString() ?? "")" @onchange="e => Change(t => t.HideAfterSeconds = int.TryParse(e.Value?.ToString(), out var seconds) ? seconds : null)">
+                <option value="">Use each sticker's own auto-hide</option>
+                @foreach (var seconds in HideChoices) { <option value="@seconds">After @seconds seconds</option> }
+            </select>
+        </label>
+    }
+</fieldset>
+
+@code {
+    private static readonly int[] HideChoices = [3, 5, 10, 30, 60];
+
+    [Parameter] public string Label { get; set; } = "Show stickers";
+    [Parameter] public StickerTrigger? Value { get; set; }
+    [Parameter] public EventCallback<StickerTrigger?> ValueChanged { get; set; }
+
+    private IReadOnlyList<Sticker> Stickers => Studio.Current.Stickers;
+    private IReadOnlyList<StickerGroup> Groups => Studio.Current.StickerGroups;
+    private StickerTrigger Current => Value ?? new StickerTrigger();
+
+    protected override void OnInitialized() => Studio.Changed += OnChanged;
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private void ToggleSticker(string id, bool include) => Change(t =>
+    {
+        t.StickerIds.RemoveAll(x => x == id);
+        if (include) t.StickerIds.Add(id);
+    });
+
+    private Task Change(Action<StickerTrigger> mutate)
+    {
+        var next = Current.Clone();
+        mutate(next);
+        return ValueChanged.InvokeAsync(next.IsEmpty ? null : next);
+    }
+
+    public void Dispose() => Studio.Changed -= OnChanged;
+}

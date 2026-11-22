@@ -87,6 +87,18 @@
             <label>Opacity <input type="range" min="0.1" max="1" step="0.05" value="@selected.Opacity" @oninput="e => UpdateSticker(selected.Id, s => s.Opacity = ReadDouble(e.Value, s.Opacity))" /> @Math.Round(selected.Opacity * 100)%</label>
             <FluentSwitch Value="@selected.LockAspect" ValueChanged="v => UpdateSticker(selected.Id, s => s.LockAspect = v)">Lock shape while resizing</FluentSwitch>
             <HotkeyRecorder Label="Sticker shortcut" BindingId="@($"sticker:{selected.Id}")" Value="@selected.Hotkey" ValueChanged="v => UpdateSticker(selected.Id, s => s.Hotkey = v)" />
+            @{ var shownBy = StickerTriggerSummary.For(State, selected.Id); }
+            <div class="sticker-triggers">
+                <div class="ss-field-label">Also shown by</div>
+                @if (shownBy.Count == 0)
+                {
+                    <p class="ss-muted">Nothing yet. On the Soundboard, Alerts, Goals and Timers pages, choose this sticker to show it when a sound plays, an alert comes in, a goal is reached or a timer ends.</p>
+                }
+                else
+                {
+                    <ul>@foreach (var item in shownBy) { <li>@item</li> }</ul>
+                }
+            </div>
         </section>
     }
 
@@ -185,9 +197,10 @@
         var index = before.Stickers.FindIndex(s => s.Id == id); if (index < 0) return;
         var deleted = StudioJson.DeepClone(before.Stickers[index]);
         var groupIds = before.StickerGroups.Where(g => g.StickerIds.Contains(id)).Select(g => g.Id).ToList();
+        var triggerRefs = StickerTriggerReferences.ForSticker(before, id);
         Studio.Update(StudioAreas.All, s => { s.Stickers.RemoveAll(x => x.Id == id); foreach (var g in s.StickerGroups) g.StickerIds.RemoveAll(x => x == id); });
         Selected = null;
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.All, s => { s.Stickers.Insert(Math.Min(index, s.Stickers.Count), StudioJson.DeepClone(deleted)); foreach (var g in s.StickerGroups.Where(g => groupIds.Contains(g.Id))){ if (!g.StickerIds.Contains(id)) g.StickerIds.Add(id); } }), commit: () => { if (!StageEditorMath.IsMediaReferenced(Studio.Current, deleted.MediaId)) Media.Delete(deleted.MediaId); });
+        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.All, s => { s.Stickers.Insert(Math.Min(index, s.Stickers.Count), StudioJson.DeepClone(deleted)); foreach (var g in s.StickerGroups.Where(g => groupIds.Contains(g.Id))){ if (!g.StickerIds.Contains(id)) g.StickerIds.Add(id); } triggerRefs.Restore(s); }), commit: () => { if (!StageEditorMath.IsMediaReferenced(Studio.Current, deleted.MediaId)) Media.Delete(deleted.MediaId); });
     }
 
     private void AddGroup() => Studio.Update(StudioAreas.Stickers, s => s.StickerGroups.Add(new StickerGroup { Name = SelectedSticker is { } st ? st.Name + " group" : "New group", StickerIds = SelectedSticker is { } sticker ? [sticker.Id] : [] }));
@@ -199,8 +212,9 @@
     private void DeleteGroup(string id)
     {
         var index = State.StickerGroups.FindIndex(g => g.Id == id); if (index < 0) return; var deleted = StudioJson.DeepClone(State.StickerGroups[index]);
-        Studio.Update(StudioAreas.Stickers, s => s.StickerGroups.RemoveAll(g => g.Id == id));
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.Stickers, s => s.StickerGroups.Insert(Math.Min(index, s.StickerGroups.Count), StudioJson.DeepClone(deleted))));
+        var triggerRefs = StickerTriggerReferences.ForGroup(State, id);
+        Studio.Update(StudioAreas.All, s => s.StickerGroups.RemoveAll(g => g.Id == id));
+        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.All, s => { s.StickerGroups.Insert(Math.Min(index, s.StickerGroups.Count), StudioJson.DeepClone(deleted)); triggerRefs.Restore(s); }));
     }
 
     public void Dispose() { Studio.Changed -= OnChanged; Overlay.Changed -= OnChanged; }

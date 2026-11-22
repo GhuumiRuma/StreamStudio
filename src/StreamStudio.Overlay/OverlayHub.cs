@@ -39,6 +39,8 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
     private readonly HashSet<string> _endedTimers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _hideQueuedTimers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ITimer> _autoHideTimers = new(StringComparer.Ordinal);
+    private const string TriggerHidePrefix = "trig:";
+    private readonly Dictionary<string, DateTimeOffset> _triggerShownAt = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _dispose = new();
     private readonly TimeSpan _timerWakeMargin = TimeSpan.FromMilliseconds(15);
     private int _disposed;
@@ -217,6 +219,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         if (_stateProvider.Current.SoundsOnStream)
         {
             BroadcastToSockets(message);
+            TriggerStickers(sound.Stickers);
         }
         else
         {
@@ -334,6 +337,64 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
             BroadcastPreviewAudio(message);
         }
     }
+
+    public void TriggerStickers(StickerTrigger? trigger)
+    {
+        if (trigger is null || trigger.IsEmpty)
+        {
+            return;
+        }
+
+        var copy = trigger.Clone();
+        _work.Writer.TryWrite(_ =>
+        {
+            var now = _timeProvider.GetUtcNow();
+            var updated = _studioService.Update(StudioAreas.Stickers, s => StudioActions.ShowStickerTrigger(s, copy, now));
+            if (copy.HideAfterSeconds is not > 0)
+            {
+                return Task.CompletedTask;
+            }
+
+            var ids = new HashSet<string>(copy.StickerIds, StringComparer.Ordinal);
+            if (copy.GroupId is not null && updated.StickerGroups.FirstOrDefault(g => g.Id == copy.GroupId) is { } group)
+            {
+                ids.UnionWith(group.StickerIds);
+            }
+
+            foreach (var id in ids.Where(id => updated.Stickers.Any(s => s.Id == id)))
+            {
+                _triggerShownAt[id] = now;
+                // The trigger's duration replaces the sticker's own auto-hide for this showing.
+                if (_autoHideTimers.Remove("s:" + id, out var normal))
+                {
+                    normal.Dispose();
+                }
+
+                // A fresh timer per schedule, so a stale queued callback keeps its own generation.
+                if (_autoHideTimers.Remove(TriggerHidePrefix + id, out var old))
+                {
+                    old.Dispose();
+                }
+
+                var due = TimeSpan.FromSeconds(copy.HideAfterSeconds.Value);
+                _autoHideTimers[TriggerHidePrefix + id] = _timeProvider.CreateTimer(
+                    _ => _work.Writer.TryWrite(_ => { HideStickerShownByTrigger(id, now); return Task.CompletedTask; }),
+                    null, due, Timeout.InfiniteTimeSpan);
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
+    // Only hides a sticker if it is still the showing this timer was scheduled for (nothing re-showed it since).
+    private void HideStickerShownByTrigger(string id, DateTimeOffset generation) => _studioService.Update(StudioAreas.Stickers, s =>
+    {
+        var item = s.Stickers.FirstOrDefault(x => x.Id == id);
+        if (item is not null && item.ShownAt == generation)
+        {
+            item.Visible = false;
+        }
+    });
 
     public IDisposable SubscribePreview(Func<string, ValueTask> handler)
     {
@@ -545,6 +606,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         var message = Serialize(new { type = "celebrate", goalId = goal.Id, title = goal.Title });
         BroadcastToSockets(message);
         BroadcastPreview(message);
+        TriggerStickers(goal.CelebrationStickers);
         if (routeSound && !string.IsNullOrWhiteSpace(goal.CelebrationSoundMediaId))
         {
             var soundMessage = Serialize(new { type = "sound", playId = StudioIds.New(), soundId = goal.Id, mediaId = goal.CelebrationSoundMediaId, volume = Clamp01(_stateProvider.Current.MasterVolume) });
@@ -565,6 +627,11 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         var wanted = new HashSet<string>(StringComparer.Ordinal);
         foreach (var sticker in _stateProvider.Current.Stickers.Where(s => s.Visible && s.AutoHideSeconds is > 0 && s.ShownAt is not null))
         {
+                    if (_triggerShownAt.TryGetValue(sticker.Id, out var triggered) && triggered == sticker.ShownAt)
+                    {
+                        continue;
+                    }
+
             var due = sticker.ShownAt!.Value.AddSeconds(sticker.AutoHideSeconds!.Value);
             wanted.Add("s:" + sticker.Id);
             SetAutoHideTimer("s:" + sticker.Id, due - now, () => HideSticker(sticker.Id));
@@ -577,7 +644,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
             SetAutoHideTimer("t:" + text.Id, due - now, () => HideText(text.Id));
         }
 
-        foreach (var key in _autoHideTimers.Keys.Where(k => !wanted.Contains(k) && !k.StartsWith("timer:", StringComparison.Ordinal)).ToArray())
+        foreach (var key in _autoHideTimers.Keys.Where(k => !wanted.Contains(k) && !k.StartsWith("timer:", StringComparison.Ordinal) && !k.StartsWith(TriggerHidePrefix, StringComparison.Ordinal)).ToArray())
         {
             _autoHideTimers[key].Dispose();
             _autoHideTimers.Remove(key);
@@ -601,6 +668,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
             if (!_endedTimers.Contains(timer.Id) && ShouldRunTimerEndActions(timer))
             {
                 _endedTimers.Add(timer.Id);
+                TriggerStickers(timer.EndStickers);
                 if (!string.IsNullOrWhiteSpace(timer.EndSoundMediaId))
                 {
                     var message = Serialize(new { type = "sound", playId = StudioIds.New(), soundId = timer.Id, mediaId = timer.EndSoundMediaId, volume = Clamp01(_stateProvider.Current.MasterVolume) });
