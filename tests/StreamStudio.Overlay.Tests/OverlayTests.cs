@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core;
 using StreamStudio.Core.Chat;
+using StreamStudio.Core.Obs;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
@@ -81,6 +82,65 @@ public sealed class OverlayEndpointTests
         var page = await client.GetAsync("/overlay?token=" + fx.Token);
         var csp = page.Headers.GetValues("Content-Security-Policy").Single();
         Assert.Contains("img-src 'self' data: https://static-cdn.jtvnw.net;", csp, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task EverySocialLogoTheCatalogueNamesIsServed()
+    {
+        using var fx = new OverlayFixture();
+        var client = fx.Server.CreateClient();
+        client.DefaultRequestHeaders.Host = $"127.0.0.1:{fx.Hub.Port}";
+
+        Assert.NotEmpty(SocialNetworks.LogoFiles);
+        foreach (var logo in SocialNetworks.LogoFiles)
+        {
+            var response = await client.GetAsync("/overlay/assets/" + logo);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("image/svg+xml", response.Content.Headers.ContentType?.MediaType);
+        }
+    }
+
+    [Fact]
+    public async Task TheLiveSceneAndTheSocialAccountsTravelWithTheState()
+    {
+        using var fx = new OverlayFixture(s =>
+        {
+            s.Socials.Add(new SocialLink { Id = "tw", Network = "twitch", Handle = "sample_channel" });
+            s.Socials.Add(new SocialLink { Id = "yt", Network = "youtube", Handle = "sample" });
+            s.Socials.Add(new SocialLink { Id = "off", Network = "reddit", Handle = "sample", Enabled = false });
+            s.Socials.Add(new SocialLink { Id = "blank", Network = "kick", Handle = " " });
+        });
+        var received = new List<string>();
+        using var sub = fx.Feed.SubscribePreview(m => { lock (received) received.Add(m); return ValueTask.CompletedTask; });
+        await SpinWaitAsync(() => { lock (received) return received.Count == 1; });
+
+        var first = StateOf(received[0]);
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("scene").ValueKind);
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("sceneSince").ValueKind);
+        var accounts = first.GetProperty("socialAccounts").EnumerateArray().ToArray();
+        Assert.Equal(["tw", "yt"], accounts.Select(a => a.GetProperty("id").GetString()).ToArray());
+        Assert.Equal("@sample", accounts[1].GetProperty("label").GetString());
+        Assert.Equal("platform-twitch.svg", accounts[0].GetProperty("icon").GetString());
+        Assert.Equal(JsonValueKind.Null, accounts[1].GetProperty("icon").ValueKind);
+
+        // A burst of scene changes is one message, and the last scene wins.
+        var since = fx.Time.GetUtcNow();
+        fx.LiveScene.Set("Game", since);
+        fx.LiveScene.Set("Break", since.AddSeconds(1));
+        fx.Time.Advance(TimeSpan.FromMilliseconds(50));
+        await SpinWaitAsync(() => { lock (received) return received.Count == 2; });
+        var second = StateOf(received[1]);
+        Assert.Equal("Break", second.GetProperty("scene").GetString());
+        Assert.Equal(since.AddSeconds(1), second.GetProperty("sceneSince").GetDateTimeOffset());
+        Assert.Equal(first.GetProperty("seq").GetInt32() + 1, second.GetProperty("seq").GetInt32());
+
+        // A picture that connects later is told the scene straight away.
+        await using var socket = new TestWebSocket();
+        var task = fx.Hub.AcceptWebSocketAsync(socket, CancellationToken.None);
+        await SpinWaitAsync(() => socket.Sent.Count > 0);
+        Assert.Equal("Break", StateOf(socket.Sent[0]).GetProperty("scene").GetString());
+        await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        await task.WaitAsync(TimeSpan.FromSeconds(1));
     }
 
     [Fact]
@@ -513,6 +573,12 @@ public sealed class OverlayEndpointTests
         }
     }
 
+    private static JsonElement StateOf(string message)
+    {
+        using var document = JsonDocument.Parse(message);
+        return document.RootElement.Clone();
+    }
+
     private static async Task SpinWaitAsync(Func<bool> condition)
     {
         var until = DateTimeOffset.UtcNow.AddSeconds(3);
@@ -549,6 +615,7 @@ internal sealed class OverlayFixture : IDisposable
         Studio = new FakeStudioService();
         configureInitialState?.Invoke(Studio.Current);
         Runtime = new FakeRuntimeInfo();
+        LiveScene = new FakeLiveScene();
         Chat = new FakeChatFeed();
         Media = new FakeMediaLibrary();
         var builder = new WebHostBuilder()
@@ -560,6 +627,7 @@ internal sealed class OverlayFixture : IDisposable
                 services.AddSingleton<IStudioStateProvider>(Studio);
                 services.AddSingleton<IStudioService>(Studio);
                 services.AddSingleton<IStreamRuntimeInfo>(Runtime);
+                services.AddSingleton<ILiveSceneInfo>(LiveScene);
                 services.AddSingleton<IChatFeed>(Chat);
                 services.AddSingleton<IMediaLibrary>(Media);
                 services.AddSingleton<TimeProvider>(Time);
@@ -588,6 +656,7 @@ internal sealed class OverlayFixture : IDisposable
     public FakeSecretStore Secrets { get; }
     public FakeStudioService Studio { get; }
     public FakeRuntimeInfo Runtime { get; }
+    public FakeLiveScene LiveScene { get; }
     public FakeChatFeed Chat { get; }
     public FakeMediaLibrary Media { get; }
     public string Token { get; }
@@ -744,6 +813,19 @@ internal sealed class FakeRuntimeInfo : IStreamRuntimeInfo
     public DateTimeOffset? LiveSince { get; set; }
     public event EventHandler? Changed;
     public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
+}
+
+internal sealed class FakeLiveScene : ILiveSceneInfo
+{
+    public string? LiveScene { get; private set; }
+    public DateTimeOffset? Since { get; private set; }
+    public event EventHandler? Changed;
+    public void Set(string? scene, DateTimeOffset? since)
+    {
+        LiveScene = scene;
+        Since = since;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 }
 
 internal sealed class FakeChatFeed : IChatFeed

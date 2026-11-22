@@ -115,6 +115,7 @@ internal sealed class StudioService : IStudioService, IDisposable
         state.Goals ??= [];
         state.Timers ??= [];
         state.Texts ??= [];
+        state.Socials ??= [];
         state.Screens ??= [];
         state.Chat ??= new ChatOverlaySettings();
         state.MasterVolume = Clamp01(state.MasterVolume);
@@ -137,6 +138,7 @@ internal sealed class StudioService : IStudioService, IDisposable
         EnsureIds(state.Goals.Select(g => ((Func<string>)(() => g.Id), (Action<string>)(v => g.Id = v))));
         EnsureIds(state.Timers.Select(t => ((Func<string>)(() => t.Id), (Action<string>)(v => t.Id = v))));
         EnsureIds(state.Texts.Select(t => ((Func<string>)(() => t.Id), (Action<string>)(v => t.Id = v))));
+        EnsureIds(state.Socials.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
         EnsureIds(state.Screens.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
 
         foreach (var board in state.Soundboards)
@@ -187,12 +189,24 @@ internal sealed class StudioService : IStudioService, IDisposable
             timer.DurationMs = Math.Max(0, timer.DurationMs);
         }
 
+        foreach (var social in state.Socials)
+        {
+            social.Network ??= "";
+            social.Handle ??= "";
+        }
+
+        var socialIds = state.Socials.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var text in state.Texts)
         {
             text.Box ??= LayoutBox.CenteredInSafeZone(560, 90, 900);
             text.Style ??= new TextStyle();
             NormalizeBox(text.Box);
             if (text.AutoHideSeconds is < 1) text.AutoHideSeconds = 1;
+            if (text.SceneIntroSeconds is < 1) text.SceneIntroSeconds = 1;
+
+            // An empty list is meaningful ("no scene"), so only null stays null.
+            text.Scenes = text.Scenes?.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.Ordinal).ToList();
+            text.SocialIds = text.SocialIds?.Where(socialIds.Contains).Distinct(StringComparer.Ordinal).ToList();
         }
 
         var timerIds = state.Timers.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);

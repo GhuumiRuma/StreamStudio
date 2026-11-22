@@ -15,6 +15,7 @@ using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Chat;
+using StreamStudio.Core.Obs;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Overlay;
@@ -28,6 +29,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
     private readonly ISecretStore _secrets;
     private readonly IStreamRuntimeInfo _runtime;
     private readonly IChatFeed _chat;
+    private readonly ILiveSceneInfo? _liveScene;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<OverlayHub> _logger;
     private readonly object _gate = new();
@@ -63,7 +65,8 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         IStreamRuntimeInfo runtime,
         IChatFeed chat,
         TimeProvider timeProvider,
-        ILogger<OverlayHub> logger)
+        ILogger<OverlayHub> logger,
+        ILiveSceneInfo? liveScene = null)
     {
         _stateProvider = stateProvider;
         _studioService = studioService;
@@ -73,6 +76,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         _chat = chat;
         _timeProvider = timeProvider;
         _logger = logger;
+        _liveScene = liveScene;
 
         Port = OverlayRegistration.SelectedPort == 0 ? settings.Current.Overlay.Port : OverlayRegistration.SelectedPort;
         PortChanged = Port != settings.Current.Overlay.Port;
@@ -101,6 +105,11 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
             PersistChangedPort();
             _stateProvider.Changed += OnStudioChanged;
             _runtime.Changed += OnRuntimeChanged;
+            if (_liveScene is not null)
+            {
+                _liveScene.Changed += OnLiveSceneChanged;
+            }
+
             _chat.MessageReceived += OnChatMessage;
             _chat.MessageDeleted += OnChatDeletion;
             MarkAlreadyEndedTimers();
@@ -119,6 +128,11 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
     {
         _stateProvider.Changed -= OnStudioChanged;
         _runtime.Changed -= OnRuntimeChanged;
+        if (_liveScene is not null)
+        {
+            _liveScene.Changed -= OnLiveSceneChanged;
+        }
+
         _chat.MessageReceived -= OnChatMessage;
         _chat.MessageDeleted -= OnChatDeletion;
         _dispose.Cancel();
@@ -461,6 +475,8 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
 
     private void OnRuntimeChanged(object? sender, EventArgs e) => ScheduleStateBroadcast();
 
+    private void OnLiveSceneChanged(object? sender, EventArgs e) => ScheduleStateBroadcast();
+
     private void OnChatMessage(object? sender, ChatMessage message)
     {
         var chat = _stateProvider.Current.Chat;
@@ -524,6 +540,9 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
             seq,
             serverTime = _timeProvider.GetUtcNow(),
             liveSince = _runtime.LiveSince,
+            scene = _liveScene?.LiveScene,
+            sceneSince = _liveScene?.Since,
+            socialAccounts = SocialLinks.ForOverlay(_stateProvider.Current.Socials),
             state = _stateProvider.Current,
         });
     }

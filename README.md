@@ -859,7 +859,8 @@ are copied to `%APPDATA%\StreamStudio\obs-pictures`, so your scenes can still sh
 them from the library.
 
 If a scene doesn't have the Stream Studio overlay, Studio offers **Add the overlay to every scene**, so
-your stickers, goals, timers and text show up whichever scene is on.
+your stickers, goals, timers and text show up whichever scene is on. A text you've set to certain scenes
+only shows in those (see [Text & banners](#text--banners)).
 
 ### Games
 
@@ -1702,7 +1703,8 @@ exactly what the overlay shows.
   Goals are updated by hand for now.
 - **Timers:** countdowns, "countdown to" a time, stopwatches and a stream uptime clock, with an optional
   end message and sound. You can add time to a running countdown (subathon style).
-- **Text & banners:** banners, a scrolling ticker and lower thirds.
+- **Text & banners:** banners, a scrolling ticker, lower thirds and a bar of your social media accounts.
+  Each one shows in every scene or only in the scenes you pick. See [Text & banners](#text--banners).
 - **Screens:** Starting soon, Be right back and Ending screens with an optional countdown and music.
   They cover everything while they're showing.
 - **Chat overlay:** shows your Twitch chat on stream, each message with the Twitch logo. It reads public
@@ -1720,6 +1722,58 @@ overlay and Screens, puts the live picture behind your overlay, so you can place
 camera and game. It's there while the video engine (or your own OBS) is running. Your overlay is part
 of that picture too, so something you've just moved can show twice for a moment. Turn it off to go
 back to the empty stage.
+
+### Text & banners
+
+Open **Text & banners** in the menu, under **Stream tools**. A text is a banner, a scrolling ticker, a lower
+third or a social media bar. The buttons at the top of the page add one to start from: **Follow me**, **Be
+right back**, **Now playing**, **Welcome ticker**, **Like and subscribe**, **Scene title** and **Social media
+bar**. Change its words, font, colours, animation and shortcut on its card, or drag it on the stage.
+
+**Choose the scenes it shows in.** A text shows in every scene until you pick scenes for it. Under **Scene**,
+click one of your scenes to work on just that scene (the one on air has a dot): the stage and the cards show
+what viewers see there, and what you add shows in that scene only. **All scenes** goes back to the full list.
+On a text's card, the buttons after **Shows in** turn each scene on or off for it, and **Remove from this
+scene** takes it out of the scene you're working on while it stays in the others. Texts that aren't in the
+scene you picked are listed under **Not in “…”**, each with **Show in this scene**. So a **Like and
+subscribe** ticker can run in your game scene and stay out of your **Starting soon** scene.
+
+- A text that's switched on but not in the scene viewers are in says **Waits for its scene**, and shows as
+  soon as they reach one of its scenes. **Hide** switches a text off in every scene.
+- A text that says **Every scene** also shows in scenes you make later. One with scenes picked doesn't, until
+  you turn the new scene on for it.
+- Renaming a scene keeps its texts, and a scene you duplicate starts with the same texts as the original.
+  Deleting a scene doesn't delete its texts: one that only showed there says **No scene** until you pick a
+  scene for it.
+- When Stream Studio can't tell which scene is on (the video engine or your own OBS isn't running), only the
+  texts that show in every scene appear on stream.
+
+**Scene changes.** When viewers move to another scene, the texts that belong to it come in with their own
+**Animation**, and the ones that don't go out with a short fade. A text that shows in both stays where it is.
+
+- **Scene title** is a banner that says the name of the scene for 5 seconds each time viewers switch to it,
+  then goes. Change the seconds on its card.
+- **Only at scene start (seconds)** does the same for any text: it shows for that many seconds each time
+  viewers switch to one of its scenes, with its animation, then hides. 0 keeps it up the whole time.
+- Type **{scene}** in a text's words to show the name of the scene viewers are in, like **Now in {scene}**.
+
+**Social media bar.** The **My social media** card on the same page keeps your accounts once, for every bar.
+Pick a network, type your name there (or paste the address of your page) and click **Add account**, or click
+**Add my Twitch** to add the channel you've [connected](#connect-twitch-once). **Show** switches an account off
+without removing it. The networks are Twitch, YouTube, TikTok, Instagram, X, Facebook, Discord, Kick, Threads,
+Bluesky, Reddit, Patreon, Ko-fi and Website. Stream Studio only shows the names and icons: it doesn't sign in
+to these sites, so there's nothing to connect. Twitch shows its logo; the other networks show their name on a
+label in their colour.
+
+On a social media bar's card:
+
+- **Layout** is **Scroll across**, which shows your accounts one after the other in a loop at the **Scroll
+  speed** you choose, or **Stand still**, which shows them side by side. Standing still shrinks the words to fit
+  the bar, so make the bar wider or pick fewer accounts if they get small.
+- **Show names next to the icons** adds your name beside each icon. **Coloured icons** shows each network in its
+  own colour; turn it off for all white.
+- **Accounts in this bar** (once you have more than one) chooses which accounts this bar shows, so one bar can
+  hold YouTube and TikTok and another just Twitch. A bar with nothing to show stays off stream.
 
 ### Alerts
 
@@ -2856,8 +2910,37 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
     pops the window out in the built app and checks that window capture can list and show it, its picture
     pixel by pixel, **Bring to front**, the **Small** size, that it can't be minimized, its **×**, and that it
     opens again where she left it, also at start. It takes about half a minute.
+- Text & banners for each scene, social media bars and scene titles: `TextItem.Scenes` is null for every scene
+  (so a scene made later gets the text) and otherwise the names of the scenes it shows in. `SceneVisibility` reads
+  and changes it (`IsShownIn`, `Set`, `CopyScene`, `RenameScene`) with `ListSelection`, the list where null means
+  everything and that goes back to null once every entry is on (`SocialIds` is one too); an
+  unknown scene (null) only shows the texts for every scene. `SceneRenameFollower` is a hosted service on
+  `IObsConnection.EventReceived` (renames come through `HotkeyRenames`) that moves a renamed scene's texts, and
+  `SceneSwitcher` copies them when a scene is duplicated. `LiveSceneTracker` (`ILiveSceneInfo`) follows
+  `IObsStudio.StateChanged` for the scene on air and when it went on air. It finds `IObsStudio` late, in
+  `StartAsync`, so Studio and the overlay never wait on each other. `OverlayHub` adds `scene`, `sceneSince` and
+  `socialAccounts` (`SocialLinks.ForOverlay`) to the state it sends, and sends it again when the scene on air
+  changes. In `overlay-renderer.js`, `textShown` decides what is on the stage for a scene (the editor passes
+  `scene`, or `allScenes` for the full list; the stream follows the scene on air), `renderItems` plays a text's own
+  animation when it comes onto the stage with a new scene or when its `sceneIntroSeconds` start, and a text that
+  leaves fades out as before. `{scene}` is `TextWidgetTemplates.SceneNameWord`, and `StagePreview` / `StageEditor`
+  take a `Scene` to draw one scene's texts. Social media accounts are `SocialLink`s in `StudioState.Socials`
+  (`StudioAreas.Socials`, edited on `SocialAccountsCard`). `SocialNetworks` lists the 14 networks, and only Twitch has
+  a logo file (`platform-twitch.svg`, served through `SocialNetworks.LogoFiles` and credited in
+  `THIRD-PARTY-NOTICES.md`); `SocialLinks.Display` turns a typed name or pasted address into what viewers see. A
+  `TextKind.Socials` item picks its accounts with `SocialIds` (null for every account that's on) and draws them as
+  `SocialLayout.Scroll`, a continuous marquee, or `SocialLayout.Static`, which shrinks the words to fit.
+  `LayoutBox.FreeSpotInSafeZone` looks down from where an item is meant to go and then up, nearest spot first, so a
+  bar added beside a ticker at the bottom lands just above it. Tests: `Core.Tests/Studio/` (`SceneVisibilityTests`,
+  `SocialLinksTests`, `LayoutPlacementTests`), `Core.Tests/Obs/SceneFollowingTests`,
+  `Core.Tests/Presentation/Widgets/WidgetsPresentationTests`, `Overlay.Tests/OverlayTests`, the scene and social
+  media tests in `IntegrationTests/OverlayPlaywrightTests` (opt-in with `STREAMSTUDIO_INTEGRATION=1`),
+  `Overlay/overlay-scenes.test.mjs` and `Shell/TextBannersE2ETests`. That one has two opt-in tests like
+  `Shell/ChatPanelE2ETests`: one gives each of three scenes its own texts and a social media bar, the other checks that
+  the scene on air decides what shows and that a scene can be picked to delete.
 - The page scripts have Node tests (`*.test.mjs` under `tests`, for example the chat panel's scrolling
-  in `ChatPanel/chat-panel.test.mjs` and the overlay's chat in `Overlay/overlay-chat.test.mjs`).
+  in `ChatPanel/chat-panel.test.mjs`, the overlay's chat in `Overlay/overlay-chat.test.mjs` and its scenes and
+  social media bars in `Overlay/overlay-scenes.test.mjs`).
   `Overlay/overlay-interop.test.mjs` and the first test in `StageEditor/stage-editor-math.test.mjs` check
   that a preview or editor whose page was left before it started is skipped quietly. CI runs them all;
   locally, run `node --test` with their paths from the repo root.

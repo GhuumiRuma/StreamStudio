@@ -25,6 +25,12 @@
     /// <summary>Shows a screen in this preview only, without changing the on-stream active screen.</summary>
     [Parameter] public string? PreviewScreenId { get; set; }
 
+    /// <summary>Draws the texts of this scene instead of the scene on air. Left empty, the preview follows the scene on air, like the stream.</summary>
+    [Parameter] public string? Scene { get; set; }
+
+    /// <summary>Draws every text whatever its scene (for an editor listing them all). It takes the place of <see cref="Scene"/>.</summary>
+    [Parameter] public bool AllScenes { get; set; }
+
     [Parameter] public string? Class { get; set; }
 
     [Parameter] public string? Style { get; set; }
@@ -55,6 +61,8 @@
                     showHidden = ShowHidden,
                     animations = Animations,
                     previewScreenId = PreviewScreenId,
+                    scene = Scene,
+                    allScenes = AllScenes,
                     mediaBaseUrl = MediaUrls.PreviewBaseUrl,
                     mediaQuery = "",
                     version = "app-preview"
@@ -89,7 +97,7 @@
     {
         if (_module is not null && _handle != 0)
         {
-            await _module.InvokeVoidAsync("setOptions", _handle, new { showSafeZone = ShowSafeZone, showHidden = ShowHidden, animations = Animations, previewScreenId = PreviewScreenId });
+            await _module.InvokeVoidAsync("setOptions", _handle, new { showSafeZone = ShowSafeZone, showHidden = ShowHidden, animations = Animations, previewScreenId = PreviewScreenId, scene = Scene, allScenes = AllScenes });
         }
     }
 

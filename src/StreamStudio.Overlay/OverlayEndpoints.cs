@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Overlay;
 
@@ -156,7 +157,8 @@ public static class OverlayEndpoints
         }
 
         return name is "overlay-renderer.js" or "overlay-boot.js" or "overlay-interop.js" or "overlay.css"
-            || ChatPlatforms.LogoFiles.Contains(name, StringComparer.Ordinal);
+            || ChatPlatforms.LogoFiles.Contains(name, StringComparer.Ordinal)
+            || SocialNetworks.LogoFiles.Contains(name, StringComparer.Ordinal);
     }
 
     // Chat emotes come from the chat platforms' own picture servers (Twitch's: static-cdn.jtvnw.net).

@@ -620,7 +620,7 @@ public sealed class AlertsE2ETests : StudioAppTestBase
     }
 
     /// <summary>The stream overlay, open as OBS has it: a WebSocket to Stream Studio's overlay that keeps every message it gets.</summary>
-    private sealed class OverlayListener : IAsyncDisposable
+    internal sealed class OverlayListener : IAsyncDisposable
     {
         private readonly ClientWebSocket _socket = new();
         private readonly ConcurrentQueue<JsonObject> _messages = new();

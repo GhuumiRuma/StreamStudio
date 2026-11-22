@@ -84,24 +84,32 @@ public static partial class GoalPresentation
     }
 }
 
-public sealed record TextTemplate(string Name, TextKind Kind, string Text, string? Subtitle, double TickerSpeed);
+/// <param name="SceneIntroSeconds">When set, the text shows only for this many seconds after its scene goes live.</param>
+public sealed record TextTemplate(string Name, TextKind Kind, string Text, string? Subtitle, double TickerSpeed, int? SceneIntroSeconds = null);
 
 public static class TextWidgetTemplates
 {
+    /// <summary>The word a text can hold to show the name of the scene that is on screen, such as "Now in {scene}".</summary>
+    public const string SceneNameWord = "{scene}";
+
     public static IReadOnlyList<TextTemplate> All { get; } =
     [
         new("Follow me", TextKind.Banner, "Follow me @yourname", null, 120),
         new("Be right back", TextKind.Banner, "Be right back", null, 120),
         new("Now playing", TextKind.LowerThird, "Now playing", "Artist - Song", 120),
         new("Welcome ticker", TextKind.Ticker, "Welcome, new followers! Thanks for being here 💜", null, 110),
+        new("Like and subscribe", TextKind.Ticker, "Enjoying the stream? Like and subscribe! 💜", null, 110),
+        new("Scene title", TextKind.Banner, SceneNameWord, null, 120, SceneIntroSeconds: 5),
+        new("Social media bar", TextKind.Socials, "", null, 90),
     ];
 
-    public static TextItem Create(TextTemplate template, IEnumerable<LayoutBox>? occupied = null)
+    /// <param name="scene">The scene the viewer is working on. The new text then belongs to that scene only; null makes it show in every scene.</param>
+    public static TextItem Create(TextTemplate template, IEnumerable<LayoutBox>? occupied = null, string? scene = null)
     {
         ArgumentNullException.ThrowIfNull(template);
-        var width = 560;
-        var height = template.Kind == TextKind.LowerThird ? 120 : 100;
-        var preferredY = template.Kind == TextKind.LowerThird ? 820 : template.Kind == TextKind.Ticker ? 930 : 60;
+        var width = template.Kind == TextKind.Socials ? 600 : 560;
+        var height = template.Kind switch { TextKind.LowerThird => 120, TextKind.Socials => 84, _ => 100 };
+        var preferredY = template.Kind switch { TextKind.LowerThird => 820, TextKind.Ticker => 930, TextKind.Socials => 980, _ => 60 };
         return new TextItem
         {
             Id = StudioIds.New(),
@@ -110,8 +118,11 @@ public static class TextWidgetTemplates
             Text = template.Text,
             Subtitle = template.Subtitle,
             TickerSpeed = template.TickerSpeed,
+            SceneIntroSeconds = template.SceneIntroSeconds,
+            Scenes = scene is null ? null : [scene],
             Visible = true,
-            Animation = template.Kind == TextKind.Ticker ? ShowAnimation.None : ShowAnimation.Slide,
+            Animation = template.Kind == TextKind.Ticker ? ShowAnimation.None : template.Kind == TextKind.Socials ? ShowAnimation.Fade : ShowAnimation.Slide,
+            Style = template.Kind == TextKind.Socials ? new TextStyle { FontSize = 40 } : new TextStyle(),
             Box = LayoutBox.FreeSpotInSafeZone(width, height, preferredY, occupied ?? []),
         };
     }
