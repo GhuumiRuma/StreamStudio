@@ -22,7 +22,8 @@ dotnet run --project src/StreamStudio.App
 - The tests use xUnit v3 on the Microsoft.Testing.Platform runner, which `global.json` turns on.
 - The slow end-to-end tests are **off by default**. They start real MediaMTX, FFmpeg and Edge, so they only run when you set `STREAMSTUDIO_INTEGRATION=1`, and some need extra downloads. You don't need them for most changes. The "For developers" section of the [README](README.md) says what each one needs.
 - To try the app without touching your real settings, set `STREAMSTUDIO_DATA_ROOT` to an empty scratch folder before `dotnet run`.
-- The page scripts also have Node tests (`*.test.mjs` under `tests`). CI runs them. To run them yourself, install Node and use CI's command from the repo root:
+- Packages only come from nuget.org (`NuGet.Config`), and CI fails if a package has a known high or critical vulnerability: update it in `Directory.Packages.props`.
+- The page scripts also have Node tests (`*.test.mjs` under `tests`). CI runs them. To run them yourself, install Node (22.18 or newer, which can run the TypeScript guard file one of them imports) and use CI's command from the repo root:
 
 ```powershell
 node --test (Get-ChildItem tests -Recurse -Filter *.test.mjs | Where-Object FullName -notmatch '\\(bin|obj)\\' | ForEach-Object FullName)
@@ -41,8 +42,8 @@ node --test (Get-ChildItem tests -Recurse -Filter *.test.mjs | Where-Object Full
 | `tests\StreamStudio.Overlay.Tests`, `tests\StreamStudio.Engine.Tests` | More unit tests. |
 | `tests\StreamStudio.IntegrationTests` | The slow end-to-end tests (off by default) and the Node page-script tests. |
 | `tests\StreamStudio.TestGame`, `tests\StreamStudio.VelopackUpdateTestApp` | Small helper apps used by some tests. |
-| `build\` | `package.ps1` builds the installer (see "Packaging" in the README). `make-icon.ps1` makes the app icon. |
-| `.github\` | The CI workflow, the issue forms and the pull request template. |
+| `build\` | `package.ps1` builds the installer (see "Packaging" in the README). `reelforge.ps1` builds the bundled video editor. `github-security.ps1` checks the repository's GitHub security settings (the owner runs it). `make-icon.ps1` makes the app icon. |
+| `.github\` | The CI, release and code-scanning workflows, the issue forms and the pull request template. Pin every action to a full commit hash with its version in a comment, like the ones already there (Dependabot keeps them current). |
 
 ## Code and test style
 

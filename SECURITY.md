@@ -16,7 +16,7 @@ Stream Studio is a small project, so we can't promise how quickly we'll reply.
 
 ## Supported versions
 
-Only the **latest release** gets security fixes. If you use an older version, please update and check that the problem is still there before you report it.
+Only the **latest release** gets security fixes. If you use an older version, please update and check that the problem is still there before you report it. Stream Studio doesn't check for updates by itself (see the [privacy notice](PRIVACY.md)), so to hear about a new release, use **Watch → Custom → Releases** on this repository.
 
 ## What's worth reporting
 
@@ -25,8 +25,11 @@ Stream Studio runs on your own PC. These are the parts that matter most:
 - **Keys and sign-in.** Stream keys, the OBS password, your Twitch sign-in and other private values are kept in `secrets.dat` (in `%APPDATA%\StreamStudio`), encrypted with Windows DPAPI so only your Windows account can read it. They are masked in logs, error messages and **Copy diagnostics** reports, and your Twitch sign-in only goes to Twitch. A way to get at them, or to make them show up somewhere they shouldn't (a log, an error message, the overlay), is worth reporting.
 - **The overlay server.** It only listens on `127.0.0.1` (this PC only, port 17645 by default), and its pages need a secret token in the address. A way around that is worth reporting.
 - **OBS on another PC.** This is off by default. If you turn on **Allow OBS on another PC**, the port that receives your picture (1935 by default) also listens on your home network, and a private publish key is required. A way in without the key is worth reporting.
-- **Going live.** Stream Studio checks it's really talking to Twitch, YouTube or Kick before it sends your key, and it never switches to an insecure connection by itself. (TikTok doesn't offer a secure connection for apps.)
+- **Going live.** Stream Studio checks it's really talking to Twitch, YouTube or Kick before it sends your key, and it never switches to an insecure connection by itself. If a server's address isn't secure (it starts with `rtmp://` instead of `rtmps://`), Stream Studio warns you, because people on the same network could see your stream key. (TikTok doesn't offer a secure connection for apps.)
 - **Downloads.** The streaming tools and the video engine are downloaded on first run and checked against pinned SHA-256 hashes before they're used.
+- **Links.** Stream Studio only opens web and email links outside its window, and checks each one first. Its own window also doesn't let a page open other windows or programs by itself. A way to make it open anything else (a file, a program, a share on another PC) is worth reporting.
+- **Scenes you import.** When you import scenes from OBS or Streamlabs, files and web pages that live on another PC's share (an address like `\\PC\share\clip.mp4`) are left out and never contacted, so a scene file from someone else can't make your PC connect to their computer. Only import scenes you trust all the same.
+- **The video editor (ReelForge).** Its auto-captions use the speech engine that comes with the editor and only fetch the two speech models Stream Studio names, each at one fixed version, and any other address is refused. Pasting a link contacts that link's site, like a browser would. A way to make the editor load code or models from anywhere else is worth reporting.
 
 ## What Stream Studio does not do
 
@@ -38,9 +41,37 @@ Stream Studio runs on your own PC. These are the parts that matter most:
 
 - Anything that needs someone to already control your PC or run as your Windows account, such as malware. That's how DPAPI works: a program running as you can ask Windows to unlock your keys.
 - Someone using a stream key, overlay link or publish key that you showed or shared with them.
+- Your stream key being visible, while you're live, on the command line of the streaming tool (FFmpeg) that Stream Studio starts. Only programs running as your own Windows account can see it, and those can already unlock your keys (see the first point). Stream Studio masks keys in its own logs.
 - Using **Allow OBS on another PC** on a network you don't trust. Your picture and the key cross your network without a secure connection, and the [README](README.md) says so.
-- The installer isn't code-signed yet, so Windows shows "Windows protected your PC". That's known.
+- The installer may not be code-signed (the release notes say if it is). Without a signature Windows shows "Windows protected your PC". That's known, so use [Verify your download](#verify-your-download) instead.
 - Bugs in software Stream Studio uses (Windows, Twitch, MediaMTX, FFmpeg, OBS's video engine). Please tell those projects. If Stream Studio uses them in an unsafe way, tell us.
+
+## How it's built
+
+- **Releases are built by GitHub**, not on a personal PC, from the code you can read here, and only after the owner approves each one.
+- **Pinned and scanned.** The build uses exact, reviewed versions of every GitHub Action, and packages only come from nuget.org. It stops if a package has a known high or critical vulnerability. Dependabot suggests updates every week, and GitHub's code scanner (CodeQL) checks every change.
+- **The video editor** is built from one fixed version of its code, with its packages checked against their fingerprints and without running their install scripts.
+- **Nothing updates itself.** A new version only reaches your PC when you download and install it.
+
+## Verify your download
+
+Only download Stream Studio from this repository's **Releases** page. Each release is built automatically by GitHub from the code you can read here, and GitHub keeps a signed record of that (an *attestation*).
+
+To check a file you downloaded, for example `StreamStudio-win-Setup.exe`, open **PowerShell** in the folder you saved it in:
+
+1. **Check its fingerprint.** Run this, then compare the result with the line for that file in `SHA256SUMS.txt` on the release page. They must be exactly the same.
+
+   ```powershell
+   Get-FileHash .\StreamStudio-win-Setup.exe -Algorithm SHA256
+   ```
+
+2. **Check GitHub's record** (stronger: it proves this repository built the file, not just that the file wasn't damaged). You need the free [GitHub CLI](https://cli.github.com):
+
+   ```powershell
+   gh attestation verify .\StreamStudio-win-Setup.exe --repo GhuumiRuma/StreamStudio
+   ```
+
+   It should say the verification succeeded. If either check fails, **don't run the file**, and [tell us privately](#found-a-security-problem-tell-us-privately).
 
 ## If a secret leaks
 

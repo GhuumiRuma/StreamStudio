@@ -600,8 +600,11 @@ inside its window can choose another local MP4.
 ReelForge runs locally, without a website sign-in, and keeps its projects in
 `%APPDATA%\StreamStudio\reelforge`. Its project library is separate from ReelForge in your web browser
 or phone. Original recordings remain in Videos and are kept on uninstall. Optional auto-captions
-download ReelForge's speech model the first time they are used. Use ReelForge's backup feature to keep
-an extra copy of editing projects. Closing the editor normally waits for pending changes to save.
+download one of two speech models from Hugging Face the first time they are used, then keep it on your PC.
+The speech engine itself comes with the editor, and Stream Studio only lets captions fetch the one version
+of each model it was tested with. Pasting a link to a video contacts that link's site, as a browser would.
+Use ReelForge's backup feature to keep an extra copy of editing projects. Closing the editor normally
+waits for pending changes to save.
 A failed save or unfinished import keeps the editor open and cancels normal Stream Studio quits;
 Windows shutdown can still force it closed. If ReelForge doesn't answer at all within 5 seconds when you
 quit Stream Studio, it's closed without saving, so a stuck editor can't stop Stream Studio from closing.
@@ -673,8 +676,10 @@ it has checked: see [How Stream Studio keeps your keys safe](#how-stream-studio-
 - **Kick:** Kick Creator Dashboard → Settings → Stream URL & Key. Kick's Stream URL starts with
   `rtmps://`, a secure connection.
 - **Custom:** any other platform that gives you an RTMP or RTMPS server URL and a stream key. If it
-  offers both, use the one that starts with `rtmps://`: it's a secure connection. Check that it takes
-  your [stream quality](#stream-quality), like 1080p at 60 frames a second.
+  offers both, use the one that starts with `rtmps://`: it's a secure connection. A server that starts with
+  `rtmp://` and isn't on your own PC or home network gets the "This server isn't secure" warning, because
+  people on the same network could see your stream key. Check that it takes your
+  [stream quality](#stream-quality), like 1080p at 60 frames a second.
 - **Changing a server:** each platform's server is under **Advanced** on its card on Go Live. Twitch's
   and YouTube's have **Reset to default**.
 
@@ -1472,7 +1477,8 @@ knowing in three groups:
 
 - **Needs you:** things to do in Studio before you go live. For example, **Camera not found: pick your
   camera** when a camera isn't plugged in, a picture or video file that's no longer on this PC (pick it
-  again in Studio), or Stream Studio's overlay if it wasn't in your OBS scenes (Studio can add it).
+  again in Studio), a file or web page on another computer's network share (left empty for safety: pick it
+  again if you trust it), or Stream Studio's overlay if it wasn't in your OBS scenes (Studio can add it).
 - **Changed so it works here:** what Stream Studio adjusted for you. For example, scenes change with a
   fade instead of another transition, your NVIDIA graphics card (or the processor) makes the video,
   video is H.264, sound is stereo, a capture card's buffering is turned off so its picture and sound
@@ -2056,8 +2062,9 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
   so a fake server can't pretend to be Twitch. If that check fails, nothing is sent, not even your key,
   and Go Live says what to try (see [Troubleshooting](#troubleshooting)). Stream Studio never switches to
   a connection that isn't secure by itself.
-- **Servers that aren't secure.** If the server for Twitch, YouTube or Kick doesn't use a secure
-  connection, its card on Go Live says "This server isn't secure. People on the same network could see
+- **Servers that aren't secure.** If the server for Twitch, YouTube, Kick or a custom platform doesn't use
+  a secure connection (a custom server on your own PC or home network is left alone), its card on Go Live
+  says "This server isn't secure. People on the same network could see
   your stream key." For Twitch and YouTube, **Use the secure server** fixes it in one click. Servers
   with a secure connection show **🔒 Secure connection**, but only once your stream really uses it: if
   you switch while you're live, the card says your stream still uses the old server until you click
@@ -2095,7 +2102,8 @@ words; this section has the details.
 
 - Your stream only goes to the platforms you turn on. The only other internet traffic is the one-time
   tools download from GitHub (including OBS's video engine and game capture's files), the web pages
-  your scenes show (like an alerts widget) and, once you've typed your Twitch channel name, anonymous
+  your scenes show (like an alerts widget), the [video editor's](#record-streams-save-highlights-and-edit-in-reelforge)
+  two optional extras (below) and, once you've typed your Twitch channel name, anonymous
   read-only Twitch chat with its emotes, only while the chat in Studio, the chat window over your game,
   the **Chat overlay** page or the chat box on stream shows it. The chat window gets its emote pictures
   only from Twitch's emote server (`static-cdn.jtvnw.net`). Stream Studio doesn't connect to TikTok,
@@ -2134,6 +2142,13 @@ words; this section has the details.
   A damaged `library.json` is kept next to the original while the sounds are found again from the files.
   Nothing goes online, and the logs only say that a recording was kept, renamed or deleted, and how many,
   never a name or anything a recording holds.
+- The video editor ([ReelForge](#record-streams-save-highlights-and-edit-in-reelforge)) works without the
+  internet, and keeps its projects, and any speech model it downloaded, in `%APPDATA%\StreamStudio\reelforge`.
+  Two optional things use the internet. **Auto captions** download one of two speech models from Hugging Face
+  (`huggingface.co`) the first time you use that model, and keep it so it isn't downloaded again. The speech
+  engine comes with the editor, and captions only fetch the one version of each model Stream Studio was
+  tested with: any other address is refused. **Pasting a link** to a YouTube, TikTok or Instagram video, or to
+  a video file, contacts that link's site and the video servers it uses, as a browser would.
 - Stream Studio only reads OBS's and Streamlabs' scene files when you copy or bring over your scenes,
   and never changes them. It checks whether OBS or Streamlabs is open, to warn you before you go live,
   and never closes them.
@@ -2157,7 +2172,7 @@ words; this section has the details.
 | TikTok says the key was rejected | TikTok keys change every session. Paste the new key, then click **Apply now** (or it's used next time you go live). |
 | A platform keeps retrying | Open its card to see the reason. Check the key and server URL. Only one program can use a stream key at a time. |
 | "Couldn't make a secure connection to Twitch" (or another platform) | Stream Studio couldn't check that it was really talking to the platform, so it sent nothing, not even your key. Check that your PC's date, time and time zone are right (Windows Settings → Time & language → Date & time → **Sync now**). Some networks (often in hotels, cafés or schools) block secure connections: try another network. If you changed the platform's server, check it under **Advanced** on its card on Go Live (Twitch and YouTube have **Reset to default**). If the card says to close Stream Studio and open it again, Stream Studio couldn't get ready to check the platform (it saves a small file in its own folder for that): reopen it, and if it keeps happening, check that your disk isn't full. Stream Studio keeps trying by itself, and never sends your key without a secure connection. |
-| A platform's card says "This server isn't secure" | People on the same network could see your stream key. For Twitch or YouTube, click **Use the secure server**. For Kick, copy the Stream URL again from Kick's Creator Dashboard (it starts with `rtmps://`) and paste it under **Advanced** on Kick's card. |
+| A platform's card says "This server isn't secure" | People on the same network could see your stream key. For Twitch or YouTube, click **Use the secure server**. For Kick, copy the Stream URL again from Kick's Creator Dashboard (it starts with `rtmps://`) and paste it under **Advanced** on Kick's card. For a custom platform, use its `rtmps://` address if it offers one. |
 | A platform's card says "Your stream still uses the server that isn't secure" | You switched to the secure server while live. Click **Apply now** on that card: it reconnects that platform for a few seconds. Or leave it, and the secure server is used the next time you go live. |
 | A platform's card says "Remove the user name and password from the server address" | Stream Studio can't keep the connection secure with them in it, so it doesn't send anything to that server. Under **Advanced** on that card, delete the part before the `@` (and the `@` itself) from the server address. Twitch, YouTube and Kick never need them: your stream key is enough. |
 | OBS on another PC can't send to Stream Studio (My own OBS) | In Settings, check that **Allow OBS on another PC** is on and says **Only your other PC and this PC can send to Stream Studio.** If Stream Studio can't find your other PC by its name, type its address instead (one that looks like 192.168.1.20). In OBS on that PC, the Server must be the one Settings shows under **Server for OBS on your other PC**. If Windows asks about the firewall, allow Stream Studio. See [OBS on another PC](#obs-on-another-pc). |
@@ -2244,9 +2259,14 @@ dotnet run --project src/StreamStudio.App
 ```
 
 Building the app also runs `build\reelforge.ps1`: it downloads the owner's editor at pinned commit
-`ea21949a77bb3ecef5606b51d4fbea5e59953d21`, restores its lockfile, adds the local-file import bridge,
-and builds the editor into `artifacts\reelforge\dist`. Later builds reuse it until the pin or bridge
-changes. Build and publish both include those assets under `reelforge\`; the installed app does not
+`ea21949a77bb3ecef5606b51d4fbea5e59953d21`, restores its lockfile (without running any package install
+scripts), adds the local-file import bridge and the captions guard, and builds the editor into
+`artifacts\reelforge\dist`. The guard (`build\ReelForgeCaptionGuards.ts`, tested by
+`reelforge-caption-guards.test.mjs`) keeps captions on the speech engine bundled with the editor instead of
+a public CDN, and redirects each speech model's request to one reviewed version, still stored under the
+name the engine looks for, so captions keep working offline once a model is downloaded. Later builds reuse
+the result until the pin, bridge or guard changes. Build and publish both include those assets under
+`reelforge\`; the installed app does not
 download the editor at runtime. Dependency licences and corresponding Mediabunny source are included
 under `reelforge\licences`. Internet access is needed for the first build, not for ordinary editing.
 

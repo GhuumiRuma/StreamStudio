@@ -1,6 +1,6 @@
 # Privacy notice
 
-*Last updated: November 12, 2026.*
+*Last updated: November 22, 2026.*
 
 Stream Studio runs on your own PC. **Its makers don't run a server for it, don't have accounts for it, and never receive anything about you or your stream.** This page says what Stream Studio keeps on your PC, who it talks to, and how to remove it all.
 
@@ -9,14 +9,14 @@ Stream Studio runs on your own PC. **Its makers don't run a server for it, don't
 - No accounts, no ads, no tracking, no analytics and no automatic crash reports.
 - Stream Studio never "phones home". It doesn't even check for updates by itself: you install a new version yourself.
 - Everything it saves stays on your PC: your settings, scenes, sounds and sign-ins.
-- It only talks to the services you use it with: the platforms you stream to, Twitch (if you connect it or show Twitch chat) and GitHub (to download its streaming tools once).
+- It only talks to the services you use it with: the platforms you stream to, Twitch (if you connect it or show Twitch chat), GitHub (to download its streaming tools once) and, only if you use them in the video editor, Hugging Face (for auto-captions) or the site of a link you paste.
 - It never sells or shares your information.
 
 ## What's saved on your PC
 
 | Where | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | Your settings, scenes, alert settings, and the sounds and pictures you add. Also `secrets.dat`: your stream keys, your OBS password, your private publish key and your Twitch sign-in, **encrypted with Windows so only your Windows account can read them**. Kept when you update or uninstall. |
+| `%APPDATA%\StreamStudio` | Your settings, scenes, alert settings, and the sounds and pictures you add. Also `secrets.dat`: your stream keys, your OBS password, your private publish key and your Twitch sign-in, **encrypted with Windows so only your Windows account can read them**. The video editor keeps its projects, and the speech model if you've used auto-captions, in the `reelforge` folder inside it. Kept when you update or uninstall. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded streaming tools and video engine, caches, and logs. Keys are masked in logs. Removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. |
 
@@ -31,6 +31,8 @@ Logs and **Copy diagnostics** reports stay on your PC. Copy diagnostics only cop
 | **Twitch's alerts server** (`eventsub.wss.twitch.tv`) | Only while your alerts are listening | A request for your own channel's alerts. Twitch sends the alerts back. |
 | **Twitch chat** (`irc-ws.chat.twitch.tv`) and Twitch's emote pictures (`static-cdn.jtvnw.net`) | Only once you've typed your Twitch channel name, and only while a chat view is showing | Your channel name, to read its chat. This is anonymous and read-only: there's no sign-in, Stream Studio joins as a random guest, and it can't post. |
 | **GitHub** | When you install the streaming tools and the video engine, and if you reinstall them | The download request. GitHub can see your PC's internet address, like any download. Each file is checked against a known fingerprint (SHA-256) before it's used. |
+| **Hugging Face** (`huggingface.co`) | Only the first time you use the video editor's **Auto captions** with each of its two speech models | The download request for that model. Hugging Face can see your PC's internet address, like any download. The model is then kept on your PC so it isn't downloaded again. The editor asks for the one version of each model it was tested with, and the speech engine itself comes with the editor. |
+| **A site you paste a link from** (YouTube, TikTok, Instagram or another site) | Only if you paste a link to a video into the video editor | Whatever a web page normally gets when it's opened, like your PC's internet address. That site's own privacy policy covers what it does next. |
 | **Web pages in your scenes**, like a Streamlabs alerts widget | Only if you add one | Whatever a web page normally gets when it's opened. Those sites have their own privacy policies. |
 
 Like any program that uses the internet, each of these services can see your PC's internet address.
