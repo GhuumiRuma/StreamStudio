@@ -13,14 +13,20 @@
          - *.nupkg + releases.*.json      update packages (for a future update feed)
     3. Prints the SHA-256 of every file it produced.
 
-    The installer isn't code-signed, so Windows SmartScreen shows "Windows protected your PC" the first time;
-    click "More info" > "Run anyway". Pass -SignParams to sign with signtool (see `dotnet vpk pack -h`).
+    Unless you sign it, the installer isn't code-signed, so Windows SmartScreen shows "Windows protected your PC"
+    the first time; click "More info" > "Run anyway". To sign, pass -AzureSigningFile (Azure Artifact Signing) or
+    -SignParams (signtool); see `dotnet vpk pack -h`.
 
 .PARAMETER Version
     SemVer version for the package. Defaults to <Version> in Directory.Build.props.
 
 .PARAMETER OutputDir
     Where the installer and zip go. Defaults to artifacts/releases (git-ignored).
+
+.PARAMETER AzureSigningFile
+    Path to the Azure Artifact Signing metadata JSON file (Endpoint, CodeSigningAccountName, CertificateProfileName).
+    Signs the app, the installer and the update packages. You need to be signed in to Azure first (`az login`; the
+    release workflow does it for you).
 
 .EXAMPLE
     pwsh build/package.ps1
@@ -35,7 +41,8 @@ param(
     [string]$Runtime = 'win-x64',
     [string]$OutputDir,
     [switch]$NoReadyToRun,
-    [string]$SignParams
+    [string]$SignParams,
+    [string]$AzureSigningFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -105,6 +112,10 @@ try {
     $icon = Join-Path $desktop 'src\StreamStudio.App\Assets\StreamStudio.ico'
     if (Test-Path $icon) { $packArgs += @('--icon', $icon) }
     if ($SignParams) { $packArgs += @('--signParams', $SignParams) }
+    if ($AzureSigningFile) {
+        if (-not (Test-Path $AzureSigningFile)) { throw "Signing file '$AzureSigningFile' doesn't exist." }
+        $packArgs += @('--azureTrustedSignFile', (Resolve-Path $AzureSigningFile).Path)
+    }
     Invoke-Checked 'Packing with Velopack' { dotnet @packArgs }
 }
 finally {

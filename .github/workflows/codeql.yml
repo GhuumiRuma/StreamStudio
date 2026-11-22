@@ -1,0 +1,82 @@
+# Scans the code for security mistakes (CodeQL, GitHub's code scanner) on every pull request into main, every push
+# to main, once a week, and whenever you run it by hand (Actions -> CodeQL -> Run workflow). Findings show up under
+# the repository's Security tab -> Code scanning, and a pull request that adds a new serious one gets a warning on it.
+#
+# It only runs once the repository is public: code scanning on a private repository needs a paid GitHub plan.
+# Run it by hand right after making the repository public, so the first scan doesn't wait for the next change.
+# Every action is pinned to a full commit SHA (the tag it came from is in the trailing comment).
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write   # to show the findings under the repository's Security tab
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # C# is built for real, so the Razor pages (the app's screens) are scanned along with the .cs files.
+          - language: csharp
+            build-mode: manual
+            runner: windows-latest
+          - language: javascript-typescript
+            build-mode: none
+            runner: ubuntu-latest
+          # The workflow files themselves (script injection, over-broad permissions, ...).
+          - language: actions
+            build-mode: none
+            runner: ubuntu-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.language == 'csharp'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - if: matrix.language == 'csharp'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Start CodeQL
+        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+          # Test code uses made-up passwords and keys on purpose; don't report those.
+          config: |
+            paths-ignore:
+              - tests/**
+      - name: Build (C# only)
+        if: matrix.language == 'csharp'
+        shell: pwsh
+        # No shared compiler server and no incremental build, so CodeQL sees every file get compiled.
+        run: dotnet build StreamStudio.slnx -c Release -p:UseSharedCompilation=false --no-incremental
+      - name: Scan
+        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          category: /language:${{ matrix.language }}
