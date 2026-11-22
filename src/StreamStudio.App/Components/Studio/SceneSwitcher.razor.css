@@ -113,6 +113,21 @@
 .scene-tile-edit:hover { background: rgba(139,92,246,.85); }
 .scene-tile-edit:focus-visible { outline: 3px solid var(--app-accent); outline-offset: 2px; }
 .scene-tile-edit[aria-pressed="true"] { background: var(--app-accent); border-color: var(--app-accent); }
+.scene-tile-rename { right: auto; left: 6px; }
 
 .scene-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.scene-groups { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.scene-group-chip {
+    padding: 4px 14px;
+    border: 1px solid var(--app-border);
+    border-radius: 999px;
+    background: var(--app-panel);
+    color: var(--app-text);
+    font: inherit;
+    cursor: pointer;
+}
+.scene-group-chip:hover:not(:disabled) { border-color: rgba(139,92,246,.6); }
+.scene-group-chip:focus-visible { outline: 3px solid var(--app-accent); outline-offset: 2px; }
+.scene-group-chip.is-active { border-color: var(--app-accent); font-weight: 600; }
+.scene-group-chip.is-add { border-style: dashed; }
 .scene-actions-label { font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

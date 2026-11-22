@@ -67,6 +67,7 @@ internal sealed class SettingsService : ISettingsService
         settings.SoundboardWindow = NormalizeSoundboardWindow(settings.SoundboardWindow);
         settings.CameraWindow = NormalizeCameraWindow(settings.CameraWindow);
         settings.Recorder = NormalizeRecorder(settings.Recorder);
+        settings.SceneGroups = NormalizeSceneGroups(settings.SceneGroups);
         settings.StreamRecording ??= new StreamRecordingSettings();
         settings.StreamRecording.CleanupAgeDays = SafeLimit(
             settings.StreamRecording.CleanupAgeDays,
@@ -184,6 +185,32 @@ internal sealed class SettingsService : ISettingsService
     {
         var trimmed = id?.Trim();
         return string.IsNullOrEmpty(trimmed) || trimmed.Length > RecorderSettings.MaxDeviceIdLength || trimmed.Any(char.IsControl) ? null : trimmed;
+    }
+
+    private static List<SceneGroup> NormalizeSceneGroups(List<SceneGroup>? groups)
+    {
+        var result = new List<SceneGroup>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in groups ?? [])
+        {
+            var name = group?.Name?.Trim();
+            if (group is null || string.IsNullOrEmpty(name) || name.Length > SceneGroup.MaxNameLength || result.Count >= SceneGroup.MaxGroups
+                || result.Any(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var id = string.IsNullOrWhiteSpace(group.Id) || !ids.Add(group.Id) ? Guid.NewGuid().ToString("N") : group.Id;
+            ids.Add(id);
+            result.Add(new SceneGroup
+            {
+                Id = id,
+                Name = name,
+                Scenes = (group.Scenes ?? []).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToList(),
+            });
+        }
+
+        return result;
     }
 
     /// <summary>

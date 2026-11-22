@@ -110,8 +110,35 @@ public sealed class AppSettings
     public CameraWindowSettings CameraWindow { get; set; } = new();
     public RecorderSettings Recorder { get; set; } = new();
 
+    /// <summary>Her scene groups ("YouTube videos", "Reels", "Shorts"): named lists of scenes to show together.</summary>
+    public List<SceneGroup> SceneGroups { get; set; } = [];
+
     /// <summary>Last main window position/size (restored on start), or null for the default.</summary>
     public WindowPlacement? Window { get; set; }
+}
+
+/// <summary>
+/// A named set of scenes for one purpose. Scenes are listed by name; a name whose scene no longer exists is simply not
+/// shown, so a deleted scene that comes back with Undo is still in its groups. A scene can be in several groups.
+/// </summary>
+public sealed class SceneGroup
+{
+    public const int MaxNameLength = 60;
+    public const int MaxGroups = 50;
+
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+    public List<string> Scenes { get; set; } = [];
+
+    /// <summary>The problem with a group name (empty, too long, or already used by another group), or null when it's fine.</summary>
+    public static string? NameProblem(string? name, IEnumerable<string> otherNames)
+    {
+        var trimmed = name?.Trim() ?? "";
+        if (trimmed.Length == 0) return "Type a name for the group.";
+        if (trimmed.Length > MaxNameLength) return $"Use {MaxNameLength} letters or fewer.";
+        if (otherNames.Any(n => string.Equals(n, trimmed, StringComparison.OrdinalIgnoreCase))) return "You already have a group with that name.";
+        return null;
+    }
 }
 
 /// <summary>How "Move and resize" behaves. Remembered between runs.</summary>

@@ -201,7 +201,7 @@
 .arrange-section[open] > summary { margin-bottom: 8px; }
 
 .arrange-crop { display: flex; flex-direction: column; gap: 8px; }
-.arrange-crop-row { display: grid; grid-template-columns: 64px 1fr 48px; align-items: center; gap: 10px; }
+.arrange-crop-row { display: grid; grid-template-columns: 64px 1fr 44px 84px; align-items: center; gap: 10px; }
 .arrange-crop-row input[type="range"] { width: 100%; accent-color: var(--app-accent); }
 .arrange-crop-name { font-weight: 550; }
 .arrange-crop-value { color: var(--app-muted); font-variant-numeric: tabular-nums; text-align: right; }
