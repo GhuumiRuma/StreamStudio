@@ -20,6 +20,7 @@ internal sealed class WpfChatWindowHost(
     ISettingsService settings,
     IHotkeyService hotkeys,
     TimeProvider time,
+    StreamStudio.Core.Recording.IStreamRecording recording,
     ILoggerFactory loggers,
     IEnumerable<IChannelPlatform> platforms)
     : IChatWindowHost, IDisposable
@@ -138,6 +139,7 @@ internal sealed class WpfChatWindowHost(
             window = new GameChatWindow(chat, settings, loggers.CreateLogger<GameChatWindow>(), locked, LockHint());
             window.CloseClicked += OnCloseClicked;
             window.LockClicked += OnLockClicked;
+            window.ClipClicked += OnClipClicked;
             window.WhereChanged += OnWhereChanged;
             window.Closed += OnWindowClosed;
             _window = window;
@@ -208,6 +210,7 @@ internal sealed class WpfChatWindowHost(
     {
         window.CloseClicked -= OnCloseClicked;
         window.LockClicked -= OnLockClicked;
+        window.ClipClicked -= OnClipClicked;
         window.WhereChanged -= OnWhereChanged;
         window.Closed -= OnWindowClosed;
     }
@@ -257,6 +260,27 @@ internal sealed class WpfChatWindowHost(
     }
 
     private void OnCloseClicked(object? sender, EventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
+
+    private async void OnClipClicked(object? sender, EventArgs e)
+    {
+        if (sender is not GameChatWindow window) return;
+        window.SetClipState(busy: true, "Saving...");
+        string text;
+        try
+        {
+            var result = await recording.ClipAsync();
+            text = result.Success ? "Clip saved" : "No clip";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Couldn't save a clip from the chat window");
+            text = "No clip";
+        }
+
+        window.SetClipState(busy: false, text);
+        await Task.Delay(3000);
+        window.SetClipState(busy: false, null);
+    }
 
     private void OnLockClicked(object? sender, EventArgs e) => LockRequested?.Invoke(this, EventArgs.Empty);
 

@@ -181,9 +181,17 @@
                             </StackPanel>
                         </Button>
                         <TextBlock x:Name="LockHint" Grid.Column="1" Style="{StaticResource ToolLabel}" Margin="10,0" TextWrapping="Wrap" />
-                        <Button x:Name="CloseButton" Grid.Column="2" Style="{StaticResource ToolButton}" Padding="7,3" Click="OnCloseClick" AutomationProperties.Name="Close chat window">
+                        <StackPanel Grid.Column="2" Orientation="Horizontal">
+                        <Button x:Name="ClipButton" Style="{StaticResource ToolButton}" Margin="0,0,4,0" Click="OnClipClick" AutomationProperties.Name="Save a clip of the last few minutes">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE714;" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock x:Name="ClipText" Text="Clip" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="CloseButton"  Style="{StaticResource ToolButton}" Padding="7,3" Click="OnCloseClick" AutomationProperties.Name="Close chat window">
                             <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE711;" FontSize="11" VerticalAlignment="Center" />
                         </Button>
+                        </StackPanel>
                     </Grid>
                     <!-- Background and text size on rows of their own, so every control fits at the narrowest width (260). -->
                     <Grid Margin="0,8,0,0">
