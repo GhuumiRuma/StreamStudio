@@ -77,6 +77,7 @@ internal static class ObsImportMapper
             var kind = Text(source, "id") ?? string.Empty;
             var name = Text(source, "name") ?? kind;
             hotkeys |= HasBindings(source["hotkeys"]);
+            LeaveOutNetworkFilterPictures(source, name, notes);
             if (kind is "scene" or "group")
             {
                 scenes += kind == "scene" ? 1 : 0;
@@ -95,22 +96,28 @@ internal static class ObsImportMapper
                     PointAtOverlay(source, settings, input.OverlayUrl);
                     break;
                 case "browser_source" when Flag(settings, "is_local_file", false):
-                    CheckFiles(name, "web page", [Text(settings, "local_file")], input.PathExists, notes);
+                    CheckFiles(name, "web page", [Setting(settings, "local_file")], input.PathExists, notes);
+                    break;
+                case "browser_source":
+                    LeaveOutNetworkFiles(name, "web page", [Setting(settings, "url")], notes);
                     break;
                 case "image_source":
-                    CheckFiles(name, "picture", [Text(settings, "file")], input.PathExists, notes);
+                    CheckFiles(name, "picture", [Setting(settings, "file")], input.PathExists, notes);
                     break;
                 case "ffmpeg_source" when Flag(settings, "is_local_file", true):
-                    CheckFiles(name, "video", [Text(settings, "local_file")], input.PathExists, notes);
+                    CheckFiles(name, "video", [Setting(settings, "local_file")], input.PathExists, notes);
+                    break;
+                case "ffmpeg_source":
+                    LeaveOutNetworkFiles(name, "video", [Setting(settings, "input")], notes);
                     break;
                 case "slideshow":
                     CheckFiles(name, "picture", SlideshowFiles(settings), input.PathExists, notes);
                     break;
                 case "text_gdiplus" when Flag(settings, "read_from_file", false):
-                    CheckFiles(name, "text file", [Text(settings, "file")], input.PathExists, notes);
+                    CheckFiles(name, "text file", [Setting(settings, "file")], input.PathExists, notes);
                     break;
                 case "text_ft2_source" when Flag(settings, "from_file", false):
-                    CheckFiles(name, "text file", [Text(settings, "text_file")], input.PathExists, notes);
+                    CheckFiles(name, "text file", [Setting(settings, "text_file")], input.PathExists, notes);
                     break;
                 case "dshow_input" when Text(settings, "video_device_id") is { Length: > 0 } camera:
                     TurnOffCaptureCardBuffering(settings, camera, notes);
@@ -282,25 +289,119 @@ internal static class ObsImportMapper
         settings["is_local_file"] = false;
     }
 
-    private static IEnumerable<string?> SlideshowFiles(JsonObject? settings)
+    /// <summary>A file or address a source shows, and how to leave it empty.</summary>
+    private readonly record struct FileSlot(string? Value, Action Clear);
+
+    private static FileSlot Setting(JsonObject? settings, string key) =>
+        new(Text(settings, key), () => settings![key] = string.Empty);
+
+    private static IEnumerable<FileSlot> SlideshowFiles(JsonObject? settings)
     {
         if (settings?["files"] is not JsonArray files)
         {
             yield break;
         }
 
-        foreach (var file in files)
+        // Taking the entries out of the list as we go, so we walk a copy.
+        foreach (var file in files.ToList())
         {
-            yield return file is JsonObject entry ? Text(entry, "value") : null;
+            if (file is JsonObject entry)
+            {
+                yield return new FileSlot(Text(entry, "value"), () => files.Remove(entry));
+            }
         }
     }
 
-    /// <summary>Notes files a source shows that aren't on this PC (by file name only).</summary>
-    private static void CheckFiles(string name, string what, IEnumerable<string?> paths, Func<string, bool> exists, NoteList notes)
+    /// <summary>
+    /// True for a path or address on another computer (\\server\share, //server/share, file://server/share) or a
+    /// Windows device (\\.\pipe\name). Merely looking one up makes Windows sign in to that computer, so a scene file
+    /// from someone else must never get this PC (or the engine) to open one.
+    /// </summary>
+    internal static bool IsNetworkPath(string? value)
     {
-        var missing = paths
-            .Where(p => !string.IsNullOrWhiteSpace(p) && !exists(p!))
-            .Select(p => FileName(p!))
+        // Browsers ignore tabs and line breaks inside an address, so spaces and control characters are dropped first.
+        var text = string.Concat((value ?? string.Empty).Where(c => !char.IsWhiteSpace(c) && !char.IsControl(c)));
+        if (text.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+        {
+            text = text[5..];
+
+            // file:///C:/page.html is on this PC; file://server/share/page.html and file:////server/share/page.html aren't.
+            if (text.Length >= 5 && IsSeparator(text[0]) && IsSeparator(text[1]) && IsSeparator(text[2]) && char.IsAsciiLetter(text[3]) && text[4] == ':')
+            {
+                return false;
+            }
+        }
+
+        return text.Length >= 2 && IsSeparator(text[0]) && IsSeparator(text[1]);
+    }
+
+    private static bool IsSeparator(char c) => c is '\\' or '/';
+
+    /// <summary>Leaves empty any file or address on another computer, says so, and returns what's left to look for on this PC.</summary>
+    private static List<string> LeaveOutNetworkFiles(string name, string what, IEnumerable<FileSlot> files, NoteList notes)
+    {
+        var onThisPc = new List<string>();
+        var elsewhere = new List<string>();
+        foreach (var (value, clear) in files)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                continue;
+            }
+
+            if (IsNetworkPath(value))
+            {
+                elsewhere.Add(FileName(value));
+                clear();
+            }
+            else
+            {
+                onThisPc.Add(value);
+            }
+        }
+
+        var names = elsewhere.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (names.Count == 1)
+        {
+            notes.Add(ObsImportNoteKind.Action, $"“{name}” shows a {what} from another computer ({names[0]}), so Stream Studio left it empty for safety. Pick it again in Studio if you trust it.");
+        }
+        else if (names.Count > 1)
+        {
+            notes.Add(ObsImportNoteKind.Action, $"“{name}” shows {what}s from other computers ({string.Join(", ", names)}), so Stream Studio left them empty for safety. Pick them again in Studio if you trust them.");
+        }
+
+        return onThisPc;
+    }
+
+    /// <summary>A mask or colour-lookup picture on another computer is left empty, on scenes and groups too.</summary>
+    private static void LeaveOutNetworkFilterPictures(JsonObject source, string sourceName, NoteList notes)
+    {
+        if (source["filters"] is not JsonArray filters)
+        {
+            return;
+        }
+
+        foreach (var filter in filters.OfType<JsonObject>())
+        {
+            var settings = filter["settings"] as JsonObject;
+            if (Text(settings, "image_path") is { } picture && IsNetworkPath(picture))
+            {
+                settings!["image_path"] = string.Empty;
+                var filterName = Text(filter, "name") is { Length: > 0 } n ? n : "A";
+                notes.Add(ObsImportNoteKind.Action, $"The “{filterName}” filter on “{sourceName}” uses a picture from another computer ({FileName(picture)}), so Stream Studio left it empty for safety. Pick it again in Studio if you trust it.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Notes files a source shows that aren't on this PC (by file name only). One on another computer is never looked
+    /// up (see <see cref="IsNetworkPath"/>); it's left empty instead.
+    /// </summary>
+    private static void CheckFiles(string name, string what, IEnumerable<FileSlot> files, Func<string, bool> exists, NoteList notes)
+    {
+        var missing = LeaveOutNetworkFiles(name, what, files, notes)
+            .Where(p => !exists(p))
+            .Select(FileName)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (missing.Count == 1)

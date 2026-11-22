@@ -356,6 +356,135 @@ public sealed class ObsImportMapperTests
         Assert.Equal("“Slides” shows pictures that aren't on this PC any more (one.png, two.png). Pick them again in Studio.", note.Text);
     }
 
+    // --- Files on other computers ------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("""\\evil.example\share\logo.png""")]
+    [InlineData("//evil.example/share/logo.png")]
+    [InlineData("""\\?\UNC\evil.example\share\logo.png""")]
+    [InlineData("""\\.\pipe\logo.png""")]
+    [InlineData("""  \\evil.example\share\logo.png""")]
+    [InlineData("file://evil.example/share/logo.png")]
+    [InlineData("FILE:////evil.example/share/logo.png")]
+    [InlineData("""file:\\evil.example\share\logo.png""")]
+    [InlineData("file:/\t/evil.example/share/logo.png")]
+    public void SomethingOnAnotherComputerIsRecognised(string value) =>
+        Assert.True(ObsImportMapper.IsNetworkPath(value));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("""C:\Users\someone\logo.png""")]
+    [InlineData("D:/clips/intro.mp4")]
+    [InlineData("""Pictures\logo.png""")]
+    [InlineData("""\Users\someone\logo.png""")]
+    [InlineData("file:///C:/Users/someone/page.html")]
+    [InlineData("https://example.com/logo.png")]
+    [InlineData("rtmp://example.com/live")]
+    public void SomethingOnThisPcOrTheWebIsNotMistakenForAnotherComputer(string value) =>
+        Assert.False(ObsImportMapper.IsNetworkPath(value));
+
+    public static TheoryData<string, string, string, string> NetworkFileSources => new()
+    {
+        { "image_source", """{"file":"\\\\evil.example\\share\\logo.png"}""", "file", "a picture" },
+        { "ffmpeg_source", """{"local_file":"//evil.example/share/intro.mp4"}""", "local_file", "a video" },
+        { "ffmpeg_source", """{"is_local_file":false,"input":"file://evil.example/share/intro.mp4"}""", "input", "a video" },
+        { "browser_source", """{"is_local_file":true,"local_file":"\\\\?\\UNC\\evil.example\\share\\page.html"}""", "local_file", "a web page" },
+        { "browser_source", """{"url":"file://evil.example/share/page.html"}""", "url", "a web page" },
+        { "text_gdiplus_v3", """{"read_from_file":true,"file":"\\\\evil.example\\share\\now-playing.txt"}""", "file", "a text file" },
+        { "text_ft2_source_v2", """{"from_file":true,"text_file":"\\\\evil.example\\share\\now-playing.txt"}""", "text_file", "a text file" },
+    };
+
+    [Theory]
+    [MemberData(nameof(NetworkFileSources))]
+    public void AFileOnAnotherComputerIsNeverLookedUpAndIsLeftEmpty(string kind, string settings, string key, string what)
+    {
+        var collection = Collection([Source("Thing", Unversioned(kind), JsonNode.Parse(settings)!.AsObject())]);
+        var looked = new List<string>();
+
+        var plan = Map(collection, HerProfile, pathExists: path =>
+        {
+            looked.Add(path);
+            return true;
+        });
+
+        Assert.Empty(looked);
+        Assert.Equal(string.Empty, SettingsOf(plan, "Thing")[key]!.GetValue<string>());
+        var note = Assert.Single(plan.Notes, n => n.Kind == ObsImportNoteKind.Action && n.Text.StartsWith("“Thing”", StringComparison.Ordinal));
+        Assert.Contains($"shows {what} from another computer", note.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("evil", note.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("image_source", """{"file":"C:\\Users\\someone\\logo.png"}""", "file")]
+    [InlineData("browser_source", """{"is_local_file":true,"local_file":"C:\\Users\\someone\\page.html"}""", "local_file")]
+    [InlineData("browser_source", """{"url":"file:///C:/Users/someone/page.html"}""", "url")]
+    [InlineData("browser_source", """{"url":"https://example.com/alerts"}""", "url")]
+    [InlineData("ffmpeg_source", """{"is_local_file":false,"input":"rtmp://example.com/live"}""", "input")]
+    public void FilesOnThisPcAndWebAddressesAreLeftAsTheyAre(string kind, string settings, string key)
+    {
+        var original = JsonNode.Parse(settings)!.AsObject();
+        var collection = Collection([Source("Thing", kind, (JsonObject)original.DeepClone())]);
+
+        var plan = Map(collection, HerProfile, pathExists: _ => true);
+
+        Assert.Equal(original[key]!.GetValue<string>(), SettingsOf(plan, "Thing")[key]!.GetValue<string>());
+        Assert.DoesNotContain(plan.Notes, n => n.Text.StartsWith("“Thing”", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ASlideshowDropsPicturesFromOtherComputersAndKeepsTheRest()
+    {
+        var collection = Collection([Source("Slides", "slideshow", new JsonObject
+        {
+            ["files"] = new JsonArray(
+                new JsonObject { ["value"] = "C:\\Pics\\one.png" },
+                new JsonObject { ["value"] = "\\\\evil.example\\share\\two.png" },
+                new JsonObject { ["value"] = "//evil.example/share/three.png" },
+                new JsonObject { ["value"] = "C:\\Pics\\four.png" }),
+        })]);
+        var looked = new List<string>();
+
+        var plan = Map(collection, HerProfile, pathExists: path =>
+        {
+            looked.Add(path);
+            return true;
+        });
+
+        string[] onThisPc = ["C:\\Pics\\one.png", "C:\\Pics\\four.png"];
+        Assert.Equal(onThisPc, looked.ToArray());
+        var kept = ((JsonArray)SettingsOf(plan, "Slides")["files"]!).Select(f => f!["value"]!.GetValue<string>()).ToArray();
+        Assert.Equal(onThisPc, kept);
+        var note = Assert.Single(plan.Notes, n => n.Text.StartsWith("“Slides”", StringComparison.Ordinal));
+        Assert.Equal("“Slides” shows pictures from other computers (two.png, three.png), so Stream Studio left them empty for safety. Pick them again in Studio if you trust them.", note.Text);
+    }
+
+    [Fact]
+    public void AFilterPictureFromAnotherComputerIsLeftEmptyEvenOnAScene()
+    {
+        static JsonObject Masked(string picture)
+        {
+            var filter = Filter("Mask", "mask_filter_v2");
+            filter["settings"] = new JsonObject { ["image_path"] = picture };
+            return filter;
+        }
+
+        var scene = Scene("Main");
+        scene["filters"] = new JsonArray(Masked("//evil.example/share/mask.png"));
+        var remote = Source("Remote", "image_source");
+        remote["filters"] = new JsonArray(Masked("\\\\evil.example\\share\\mask.png"));
+        var local = Source("Local", "image_source");
+        local["filters"] = new JsonArray(Masked("C:\\Masks\\mask.png"));
+
+        var plan = Map(Collection([scene, remote, local]), HerProfile);
+
+        string PictureOn(string name) => ObsImportMapper.AllSources(plan.Collection)
+            .Single(s => s["name"]!.GetValue<string>() == name)["filters"]![0]!["settings"]!["image_path"]!.GetValue<string>();
+        Assert.Equal(string.Empty, PictureOn("Main"));
+        Assert.Equal(string.Empty, PictureOn("Remote"));
+        Assert.Equal("C:\\Masks\\mask.png", PictureOn("Local"));
+        Assert.Equal(2, plan.Notes.Count(n => n.Text.StartsWith("The “Mask” filter on", StringComparison.Ordinal)));
+    }
+
     // --- Devices and push-to-talk ------------------------------------------------------------------------------
 
     [Fact]
