@@ -138,49 +138,50 @@
                     </li>
                 }
             </ul>
+        }
 
-            @if (Editable && _state.Selected is { } selected)
-            {
-                var selectedName = selected.Name;
-                var selectedIsProgram = string.Equals(_state.ProgramScene, selectedName, StringComparison.Ordinal);
-                var deleteBlock = StudioPresenter.SceneDeleteBlock(_state, selectedName);
-                <div class="scene-actions" role="group" aria-label="@($"Selected scene “{selectedName}”")">
-                    <div class="scene-actions-head">
-                        <span class="scene-actions-label">Selected scene “@selectedName”</span>
-                        @if (selectedIsProgram)
-                        {
-                            <StatusChip Kind="@(_live ? ChipKind.Live : ChipKind.Ok)" Text="@(_live ? "On air" : "Showing")" />
-                        }
-                    </div>
-                    <div class="scene-actions-buttons">
-                        @if (!selectedIsProgram)
-                        {
-                            <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size20.Eye())" OnClick="() => ShowAsync(selectedName)" Disabled="@(_busy || _switching is not null)">Show to viewers</FluentButton>
-                        }
-                        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Rename())" OnClick="() => OpenRename(selectedName)" Disabled="@_busy">Rename</FluentButton>
-                        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Copy())" OnClick="() => OpenDuplicate(selectedName)" Disabled="@_busy">Duplicate</FluentButton>
-                        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="() => DeleteAsync(selectedName)" Disabled="@(_busy || deleteBlock is not null)">Delete</FluentButton>
-                    </div>
-                    @if (deleteBlock is not null)
+        @* Outside the tiles so the bar stays when the chosen group is empty, e.g. after unticking its last scene. *@
+        @if (Editable && _state.Selected is { } selected)
+        {
+            var selectedName = selected.Name;
+            var selectedIsProgram = string.Equals(_state.ProgramScene, selectedName, StringComparison.Ordinal);
+            var deleteBlock = StudioPresenter.SceneDeleteBlock(_state, selectedName);
+            <div class="scene-actions" role="group" aria-label="@($"Selected scene “{selectedName}”")">
+                <div class="scene-actions-head">
+                    <span class="scene-actions-label">Selected scene “@selectedName”</span>
+                    @if (selectedIsProgram)
                     {
-                        <p class="scene-actions-hint">@deleteBlock</p>
-                    }
-                    @if (Groups.Count > 0)
-                    {
-                        <div class="scene-actions-groups">
-                            <span class="scene-actions-groups-label">Groups:</span>
-                            @foreach (var g in Groups)
-                            {
-                                var id = g.Id;
-                                <label class="ss-check">
-                                    <input type="checkbox" checked="@g.Scenes.Contains(selectedName, StringComparer.Ordinal)" @onchange="e => SetInGroup(id, selectedName, e.Value is true)" />
-                                    @g.Name
-                                </label>
-                            }
-                        </div>
+                        <StatusChip Kind="@(_live ? ChipKind.Live : ChipKind.Ok)" Text="@(_live ? "On air" : "Showing")" />
                     }
                 </div>
-            }
+                <div class="scene-actions-buttons">
+                    @if (!selectedIsProgram)
+                    {
+                        <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size20.Eye())" OnClick="() => ShowAsync(selectedName)" Disabled="@(_busy || _switching is not null)">Show to viewers</FluentButton>
+                    }
+                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Rename())" OnClick="() => OpenRename(selectedName)" Disabled="@_busy">Rename</FluentButton>
+                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Copy())" OnClick="() => OpenDuplicate(selectedName)" Disabled="@_busy">Duplicate</FluentButton>
+                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="() => DeleteAsync(selectedName)" Disabled="@(_busy || deleteBlock is not null)">Delete</FluentButton>
+                </div>
+                @if (deleteBlock is not null)
+                {
+                    <p class="scene-actions-hint">@deleteBlock</p>
+                }
+                @if (Groups.Count > 0)
+                {
+                    <div class="scene-actions-groups">
+                        <span class="scene-actions-groups-label">Groups:</span>
+                        @foreach (var g in Groups)
+                        {
+                            var id = g.Id;
+                            <label class="ss-check">
+                                <input type="checkbox" checked="@g.Scenes.Contains(selectedName, StringComparer.Ordinal)" @onchange="e => SetInGroup(id, selectedName, e.Value is true)" />
+                                @g.Name
+                            </label>
+                        }
+                    </div>
+                }
+            </div>
         }
     </section>
 
