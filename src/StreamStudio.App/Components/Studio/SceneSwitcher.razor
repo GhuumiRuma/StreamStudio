@@ -1,5 +1,6 @@
-@* Scenes as big tiles with small pictures. One click shows a scene to viewers. On the Studio page each scene
-   can also be changed without showing it, renamed, copied and deleted (with Undo). *@
+@* Scenes as big tiles with small pictures. On Go Live and Record one click shows a scene to viewers. On the Studio
+   page a click selects a scene to change, rename, copy or delete (with Undo) without viewers seeing it, and
+   "Show to viewers" or a double-click shows it. *@
 @implements IDisposable
 @inject IObsStudio ObsStudio
 @inject IObsPreview Preview
@@ -16,9 +17,9 @@
     <section class="scene-switcher @(Compact ? "is-compact" : null)" aria-labelledby="@_headingId">
         <div class="scene-switcher-head">
             <h2 class="scene-switcher-title" id="@_headingId">Scenes</h2>
-            @if (!Compact)
+            @if (Editable)
             {
-                <HelpTip Topic="scenes">A scene is one layout of your stream, like "Just Chatting" or "Gaming". Click a scene to show it to viewers. The pencil lets you change a scene without showing it yet.</HelpTip>
+                <HelpTip Topic="scenes">A scene is one layout of your stream, like "Just Chatting" or "Gaming". Click a scene to select it, so you can change, rename or delete it without viewers seeing. To show it to viewers, press “Show to viewers” or double-click it.</HelpTip>
             }
             <span class="ss-spacer"></span>
             @if (Editable)
@@ -82,11 +83,13 @@
                     var name = scene.Name;
                     var status = StudioPresenter.SceneTileStatus(_state, name, _live, StudioUi.BuiltInEngine());
                     var isProgram = string.Equals(_state.ProgramScene, name, StringComparison.Ordinal);
-                    var isEditing = Editable && string.Equals(_state.Selected?.Name, name, StringComparison.Ordinal);
+                    var isSelected = Editable && string.Equals(_state.Selected?.Name, name, StringComparison.Ordinal);
                     var thumbnail = Preview.GetThumbnail(name);
-                    <li class="scene-tile @(isProgram ? "is-program" : null) @(isEditing ? "is-editing" : null) @(isProgram && _live ? "is-live" : null)" @key="name">
-                        <button type="button" class="scene-tile-main" aria-pressed="@(isProgram ? "true" : "false")"
-                                aria-label="@TileLabel(name, status)" disabled="@(_switching is not null)" @onclick="() => ShowAsync(name)">
+                    @* aria-pressed is "selected" on the Studio page and "on air" on Go Live and Record. *@
+                    <li class="scene-tile @(isProgram ? "is-program" : null) @(isSelected ? "is-selected" : null) @(isProgram && _live ? "is-live" : null)" @key="name">
+                        <button type="button" class="scene-tile-main" aria-pressed="@((Editable ? isSelected : isProgram) ? "true" : "false")"
+                                aria-label="@TileLabel(name, status)" title="@(Editable && !isProgram ? "Double-click to show it to viewers" : null)"
+                                disabled="@(_switching is not null)" @onclick="() => ClickTileAsync(name)" @ondblclick="() => DoubleClickTileAsync(name)">
                             <span class="scene-thumb" aria-hidden="true">
                                 @if (thumbnail is not null)
                                 {
@@ -96,6 +99,10 @@
                                 {
                                     <span class="scene-thumb-empty">🎬</span>
                                 }
+                                @if (isSelected)
+                                {
+                                    <span class="scene-tile-check"><FluentIcon Value="@CheckIcon" Color="Color.Custom" CustomColor="currentColor" /></span>
+                                }
                                 @if (_switching == name)
                                 {
                                     <span class="scene-thumb-busy">Switching…</span>
@@ -103,26 +110,29 @@
                             </span>
                             <span class="scene-tile-text">
                                 <span class="scene-tile-name">@name</span>
-                                @if (status is not null)
+                                @if (Editable)
+                                {
+                                    <span class="scene-tile-tags">
+                                        @if (status is not null)
+                                        {
+                                            <span class="scene-tile-status">@status</span>
+                                        }
+                                        @if (isSelected)
+                                        {
+                                            <span class="scene-tile-selected">Selected</span>
+                                        }
+                                    </span>
+                                }
+                                else if (status is not null)
                                 {
                                     <span class="scene-tile-status">@status</span>
-                                }
-                                else if (isEditing)
-                                {
-                                    <span class="scene-tile-status is-editing">Editing</span>
                                 }
                             </span>
                         </button>
                         @if (Editable)
                         {
-                            <button type="button" class="scene-tile-edit scene-tile-rename" title="Rename “@name”" aria-label="Rename “@name”" @onclick="() => OpenRename(name)" disabled="@_busy">
+                            <button type="button" class="scene-tile-rename" title="Rename “@name”" aria-label="Rename “@name”" @onclick="() => OpenRename(name)" disabled="@_busy">
                                 <FluentIcon Value="@RenameIcon" Color="Color.Custom" CustomColor="currentColor" />
-                            </button>
-                        }
-                        @if (Editable && !isProgram)
-                        {
-                            <button type="button" class="scene-tile-edit" title="Change “@name” without showing it" aria-label="Change “@name” without showing it to viewers" aria-pressed="@(isEditing ? "true" : "false")" @onclick="() => EditWithoutShowing(name)">
-                                <FluentIcon Value="@EditIcon" Color="Color.Custom" CustomColor="currentColor" />
                             </button>
                         }
                     </li>
@@ -131,23 +141,43 @@
 
             @if (Editable && _state.Selected is { } selected)
             {
-                <div class="scene-actions" role="group" aria-label="@($"Scene “{selected.Name}”")">
-                    <span class="scene-actions-label">“@selected.Name”:</span>
-                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Rename())" OnClick="() => OpenRename(selected.Name)" Disabled="@_busy">Rename</FluentButton>
-                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Copy())" OnClick="() => OpenDuplicate(selected.Name)" Disabled="@_busy">Duplicate</FluentButton>
-                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="() => DeleteAsync(selected.Name)" Disabled="@_busy">Delete</FluentButton>
+                var selectedName = selected.Name;
+                var selectedIsProgram = string.Equals(_state.ProgramScene, selectedName, StringComparison.Ordinal);
+                var deleteBlock = StudioPresenter.SceneDeleteBlock(_state, selectedName);
+                <div class="scene-actions" role="group" aria-label="@($"Selected scene “{selectedName}”")">
+                    <div class="scene-actions-head">
+                        <span class="scene-actions-label">Selected scene “@selectedName”</span>
+                        @if (selectedIsProgram)
+                        {
+                            <StatusChip Kind="@(_live ? ChipKind.Live : ChipKind.Ok)" Text="@(_live ? "On air" : "Showing")" />
+                        }
+                    </div>
+                    <div class="scene-actions-buttons">
+                        @if (!selectedIsProgram)
+                        {
+                            <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size20.Eye())" OnClick="() => ShowAsync(selectedName)" Disabled="@(_busy || _switching is not null)">Show to viewers</FluentButton>
+                        }
+                        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Rename())" OnClick="() => OpenRename(selectedName)" Disabled="@_busy">Rename</FluentButton>
+                        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Copy())" OnClick="() => OpenDuplicate(selectedName)" Disabled="@_busy">Duplicate</FluentButton>
+                        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="() => DeleteAsync(selectedName)" Disabled="@(_busy || deleteBlock is not null)">Delete</FluentButton>
+                    </div>
+                    @if (deleteBlock is not null)
+                    {
+                        <p class="scene-actions-hint">@deleteBlock</p>
+                    }
                     @if (Groups.Count > 0)
                     {
-                        <span class="scene-actions-label">Groups:</span>
-                        @foreach (var g in Groups)
-                        {
-                            var id = g.Id;
-                            var sceneName = selected.Name;
-                            <label class="ss-check">
-                                <input type="checkbox" checked="@g.Scenes.Contains(sceneName, StringComparer.Ordinal)" @onchange="e => SetInGroup(id, sceneName, e.Value is true)" />
-                                @g.Name
-                            </label>
-                        }
+                        <div class="scene-actions-groups">
+                            <span class="scene-actions-groups-label">Groups:</span>
+                            @foreach (var g in Groups)
+                            {
+                                var id = g.Id;
+                                <label class="ss-check">
+                                    <input type="checkbox" checked="@g.Scenes.Contains(selectedName, StringComparer.Ordinal)" @onchange="e => SetInGroup(id, selectedName, e.Value is true)" />
+                                    @g.Name
+                                </label>
+                            }
+                        </div>
                     }
                 </div>
             }
@@ -191,7 +221,7 @@
 
     private sealed record NameRequest(NameKind Kind, string Title, string? Intro, string InitialName, string? CurrentName, string ConfirmText, string? SceneName);
 
-    private static readonly Icon EditIcon = new Icons.Regular.Size20.Edit();
+    private static readonly Icon CheckIcon = new Icons.Regular.Size16.Checkmark();
     private static readonly Icon RenameIcon = new Icons.Regular.Size20.Rename();
 
     private readonly string _headingId = "scenes-" + Guid.NewGuid().ToString("N")[..8];
@@ -208,7 +238,10 @@
     /// <summary>Small tiles for Go Live, without editing.</summary>
     [Parameter] public bool Compact { get; set; }
 
-    /// <summary>Shows New scene, Rename, Duplicate, Delete and "change without showing".</summary>
+    /// <summary>
+    /// For the Studio page: a click selects a scene instead of showing it, and the selected scene gets Show to viewers,
+    /// Rename, Duplicate, Delete and its groups. New scene is added too.
+    /// </summary>
     [Parameter] public bool Editable { get; set; }
 
     [Parameter] public RenderFragment? HeadContent { get; set; }
@@ -225,12 +258,14 @@
         _hasStreamlabs = BringOver.ListStreamlabsCollections().Count > 0;
     }
 
-    private static string TileLabel(string name, string? status) => status switch
+    private string TileLabel(string name, string? status) => (Editable, status) switch
     {
-        "On air" => $"{name}. Viewers see this scene now.",
-        "Showing" => $"{name}. This scene is showing.",
-        null => $"Show {name} to viewers",
-        _ => $"Show {name} to viewers. {status}.",
+        (_, "On air") => $"{name}. Viewers see this scene now.",
+        (_, "Showing") => $"{name}. This scene is showing.",
+        (true, null) => name,
+        (true, _) => $"{name}. {status}.",
+        (false, null) => $"Show {name} to viewers",
+        (false, _) => $"Show {name} to viewers. {status}.",
     };
 
     private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
@@ -349,12 +384,20 @@
         }
     }
 
-    private void EditWithoutShowing(string name)
+    private Task ClickTileAsync(string name)
     {
+        if (!Editable)
+        {
+            return ShowAsync(name);
+        }
+
         _error = null;
-        var isEditing = string.Equals(_state.Selected?.Name, name, StringComparison.Ordinal);
-        ObsStudio.SelectScene(isEditing || string.Equals(_state.ProgramScene, name, StringComparison.Ordinal) ? null : name);
+        ObsStudio.SelectScene(string.Equals(_state.ProgramScene, name, StringComparison.Ordinal) ? null : name);
+        return Task.CompletedTask;
     }
+
+    // Both clicks of a double-click have already selected the scene.
+    private Task DoubleClickTileAsync(string name) => Editable ? ShowAsync(name) : Task.CompletedTask;
 
     private void OpenNewScene()
     {

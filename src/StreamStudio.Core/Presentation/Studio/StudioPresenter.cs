@@ -174,8 +174,8 @@ public static class StudioPresenter
         ArgumentNullException.ThrowIfNull(state);
         if (!state.StudioMode) return null;
         return builtInEngine
-            ? "Preview mode is on. Clicking a scene here still switches what viewers see straight away."
-            : "Studio Mode is on in OBS. Clicking a scene here still switches what viewers see straight away.";
+            ? "Preview mode is on. “Show to viewers” here still switches what viewers see straight away."
+            : "Studio Mode is on in OBS. “Show to viewers” here still switches what viewers see straight away.";
     }
 
     /// <summary>What the Studio page can't do with this OBS, in plain words (empty when everything works).</summary>
@@ -396,16 +396,28 @@ public static class StudioPresenter
         return uses > 1 ? $"{kind} · in {uses} scenes" : kind;
     }
 
+    /// <summary>
+    /// Why a scene can't be deleted, shown under a greyed-out Delete button, or null when it can be: the last scene
+    /// always stays, and so does the scene viewers are seeing.
+    /// </summary>
+    public static string? SceneDeleteBlock(ObsStudioState state, string sceneName)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.Scenes.Count <= 1) return "You need at least one scene, so this one can't be deleted.";
+        if (string.Equals(state.ProgramScene, sceneName, StringComparison.Ordinal))
+        {
+            return "Viewers are seeing this scene right now. Switch to another scene first, then delete it.";
+        }
+
+        return null;
+    }
+
     /// <param name="builtInEngine">Stream Studio keeps the scenes itself, so nothing is said about OBS.</param>
     public static ConfirmView RemoveScene(ObsStudioState state, string sceneName, bool builtInEngine = false)
     {
         ArgumentNullException.ThrowIfNull(state);
         var title = $"Delete \"{sceneName}\"?";
-        if (state.Scenes.Count <= 1) return new ConfirmView(title, "You need at least one scene, so this one can't be deleted.", "Delete scene", false);
-        if (string.Equals(state.ProgramScene, sceneName, StringComparison.Ordinal))
-        {
-            return new ConfirmView(title, "Viewers are seeing this scene right now. Switch to another scene first, then delete it.", "Delete scene", false);
-        }
+        if (SceneDeleteBlock(state, sceneName) is { } block) return new ConfirmView(title, block, "Delete scene", false);
 
         var scene = state.FindScene(sceneName);
         var onlyHere = scene?.Items.Where(i => !i.IsGroup && state.UsageCount(i.SourceName) == 1).Select(i => i.SourceName).Distinct(StringComparer.Ordinal).ToList() ?? [];

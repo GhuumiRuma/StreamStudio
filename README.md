@@ -794,16 +794,22 @@ page (and with your own OBS, it slows down by itself if OBS is busy). Go Live sh
 ### Scenes
 
 A scene is one layout of your stream, like "Just Chatting" or "Gaming". Each scene is a big tile with a
-small picture of it.
+small picture of it. Picking a scene and showing it to viewers are two separate steps, so you can work
+on a scene without your viewers seeing it.
 
-- Click a tile to switch what viewers see. The scene they see says **On air** (or **Showing** when
-  you're not live). If Studio Mode is on in your own OBS, clicking a scene here still switches straight
-  away.
-- To change a scene without showing it to viewers, click the pencil on its tile. The picture then shows
-  that scene, with **Editing "…"** above it.
-- **New scene** adds an empty scene. **Rename**, **Duplicate** and **Delete** work on the selected
-  scene. Delete asks first and can be undone. You can't delete the scene viewers are seeing: switch to
-  another scene first.
+- Click a tile to select that scene. The selected tile has a purple ring, a check mark and
+  **Selected** under its name. The picture and **What's in "…"** show the selected scene so you can
+  change it. Until you show it, viewers don't see it, and the picture says **Editing "…"** above it.
+- To show the selected scene to viewers, press **Show to viewers** in the bar under the tiles, or
+  double-click its tile. The scene viewers see has a green border and says **Showing**, or a red border
+  and **On air** when you're live. If Studio Mode is on in your own OBS, **Show to viewers** still
+  switches straight away.
+- **New scene** adds an empty scene. **Rename**, **Duplicate** and **Delete** in the bar under the
+  tiles work on the selected scene, and the pencil at the top left of a tile renames that scene. Delete
+  asks first and can be undone. You can't delete the scene viewers are seeing, or your only scene:
+  Delete is greyed out and the bar says why. To delete the scene viewers see, show another scene
+  first.
+- The smaller scene tiles on **Go Live** and **Record** switch scenes straight away with one click.
 - With the built-in engine, **Bring my changes over from OBS** and **Copy from Streamlabs** (if
   Streamlabs is on this PC) sit next to **New scene**. See
   [Bring my changes over from OBS](#bring-my-changes-over-from-obs) and

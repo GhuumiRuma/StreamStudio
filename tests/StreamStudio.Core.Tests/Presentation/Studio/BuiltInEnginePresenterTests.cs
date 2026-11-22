@@ -64,8 +64,16 @@ public sealed class BuiltInEnginePresenterTests
         var state = ObsStudioState.Disconnected("Overlay") with { ProgramScene = "Program", PreviewScene = "Preview", StudioMode = true };
 
         Assert.Equal("In preview", StudioPresenter.SceneTileStatus(state, "Preview", false, builtInEngine: true));
-        Assert.DoesNotContain("OBS", StudioPresenter.StudioModeNote(state, builtInEngine: true), StringComparison.Ordinal);
+        var note = StudioPresenter.StudioModeNote(state, builtInEngine: true);
+        Assert.DoesNotContain("OBS", note, StringComparison.Ordinal);
         Assert.Null(StudioPresenter.StudioModeNote(state with { StudioMode = false }, builtInEngine: true));
+
+        // A click only selects a scene now, so the note names the button that switches.
+        foreach (var text in new[] { note, StudioPresenter.StudioModeNote(state) })
+        {
+            Assert.Contains("“Show to viewers”", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Clicking a scene", text, StringComparison.Ordinal);
+        }
     }
 
     public static TheoryData<BuiltInEngineState, string?, ObsConnectionState, ToolsState, string?, ObsBannerAction> BannerCases => new()
