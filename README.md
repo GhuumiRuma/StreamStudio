@@ -2454,6 +2454,13 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   box that asks before changing adds a plain caution, the caution stays shown while it's in use, and
   **Smooth motion** clears it. It never goes live, takes about 45 seconds and doesn't start while anyone
   on the PC is live. Set `STREAMSTUDIO_SHOTS_DIR` to keep its pictures.
+- `Shell/SceneSwitcherE2ETests` (opt-in with `STREAMSTUDIO_INTEGRATION=1` and the three zips, like
+  `Shell/ChatPanelE2ETests`) opens the built app with three scenes and a **Shorts** group, and clicks the
+  scene tiles with the mouse. On the Studio page one click only selects a scene (its tile, **Selected
+  scene** and **Editing "…"** say so) while viewers keep seeing theirs, a click on the scene viewers see
+  follows it again, and **Show to viewers** or a double-click shows the selected scene. Unticking the
+  selected scene's only group leaves the group empty with the scene's bar still there. On Go Live one
+  click still shows a scene. It never goes live and takes about 40 seconds.
 - **Secure connections to the platforms (0.8).** The relay's FFmpeg (gyan.dev's 9.0.2 essentials build)
   makes its secure connections with GnuTLS. For an `rtmps://` platform address, `FfmpegArgs` adds
   `-tls_verify 1`, and right before each start the destination adds `-ca_file` with `trusted-roots.pem`
