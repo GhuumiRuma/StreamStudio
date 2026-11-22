@@ -128,6 +128,14 @@
                     </div>
                     <DropZone ZoneId="reward-sound" Title="Add a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose a reward sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="ImportSound" />
                     <p class="ss-muted">The sound plays without a popup. It replaces the general channel point alert for this reward.</p>
+                    @if (_editId is not null)
+                    {
+                        <StickerTriggerPicker Label="Show stickers when it's redeemed" Value="@RewardStickers(_editId)" ValueChanged="SetRewardStickers" />
+                    }
+                    else
+                    {
+                        <p class="ss-muted">Save the reward first, then edit it to choose stickers.</p>
+                    }
                     <div class="ss-row">
                         <FluentButton Appearance="Appearance.Accent" OnClick="Save" Disabled="@_busy">Save reward</FluentButton>
                         <FluentButton OnClick="@(() => _editing = false)" Disabled="@_busy">Cancel</FluentButton>
@@ -210,6 +218,19 @@
         _notice = null;
     }
 
+    private StickerTrigger? RewardStickers(string rewardId) =>
+        Studio.Current.Alerts.SoundRewards.FirstOrDefault(r => r?.RewardId == rewardId)?.Stickers;
+
+    private void SetRewardStickers(StickerTrigger? trigger)
+    {
+        var id = _editId;
+        if (id is null) return;
+        Studio.Update(StudioAreas.Alerts, state =>
+        {
+            foreach (var reward in state.Alerts.SoundRewards.Where(r => r?.RewardId == id)) reward.Stickers = trigger;
+        });
+    }
+
     private async Task ImportSound(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0) return;
@@ -258,7 +279,7 @@
     private void Test(SoundRewardView reward)
     {
         var result = Queue.AddSoundReward(new AlertEvent(AlertKind.Redemption, "TestViewer") { Reward = reward.Name, Test = true },
-            new SoundReward { RewardId = reward.Id, SoundMediaId = reward.SoundMediaId, SoundName = reward.SoundName, Volume = reward.Volume },
+            new SoundReward { RewardId = reward.Id, SoundMediaId = reward.SoundMediaId, SoundName = reward.SoundName, Volume = reward.Volume, Stickers = RewardStickers(reward.Id) },
             success => _ = InvokeAsync(() =>
             {
                 if (_disposed) return;

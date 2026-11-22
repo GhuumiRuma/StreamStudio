@@ -118,6 +118,7 @@
                             </label>
                         </div>
 
+                        <StickerTriggerPicker Label="Show stickers when it's reached" Value="@goal.CelebrationStickers" ValueChanged="v => UpdateGoal(goal.Id, g => g.CelebrationStickers = v)" />
                         <DropZone ZoneId="@($"goal-audio-{goal.Id}")" Title="Drop a celebration sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose a celebration sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportGoalSound(goal.Id, paths))" />
                         @if (_problems.TryGetValue(goal.Id, out var problem))
                         {

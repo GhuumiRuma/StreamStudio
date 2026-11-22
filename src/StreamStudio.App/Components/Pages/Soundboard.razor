@@ -120,6 +120,7 @@
             else { <span class="ss-muted">This sound uses its group's colour.</span> }
             <label>Volume <input type="range" min="0" max="1" step="0.05" value="@editing.Volume" @oninput="e => UpdateSound(editing.Id, s => s.Volume = ReadDouble(e.Value, s.Volume))" /> @Math.Round(editing.Volume * 100)%</label>
             <HotkeyRecorder Label="Sound shortcut" BindingId="@HotkeyBindingMapper.SoundBindingId(editing.Id)" Value="@editing.Hotkey" ValueChanged="v => UpdateSound(editing.Id, s => s.Hotkey = v)" SoundKey="true" />
+            <StickerTriggerPicker Label="Show stickers when this sound plays on stream" Value="@editing.Stickers" ValueChanged="v => UpdateSound(editing.Id, s => s.Stickers = v)" />
             <div class="ss-row"><FluentButton OnClick="() => Preview(editing.Id)">Preview in my headphones</FluentButton><DropZone ZoneId="@($"replace:{editing.Id}")" Compact="true" Title="Replace file" BrowseText="Replace file" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Recordable="true" OnFiles="ReplaceSoundAsync" /><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteSound(editing.Id)">Delete</FluentButton></div>
             <label>Move to board <select class="ss-input" @onchange="e => MoveSoundToBoard(editing.Id, e.Value?.ToString())"><option value="">Choose…</option>@foreach (var b in State.Soundboards) { <option value="@b.Id">@b.Name</option> }</select></label>
         </section>

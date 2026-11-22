@@ -109,6 +109,13 @@ public static class StudioActions
         }
     }
 
+    /// <summary>Shows what an event's <see cref="StickerTrigger"/> points at: its group first, then its own stickers.</summary>
+    public static void ShowStickerTrigger(StudioState state, StickerTrigger trigger, DateTimeOffset now)
+    {
+        if (trigger.GroupId is not null) ShowStickerGroup(state, trigger.GroupId, now);
+        foreach (var id in trigger.StickerIds) ShowSticker(state, id, now);
+    }
+
     public static void HideAllStickers(StudioState state)
     {
         foreach (var sticker in state.Stickers)

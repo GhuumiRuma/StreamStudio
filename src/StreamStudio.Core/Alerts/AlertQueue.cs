@@ -151,7 +151,7 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
         if (!alert.Test && rule.Minimum > 0 && AlertCatalog.Of(alert.Kind).MinimumLabel is not null && alert.Amount < rule.Minimum) return AlertAddResult.BelowMinimum;
 
         var show = Build(alert, rule, alerts, state.MasterVolume);
-        if (!show.ShowPopup && show.SoundMediaId is null) return AlertAddResult.NothingToShow;
+        if (!show.ShowPopup && show.SoundMediaId is null && rule.Stickers is null) return AlertAddResult.NothingToShow;
 
         var now = _time.GetUtcNow();
         var result = AlertAddResult.Queued;
@@ -379,16 +379,24 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
             _timer?.Dispose();
             _timer = _time.CreateTimer(static state => OnTimer(state!), new TimerState(this, turn), entry.Show.Duration, Timeout.InfiniteTimeSpan);
             var show = entry.Show;
+            var stickers = entry.RewardId is not null
+                ? _studio.Current.Alerts?.SoundRewards.FirstOrDefault(r => r?.RewardId == entry.RewardId)?.Stickers
+                : _studio.Current.Alerts?.Rule(show.Kind)?.Stickers;
             if (entry.RewardId is not null)
             {
                 _soundStop = new CancellationTokenSource();
                 var token = _soundStop.Token;
-                _outbox.Enqueue(() => _ = PlayRewardAsync(entry, turn, token));
+                _outbox.Enqueue(() =>
+                {
+                    _events.TriggerStickers(stickers);
+                    _ = PlayRewardAsync(entry, turn, token);
+                });
             }
             else _outbox.Enqueue(() =>
             {
                 _logger.LogDebug("Alerts: a {Kind} alert plays.", show.Kind);
                 _events.ShowAlert(show);
+                _events.TriggerStickers(stickers);
             });
             return;
         }
