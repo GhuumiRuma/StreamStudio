@@ -130,7 +130,7 @@
                     <p class="ss-muted">The sound plays without a popup. It replaces the general channel point alert for this reward.</p>
                     @if (_editId is not null)
                     {
-                        <StickerTriggerPicker Label="Show stickers when it's redeemed" Value="@RewardStickers(_editId)" ValueChanged="SetRewardStickers" />
+                        <StickerTriggerPicker Label="Show stickers when it's redeemed" Value="@_stickers" ValueChanged="@(t => _stickers = t)" />
                     }
                     else
                     {
@@ -153,6 +153,7 @@
     private string _name = "", _soundId = "";
     private int _cost = 100, _cooldown;
     private double _volume = 0.8;
+    private StickerTrigger? _stickers;
     private string? _accountKey, _loadedAccountKey;
     private bool Enabled => Studio.Current.Alerts.SoundRewardsEnabled;
     private IEnumerable<SoundItem> Sounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => MediaIds.IsValid(s.MediaId));
@@ -202,6 +203,7 @@
         _cost = 100;
         _cooldown = 0;
         _volume = 0.8;
+        _stickers = null;
         _notice = null;
     }
 
@@ -215,19 +217,19 @@
         _soundId = reward.SoundMediaId ?? "";
         _soundName = reward.SoundName;
         _volume = reward.Volume;
+        _stickers = RewardStickers(reward.Id)?.Clone();
         _notice = null;
     }
 
     private StickerTrigger? RewardStickers(string rewardId) =>
         Studio.Current.Alerts.SoundRewards.FirstOrDefault(r => r?.RewardId == rewardId)?.Stickers;
 
-    private void SetRewardStickers(StickerTrigger? trigger)
+    private void SetRewardStickers(string id, StickerTrigger? trigger)
     {
-        var id = _editId;
-        if (id is null) return;
+        var copy = trigger?.Clone();
         Studio.Update(StudioAreas.Alerts, state =>
         {
-            foreach (var reward in state.Alerts.SoundRewards.Where(r => r?.RewardId == id)) reward.Stickers = trigger;
+            foreach (var reward in state.Alerts.SoundRewards.Where(r => r?.RewardId == id)) reward.Stickers = copy;
         });
     }
 
@@ -252,7 +254,11 @@
                 ? await Rewards.CreateAsync(_name, _cost, _cooldown == 0 ? null : _cooldown, _soundId, soundName, _volume)
                 : await Rewards.UpdateAsync(_editId, _name, _cost, _cooldown == 0 ? null : _cooldown, _soundId, soundName, _volume);
             Show(result, "Sound reward saved.");
-            if (result.Success) _editing = false;
+            if (result.Success)
+            {
+                if (_editId is not null) SetRewardStickers(_editId, _stickers);
+                _editing = false;
+            }
         }
         finally { _busy = false; }
     }

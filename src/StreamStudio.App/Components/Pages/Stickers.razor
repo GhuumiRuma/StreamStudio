@@ -197,9 +197,10 @@
         var index = before.Stickers.FindIndex(s => s.Id == id); if (index < 0) return;
         var deleted = StudioJson.DeepClone(before.Stickers[index]);
         var groupIds = before.StickerGroups.Where(g => g.StickerIds.Contains(id)).Select(g => g.Id).ToList();
+        var triggerRefs = StickerTriggerReferences.ForSticker(before, id);
         Studio.Update(StudioAreas.All, s => { s.Stickers.RemoveAll(x => x.Id == id); foreach (var g in s.StickerGroups) g.StickerIds.RemoveAll(x => x == id); });
         Selected = null;
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.All, s => { s.Stickers.Insert(Math.Min(index, s.Stickers.Count), StudioJson.DeepClone(deleted)); foreach (var g in s.StickerGroups.Where(g => groupIds.Contains(g.Id))){ if (!g.StickerIds.Contains(id)) g.StickerIds.Add(id); } }), commit: () => { if (!StageEditorMath.IsMediaReferenced(Studio.Current, deleted.MediaId)) Media.Delete(deleted.MediaId); });
+        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.All, s => { s.Stickers.Insert(Math.Min(index, s.Stickers.Count), StudioJson.DeepClone(deleted)); foreach (var g in s.StickerGroups.Where(g => groupIds.Contains(g.Id))){ if (!g.StickerIds.Contains(id)) g.StickerIds.Add(id); } triggerRefs.Restore(s); }), commit: () => { if (!StageEditorMath.IsMediaReferenced(Studio.Current, deleted.MediaId)) Media.Delete(deleted.MediaId); });
     }
 
     private void AddGroup() => Studio.Update(StudioAreas.Stickers, s => s.StickerGroups.Add(new StickerGroup { Name = SelectedSticker is { } st ? st.Name + " group" : "New group", StickerIds = SelectedSticker is { } sticker ? [sticker.Id] : [] }));
@@ -211,8 +212,9 @@
     private void DeleteGroup(string id)
     {
         var index = State.StickerGroups.FindIndex(g => g.Id == id); if (index < 0) return; var deleted = StudioJson.DeepClone(State.StickerGroups[index]);
-        Studio.Update(StudioAreas.Stickers, s => s.StickerGroups.RemoveAll(g => g.Id == id));
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.Stickers, s => s.StickerGroups.Insert(Math.Min(index, s.StickerGroups.Count), StudioJson.DeepClone(deleted))));
+        var triggerRefs = StickerTriggerReferences.ForGroup(State, id);
+        Studio.Update(StudioAreas.All, s => s.StickerGroups.RemoveAll(g => g.Id == id));
+        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.All, s => { s.StickerGroups.Insert(Math.Min(index, s.StickerGroups.Count), StudioJson.DeepClone(deleted)); triggerRefs.Restore(s); }));
     }
 
     public void Dispose() { Studio.Changed -= OnChanged; Overlay.Changed -= OnChanged; }

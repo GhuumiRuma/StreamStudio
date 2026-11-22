@@ -364,21 +364,37 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
             foreach (var id in ids.Where(id => updated.Stickers.Any(s => s.Id == id)))
             {
                 _triggerShownAt[id] = now;
-                SetAutoHideTimer(TriggerHidePrefix + id, TimeSpan.FromSeconds(copy.HideAfterSeconds.Value), () => HideStickerShownByTrigger(id));
+                // The trigger's duration replaces the sticker's own auto-hide for this showing.
+                if (_autoHideTimers.Remove("s:" + id, out var normal))
+                {
+                    normal.Dispose();
+                }
+
+                // A fresh timer per schedule, so a stale queued callback keeps its own generation.
+                if (_autoHideTimers.Remove(TriggerHidePrefix + id, out var old))
+                {
+                    old.Dispose();
+                }
+
+                var due = TimeSpan.FromSeconds(copy.HideAfterSeconds.Value);
+                _autoHideTimers[TriggerHidePrefix + id] = _timeProvider.CreateTimer(
+                    _ => _work.Writer.TryWrite(_ => { HideStickerShownByTrigger(id, now); return Task.CompletedTask; }),
+                    null, due, Timeout.InfiniteTimeSpan);
             }
 
             return Task.CompletedTask;
         });
     }
 
-    // Only hides a sticker an event showed if nothing has shown it again since (a hotkey, another event).
-    private void HideStickerShownByTrigger(string id)
+    // Only hides a sticker if it is still the showing this timer was scheduled for (nothing re-showed it since).
+    private void HideStickerShownByTrigger(string id, DateTimeOffset generation) => _studioService.Update(StudioAreas.Stickers, s =>
     {
-        if (_triggerShownAt.TryGetValue(id, out var shownAt) && _stateProvider.Current.Stickers.FirstOrDefault(s => s.Id == id)?.ShownAt == shownAt)
+        var item = s.Stickers.FirstOrDefault(x => x.Id == id);
+        if (item is not null && item.ShownAt == generation)
         {
-            HideSticker(id);
+            item.Visible = false;
         }
-    }
+    });
 
     public IDisposable SubscribePreview(Func<string, ValueTask> handler)
     {
@@ -611,6 +627,11 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         var wanted = new HashSet<string>(StringComparer.Ordinal);
         foreach (var sticker in _stateProvider.Current.Stickers.Where(s => s.Visible && s.AutoHideSeconds is > 0 && s.ShownAt is not null))
         {
+                    if (_triggerShownAt.TryGetValue(sticker.Id, out var triggered) && triggered == sticker.ShownAt)
+                    {
+                        continue;
+                    }
+
             var due = sticker.ShownAt!.Value.AddSeconds(sticker.AutoHideSeconds!.Value);
             wanted.Add("s:" + sticker.Id);
             SetAutoHideTimer("s:" + sticker.Id, due - now, () => HideSticker(sticker.Id));
