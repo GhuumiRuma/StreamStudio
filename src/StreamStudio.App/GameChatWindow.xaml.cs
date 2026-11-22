@@ -110,6 +110,9 @@ internal sealed partial class GameChatWindow : Window
     /// <summary>She pressed the close button.</summary>
     public event EventHandler? CloseClicked;
 
+    /// <summary>She pressed the Clip button.</summary>
+    public event EventHandler? ClipClicked;
+
     /// <summary>She pressed the Lock button.</summary>
     public event EventHandler? LockClicked;
 
@@ -710,6 +713,16 @@ internal sealed partial class GameChatWindow : Window
         if (_feed.Follow()) Render();
         Scroller.ScrollToEnd();
         UpdatePill(_feed.Messages);
+    }
+
+    private void OnClipClick(object sender, RoutedEventArgs e) => ClipClicked?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Shows how the last clip went on the Clip button (null puts it back to "Clip").</summary>
+    public void SetClipState(bool busy, string? text)
+    {
+        if (_closed) return;
+        ClipButton.IsEnabled = !busy;
+        ClipText.Text = text ?? "Clip";
     }
 
     private void OnLockClick(object sender, RoutedEventArgs e) => LockClicked?.Invoke(this, EventArgs.Empty);
