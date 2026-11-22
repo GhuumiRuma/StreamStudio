@@ -175,6 +175,24 @@ public sealed class StudioPresenterBranchTests
     }
 
     [Fact]
+    public void SceneDeleteBlockOnlyStopsTheLastSceneAndTheSceneViewersSee()
+    {
+        var state = ObsStudioState.Disconnected("Overlay") with { ProgramScene = "Live", Scenes = [new ObsScene("Live", 0, []), new ObsScene("Other", 1, [])] };
+        const string LastScene = "You need at least one scene, so this one can't be deleted.";
+        const string OnAir = "Viewers are seeing this scene right now. Switch to another scene first, then delete it.";
+
+        Assert.Null(StudioPresenter.SceneDeleteBlock(state, "Other"));
+        Assert.Null(StudioPresenter.SceneDeleteBlock(state with { StudioMode = true, PreviewScene = "Other" }, "Other"));
+        Assert.Equal(OnAir, StudioPresenter.SceneDeleteBlock(state, "Live"));
+        Assert.Equal(LastScene, StudioPresenter.SceneDeleteBlock(state with { Scenes = [state.Scenes[1]] }, "Other"));
+        Assert.Equal(LastScene, StudioPresenter.SceneDeleteBlock(state with { Scenes = [state.Scenes[0]] }, "Live"));
+
+        // The confirmation says the same thing, and only offers Delete when nothing stops it.
+        Assert.Equal(OnAir, StudioPresenter.RemoveScene(state, "Live").Message);
+        Assert.True(StudioPresenter.RemoveScene(state, "Other").CanConfirm);
+    }
+
+    [Fact]
     public void FindInObsWarnsOnlyWhenClickingTheSceneWouldShowItToViewers()
     {
         var item = new ObsSceneItem(1, "Camera", "dshow_input", ObsSourceKind.Camera, 0, true, false, false, ObsTransform.Identity);

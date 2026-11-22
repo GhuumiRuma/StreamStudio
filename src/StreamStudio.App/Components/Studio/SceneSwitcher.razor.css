@@ -40,15 +40,18 @@
     text-align: left;
     cursor: pointer;
     overflow: hidden;
-    transition: border-color .15s ease, transform .15s ease;
+    user-select: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
 }
 
-.scene-tile-main:hover:not(:disabled) { border-color: rgba(139,92,246,.6); }
+/* The border says what viewers see (green, or red while live); the ring, the check and "Selected" say which scene is selected. */
+.scene-tile:not(.is-program):not(.is-selected) .scene-tile-main:hover:not(:disabled) { border-color: rgba(139,92,246,.6); }
 .scene-tile-main:focus-visible { outline: 3px solid var(--app-accent); outline-offset: 2px; }
 .scene-tile-main:disabled { cursor: progress; }
 .is-program .scene-tile-main { border-color: var(--app-ok); }
 .is-program.is-live .scene-tile-main { border-color: var(--app-live); }
-.is-editing .scene-tile-main { border-color: var(--app-accent); }
+.is-selected:not(.is-program) .scene-tile-main { border-color: var(--app-accent); }
+.is-selected .scene-tile-main { box-shadow: 0 0 0 3px rgba(139,92,246,.35); }
 
 .scene-thumb {
     position: relative;
@@ -78,6 +81,20 @@
     font-weight: 600;
 }
 
+.scene-tile-check {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: var(--app-accent);
+    color: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.45);
+}
+
 .scene-tile-text { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; min-width: 0; }
 
 .scene-tile-name {
@@ -93,12 +110,15 @@
 
 .scene-tile-status { font-size: 12.5px; font-weight: 600; color: var(--app-ok-text); }
 .is-live .scene-tile-status { color: var(--app-error-text); }
-.scene-tile-status.is-editing { color: var(--app-accent); }
 
-.scene-tile-edit {
+/* Always one line tall, so tiles don't jump when the selection moves. */
+.scene-tile-tags { display: flex; flex-wrap: wrap; gap: 0 10px; min-height: 17px; line-height: 17px; }
+.scene-tile-selected { font-size: 12.5px; font-weight: 600; color: var(--app-busy-text); }
+
+.scene-tile-rename {
     position: absolute;
     top: 6px;
-    right: 6px;
+    left: 6px;
     display: grid;
     place-items: center;
     width: 34px;
@@ -110,12 +130,25 @@
     cursor: pointer;
 }
 
-.scene-tile-edit:hover { background: rgba(139,92,246,.85); }
-.scene-tile-edit:focus-visible { outline: 3px solid var(--app-accent); outline-offset: 2px; }
-.scene-tile-edit[aria-pressed="true"] { background: var(--app-accent); border-color: var(--app-accent); }
-.scene-tile-rename { right: auto; left: 6px; }
+.scene-tile-rename:hover { background: rgba(139,92,246,.85); }
+.scene-tile-rename:focus-visible { outline: 3px solid var(--app-accent); outline-offset: 2px; }
 
-.scene-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.scene-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--app-border);
+    border-left: 4px solid var(--app-accent);
+    border-radius: 10px;
+    background: var(--app-panel-2);
+}
+
+.scene-actions-head, .scene-actions-buttons, .scene-actions-groups { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.scene-actions-label { min-width: 0; font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-actions-hint { margin: 0; color: var(--app-muted); font-size: 13px; line-height: 1.45; }
+.scene-actions-groups { column-gap: 14px; }
+.scene-actions-groups-label { font-weight: 600; }
 .scene-groups { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .scene-group-chip {
     padding: 4px 14px;
@@ -130,4 +163,3 @@
 .scene-group-chip:focus-visible { outline: 3px solid var(--app-accent); outline-offset: 2px; }
 .scene-group-chip.is-active { border-color: var(--app-accent); font-weight: 600; }
 .scene-group-chip.is-add { border-style: dashed; }
-.scene-actions-label { font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

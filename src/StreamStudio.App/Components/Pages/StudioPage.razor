@@ -191,7 +191,7 @@
     private string? _message;
     private bool _messageIsProblem;
 
-    /// <summary>The scene being changed (the one viewers see unless she picked another one with the pencil).</summary>
+    /// <summary>The scene being changed: the one selected under Scenes (the one viewers see unless she selected another).</summary>
     private string? EditingScene => _state.Selected?.Name;
 
     /// <summary>Null shows exactly what viewers see, which keeps up with scene switches made in OBS.</summary>
