@@ -260,7 +260,7 @@ public sealed class TextBannersE2ETests : StudioAppTestBase
         cards = await AddAsync("Social media bar", 2, ct);
         var social = cards.Single(c => c.Name.StartsWith("Social media bar", StringComparison.Ordinal));
         Log($"The social media bar: {Describe(social)}");
-        Assert.Contains("Showing", social.Chips);
+        Assert.Contains("Nothing to show", social.Chips);
         Assert.Equal("Every scene", social.Summary);
         Assert.Equal("Your social media shows here", social.SwatchNote);
         Assert.Equal("Add your accounts under “My social media” and they show up here.", social.Hint);
@@ -282,6 +282,7 @@ public sealed class TextBannersE2ETests : StudioAppTestBase
         cards = await CardsAsync(c => c.Any(x => x.Name == social.Name && x.Badges.Length == 2), "both accounts on the bar's card", ct);
         social = cards.Single(c => c.Name == social.Name);
         Log($"The social media bar with accounts: {Describe(social)}");
+        Assert.Contains("Showing", social.Chips);
         Same(new[] { "sample_channel", "@sample" }, social.Badges, "The accounts on the bar's card");
         Assert.Equal("Accounts in this bar", social.AccountsLegend);
         Same(new[] { "Twitch: sample_channel", "YouTube: @sample" }, social.Accounts.Select(a => a.Name), "The accounts to pick from");
@@ -315,10 +316,11 @@ public sealed class TextBannersE2ETests : StudioAppTestBase
         await SetControlAsync(social.Name, "Layout", "Scroll");
         cards = await CardsAsync(c => c.Any(x => x.Name == social.Name && x.Badges.Length == 2 && x.Controls["Layout"] == "Scroll"), "the bar to be as it was", ct);
 
-        // A scene title for every scene says which scene viewers are in.
+        // A scene title for every scene says which scene viewers are in. Just chatting went on air long ago, so its 5 seconds there are over.
         cards = await AddAsync("Scene title", 3, ct);
         var title = cards.Single(c => c.Name.StartsWith("Scene title", StringComparison.Ordinal));
         Log($"The scene title: {Describe(title)}");
+        Assert.Equal("Shown at scene start", StatusOf(cards, "Scene title"));
         Assert.Equal("Banner", title.Controls["Kind"]);
         Assert.Equal("{scene}", title.Controls["Text"]);
         Assert.Equal("5", title.Controls["Only at scene start (seconds)"]);
@@ -350,15 +352,14 @@ public sealed class TextBannersE2ETests : StudioAppTestBase
     {
         await using var overlay = await AlertsE2ETests.OverlayListener.ConnectAsync(overlayPort, overlayToken, ct);
 
-        // Just chatting is live: what belongs to it shows, what belongs to Be right back waits.
+        // Just chatting is live: what belongs to it shows, what belongs to Be right back waits, and the scene title's 5 seconds there run out.
         await OpenTextAsync(ct);
         var bar = await WaitForViewAsync<Bar>(BarScript, b => b.Chips.Length == 4 && b.Chips.Any(c => c.Live), "the scenes, with the live one marked", ct, TimeSpan.FromSeconds(120));
         Same(new[] { Chatting }, bar.Chips.Where(c => c.Live).Select(c => c.Name), "The scene showing right now");
-        var cards = await CardsAsync(c => c.Length == 4, "the four texts", ct);
+        var cards = await CardsAsync(c => c.Length == 4 && StatusOf(c, "Scene title") == "Shown at scene start", "the four texts, with the scene title's 5 seconds over", ct);
         Log($"Cards while {Chatting} is live: {Describe(cards)}");
         Assert.Equal("Showing", StatusOf(cards, "Like and subscribe"));
         Assert.Equal("Showing", StatusOf(cards, "Social media bar"));
-        Assert.Equal("Showing", StatusOf(cards, "Scene title"));
         Assert.Equal("Waits for its scene", StatusOf(cards, BeRightBack));
         Assert.Equal("“Be right back”", cards.Single(c => c.Name == BeRightBack).Summary);
         await ShootAsync("text-11-live-in-just-chatting", ct);
@@ -407,17 +408,23 @@ public sealed class TextBannersE2ETests : StudioAppTestBase
             Assert.True(await ProgramIsAsync(BeRightBack, TimeSpan.FromSeconds(30), ct), "Be right back never went on air.");
         }
 
-        await WaitForMessageAsync(overlay, "state", m => Str(m, "scene") == BeRightBack, "the stream's overlay to learn that Be right back is live", ct, TimeSpan.FromSeconds(30));
+        var toldBrbLive = await WaitForMessageAsync(overlay, "state", m => Str(m, "scene") == BeRightBack, "the stream's overlay to learn that Be right back is live", ct, TimeSpan.FromSeconds(30));
+        var titleEnds = toldBrbLive["sceneSince"]!.GetValue<DateTimeOffset>().AddSeconds(5);
 
-        // Back on Text & banners the live scene moved, and so did what shows.
+        // Back on Text & banners the live scene moved, and so did what shows. The scene title came in with Be right back
+        // for 5 seconds, and its card changes by itself once they're over.
         await NavigateAsync("/text");
         bar = await WaitForViewAsync<Bar>(BarScript, b => b.Chips.Any(c => c.Live && c.Name == BeRightBack), "Be right back to be marked as showing", ct);
         cards = await CardsAsync(c => c.Length == 4 && StatusOf(c, BeRightBack) == "Showing", "Be right back's banner to show", ct);
+        var seenAt = DateTimeOffset.UtcNow;
         Log($"Cards while {BeRightBack} is live: {Describe(cards)}");
         Assert.Equal("Waits for its scene", StatusOf(cards, "Like and subscribe"));
         Assert.Equal("Showing", StatusOf(cards, "Social media bar"));
-        Assert.Equal("Showing", StatusOf(cards, "Scene title"));
+        if (seenAt < titleEnds.AddSeconds(-1)) Assert.Equal("Showing", StatusOf(cards, "Scene title"));
+        else Log("The cards came too late to see the scene title's 5 seconds, so only the change after them is checked.");
         await ShootAsync("text-12-live-in-be-right-back", ct);
+        cards = await CardsAsync(c => c.Length == 4 && StatusOf(c, "Scene title") == "Shown at scene start", "the scene title's 5 seconds in Be right back to be over", ct);
+        Assert.True(DateTimeOffset.UtcNow >= titleEnds, "The scene title's card changed before its 5 seconds were over.");
 
         // Pick Gaming and delete it: it goes, and the selection returns to the scene on air.
         await NavigateAsync("/studio");

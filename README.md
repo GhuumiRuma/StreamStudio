@@ -1738,8 +1738,11 @@ scene** takes it out of the scene you're working on while it stays in the others
 scene you picked are listed under **Not in “…”**, each with **Show in this scene**. So a **Like and
 subscribe** ticker can run in your game scene and stay out of your **Starting soon** scene.
 
-- A text that's switched on but not in the scene viewers are in says **Waits for its scene**, and shows as
-  soon as they reach one of its scenes. **Hide** switches a text off in every scene.
+- A text's card says **Showing** while viewers can see it. One that's switched on but not in the scene viewers
+  are in says **Waits for its scene**, and shows as soon as they reach one of its scenes. One that shows only at
+  scene start says **Shown at scene start** once its seconds are over, until viewers switch to one of its scenes
+  again, and a social media bar with no account to show says **Nothing to show**. **Hide** switches a text off
+  in every scene, and its card says **Hidden**.
 - A text that says **Every scene** also shows in scenes you make later. One with scenes picked doesn't, until
   you turn the new scene on for it.
 - Renaming a scene keeps its texts, and a scene you duplicate starts with the same texts as the original.
@@ -1773,7 +1776,10 @@ On a social media bar's card:
 - **Show names next to the icons** adds your name beside each icon. **Coloured icons** shows each network in its
   own colour; turn it off for all white.
 - **Accounts in this bar** (once you have more than one) chooses which accounts this bar shows, so one bar can
-  hold YouTube and TikTok and another just Twitch. A bar with nothing to show stays off stream.
+  hold YouTube and TikTok and another just Twitch. A bar with nothing to show stays off stream. Removing an
+  account takes it out of every bar, and **Undo** puts it back in the bars that had it. A bar that picks its own
+  accounts keeps this list on its card even when only one account is left, so a bar left with nothing can show
+  that one.
 
 ### Alerts
 
@@ -2914,7 +2920,9 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   (so a scene made later gets the text) and otherwise the names of the scenes it shows in. `SceneVisibility` reads
   and changes it (`IsShownIn`, `Set`, `CopyScene`, `RenameScene`) with `ListSelection`, the list where null means
   everything and that goes back to null once every entry is on (`SocialIds` is one too); an
-  unknown scene (null) only shows the texts for every scene. `SceneRenameFollower` is a hosted service on
+  unknown scene (null) only shows the texts for every scene. `SceneVisibility.OnStream` gives each card its status
+  by the overlay's rules (the scene on air and since when, `SceneIntroSeconds`, a social media bar's accounts), and
+  `NextIntroEnd` tells `TextBanners` when to draw the cards again. `SceneRenameFollower` is a hosted service on
   `IObsConnection.EventReceived` (renames come through `HotkeyRenames`) that moves a renamed scene's texts, and
   `SceneSwitcher` copies them when a scene is duplicated. `LiveSceneTracker` (`ILiveSceneInfo`) follows
   `IObsStudio.StateChanged` for the scene on air and when it went on air. It finds `IObsStudio` late, in
@@ -2923,15 +2931,20 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   changes. In `overlay-renderer.js`, `textShown` decides what is on the stage for a scene (the editor passes
   `scene`, or `allScenes` for the full list; the stream follows the scene on air), `renderItems` plays a text's own
   animation when it comes onto the stage with a new scene or when its `sceneIntroSeconds` start, and a text that
-  leaves fades out as before. `{scene}` is `TextWidgetTemplates.SceneNameWord`, and `StagePreview` / `StageEditor`
+  leaves fades out as before (one that comes back before its fade-out ends stays: `cancelExit` calls off its
+  removal). `{scene}` is `TextWidgetTemplates.SceneNameWord`, and `StagePreview` / `StageEditor`
   take a `Scene` to draw one scene's texts. Social media accounts are `SocialLink`s in `StudioState.Socials`
   (`StudioAreas.Socials`, edited on `SocialAccountsCard`). `SocialNetworks` lists the 14 networks, and only Twitch has
   a logo file (`platform-twitch.svg`, served through `SocialNetworks.LogoFiles` and credited in
-  `THIRD-PARTY-NOTICES.md`); `SocialLinks.Display` turns a typed name or pasted address into what viewers see. A
+  `THIRD-PARTY-NOTICES.md`); `SocialLinks.Display` turns a typed name or pasted address into what viewers see.
+  `SocialLinks.Remember` and `Restore` let **Undo** put a removed account back in the bars that had picked it, and
+  `CanPickAccounts` keeps a bar's account list on its card while the bar has its own list. A
   `TextKind.Socials` item picks its accounts with `SocialIds` (null for every account that's on) and draws them as
   `SocialLayout.Scroll`, a continuous marquee, or `SocialLayout.Static`, which shrinks the words to fit.
   `LayoutBox.FreeSpotInSafeZone` looks down from where an item is meant to go and then up, nearest spot first, so a
-  bar added beside a ticker at the bottom lands just above it. Tests: `Core.Tests/Studio/` (`SceneVisibilityTests`,
+  bar added beside a ticker at the bottom lands just above it. A duplicated text keeps clear of every text it shares
+  a scene with (`StudioState.OccupiedBoxes(scene, text)`, `SceneVisibility.ShareAScene`), not only the texts in the
+  scene picked on the page. Tests: `Core.Tests/Studio/` (`SceneVisibilityTests`,
   `SocialLinksTests`, `LayoutPlacementTests`), `Core.Tests/Obs/SceneFollowingTests`,
   `Core.Tests/Presentation/Widgets/WidgetsPresentationTests`, `Overlay.Tests/OverlayTests`, the scene and social
   media tests in `IntegrationTests/OverlayPlaywrightTests` (opt-in with `STREAMSTUDIO_INTEGRATION=1`),

@@ -59,6 +59,59 @@ public sealed class SocialLinksTests
     }
 
     [Fact]
+    public void A_bar_left_without_its_accounts_can_still_pick_the_one_that_is_left()
+    {
+        var state = new StudioState();
+        state.Socials.AddRange([new SocialLink { Id = "twitch" }, new SocialLink { Id = "youtube" }]);
+        state.Texts.Add(new TextItem { Kind = TextKind.Socials, SocialIds = ["twitch"] });
+
+        state.Socials.RemoveAll(l => l.Id == "twitch");
+        var bar = StudioService.Normalize(state).Texts[0];
+
+        Assert.Empty(bar.SocialIds!);
+        Assert.True(SocialLinks.CanPickAccounts(bar, 1));
+
+        SocialLinks.SetPicked(bar, "youtube", true, ["youtube"]);
+        Assert.Null(bar.SocialIds);
+        Assert.False(SocialLinks.CanPickAccounts(bar, 1));
+        Assert.True(SocialLinks.CanPickAccounts(bar, 2));
+        Assert.False(SocialLinks.CanPickAccounts(new TextItem { SocialIds = [] }, 0));
+    }
+
+    [Fact]
+    public void Undo_puts_a_removed_account_back_in_the_bars_that_had_picked_it()
+    {
+        var state = new StudioState();
+        state.Socials.AddRange([new SocialLink { Id = "a" }, new SocialLink { Id = "b", Network = "youtube", Handle = "me" }, new SocialLink { Id = "c" }]);
+        state.Texts.AddRange(
+        [
+            new TextItem { Id = "just-b", SocialIds = ["b"] },
+            new TextItem { Id = "just-a", SocialIds = ["a"] },
+            new TextItem { Id = "all-three", SocialIds = ["a", "b", "c"] },
+            new TextItem { Id = "b-and-c", SocialIds = ["b", "c"] },
+        ]);
+        Assert.Null(SocialLinks.Remember(state, "gone"));
+
+        var removed = SocialLinks.Remember(state, "b")!;
+        state.Socials.RemoveAll(l => l.Id == "b");
+        state = StudioService.Normalize(state);
+        Assert.Empty(Bar(state, "just-b").SocialIds!);
+        // Before undoing, she puts this bar back on every account.
+        SocialLinks.SetPicked(Bar(state, "b-and-c"), "a", true, ["a", "c"]);
+
+        SocialLinks.Restore(state, removed);
+        state = StudioService.Normalize(state);
+
+        Assert.Equal(["a", "b", "c"], state.Socials.Select(l => l.Id));
+        Assert.Equal(("youtube", "me"), (state.Socials[1].Network, state.Socials[1].Handle));
+        Assert.Equal(["b"], Bar(state, "just-b").SocialIds);
+        Assert.Equal(["a"], Bar(state, "just-a").SocialIds);
+        // It keeps its own list, so accounts added later still stay out of it.
+        Assert.Equal(["a", "b", "c"], Bar(state, "all-three").SocialIds!.Order());
+        Assert.Null(Bar(state, "b-and-c").SocialIds);
+    }
+
+    [Fact]
     public void The_overlay_gets_the_accounts_that_are_on_and_have_something_to_show_in_order()
     {
         var views = SocialLinks.ForOverlay(
@@ -84,4 +137,6 @@ public sealed class SocialLinksTests
         Assert.Null(SocialNetworks.Find(null));
         Assert.Equal("website", SocialNetworks.Get("not-a-network").Id);
     }
+
+    private static TextItem Bar(StudioState state, string id) => state.Texts.Single(t => t.Id == id);
 }

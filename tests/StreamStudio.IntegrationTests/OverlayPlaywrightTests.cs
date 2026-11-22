@@ -183,10 +183,13 @@ public sealed class OverlayPlaywrightTests
     {
         AssertIntegration();
         await using var fx = await IntegrationOverlayHost.StartAsync();
-        fx.LiveScene.Set("Just chatting", DateTimeOffset.UtcNow);
         fx.Studio.Update(StudioAreas.Texts, s => s.Texts.Add(new TextItem { Id = "title", Kind = TextKind.Banner, Text = "Now: {scene}", SceneIntroSeconds = 2, Visible = true, Box = new LayoutBox { X = 100, Y = 100, Width = 800, Height = 100 } }));
         await using var browser = await LaunchBrowserAsync();
         var page = await OpenOverlayAsync(browser, fx);
+
+        // The scene goes on air once the page is connected, so a slow browser start can't use up its two-second intro.
+        await EventuallyAsync(() => fx.App.Services.GetRequiredService<IOverlayInfo>().BrowserClientCount == 1);
+        fx.LiveScene.Set("Just chatting", DateTimeOffset.UtcNow);
         await Assertions.Expect(page.Locator("[data-item-id='title'] .ss-banner-text")).ToHaveTextAsync("Now: Just chatting", new() { Timeout = 2000 });
         await Assertions.Expect(page.Locator("[data-item-id='title']")).ToHaveCountAsync(0, new() { Timeout = 6000 });
 
@@ -194,6 +197,37 @@ public sealed class OverlayPlaywrightTests
         await Assertions.Expect(page.Locator("[data-item-id='title'] .ss-banner-text")).ToHaveTextAsync("Now: Playing", new() { Timeout = 2000 });
         await Assertions.Expect(page.Locator("[data-item-id='title'] .ss-item-inner")).ToHaveClassAsync(new Regex("ss-anim-slide"));
         await Assertions.Expect(page.Locator("[data-item-id='title']")).ToHaveCountAsync(0, new() { Timeout = 6000 });
+    }
+
+    [Fact]
+    public async Task TextStaysWhenItsSceneComesBackBeforeItHasFadedOut()
+    {
+        AssertIntegration();
+        await using var fx = await IntegrationOverlayHost.StartAsync();
+        fx.Studio.Update(StudioAreas.Texts, s => s.Texts.Add(new TextItem { Id = "game", Kind = TextKind.Banner, Text = "Game only", Scenes = ["Game"], Visible = true, Box = new LayoutBox { X = 100, Y = 300, Width = 560, Height = 100 } }));
+        await using var browser = await LaunchBrowserAsync();
+        var page = await OpenPreviewPageAsync(browser, fx);
+        // Drawn the way the stream draws it, following the scene on air, with no other messages coming in.
+        await page.EvaluateAsync("() => window.__ssRenderer.setOptions({ showHidden: false, showSafeZone: false })");
+        string StateOn(string scene, int seq) => JsonSerializer.Serialize(new { type = "state", seq, serverTime = DateTimeOffset.UtcNow, liveSince = (DateTimeOffset?)null, scene, sceneSince = DateTimeOffset.UtcNow, state = fx.Studio.Current }, StudioJson.Wire);
+
+        // Game, Break and Game again, all at once, so the text is back before its 260 ms fade-out has ended.
+        var wasFading = await page.EvaluateAsync<bool>("""
+            messages => new Promise(resolve => {
+              window.__ssRenderer.handleMessage(messages[0]);
+              window.__ssRenderer.handleMessage(messages[1]);
+              const fading = document.querySelector("[data-item-id='game']")?.classList.contains('ss-exiting') === true;
+              window.__ssRenderer.handleMessage(messages[2]);
+              // Timers run in order, so the fade-out's own timer has run by the time this one does.
+              setTimeout(() => resolve(fading), 600);
+            })
+            """, new[] { StateOn("Game", 2), StateOn("Break", 3), StateOn("Game", 4) });
+        Assert.True(wasFading, "The text didn't start to fade out when its scene went off air.");
+
+        var game = page.Locator("[data-item-id='game']");
+        await Assertions.Expect(game).ToBeVisibleAsync(Visible());
+        await Assertions.Expect(game).Not.ToHaveClassAsync(new Regex("ss-exiting"));
+        await Assertions.Expect(game.Locator(".ss-banner-text")).ToHaveTextAsync("Game only");
     }
 
     [Fact]

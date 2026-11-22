@@ -8,9 +8,14 @@ namespace StreamStudio.Core.Tests.Studio;
 public sealed class SceneVisibilityTests : IDisposable
 {
     private static readonly string[] Scenes = ["Game", "Chatting", "Break"];
+    private static readonly DateTimeOffset SceneStart = new(2026, 11, 22, 20, 0, 0, TimeSpan.Zero);
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ss-scenes-" + Guid.NewGuid().ToString("N"));
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+
+    /// <summary>Where the text is <paramref name="seconds"/> after <paramref name="scene"/> went on air (an unknown scene has no start).</summary>
+    private static TextOnStream OnStream(TextItem text, string? scene, IEnumerable<SocialLink>? socials = null, double seconds = 60) =>
+        SceneVisibility.OnStream(text, socials ?? [], scene, scene is null ? null : SceneStart, SceneStart.AddSeconds(seconds));
 
     [Fact]
     public void A_text_belongs_to_every_scene_until_it_is_narrowed_down()
@@ -32,14 +37,72 @@ public sealed class SceneVisibilityTests : IDisposable
     {
         var text = new TextItem { Scenes = ["Game"], Visible = true };
 
-        Assert.True(SceneVisibility.IsOnStream(text, "Game"));
-        Assert.False(SceneVisibility.IsOnStream(text, "Chatting"));
-        Assert.False(SceneVisibility.IsOnStream(text, null));
+        Assert.Equal(TextOnStream.Showing, OnStream(text, "Game"));
+        Assert.Equal(TextOnStream.WaitsForScene, OnStream(text, "Chatting"));
+        Assert.Equal(TextOnStream.WaitsForScene, OnStream(text, null));
 
         text.Visible = false;
-        Assert.False(SceneVisibility.IsOnStream(text, "Game"));
-        Assert.False(SceneVisibility.IsOnStream(new TextItem { Visible = false }, "Game"));
-        Assert.True(SceneVisibility.IsOnStream(new TextItem { Visible = true }, null));
+        Assert.Equal(TextOnStream.Hidden, OnStream(text, "Game"));
+        Assert.Equal(TextOnStream.Hidden, OnStream(new TextItem { Visible = false }, "Game"));
+        Assert.Equal(TextOnStream.Showing, OnStream(new TextItem { Visible = true }, null));
+    }
+
+    [Fact]
+    public void A_text_for_the_start_of_a_scene_is_on_stream_only_for_its_seconds()
+    {
+        var title = new TextItem { Visible = true, SceneIntroSeconds = 5 };
+
+        Assert.Equal(TextOnStream.Showing, OnStream(title, "Game", seconds: 0));
+        Assert.Equal(TextOnStream.Showing, OnStream(title, "Game", seconds: 4.9));
+        Assert.Equal(TextOnStream.ShownAtSceneStart, OnStream(title, "Game", seconds: 5));
+        Assert.Equal(TextOnStream.WaitsForScene, OnStream(title, null));
+        Assert.Equal(TextOnStream.WaitsForScene, OnStream(new TextItem { Visible = true, SceneIntroSeconds = 5, Scenes = ["Break"] }, "Game", seconds: 1));
+        Assert.Equal(TextOnStream.Hidden, OnStream(new TextItem { SceneIntroSeconds = 5 }, "Game", seconds: 1));
+    }
+
+    [Fact]
+    public void The_next_change_is_when_the_first_text_for_the_start_of_the_live_scene_goes()
+    {
+        var texts = new[]
+        {
+            new TextItem { Visible = true, SceneIntroSeconds = 8 },
+            new TextItem { Visible = true, SceneIntroSeconds = 3, Scenes = ["Game"] },
+            new TextItem { Visible = true, SceneIntroSeconds = 1, Scenes = ["Break"] },
+            new TextItem { Visible = false, SceneIntroSeconds = 2 },
+            new TextItem { Visible = true },
+        };
+
+        Assert.Equal(SceneStart.AddSeconds(3), SceneVisibility.NextIntroEnd(texts, "Game", SceneStart, SceneStart.AddSeconds(1)));
+        Assert.Equal(SceneStart.AddSeconds(8), SceneVisibility.NextIntroEnd(texts, "Game", SceneStart, SceneStart.AddSeconds(3)));
+        Assert.Null(SceneVisibility.NextIntroEnd(texts, "Game", SceneStart, SceneStart.AddSeconds(8)));
+        Assert.Null(SceneVisibility.NextIntroEnd(texts, null, null, SceneStart));
+    }
+
+    [Fact]
+    public void A_social_media_bar_is_on_stream_only_with_an_account_that_is_switched_on_and_picked()
+    {
+        var bar = new TextItem { Kind = TextKind.Socials, Visible = true };
+        var socials = new List<SocialLink>();
+        Assert.Equal(TextOnStream.NothingToShow, OnStream(bar, "Game", socials));
+
+        socials.Add(new SocialLink { Id = "off", Network = "youtube", Handle = "me", Enabled = false });
+        socials.Add(new SocialLink { Id = "blank", Network = "tiktok", Handle = " " });
+        Assert.Equal(TextOnStream.NothingToShow, OnStream(bar, "Game", socials));
+
+        socials.Add(new SocialLink { Id = "on", Network = "twitch", Handle = "me" });
+        Assert.Equal(TextOnStream.Showing, OnStream(bar, "Game", socials));
+
+        bar.SocialIds = ["off", "blank"];
+        Assert.Equal(TextOnStream.NothingToShow, OnStream(bar, "Game", socials));
+
+        // It wouldn't show in its own scenes either, so that's what its card says.
+        bar.Scenes = ["Break"];
+        Assert.Equal(TextOnStream.NothingToShow, OnStream(bar, "Game", socials));
+
+        bar.SocialIds = ["on"];
+        Assert.Equal(TextOnStream.WaitsForScene, OnStream(bar, "Game", socials));
+        bar.Visible = false;
+        Assert.Equal(TextOnStream.Hidden, OnStream(bar, "Game", socials));
     }
 
     [Fact]
@@ -219,7 +282,7 @@ public sealed class SceneVisibilityTests : IDisposable
         Assert.True(text.ShowHandles);
         Assert.True(text.ColoredIcons);
         Assert.Empty(service.Current.Socials);
-        Assert.True(SceneVisibility.IsOnStream(text, "Any scene"));
+        Assert.Equal(TextOnStream.Showing, OnStream(text, "Any scene"));
     }
 
     [Fact]

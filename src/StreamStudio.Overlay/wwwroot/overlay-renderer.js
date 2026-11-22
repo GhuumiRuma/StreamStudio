@@ -346,8 +346,7 @@
         innerOf(el);
       }
       el.style.display = '';
-      el.classList.remove('ss-exiting');
-      innerOf(el).classList.remove('ss-exit');
+      cancelExit(el);
       el.dataset.animations = ctx.options.animations ? '1' : '0';
       el.classList.toggle('ss-hidden-ghost', !item.visible);
       // A text plays its animation when it comes onto the stage for a new scene, and again for each scene its intro starts.
@@ -366,7 +365,14 @@
     if (!ctx.options.animations) { removeNode(ctx, key, el); return; }
     el.classList.add('ss-exiting');
     innerOf(el).classList.add('ss-exit');
-    window.setTimeout(function () { removeNode(ctx, key, el); }, 260);
+    el.ssExitTimer = window.setTimeout(function () { removeNode(ctx, key, el); }, 260);
+  }
+
+  // An item back on the stage before its exit has finished stays: its removal is called off.
+  function cancelExit(el) {
+    if (el.ssExitTimer) { window.clearTimeout(el.ssExitTimer); el.ssExitTimer = 0; }
+    el.classList.remove('ss-exiting');
+    innerOf(el).classList.remove('ss-exit');
   }
 
   function removeNode(ctx, key, el) {

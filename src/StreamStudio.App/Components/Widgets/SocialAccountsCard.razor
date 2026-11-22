@@ -103,12 +103,10 @@
 
     private void Remove(string id)
     {
-        var index = Studio.Current.Socials.FindIndex(l => l.Id == id);
-        if (index < 0) return;
-        var removed = StudioJson.DeepClone(Studio.Current.Socials[index]);
-        var name = SocialLinks.Display(removed) is { Length: > 0 } shown ? shown : SocialNetworks.Get(removed.Network).Name;
+        if (SocialLinks.Remember(Studio.Current, id) is not { } removed) return;
+        var name = SocialLinks.Display(removed.Account) is { Length: > 0 } shown ? shown : SocialNetworks.Get(removed.Account.Network).Name;
         Studio.Update(StudioAreas.Socials, state => state.Socials.RemoveAll(l => l.Id == id));
-        Undo.Offer($"Removed {name}", () => Studio.Update(StudioAreas.Socials, state => state.Socials.Insert(Math.Min(index, state.Socials.Count), StudioJson.DeepClone(removed))));
+        Undo.Offer($"Removed {name}", () => Studio.Update(StudioAreas.Socials, state => SocialLinks.Restore(state, removed)));
     }
 
     private static string Value(ChangeEventArgs e, string fallback) => e.Value?.ToString() ?? fallback;

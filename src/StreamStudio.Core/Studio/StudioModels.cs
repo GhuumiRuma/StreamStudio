@@ -134,14 +134,23 @@ public sealed class StudioState
     /// The boxes of every item that sits on the stage (stickers, goals, timers, texts and the chat box when it's on); used to place new items in free space.
     /// With a <paramref name="scene"/>, texts that don't show in that scene are left out: they never share the screen with a new item there.
     /// </summary>
-    public IEnumerable<LayoutBox> OccupiedBoxes(string? scene = null)
+    public IEnumerable<LayoutBox> OccupiedBoxes(string? scene = null) => BoxesOnStage(t => scene is null || SceneVisibility.IsShownIn(t, scene));
+
+    /// <summary>
+    /// Like <see cref="OccupiedBoxes(string?)"/>, for a new <paramref name="text"/> that can also show in scenes other than <paramref name="scene"/>,
+    /// such as a copy that keeps the original's scenes: the texts it has a scene in common with count too.
+    /// </summary>
+    public IEnumerable<LayoutBox> OccupiedBoxes(string? scene, TextItem text) =>
+        BoxesOnStage(t => scene is null || SceneVisibility.IsShownIn(t, scene) || SceneVisibility.ShareAScene(t, text));
+
+    private IEnumerable<LayoutBox> BoxesOnStage(Func<TextItem, bool> includeText)
     {
         foreach (var s in Stickers) yield return s.Box;
         foreach (var g in Goals) yield return g.Box;
         foreach (var t in Timers) yield return t.Box;
         foreach (var t in Texts)
         {
-            if (scene is null || SceneVisibility.IsShownIn(t, scene)) yield return t.Box;
+            if (includeText(t)) yield return t.Box;
         }
 
         if (Chat.Enabled) yield return Chat.Box;

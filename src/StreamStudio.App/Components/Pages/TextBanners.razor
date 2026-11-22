@@ -7,6 +7,7 @@
 @inject IStudioService Studio
 @inject IOverlayInfo OverlayInfo
 @inject IObsStudio ObsStudio
+@inject ILiveSceneInfo SceneOnAir
 @inject IUndoService Undo
 @inject TimeProvider Clock
 
@@ -71,6 +72,7 @@
         else
         {
             var inView = InView;
+            _drawn = (SceneOnAir.LiveScene, SceneOnAir.Since, Clock.GetUtcNow());
             if (ViewScene is not null && inView.Count == 0)
             {
                 <p class="ss-muted">Nothing shows in “@ViewScene” yet. Add something with the buttons above, or show one of the others below in this scene.</p>
@@ -80,13 +82,13 @@
                 @foreach (var text in inView)
                 {
                     var isSelected = _selected?.Kind == StageItemKind.Text && _selected.Value.Id == text.Id;
-                    var onStream = SceneVisibility.IsOnStream(text, _obs.ProgramScene);
+                    var onStream = StreamChip(SceneVisibility.OnStream(text, Socials, _drawn.Scene, _drawn.Since, _drawn.At));
                     var isSocials = text.Kind == TextKind.Socials;
                     var scrollsAcross = text.Kind == TextKind.Ticker || (isSocials && text.SocialLayout == SocialLayout.Scroll);
                     <article @key="text.Id" class="ss-card widget-card @(isSelected ? "is-selected" : null)" @onclick="@(() => SelectText(text.Id))">
                         <div class="ss-row">
                             <input class="ss-input title-input" value="@text.Name" aria-label="Text item name" @onchange="e => UpdateText(text.Id, t => t.Name = Value(e, t.Name))" />
-                            <StatusChip Kind="@(!text.Visible ? ChipKind.Neutral : onStream ? ChipKind.Live : ChipKind.Busy)" Text="@(!text.Visible ? "Hidden" : onStream ? "Showing" : "Waits for its scene")" Title="@(text.Visible && !onStream ? "It's switched on. It shows as soon as viewers are in one of its scenes." : null)" />
+                            <StatusChip Kind="@onStream.Kind" Text="@onStream.Text" Title="@onStream.Title" />
                             <StatusChip Kind="@(text.Kind == TextKind.Ticker ? ChipKind.Busy : ChipKind.Neutral)" Text="@KindName(text.Kind)" />
                         </div>
 
@@ -176,7 +178,7 @@
                             {
                                 <p class="ss-muted field-hint">Add your accounts under “My social media” and they show up here.</p>
                             }
-                            else if (accountIds.Length > 1)
+                            else if (SocialLinks.CanPickAccounts(text, accountIds.Length))
                             {
                                 <fieldset class="ss-fieldset">
                                     <legend>Accounts in this bar</legend>
@@ -270,6 +272,12 @@
     private ObsStudioState _obs = default!;
     private IReadOnlyList<string> _sceneNames = [];
     private bool _disposed;
+    private ITimer? _introTimer;
+    private DateTimeOffset? _introEnds;
+
+    // The scene on air, since when, and the moment the cards were drawn for: the intro timer goes by the same moment, so a
+    // card drawn a moment before its text's seconds at scene start are over is always drawn again.
+    private (string? Scene, DateTimeOffset? Since, DateTimeOffset At) _drawn;
 
     private IReadOnlyList<TextItem> Texts => Studio.Current.Texts;
     private IReadOnlyList<SocialLink> Socials => Studio.Current.Socials;
@@ -294,6 +302,7 @@
         Studio.Changed += OnChanged;
         OverlayInfo.Changed += OnChanged;
         ObsStudio.StateChanged += OnObsChanged;
+        SceneOnAir.Changed += OnChanged;
     }
 
     private void ReadObs()
@@ -313,6 +322,44 @@
         ReadObs();
         StateHasChanged();
     });
+
+    protected override void OnAfterRender(bool firstRender) => WatchIntros();
+
+    /// <summary>Draws the cards again when a text's seconds at scene start are over, so its card stops saying "Showing" then.</summary>
+    private void WatchIntros()
+    {
+        if (_disposed) return;
+        var ends = SceneVisibility.NextIntroEnd(Texts, _drawn.Scene, _drawn.Since, _drawn.At);
+        if (ends == _introEnds) return;
+        _introEnds = ends;
+        if (ends is not { } due)
+        {
+            _introTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            return;
+        }
+
+        _introTimer ??= Clock.CreateTimer(_ => OnIntroEnded(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        // Rounded up to whole milliseconds as timers count them, and at most an hour at a time: she can type more seconds than a timer can wait.
+        var wait = Math.Clamp(Math.Ceiling((due - Clock.GetUtcNow()).TotalMilliseconds), 0, TimeSpan.FromHours(1).TotalMilliseconds);
+        _introTimer.Change(TimeSpan.FromMilliseconds(wait), Timeout.InfiniteTimeSpan);
+    }
+
+    private void OnIntroEnded() => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        _introEnds = null;
+        StateHasChanged();
+    });
+
+    /// <summary>The colour and words of a text's chip, and why it isn't showing when it isn't.</summary>
+    private static (ChipKind Kind, string Text, string? Title) StreamChip(TextOnStream onStream) => onStream switch
+    {
+        TextOnStream.Showing => (ChipKind.Live, "Showing", null),
+        TextOnStream.WaitsForScene => (ChipKind.Busy, "Waits for its scene", "It's switched on. It shows as soon as viewers are in one of its scenes."),
+        TextOnStream.ShownAtSceneStart => (ChipKind.Busy, "Shown at scene start", "Its time at scene start is over. It shows again the next time viewers switch to one of its scenes."),
+        TextOnStream.NothingToShow => (ChipKind.Warning, "Nothing to show", "It stays off stream until it has an account to show. Add or switch one on under “My social media”, or pick one under “Accounts in this bar”."),
+        _ => (ChipKind.Neutral, "Hidden", null),
+    };
 
     private void PickScene(string? scene) => _scene = scene;
 
@@ -347,7 +394,7 @@
             copy.Id = StudioIds.New();
             copy.Name = item.Name + " copy";
             copy.Hotkey = null;
-            copy.Box = LayoutBox.FreeSpotInSafeZone(item.Box.Width, item.Box.Height, item.Box.Y, state.OccupiedBoxes(scene));
+            copy.Box = LayoutBox.FreeSpotInSafeZone(item.Box.Width, item.Box.Height, item.Box.Y, state.OccupiedBoxes(scene, copy));
             copy.Box.Z = StageItems.NextZ(state);
             state.Texts.Add(copy);
             _selected = new StageItemRef(StageItemKind.Text, copy.Id);
@@ -419,5 +466,7 @@
         Studio.Changed -= OnChanged;
         OverlayInfo.Changed -= OnChanged;
         ObsStudio.StateChanged -= OnObsChanged;
+        SceneOnAir.Changed -= OnChanged;
+        _introTimer?.Dispose();
     }
 }

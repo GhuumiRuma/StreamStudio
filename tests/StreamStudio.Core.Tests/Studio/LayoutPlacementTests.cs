@@ -101,6 +101,26 @@ public sealed class LayoutPlacementTests
     }
 
     [Theory]
+    [InlineData("Game", "Game", new[] { 1d, 2d, 4d })]
+    [InlineData("Game", "Game|Chatting", new[] { 1d, 2d, 3d, 4d })]
+    [InlineData("Game", null, new[] { 1d, 2d, 3d, 4d, 6d })]
+    [InlineData("Game", "", new[] { 1d, 2d, 4d })]
+    [InlineData(null, "Game", new[] { 1d, 2d, 3d, 4d, 5d, 6d })]
+    public void ACopyKeepsClearOfTheTextsInAllItsScenes_NotJustInTheSceneSheIsWorkingOn(string? workingOn, string? copyScenes, double[] expected)
+    {
+        var studio = new StudioState();
+        studio.Stickers.Add(new Sticker { Box = new LayoutBox { X = 1 } });
+        studio.Texts.Add(new TextItem { Scenes = ["Game"], Box = new LayoutBox { X = 2 } });
+        studio.Texts.Add(new TextItem { Scenes = ["Chatting"], Box = new LayoutBox { X = 3 } });
+        studio.Texts.Add(new TextItem { Scenes = null, Box = new LayoutBox { X = 4 } });
+        studio.Texts.Add(new TextItem { Scenes = [], Box = new LayoutBox { X = 5 } });
+        studio.Texts.Add(new TextItem { Scenes = ["Break"], Box = new LayoutBox { X = 6 } });
+        var copy = new TextItem { Scenes = copyScenes is null ? null : [.. copyScenes.Split('|', StringSplitOptions.RemoveEmptyEntries)] };
+
+        Assert.Equal(expected, studio.OccupiedBoxes(workingOn, copy).Select(box => box.X));
+    }
+
+    [Theory]
     [InlineData(0, 0, 100, 100, 100, 0, 100, 100, 0, false)]
     [InlineData(0, 0, 100, 100, 99, 0, 100, 100, 0, true)]
     [InlineData(0, 0, 100, 100, 105, 0, 100, 100, 12, true)]

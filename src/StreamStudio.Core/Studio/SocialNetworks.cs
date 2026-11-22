@@ -43,6 +43,9 @@ public static class SocialNetworks
 /// <summary>What a social media account looks like in the overlay page: ready to draw, with no catalogue needed there.</summary>
 public sealed record SocialAccountView(string Id, string Network, string Name, string Color, string? Icon, string Label);
 
+/// <summary>An account she removed, kept for Undo: the account, where it was in her list and the bars that had picked it.</summary>
+public sealed record RemovedSocialAccount(SocialLink Account, int Index, IReadOnlyList<string> BarIds);
+
 public static class SocialLinks
 {
     private const int MaxLabelLength = 60;
@@ -80,6 +83,46 @@ public static class SocialLinks
     /// <summary>Picks an account for one bar, or leaves it out. Once every account is picked again the bar goes back to "every account", so accounts added later show too.</summary>
     public static void SetPicked(TextItem bar, string accountId, bool picked, IEnumerable<string> allAccountIds) =>
         bar.SocialIds = ListSelection.Set(bar.SocialIds, accountId, picked, allAccountIds);
+
+    /// <summary>
+    /// Whether a bar's card offers its accounts to pick: once she has more than one, or while the bar keeps its own list,
+    /// so a bar left empty by a removed account can pick the one that's left.
+    /// </summary>
+    public static bool CanPickAccounts(TextItem bar, int accountCount) =>
+        accountCount > 1 || (accountCount == 1 && bar.SocialIds is not null);
+
+    /// <summary>
+    /// What Undo needs before she removes an account: the account, its place in her list and the bars that picked it
+    /// (removing it takes it out of their lists). Null when there's no such account.
+    /// </summary>
+    public static RemovedSocialAccount? Remember(StudioState state, string accountId)
+    {
+        var index = state.Socials.FindIndex(l => string.Equals(l.Id, accountId, StringComparison.Ordinal));
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var barIds = state.Texts
+            .Where(t => t.SocialIds?.Contains(accountId, StringComparer.Ordinal) == true)
+            .Select(t => t.Id)
+            .ToList();
+        return new RemovedSocialAccount(StudioJson.DeepClone(state.Socials[index]), index, barIds);
+    }
+
+    /// <summary>Undoes removing an account: puts it back where it was and back in the bars that had picked it. A bar that shows every account by now shows it anyway.</summary>
+    public static void Restore(StudioState state, RemovedSocialAccount removed)
+    {
+        var id = removed.Account.Id;
+        state.Socials.Insert(Math.Min(removed.Index, state.Socials.Count), StudioJson.DeepClone(removed.Account));
+        foreach (var bar in state.Texts)
+        {
+            if (bar.SocialIds is { } picked && removed.BarIds.Contains(bar.Id, StringComparer.Ordinal) && !picked.Contains(id, StringComparer.Ordinal))
+            {
+                picked.Add(id);
+            }
+        }
+    }
 
     /// <summary>The accounts that are switched on and have something to show, ready for the overlay page, in the viewer's order.</summary>
     public static IReadOnlyList<SocialAccountView> ForOverlay(IEnumerable<SocialLink> links)
