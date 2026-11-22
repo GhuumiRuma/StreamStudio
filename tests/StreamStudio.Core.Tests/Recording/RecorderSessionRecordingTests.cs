@@ -306,7 +306,7 @@ public sealed class RecorderSessionRecordingTests
         rig.Time.Advance(TimeSpan.FromSeconds(0.5));
         rig.Mic.Lose();
         rig.Speakers.Lose();
-        SessionRig.WaitFor(() => rig.Session.Phase == RecorderPhase.Review, "the recording to stop");
+        SessionRig.WaitFor(() => rig.View.Phase == RecorderPhase.Review, "the recording to stop");
 
         Assert.Equal(RecorderPresenter.DevicesLost, rig.View.Message);
         Assert.True(rig.View.MessageIsProblem);
@@ -324,7 +324,7 @@ public sealed class RecorderSessionRecordingTests
         rig.Time.Advance(TimeSpan.FromSeconds(1));
         rig.Mic.Lose();
         rig.Speakers.Lose();
-        SessionRig.WaitFor(() => rig.Session.Phase == RecorderPhase.Review, "the recording to stop");
+        SessionRig.WaitFor(() => rig.View.Phase == RecorderPhase.Review, "the recording to stop");
 
         Assert.Equal(RecorderPresenter.Silent, rig.View.Message);
         Assert.False(rig.View.CanSave);

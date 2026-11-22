@@ -362,7 +362,9 @@ public sealed class ObsStudioServiceTests : IDisposable
 
         Assert.Equal(1, added.Added);
         Assert.Empty(added.Failed);
-        Assert.Contains("Missing Camera", studio.State.MissingCameras);
+        // A check the refresh started may already be asking about the cameras, so the forced check can return before
+        // that answer lands.
+        await EventuallyAsync(() => studio.State.MissingCameras.Contains("Missing Camera"));
         Assert.DoesNotContain("Good Camera", studio.State.MissingCameras);
     }
 

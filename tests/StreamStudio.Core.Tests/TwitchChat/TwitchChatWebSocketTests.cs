@@ -18,12 +18,12 @@ public sealed class TwitchChatWebSocketTests
     {
         await using var server = await FakeIrcServer.StartAsync(async (s, socket) =>
         {
-            await s.WaitForJoinAsync("monica");
+            await s.WaitForJoinAsync("alexexample");
             await s.SendAsync(socket, "PING :tmi.twitch.tv\r\n");
-            await s.SendRawAsync(socket, ":tmi.twitch.tv ROOMSTATE #mon");
-            await s.SendRawAsync(socket, "ica\r\n@id=1;display-name=Viewer :viewer!u@h PRIVMSG #monica :hello\r\n@id=2 :viewer!u@h PRIVMSG #monica :second\r\nRECONNECT\r\n");
+            await s.SendRawAsync(socket, ":tmi.twitch.tv ROOMSTATE #alexex");
+            await s.SendRawAsync(socket, "ample\r\n@id=1;display-name=Viewer :viewer!u@h PRIVMSG #alexexample :hello\r\n@id=2 :viewer!u@h PRIVMSG #alexexample :second\r\nRECONNECT\r\n");
         });
-        var studio = new FakeStudio("monica");
+        var studio = new FakeStudio("alexexample");
         await using var feed = CreateSource(studio, server.Uri, TimeSpan.FromMilliseconds(500));
         var messages = new List<ChatMessage>();
         var states = new List<ChatConnectionState>();
@@ -35,7 +35,7 @@ public sealed class TwitchChatWebSocketTests
         Assert.Contains("CAP REQ :twitch.tv/tags twitch.tv/commands", received);
         Assert.Contains("PASS SCHMOOPIIE", received);
         Assert.Contains(received, l => l.StartsWith("NICK justinfan", StringComparison.Ordinal));
-        Assert.Contains("JOIN #monica", received);
+        Assert.Contains("JOIN #alexexample", received);
 
         // RECONNECT drops the connection; with a 20 ms wait it may already be back, so check it went through Reconnecting.
         await EventuallyAsync(() => { lock (states) return states.Contains(ChatConnectionState.Reconnecting); });
@@ -143,10 +143,10 @@ public sealed class TwitchChatWebSocketTests
         private readonly TaskCompletionSource<string> _join = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private FakeIrcServer(WebApplication app, Func<FakeIrcServer, WebSocket, Task> script) { _app = app; _script = script; }
         public Uri Uri { get; private set; } = null!;
-        private List<string> Received { get; } = [];
+        private readonly List<string> _received = [];
 
         /// <summary>What the client has sent so far; the client may still be sending (after a reconnect), so it's a copy.</summary>
-        public string[] Lines { get { lock (Received) return [.. Received]; } }
+        public string[] Lines { get { lock (_received) return [.. _received]; } }
         private int _connections;
         public int Connections => Volatile.Read(ref _connections);
 
@@ -177,7 +177,7 @@ public sealed class TwitchChatWebSocketTests
                 buffer.Append(Encoding.UTF8.GetString(bytes, 0, result.Count));
                 foreach (var line in Drain(buffer))
                 {
-                    lock (Received) Received.Add(line);
+                    lock (_received) _received.Add(line);
                     if (line.StartsWith("JOIN #", StringComparison.Ordinal)) _join.TrySetResult(line[6..]);
                 }
                 if (scriptTask.IsCompleted) await scriptTask;

@@ -28,7 +28,7 @@ public sealed class EnginePipeAndProtocolTests
             // The client may finish its own check before or after the server hangs up; either way is fine here.
             await using var client = await clientTask;
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
         }
 
@@ -43,7 +43,14 @@ public sealed class EnginePipeAndProtocolTests
         var wrongPid = Environment.ProcessId == 1 ? 2 : 1;
         var clientTask = EnginePipe.ConnectAsync(name, wrongPid, TimeSpan.FromSeconds(2), CancellationToken.None);
 
-        await server.WaitForConnectionAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        try
+        {
+            await server.WaitForConnectionAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch (IOException)
+        {
+            // The client can reject this server and hang up before the server starts waiting; the rejection is what's tested.
+        }
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => clientTask);
     }

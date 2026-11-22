@@ -769,6 +769,7 @@ internal sealed class FakeChatFeed : IChatFeed
 
 internal sealed class FakeMediaLibrary : IMediaLibrary, IDisposable
 {
+    // A folder per test: test classes run in parallel, and a shared one gets deleted under the others.
     private readonly string _root = Path.Combine(AppContext.BaseDirectory, "overlay-test-media-" + Guid.NewGuid().ToString("N"));
     private readonly Dictionary<string, string> _paths = new(StringComparer.Ordinal);
     public FakeMediaLibrary() => Directory.CreateDirectory(_root);
@@ -783,5 +784,9 @@ internal sealed class FakeMediaLibrary : IMediaLibrary, IDisposable
     public Task<MediaImportResult> ImportFileAsync(string path, MediaKind? expected = null, CancellationToken cancellationToken = default) => Task.FromResult(MediaImportResult.Fail("Not used by these tests."));
     public string? GetPath(string? mediaId) => mediaId is not null && _paths.TryGetValue(mediaId, out var path) ? path : null;
     public void Delete(string? mediaId) { }
-    public void Dispose() { if (Directory.Exists(_root)) { Directory.Delete(_root, recursive: true); } }
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 }

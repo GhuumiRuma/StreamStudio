@@ -2,8 +2,8 @@
 
 <!-- impeccable:product-schema 1 -->
 
-This record covers Stream Studio, the Windows app in this repository. It is not about the owner's website,
-which stays in the `onlyfriendspassthru` repository and has its own PRODUCT.md.
+This record covers Stream Studio, the Windows app in this repository. It is not about the owner's website
+and relay, which live in a separate project that has its own PRODUCT.md.
 
 Facts marked *(inferred)* come from the repository or from the owner's earlier requests rather than from
 a direct answer. Everything else was confirmed through the project coordinator, who speaks with the owner.
@@ -17,7 +17,7 @@ web
 One user: the owner. She is a Twitch streamer who also goes live on TikTok through Stream Studio. She is
 not a developer. In her words, she wants the app "incredibly user friendly" and "just like StreamLabs".
 
-She streams games from one Windows 11 PC, usually in the evening (Pacific time), and may change her
+She streams games from one Windows 11 PC, usually in the evening, and may change her
 scenes and layout while she is live.
 
 ## Product Purpose
@@ -41,8 +41,8 @@ still drive her own OBS instead of the built-in engine.
 
 ## Operating Context
 
-- **Hardware:** one PC (Ryzen 7 5700X, RTX 3090, 64 GB RAM, Windows 11). Game capture, an AVerMedia
-  GC573 capture card, a webcam and a microphone.
+- **Hardware:** one Windows 11 gaming PC (a modern 8-core CPU, an NVIDIA RTX graphics card, 64 GB RAM).
+  Game capture, a capture card, a webcam and a microphone.
 - **Input:** mouse and keyboard, plus Stream Deck buttons that press hotkeys.
 - **While live:** the app runs alongside a game. Editing happens in short moments between gameplay, so
   every action must be quick to find, quick to undo, and quiet.
@@ -51,7 +51,7 @@ still drive her own OBS instead of the built-in engine.
   Twitch supports). TikTok gets a vertical picture (1080x1920 at up to 60 frames a second, or 720x1280
   on the Light setting or while Twitch is below 1080p), never better than Twitch's.
 - **Picture:** the canvas is 1920x1080. Her Streamlabs scenes were made at 2560x1440 and are scaled by
-  0.75 when copied (8 scenes, 144 items on her PC).
+  0.75 when copied (for example, 8 scenes with 144 items).
 
 ## Capabilities and Constraints
 
@@ -60,9 +60,9 @@ still drive her own OBS instead of the built-in engine.
   5.2.3), and OBS 32.x. Features must work in all three or say plainly what is different.
 - **Wording:** in built-in mode nothing says "OBS". The app speaks of scenes, "What's in this scene",
   "Move and resize", "What viewers see" and "the TikTok area".
-- **Performance:** measured on her PC in 0.3.0, Stream Studio used about 4.3% CPU while she was live.
+- **Performance:** measured on a modern gaming PC in 0.3.0, Stream Studio used about 4.3% CPU while she was live.
   In 0.7.0, the built-in engine sent 1080p at 60 frames a second to Twitch and TikTok's 1080x1920
-  picture at 60 to test servers on her PC with about 2% CPU and no lost frames.
+  picture at 60 to test servers on a modern gaming PC with about 2% CPU and no lost frames.
 - **Safety:** most changes can be undone straight after. Nothing she does in an editor should interrupt
   what viewers see without her asking.
 - **Privacy:** stream keys, Streamlabs widget links and tokens are never shown, logged or put in

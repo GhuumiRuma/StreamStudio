@@ -13,8 +13,9 @@ follows, subs, cheers and raids. When you need a new sound, you can record it in
 microphone, your speakers or both, and every recording is kept in one place, **My recordings**, to use
 again anywhere you add a sound.
 
-This repository holds only Stream Studio. Its history up to 0.12.0 is in the `desktop/` folder of the
-`onlyfriendspassthru` repository, which also has the website, the blog and the Docker relay.
+Stream Studio is free software under the [GNU General Public License, version 3 or later](LICENSE). The
+[privacy notice](PRIVACY.md) says what it sends and where, [SECURITY.md](SECURITY.md) says how to report a
+security problem, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to help.
 
 - [What's new in 0.14.0](#whats-new-in-0140)
 - [What's new in 0.13.0](#whats-new-in-0130)
@@ -103,6 +104,23 @@ microphone, your speakers or both, so you can make a sound without another progr
   **Save sound**, and the sound never leaves your PC. Viewers don't see the window either (see
   [Record a sound](#record-a-sound)).
 
+Also in 0.13.0, to get Stream Studio ready for everyone to use:
+
+- **Connect Twitch in one click.** Stream Studio now comes with its own Twitch app, so there's nothing to
+  register or paste first: press **Connect Twitch** and approve the code. If you'd rather connect through a
+  Twitch app of your own, **Advanced** on the Twitch page still lets you (see
+  [Use your own Twitch app](#use-your-own-twitch-app-advanced)).
+- **A plain-words privacy notice**, [PRIVACY.md](PRIVACY.md), also linked from the Twitch page: what's kept on
+  your PC, who Stream Studio talks to, and how to remove it all.
+- **A licence.** Stream Studio is free software under the GNU General Public License, version 3 or later.
+  See [Licences](#licences).
+- **Alerts tell you when they have no sound.** Stream Studio doesn't ship any alert sounds, so each kind is
+  silent until you pick one, and its card now says so.
+- **A note for games with anti-cheat**, under [Games](#games): some anti-cheat programs block capturing the
+  game, and what to do instead.
+- **Reporting a problem and helping.** [SECURITY.md](SECURITY.md) says how to report a security problem
+  privately, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to help.
+
 ## What's new in 0.12.0
 
 Sound alerts: when someone follows, subscribes, gifts subs, cheers or raids on Twitch, Stream Studio plays
@@ -147,9 +165,9 @@ See how many people are watching you on Twitch while you're live, and change you
 Stream Studio. See [Your viewers and stream title](#your-viewers-and-stream-title).
 
 - **Connect Twitch once.** Open **Twitch** in the menu, under **Setup**. Twitch asks every app to have its
-  own Client ID, so the page walks you through registering Stream Studio on Twitch's developer site. It's
-  free, takes about 2 minutes, and you only do it once. Then you approve a code on Twitch, and the page
-  says **Connected as** your channel's name.
+  own Client ID, so the page walked you through registering Stream Studio on Twitch's developer site (since
+  0.13.0, Stream Studio has its own Twitch app and you only register one if you want your own). Then you
+  approve a code on Twitch, and the page says **Connected as** your channel's name.
 - **Your viewer count while you're live**, like **37 viewers on Twitch**: on Go Live under your live
   status, under the live pill at the top of the sidebar on every page, and small at the top of the chat
   window over your game. Twitch updates it about once a minute. Right after you go live, it says
@@ -380,8 +398,8 @@ now:
 Streamlabs: Stream Studio downloads OBS's video engine for you. (If you choose
 [My own OBS](#my-own-obs-advanced) instead, you need OBS Studio 28 or newer.)
 
-1. Get `StreamStudio-win-Setup.exe`. Either download it from a **Build and test**
-   workflow run (see [Packaging](#packaging)) or build it yourself with `build/package.ps1`.
+1. Get `StreamStudio-win-Setup.exe`: download it from this repository's **Releases** page, or build it
+   yourself with `build/package.ps1` (see [Packaging](#packaging)).
 2. Run it. It installs just for you, so you don't need admin rights. It adds Start menu and desktop
    shortcuts and installs the Microsoft Edge WebView2 runtime if it's missing.
 3. The installer isn't code-signed yet, so the first time Windows shows **"Windows protected your PC"**.
@@ -674,10 +692,39 @@ and changes your Twitch stream title for you. Other platforms aren't built yet: 
 
 ### Connect Twitch (once)
 
-Twitch asks every app that changes a channel to have its own Client ID (it says which app is asking), and
-doesn't let apps share one. So the first time, you register Stream Studio on Twitch's developer site. It's
-free, takes about 2 minutes, and you only do it once. Open **Twitch** in the menu, under **Setup**, and
-follow the steps on the page:
+Open **Twitch** in the menu, under **Setup**, and click **Connect Twitch**. Stream Studio connects through its
+own Twitch app, so there's nothing to register or paste first, and you only do it once:
+
+1. Stream Studio shows a code in big letters. Click **Open Twitch**: Twitch opens with your code filled in
+   (if it asks you to sign in, sign in as your channel). Check that Twitch shows the same code, then press
+   **Activate**, then **Authorize**. You can also go to twitch.tv/activate yourself and type the code
+   (**Copy code** copies it).
+2. Come back to Stream Studio. It connects by itself a few seconds after you approve the code, and says
+   **Connected as** your channel's name. The page says until when the code works. If it runs out, click
+   **Connect Twitch** for a new one.
+
+Stream Studio asks Twitch for one permission, to manage your broadcast settings, and only uses it to change your
+title when you click **Update title**. Seeing your viewer count needs no permission, and chat keeps working
+without signing in, as before. If you turn on [alerts](#alerts), Twitch also asks you to let Stream Studio
+see what those alerts are about (like your new followers), and Stream Studio only ever reads them. The
+[privacy notice](PRIVACY.md) lists everything Stream Studio sends to Twitch.
+
+If the account you connected isn't the channel chat reads (**Twitch channel** on the **Chat overlay**
+page), the Twitch page says so.
+
+**Disconnect Twitch** on the Twitch page deletes your sign-in from this PC and takes it back on Twitch.
+Connecting again only takes a code. You can also remove Stream Studio on Twitch, under **Connections** in
+your Twitch settings.
+
+If your sign-in runs out (for example, if you don't open Stream Studio for a month, or you removed it on
+Twitch), the Twitch page, Go Live and **Stream title** say so in plain words: click **Connect Twitch
+again** and approve a new code.
+
+#### Use your own Twitch app (advanced)
+
+Most people don't need this. If you'd rather connect through a Twitch app you registered yourself, open
+**Advanced: use my own Twitch app instead** on the Twitch page. Twitch asks every app to have its own Client
+ID, so you register one on Twitch's developer site. It's free and takes about 2 minutes:
 
 1. **Turn on two-step login on Twitch**, if it isn't on yet: Twitch needs it before you can register an
    app. **Open Twitch security settings** opens
@@ -697,30 +744,13 @@ follow the steps on the page:
    numbers. You don't need the Client Secret.
 6. Back in Stream Studio, paste it under **Paste the Client ID here** (or click **Paste**), then click
    **Connect Twitch**. If it doesn't look like a Client ID, the page says so before anything is sent.
-7. Stream Studio shows a code in big letters. Click **Open Twitch**: Twitch opens with your code filled in
-   (if it asks you to sign in, sign in as your channel). Check that Twitch shows the same code, then press
-   **Activate**, then **Authorize**. You can also go to twitch.tv/activate yourself and type the code
-   (**Copy code** copies it).
-8. Come back to Stream Studio. It connects by itself a few seconds after you approve the code, and says
-   **Connected as** your channel's name. The page says until when the code works. If it runs out, click
-   **Connect Twitch** for a new one.
+7. Approve the code on Twitch, like in the steps above.
 
-Your Client ID isn't a password: it only says which app is asking, so it's saved in your settings. Stream
-Studio asks Twitch for one permission, to manage your broadcast settings, and only uses it to change your
-title when you click **Update title**. Seeing your viewer count needs no permission, and chat keeps working
-without signing in, as before. If you turn on [alerts](#alerts), Twitch also asks you to let Stream Studio
-see what those alerts are about (like your new followers), and Stream Studio only ever reads them.
-
-If the account you connected isn't the channel chat reads (**Twitch channel** on the **Chat overlay**
-page), the Twitch page says so.
-
-**Disconnect Twitch** on the Twitch page deletes your sign-in from this PC and takes it back on Twitch.
-Your Client ID stays saved, so connecting again only takes a code. You can also remove Stream Studio on
-Twitch, under **Connections** in your Twitch settings.
-
-If your sign-in runs out (for example, if you don't open Stream Studio for a month, or you removed it on
-Twitch), the Twitch page, Go Live and **Stream title** say so in plain words: click **Connect Twitch
-again** and approve a new code. You don't need a new Client ID.
+Your Client ID isn't a password: it only says which app is asking, so it's saved in your settings.
+Disconnecting keeps it saved, so connecting again only takes a code. To go back to Stream Studio's own
+app, disconnect, then click **Use Stream Studio's app instead**. Twitch's rules say an app's Client ID
+belongs to that one app: if you build your own copy of Stream Studio, see
+[Your own Twitch app](#your-own-twitch-app).
 
 ### See your viewer count
 
@@ -865,6 +895,11 @@ pop-ups and other windows on top of it aren't shown.
 - Some games block capture, which is common with anti-cheat. The game's row then says **Game blocks
   capture**, and Stream Studio offers **Show the game's window instead** or **Show your whole screen
   instead** (or **Not now**).
+- **Games with anti-cheat.** Game capture puts OBS's own helper file into the game, and some anti-cheat
+  doesn't allow any program to do that. Before you stream a game with strict anti-cheat (online shooters are
+  the usual ones), check [OBS's game capture troubleshooting page](https://obsproject.com/kb/game-capture-troubleshooting).
+  If you aren't sure, use **A window or app** or your whole screen: they don't put anything into the game.
+  Stream Studio can't promise that a game's anti-cheat accepts any capture program.
 - A few games that use Vulkan graphics may show up black. If yours does, add it with **A window or
   app** instead. (Stream Studio only says this when OBS or Streamlabs hasn't set up Vulkan game capture
   on your PC; it never changes Windows' Vulkan settings itself.)
@@ -1732,11 +1767,17 @@ its own card:
 | Hype train starts / ends | A hype train starts, or ends (with the level it reached). | |
 | Charity donations | Someone donates to your Twitch charity campaign. Off until you turn it on. | Whole amount |
 
+Follows and raids work for every Twitch channel. Twitch only has subs, Bits, channel points, hype trains and
+charity for Affiliates and Partners, so those alerts can only play once your channel is one. **Send test
+alert** always works.
+
 On each card:
 
 - **On** turns that kind on or off.
-- **Sound** is one of your soundboard sounds, or drop in an MP3, WAV or OGG (up to 20 MB). **Volume** is
-  multiplied by the master volume on the Soundboard page. With no sound, only the popup shows.
+- **Sound** is one of your soundboard sounds, or drop in an MP3, WAV or OGG (up to 20 MB). Stream Studio
+  doesn't come with alert sounds, so each kind is silent until you pick one: a card that's on says so while
+  it has none, and **Send test alert** lets you hear what you picked. **Volume** is multiplied by the master
+  volume on the Soundboard page. With no sound, only the popup shows.
   An alert keeps the sound you picked, even if you later delete or replace it on the Soundboard page.
 - **Show a popup on stream** shows a card with your words and an optional picture, GIF or WebM. In the
   words, **{name}** becomes the viewer's name, and **{amount}**, **{months}**, **{level}**, **{tier}**,
@@ -2041,6 +2082,10 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
 
 ## Your data and privacy
 
+Stream Studio has no accounts, ads, tracking or analytics, and its makers never receive anything about you or
+your stream. It doesn't even check for updates by itself. The [privacy notice](PRIVACY.md) says it in plain
+words; this section has the details.
+
 | Folder | What's in it |
 |---|---|
 | `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your tools), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key and your Twitch sign-in, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
@@ -2059,8 +2104,10 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
   (`id.twitch.tv`) and Twitch's API (`api.twitch.tv`), always over a secure connection, and only to sign
   in, to check your sign-in when Stream Studio starts and every hour (Twitch requires that), to ask for your
   viewer count about once a minute while you're live, and to get or change your title on Go Live. Nothing
-  goes to them before you connect or after you disconnect. Your Client ID, your Twitch account's ID number
-  and your channel's name are saved in `settings.json`, and the sign-in itself in `secrets.dat`.
+  goes to them before you connect or after you disconnect. The Client ID of the Twitch app you connected
+  through (it isn't a secret), your Twitch account's ID number and your channel's name are saved in
+  `settings.json`, and the sign-in itself in `secrets.dat`. Nobody else receives them: Twitch sends your
+  sign-in straight to your PC.
 - While [alerts](#alerts) listen, Stream Studio also keeps a secure connection open to Twitch's events
   server (`eventsub.wss.twitch.tv`), and asks Twitch's API to send it only your own channel's follows,
   subs, cheers, raids and the other kinds you turned on. It sends nothing else on that connection, and it
@@ -2106,7 +2153,7 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
 
 | Problem | What to do |
 |---|---|
-| "Port 1935 is already used by another program" | Another RTMP server is running, often the Docker relay from the `streaming/` folder of the `onlyfriendspassthru` repository. Stop it, or choose port 1936 in Settings (with your own OBS, set up OBS again afterwards). |
+| "Port 1935 is already used by another program" | Another RTMP server is running (a Docker relay, or another streaming program). Stop it, or choose port 1936 in Settings (with your own OBS, set up OBS again afterwards). |
 | TikTok says the key was rejected | TikTok keys change every session. Paste the new key, then click **Apply now** (or it's used next time you go live). |
 | A platform keeps retrying | Open its card to see the reason. Check the key and server URL. Only one program can use a stream key at a time. |
 | "Couldn't make a secure connection to Twitch" (or another platform) | Stream Studio couldn't check that it was really talking to the platform, so it sent nothing, not even your key. Check that your PC's date, time and time zone are right (Windows Settings → Time & language → Date & time → **Sync now**). Some networks (often in hotels, cafés or schools) block secure connections: try another network. If you changed the platform's server, check it under **Advanced** on its card on Go Live (Twitch and YouTube have **Reset to default**). If the card says to close Stream Studio and open it again, Stream Studio couldn't get ready to check the platform (it saves a small file in its own folder for that): reopen it, and if it keeps happening, check that your disk isn't full. Stream Studio keeps trying by itself, and never sends your key without a secure connection. |
@@ -2157,20 +2204,19 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
 | My recordings says **There isn't enough room on the drive** | A recording takes about 11 MB a minute. Free some room on the drive that holds your `%APPDATA%` folder (usually C:), or **Delete** recordings you don't need in My recordings: Stream Studio never deletes them for you. |
 | A message says a recording **couldn't be saved in My recordings** | The sound was still added where you pressed **Record**. Free some room, or check that Windows lets Stream Studio use `%APPDATA%\StreamStudio\recordings`, then record it again. |
 | A recording says **No preview**, or **Play** makes no sound | Only WAV sounds can be played in My recordings: an MP3 or OGG sound from your soundboard says **No preview**, but **Use** still adds it. Otherwise, **Play** uses the speakers or headphones Windows uses now, so check that's where you're listening and that the volume is up. |
-| Twitch's developer site won't let you register an app | Turn on two-step login on Twitch first ([twitch.tv/settings/security](https://www.twitch.tv/settings/security)), then reload the developer site. If it says the name is taken, add a number to it. |
-| The Twitch page says that isn't a Client ID, or Twitch doesn't know it | Press **Manage** next to your app on Twitch's developer site, copy the **Client ID** (not the Client Secret) and paste it again. |
-| The Twitch page says your app is set to "Confidential" | Twitch can't change that later. Register a new app with **Client Type** set to **Public**, and paste its Client ID. |
-| Go Live says **Connect Twitch again to see viewers** | Your Twitch sign-in ran out or was taken back. Open **Twitch** in the menu, click **Connect Twitch again** and approve the new code. You don't need a new Client ID. |
+| Twitch's developer site won't let you register an app (only if you use your own Twitch app) | Turn on two-step login on Twitch first ([twitch.tv/settings/security](https://www.twitch.tv/settings/security)), then reload the developer site. If it says the name is taken, add a number to it. |
+| The Twitch page says that isn't a Client ID, or Twitch doesn't know it (only if you use your own Twitch app) | Press **Manage** next to your app on Twitch's developer site, copy the **Client ID** (not the Client Secret) and paste it again. |
+| The Twitch page says your app is set to "Confidential" (only if you use your own Twitch app) | Twitch can't change that later. Register a new app with **Client Type** set to **Public**, and paste its Client ID. |
+| The Twitch page says "Twitch isn't accepting Stream Studio's app right now" | Wait a minute and press **Connect Twitch** again. If it keeps happening, install the latest Stream Studio, or connect through [an app of your own](#use-your-own-twitch-app-advanced) in the meantime, and tell us on the project's **Issues** page on GitHub. |
+| Go Live says **Connect Twitch again to see viewers** | Your Twitch sign-in ran out or was taken back. Open **Twitch** in the menu, click **Connect Twitch again** and approve the new code. |
 | Go Live says **Twitch doesn't show you live yet** | You've been live for 5 minutes, but Twitch doesn't list your stream. Check that Twitch's card under **Platforms** on Go Live says **Live**, and that its stream key is right. |
 | The chat window doesn't show your viewer count | It only shows while you're live with Twitch connected, and only while Windows leaves the chat window out of screen captures. If Windows can't, your viewer count is still on Go Live and in the sidebar. |
 | The tools download fails | Check your internet connection and try again, or use **I already have the zip** in Settings → Streaming tools. |
 | Anything else | Settings → **Copy diagnostics** copies a report with every key masked. Logs are in `%LOCALAPPDATA%\StreamStudioData\logs`. |
 
 **Stream from a server instead** (My own OBS): if your home upload can't handle several platforms, run
-the Docker relay in [`streaming/`](https://github.com/monicarivera-work/onlyfriendspassthru/tree/main/streaming)
-(in the `onlyfriendspassthru` repository) on a hosted server and point OBS at it. It forwards to
-the same platforms with the same copy and vertical modes. The built-in video engine only sends to
-Stream Studio on this PC.
+an RTMP relay (a Docker one, or another streaming program) on a hosted server and point OBS at it. It can
+forward to the platforms for you. The built-in video engine only sends to Stream Studio on this PC.
 
 ## For developers
 
@@ -2392,7 +2438,7 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
       (or makes the page that size) with the engine at 60 fps. It sits still for 10 seconds, then drags
       the logo around a circle three times, and reports the page's frame times, how often it told .NET,
       the live picture's frame rate and the CPU and GPU use. It takes about 35 seconds.
-    - On the owner's PC in 0.5.0 (Ryzen 7 5700X, RTX 3090, a 2560x1440 screen at 150 %), both
+    - On the developer's PC in 0.5.0 (a 2560x1440 screen at 150 %), both
       passed. Live, the engine kept 60 fps, with no lagged, skipped or dropped frames while still or while
       things moved, and used about 1 % of the PC. In the app, dragging drew every frame 16.7–16.8 ms apart
       (60 fps), told .NET about 8 times a second, and used about 4 % of the PC (2.5 % sitting still). The
@@ -2431,7 +2477,7 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   (Twitch 1920x1080 at 60 fps and 6000 kbps on NVENC) and TikTok's Best picture (1080x1920 at up to
   60 fps and 6000 kbps). It also fails if, from going live to stopping, TikTok's stream lagged or dropped
   a frame or an encoder fell behind (read from the engine's log). Both live measurements also report
-  how busy the graphics card's video encoder was. On the owner's PC in 0.7.0, run on
+  how busy the graphics card's video encoder was. On the developer's PC in 0.7.0, run on
   `127.0.0.1:19900-19999` (`STREAMSTUDIO_TEST_PORT_BASE=19900`), both passed with 2 encoding sessions,
   60 fps and no lagged, skipped or dropped frames on either stream:
   - Sharp and smooth with TikTok's Best picture: the engine used 1.6–2.0 % of the PC (0.25–0.31 of a
@@ -2651,8 +2697,9 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   connection included, answers over 64 KB ignored, and Twitch's `Ratelimit-*` headers read.
   `TwitchApiOptions.ForEnvironment` points it at `STREAMSTUDIO_TEST_TWITCH_API_URL` only with a test data root
   and only for an `http://` loopback address, as `TwitchChatOptions` does for chat. `TwitchAccount` signs in
-  with Twitch's Device Code Grant Flow for a public client, with her own app's Client ID
-  (`TwitchClientId.Normalize` checks its shape before anything is sent) and no client secret, port or local
+  with Twitch's Device Code Grant Flow for a public client, with Stream Studio's own Client ID
+  (`TwitchClientId.BuiltIn`) or one pasted from an app of the user's own (`TwitchClientId.Normalize` checks
+  its shape before anything is sent) and no client secret, port or local
   server. It asks for one scope, `channel:manage:broadcast`, polls at Twitch's interval (kept between 1 and 60
   seconds, 5 seconds more on `slow_down`) until the code runs out (kept between a minute and an hour), and
   handles `authorization_pending`, denied and expired codes. It saves her login and user ID from
@@ -2680,7 +2727,9 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   Bearer`), and checks that no token, device code or Client ID reaches a log. `Shell/TwitchE2ETests` (opt-in,
   like `Shell/ChatWindowE2ETests`) runs the built app on a hidden desktop against
   `Platforms/FakeTwitchApiServer`, an equally strict stand-in on `127.0.0.1:19700-19799`: it connects with
-  a code, reads and changes the title, and goes live (to an address on `127.0.0.1`, never Twitch) to see the
+  a code through Stream Studio's own app (nothing to paste), and again through an app of its own whose
+  Client ID it pastes under **Advanced**, reads and changes the title, and goes live (to an address on
+  `127.0.0.1`, never Twitch) to see the
   viewer count on Go Live, in the sidebar and in the chat window. It never clicks the buttons that open a
   browser.
 - **Alerts (0.12).** `StudioState.Alerts` (`AlertSettings`, one `AlertRule` per `AlertKind`) is checked by
@@ -2852,6 +2901,24 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   except on an allowlist: copying from OBS, bringing changes over from OBS, **My own OBS (advanced)** and
   the Go Live warning that names OBS Studio when it's open.
 
+### Your own Twitch app
+
+Stream Studio connects to Twitch through one Twitch app, registered by whoever releases a build. Its Client ID
+is `TwitchClientId.BuiltIn` in `src/StreamStudio.Core/Platforms/Twitch/TwitchIds.cs`. It isn't a secret, and
+there's no Client Secret anywhere: Stream Studio signs in with Twitch's Device Code Grant Flow, as a public
+client. If you fork Stream Studio and release your own build:
+
+1. Register your own app on [Twitch's developer console](https://dev.twitch.tv/console) with **Client Type**
+   set to **Public**. Twitch's rules say a Client ID belongs to one application, so don't ship someone
+   else's.
+2. Put its Client ID in `TwitchClientId.BuiltIn`, and point `TwitchLinks.PrivacyNotice` (in the same file) at
+   your own privacy notice.
+3. Name the app something people will recognise: Twitch shows its name on the approval screen and under
+   **Connections** in each user's settings.
+
+Leave `TwitchClientId.BuiltIn` blank to ship without a built-in app. The Twitch page then walks each user
+through registering their own, the way it did before 0.13.0.
+
 ### Packaging
 
 ```powershell
@@ -2860,7 +2927,15 @@ pwsh build/package.ps1
 
 This publishes a self-contained win-x64 build and packs it with [Velopack](https://velopack.io)
 (`vpk`, pinned in `.config/dotnet-tools.json`). The installer, portable zip and SHA-256 hashes
-end up in `artifacts/releases`. Pass `-SignParams` to code-sign with signtool.
+end up in `artifacts/releases`. Pass `-SignParams` to code-sign with signtool. `LICENSE` and
+`THIRD-PARTY-NOTICES.md` are copied next to the app, so every installer carries them.
+
+To publish a release, build it as above, then attach what's in `artifacts/releases` (the installer, the
+portable zip and the update packages) to a draft release on GitHub. Check the draft, then press **Publish**:
+
+```powershell
+gh release create v0.13.0 artifacts/releases/* --draft --title "Stream Studio 0.13.0" --generate-notes
+```
 
 The installer puts the app in `%LOCALAPPDATA%\StreamStudio\current`, and the app keeps its downloaded
 tools, logs and browser data in `%LOCALAPPDATA%\StreamStudioData`, which updates leave alone. Next to
@@ -2872,8 +2947,13 @@ itself.
 
 The **Build and test** workflow (`.github/workflows/ci.yml`) builds and tests every push to `main` and
 every pull request. Run it by hand (Actions → Build and test → Run workflow) to also build the
-installer; download it from the run's **StreamStudio-installer** artifact. The artifact is kept for 7
-days, so download it within a week.
+installer, for testing; download it from the run's **StreamStudio-installer** artifact. The artifact is
+kept for 7 days, so download it within a week. People should get Stream Studio from **Releases**.
+
+Dependabot (`.github/dependabot.yml`) opens a pull request each week for newer GitHub Actions and NuGet
+packages, and never merges anything itself: merge one only when its **Build and test** check is green.
+`Directory.Packages.props` keeps the ASP.NET Core and Extensions packages on the 10.0.9 servicing band so they
+match the shared framework the app runs on, so take extra care with a bump there.
 
 ### Licences
 
@@ -2882,7 +2962,9 @@ FFmpeg, MediaMTX and the video engine (OBS Studio 32.2.2, including game capture
 included in the installer: the app downloads them on first run, and Settings → About shows their
 versions, licences and source links.
 
-**Sharing Stream Studio:** the video engine runs libobs, the engine inside OBS Studio, which is licensed
-under the GNU GPL, version 2 or later. That's fine for the owner's own use (this repository is private),
-but publishing Stream Studio or sharing it with anyone else would require releasing its source code
-under a GPL-compatible licence.
+**Stream Studio's own licence:** Stream Studio is free software under the GNU General Public License,
+version 3 or later (the [LICENSE](LICENSE) file, which the installer also puts next to the app). The video
+engine runs libobs, the engine inside OBS Studio, which is licensed under the GNU GPL, version 2 or later, so
+Stream Studio has to be released under a compatible licence, and the GPL version 3 or later is one. You can
+use it, change it and share it under those terms, source code included. This isn't legal advice: if you plan to
+sell Stream Studio or build something on it, read the licence or ask a lawyer.

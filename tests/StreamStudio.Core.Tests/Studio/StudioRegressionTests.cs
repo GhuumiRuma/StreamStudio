@@ -15,12 +15,12 @@ public sealed class StudioRegressionTests : IDisposable
     {
         var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
         var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
-        service.Update(StudioAreas.Chat, s => s.Chat.Channel = "monica");
+        service.Update(StudioAreas.Chat, s => s.Chat.Channel = "alexexample");
         await new StudioFlushHostedService(service).StopAsync(CancellationToken.None);
-        Assert.Contains("monica", File.ReadAllText(paths.StudioFile));
-        service.Update(StudioAreas.Chat, s => s.Chat.Channel = "rivera");
+        Assert.Contains("alexexample", File.ReadAllText(paths.StudioFile));
+        service.Update(StudioAreas.Chat, s => s.Chat.Channel = "samplechannel");
         service.Dispose();
-        Assert.Contains("rivera", File.ReadAllText(paths.StudioFile));
+        Assert.Contains("samplechannel", File.ReadAllText(paths.StudioFile));
     }
 
     [Fact]

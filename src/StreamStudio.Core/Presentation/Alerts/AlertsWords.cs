@@ -108,6 +108,19 @@ public static class AlertsWords
     /// <summary>The hint under a kind's words: what can go in braces.</summary>
     public static string WordsHint(AlertKind kind) => "You can use " + AlertCatalog.Of(kind).Words + ".";
 
+    /// <summary>
+    /// What a kind's card says while it has no sound: Stream Studio comes without alert sounds, so each kind starts
+    /// silent. Null when the kind is off or already has one.
+    /// </summary>
+    public static string? NoSoundHint(AlertRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        if (!rule.Enabled || rule.SoundMediaId is not null) return null;
+        return rule.ShowPopup
+            ? "No sound yet, so viewers only see the popup. Pick one from the list, or choose or record a new one below."
+            : "No sound and no popup, so nothing happens when this one comes in. Pick a sound, or turn on the popup.";
+    }
+
     /// <summary>The hint next to "Seconds on stream": a sound still playing when the time is up is stopped.</summary>
     public const string SecondsHint = "A sound that's longer than this is stopped when the time is up.";
 
