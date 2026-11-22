@@ -766,7 +766,24 @@
     }
 
     // Bound with bind:get/bind:set (not value= with oninput) so fast arrow presses never jump back and get lost.
-    private void OnCropInput(int id, int index, int percent)
+    private void OnCropInput(int id, int index, int percent) =>
+        SetCropPixels(id, index, percent, null);
+
+    private int CropPixels(ObsSceneItem item, int index)
+    {
+        var t = item.Transform;
+        return _crop is { } crop && crop.ItemId == item.Id && crop.SceneName == SceneName && crop.Picture == Picture
+            ? crop.Pixels[index]
+            : index switch { 0 => t.CropLeft, 1 => t.CropTop, 2 => t.CropRight, _ => t.CropBottom };
+    }
+
+    private async Task OnCropPixelsAsync(int id, int index, int pixels)
+    {
+        SetCropPixels(id, index, 0, Math.Max(0, pixels));
+        await OnCropDoneAsync();
+    }
+
+    private void SetCropPixels(int id, int index, int percent, int? exactPixels)
     {
         if (_cropSender is null || SceneName is not { } sceneName) return;
         var item = CurrentScene()?.Items.FirstOrDefault(i => i.Id == id);
@@ -778,7 +795,7 @@
 
         var crop = _crop ??= new CropSession(sceneName, Picture, item, IsTikTok && CurrentView()?.Follows(id) == true);
         var start = crop.Start;
-        crop.Pixels[index] = ObsLayoutMath.PercentToCrop(percent, index is 0 or 2 ? start.SourceWidth : start.SourceHeight);
+        crop.Pixels[index] = exactPixels ?? ObsLayoutMath.PercentToCrop(percent, index is 0 or 2 ? start.SourceWidth : start.SourceHeight);
         crop.Version++;
         crop.Last = ObsLayoutMath.WithCrop(start, crop.Pixels[0], crop.Pixels[1], crop.Pixels[2], crop.Pixels[3]);
         _cropSender.Post(new CropChange(sceneName, crop.Picture, id, crop.Last));
@@ -1340,11 +1357,14 @@
     private RenderFragment CropSlider(ObsSceneItem item, CropSide side, int value) =>
         @<label class="arrange-crop-row" for="@($"{_headingId}-crop-{side.Name}")">
             <span class="arrange-crop-name">@side.Label</span>
-            <input id="@($"{_headingId}-crop-{side.Name}")" type="range" min="0" max="45" step="1"
+            <input id="@($"{_headingId}-crop-{side.Name}")" type="range" min="0" max="90" step="1"
                    aria-valuetext="@($"{value} percent")"
                    @bind:get="value" @bind:set="percent => OnCropInput(item.Id, side.Index, percent)" @bind:event="oninput"
                    @onchange="() => OnCropDoneAsync()" />
             <span class="arrange-crop-value" aria-hidden="true">@value%</span>
+            <input class="ss-input arrange-crop-px" type="number" min="0" step="1" inputmode="numeric"
+                   aria-label="@($"{side.Label} crop in pixels")"
+                   @bind:get="CropPixels(item, side.Index)" @bind:set="px => OnCropPixelsAsync(item.Id, side.Index, px)" @bind:event="onchange" />
         </label>;
 
     private RenderFragment ResetFoot(bool several) =>

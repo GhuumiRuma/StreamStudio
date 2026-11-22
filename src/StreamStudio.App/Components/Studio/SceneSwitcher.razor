@@ -44,14 +44,40 @@
             </div>
         }
 
+        @if (_state.Scenes.Count > 0 && (Groups.Count > 0 || Editable))
+        {
+            <div class="scene-groups" role="group" aria-label="Scene groups">
+                <button type="button" class="scene-group-chip @(_group is null ? "is-active" : null)" aria-pressed="@(_group is null ? "true" : "false")" @onclick="() => _groupId = null">All scenes</button>
+                @foreach (var g in Groups)
+                {
+                    var id = g.Id;
+                    <button type="button" class="scene-group-chip @(_group?.Id == id ? "is-active" : null)" aria-pressed="@(_group?.Id == id ? "true" : "false")" @key="id" @onclick="() => _groupId = id">@g.Name</button>
+                }
+                @if (Editable)
+                {
+                    <button type="button" class="scene-group-chip is-add" @onclick="OpenNewGroup" disabled="@(Groups.Count >= SceneGroup.MaxGroups)">+ New group</button>
+                    @if (_group is { } current)
+                    {
+                        <span class="ss-spacer"></span>
+                        <FluentButton Appearance="Appearance.Outline" OnClick="() => OpenRenameGroup(current)">Rename group</FluentButton>
+                        <FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteGroup(current)">Delete group</FluentButton>
+                    }
+                }
+            </div>
+        }
+
         @if (_state.Scenes.Count == 0)
         {
             <p class="ss-muted">@StudioUi.Say(_state.Loading ? "Loading your scenes…" : "OBS has no scenes yet.")</p>
         }
+        else if (VisibleScenes.Count == 0)
+        {
+            <p class="ss-muted">@(Editable ? $"“{_group!.Name}” has no scenes yet. Pick a scene, then tick this group under “Groups”." : $"“{_group!.Name}” has no scenes yet.")</p>
+        }
         else
         {
             <ul class="scene-grid" role="list">
-                @foreach (var scene in _state.Scenes)
+                @foreach (var scene in VisibleScenes)
                 {
                     var name = scene.Name;
                     var status = StudioPresenter.SceneTileStatus(_state, name, _live, StudioUi.BuiltInEngine());
@@ -87,6 +113,12 @@
                                 }
                             </span>
                         </button>
+                        @if (Editable)
+                        {
+                            <button type="button" class="scene-tile-edit scene-tile-rename" title="Rename “@name”" aria-label="Rename “@name”" @onclick="() => OpenRename(name)" disabled="@_busy">
+                                <FluentIcon Value="@RenameIcon" Color="Color.Custom" CustomColor="currentColor" />
+                            </button>
+                        }
                         @if (Editable && !isProgram)
                         {
                             <button type="button" class="scene-tile-edit" title="Change “@name” without showing it" aria-label="Change “@name” without showing it to viewers" aria-pressed="@(isEditing ? "true" : "false")" @onclick="() => EditWithoutShowing(name)">
@@ -104,10 +136,27 @@
                     <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Rename())" OnClick="() => OpenRename(selected.Name)" Disabled="@_busy">Rename</FluentButton>
                     <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Copy())" OnClick="() => OpenDuplicate(selected.Name)" Disabled="@_busy">Duplicate</FluentButton>
                     <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="() => DeleteAsync(selected.Name)" Disabled="@_busy">Delete</FluentButton>
+                    @if (Groups.Count > 0)
+                    {
+                        <span class="scene-actions-label">Groups:</span>
+                        @foreach (var g in Groups)
+                        {
+                            var id = g.Id;
+                            var sceneName = selected.Name;
+                            <label class="ss-check">
+                                <input type="checkbox" checked="@g.Scenes.Contains(sceneName, StringComparer.Ordinal)" @onchange="e => SetInGroup(id, sceneName, e.Value is true)" />
+                                @g.Name
+                            </label>
+                        }
+                    }
                 </div>
             }
         }
     </section>
+
+    <NameDialog Open="@(_groupDialog is not null)" Title="@(_groupDialog?.Title ?? "")" Intro="@_groupDialog?.Intro" Label="Group name"
+                InitialName="@(_groupDialog?.InitialName ?? "")" ConfirmText="@(_groupDialog?.ConfirmText ?? "Save")" MaxLength="@SceneGroup.MaxNameLength"
+                Validate="GroupNameProblem" Submit="SubmitGroupAsync" OnClose="() => _groupDialog = null" />
 
     <NameDialog Open="@(_dialog is not null)" Title="@(_dialog?.Title ?? "")" Intro="@_dialog?.Intro" Label="Scene name"
                 InitialName="@(_dialog?.InitialName ?? "")" CurrentName="@_dialog?.CurrentName" ConfirmText="@(_dialog?.ConfirmText ?? "Save")"
@@ -127,9 +176,23 @@
 @code {
     private enum NameKind { New, Rename, Duplicate }
 
+    private sealed record GroupRequest(string? GroupId, string Title, string? Intro, string InitialName, string ConfirmText);
+
+    private GroupRequest? _groupDialog;
+    private string? _groupId;
+
+    private IReadOnlyList<SceneGroup> Groups => Settings.Current.SceneGroups;
+
+    private SceneGroup? _group => _groupId is null ? null : Groups.FirstOrDefault(g => g.Id == _groupId);
+
+    private IReadOnlyList<ObsScene> VisibleScenes => _group is { } group
+        ? _state.Scenes.Where(s => group.Scenes.Contains(s.Name, StringComparer.Ordinal)).ToList()
+        : _state.Scenes;
+
     private sealed record NameRequest(NameKind Kind, string Title, string? Intro, string InitialName, string? CurrentName, string ConfirmText, string? SceneName);
 
     private static readonly Icon EditIcon = new Icons.Regular.Size20.Edit();
+    private static readonly Icon RenameIcon = new Icons.Regular.Size20.Rename();
 
     private readonly string _headingId = "scenes-" + Guid.NewGuid().ToString("N")[..8];
     private ObsStudioState _state = ObsStudioState.Disconnected("");
@@ -157,7 +220,8 @@
         ObsStudio.StateChanged += OnStudioChanged;
         Preview.ThumbnailsChanged += OnThumbnailsChanged;
         Relay.StatusChanged += OnRelayChanged;
-        _thumbnails = Preview.WatchThumbnails();
+        Settings.Changed += OnSettingsChanged;
+        _thumbnails =  Preview.WatchThumbnails();
         _hasStreamlabs = BringOver.ListStreamlabsCollections().Count > 0;
     }
 
@@ -168,6 +232,73 @@
         null => $"Show {name} to viewers",
         _ => $"Show {name} to viewers. {status}.",
     };
+
+    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private void OpenNewGroup() =>
+        _groupDialog = new GroupRequest(null, "New group", "A group is a set of scenes for one purpose, like “YouTube videos” or “Shorts”. Add scenes to it afterwards.", "", "Make group");
+
+    private void OpenRenameGroup(SceneGroup group) =>
+        _groupDialog = new GroupRequest(group.Id, $"Rename “{group.Name}”", null, group.Name, "Rename");
+
+    private string? GroupNameProblem(string name) =>
+        SceneGroup.NameProblem(name, Groups.Where(g => g.Id != _groupDialog?.GroupId).Select(g => g.Name));
+
+    private Task<string?> SubmitGroupAsync(string name)
+    {
+        var request = _groupDialog;
+        if (request is null)
+        {
+            return Task.FromResult<string?>(null);
+        }
+
+        if (request.GroupId is null)
+        {
+            var created = new SceneGroup { Name = name };
+            Settings.Update(s => s.SceneGroups.Add(created));
+            _groupId = created.Id;
+        }
+        else
+        {
+            Settings.Update(s =>
+            {
+                if (s.SceneGroups.FirstOrDefault(g => g.Id == request.GroupId) is { } group)
+                {
+                    group.Name = name;
+                }
+            });
+        }
+
+        return Task.FromResult<string?>(null);
+    }
+
+    private void DeleteGroup(SceneGroup group)
+    {
+        var snapshot = new SceneGroup { Id = group.Id, Name = group.Name, Scenes = [.. group.Scenes] };
+        var index = Groups.ToList().FindIndex(g => g.Id == group.Id);
+        Settings.Update(s => s.SceneGroups.RemoveAll(g => g.Id == snapshot.Id));
+        _groupId = null;
+        StudioUi.OfferUndo(Undo, Toasts, $"Deleted the group “{snapshot.Name}”", () =>
+        {
+            Settings.Update(s => s.SceneGroups.Insert(Math.Clamp(index, 0, s.SceneGroups.Count), snapshot));
+            return Task.CompletedTask;
+        });
+    }
+
+    private void SetInGroup(string groupId, string sceneName, bool included) =>
+        Settings.Update(s =>
+        {
+            if (s.SceneGroups.FirstOrDefault(g => g.Id == groupId) is not { } group)
+            {
+                return;
+            }
+
+            group.Scenes.RemoveAll(n => string.Equals(n, sceneName, StringComparison.Ordinal));
+            if (included)
+            {
+                group.Scenes.Add(sceneName);
+            }
+        });
 
     private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {
@@ -264,6 +395,17 @@
                     if (!string.Equals(newName, request.SceneName, StringComparison.Ordinal))
                     {
                         await ObsStudio.RenameSceneAsync(request.SceneName!, newName);
+                        Settings.Update(s =>
+                        {
+                            foreach (var group in s.SceneGroups)
+                            {
+                                var i = group.Scenes.IndexOf(request.SceneName!);
+                                if (i >= 0 && !group.Scenes.Contains(newName, StringComparer.Ordinal))
+                                {
+                                    group.Scenes[i] = newName;
+                                }
+                            }
+                        });
                     }
 
                     break;
@@ -318,6 +460,7 @@
         ObsStudio.StateChanged -= OnStudioChanged;
         Preview.ThumbnailsChanged -= OnThumbnailsChanged;
         Relay.StatusChanged -= OnRelayChanged;
+        Settings.Changed -= OnSettingsChanged;
         _thumbnails?.Dispose();
     }
 }
