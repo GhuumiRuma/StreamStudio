@@ -59,6 +59,7 @@ public partial class MainWindow : Window, IMainWindowController
         BlazorView.Services = services;
         BlazorView.BlazorWebViewInitializing += OnWebViewInitializing;
         BlazorView.BlazorWebViewInitialized += OnWebViewInitialized;
+        BlazorView.UrlLoading += OnUrlLoading;
         SourceInitialized += OnSourceInitialized;
         Closing += OnClosing;
         Closed += (_, _) => _previewBridge?.Dispose();
@@ -293,6 +294,14 @@ public partial class MainWindow : Window, IMainWindowController
         }
 
         ApplyTheme(_currentTheme);
+    }
+
+    // The control's default hands any address outside the app to Windows, whatever the scheme. Cancel that, so
+    // an address only leaves the window through OnNavigationStarting, which checks it first. New-window requests
+    // can't be cancelled from here: wwwroot/js/new-window-guard.js turns those into navigations in this window.
+    private static void OnUrlLoading(object? sender, UrlLoadingEventArgs e)
+    {
+        if (e.UrlLoadingStrategy == UrlLoadingStrategy.OpenExternally) e.UrlLoadingStrategy = UrlLoadingStrategy.CancelLoad;
     }
 
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
