@@ -1,4 +1,4 @@
-.sticker-maker-feed { max-width: 640px; aspect-ratio: 16 / 9; border: 1px solid var(--app-border); border-radius: 12px; overflow: hidden; margin: 8px 0; }
+.sticker-maker-feed { position: relative; width: 100%; max-width: 640px; aspect-ratio: 16 / 9; border: 1px solid var(--app-border); border-radius: 12px; overflow: hidden; margin: 8px 0; background: #05040a; }
 .sticker-maker-stage { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .sticker-maker-canvas { max-width: 100%; border: 1px solid var(--app-border); border-radius: 12px; touch-action: none; cursor: crosshair; background: #000; }
 .sticker-maker-preview-wrap { display: grid; gap: 4px; }
