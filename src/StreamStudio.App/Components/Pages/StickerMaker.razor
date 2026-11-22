@@ -33,7 +33,7 @@
             <div class="sticker-maker-feed">
                 <LivePictureImage Feed="_feed" Alt="What viewers see right now" Waiting="Getting the stream picture…" />
             </div>
-            <FluentButton Appearance="Appearance.Accent" OnClick="GrabAsync" Disabled="@(_feed.Image is null)">Use this moment</FluentButton>
+            <FluentButton Appearance="Appearance.Accent" OnClick="GrabAsync" Disabled="@(!_feedHasImage)">Use this moment</FluentButton>
         }
     </section>
 
@@ -114,6 +114,7 @@
     private ElementReference _preview;
     private IJSObjectReference? _module;
     private IObsPreviewFeed? _feed;
+    private bool _feedHasImage;
     private DotNetObjectReference<StickerMaker>? _self;
     private string? _pendingSource;
     private bool _hasPicture;
@@ -137,8 +138,28 @@
 
     private void ToggleFeed()
     {
-        if (_feed is not null) { _feed.Dispose(); _feed = null; return; }
+        if (_feed is not null) { CloseFeed(); return; }
         _feed = Preview.OpenFeed(new ObsPreviewOptions(Width: 1280, Fps: 2, Quality: 85));
+        _feed.Changed += OnFeedChanged;
+        _feedHasImage = _feed.Image is not null;
+    }
+
+    private void OnFeedChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (!ReferenceEquals(sender, _feed) || _feed is null) return;
+        var hasImage = _feed.Image is not null;
+        if (hasImage == _feedHasImage) return;
+        _feedHasImage = hasImage;
+        StateHasChanged();
+    });
+
+    private void CloseFeed()
+    {
+        if (_feed is null) return;
+        _feed.Changed -= OnFeedChanged;
+        _feed.Dispose();
+        _feed = null;
+        _feedHasImage = false;
     }
 
     private Task GrabAsync()
@@ -284,7 +305,7 @@
 
     public async ValueTask DisposeAsync()
     {
-        _feed?.Dispose();
+        CloseFeed();
         _self?.Dispose();
         if (_module is not null)
         {
