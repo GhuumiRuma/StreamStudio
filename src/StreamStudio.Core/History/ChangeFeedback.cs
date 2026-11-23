@@ -26,6 +26,7 @@ public sealed class ChangeFeedback : IDisposable
     private readonly object _gate = new();
     private readonly HashSet<Guid> _seen = [];
     private ChangeNotice? _notice;
+    private DateTimeOffset? _heldSince;
 
     public ChangeFeedback(IUndoHistory history, TimeProvider time, ILogger<ChangeFeedback>? log = null)
     {
@@ -45,9 +46,29 @@ public sealed class ChangeFeedback : IDisposable
         {
             lock (_gate)
             {
-                if (_notice is not null && (_notice.ExpiresAt <= _time.GetUtcNow() || !StillOffers(_notice))) _notice = null;
+                if (_notice is not null && ((_heldSince is null && _notice.ExpiresAt <= _time.GetUtcNow()) || !StillOffers(_notice))) _notice = null;
                 return _notice;
             }
+        }
+    }
+
+    /// <summary>
+    /// Pauses the countdown while she points at the bar or has focus inside it, and gives back the time she spent there
+    /// when she moves away, so it never closes under her pointer (WCAG 2.2.1).
+    /// </summary>
+    public void Hold(bool held)
+    {
+        lock (_gate)
+        {
+            if (held)
+            {
+                _heldSince ??= _time.GetUtcNow();
+                return;
+            }
+
+            if (_heldSince is not { } since) return;
+            _heldSince = null;
+            if (_notice is not null) _notice = _notice with { ExpiresAt = _notice.ExpiresAt + (_time.GetUtcNow() - since) };
         }
     }
 
@@ -176,7 +197,12 @@ public sealed class ChangeFeedback : IDisposable
 
     private void Show(ChangeNotice notice)
     {
-        lock (_gate) _notice = notice;
+        lock (_gate)
+        {
+            _notice = notice;
+            if (_heldSince is not null) _heldSince = _time.GetUtcNow();
+        }
+
         Changed?.Invoke(this, EventArgs.Empty);
     }
 }

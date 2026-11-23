@@ -34,6 +34,25 @@ public sealed class ChangeFeedbackTests
     }
 
     [Fact]
+    public void A_note_stays_while_she_points_at_it_and_then_gets_its_time_back()
+    {
+        using var history = CreateHistory();
+        using var feedback = new ChangeFeedback(history, _time);
+        history.Record(Entry("Changed a goal"));
+
+        _time.Advance(TimeSpan.FromSeconds(6));
+        feedback.Hold(true);
+        _time.Advance(TimeSpan.FromSeconds(60));
+        Assert.NotNull(feedback.Current);
+
+        feedback.Hold(false);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.NotNull(feedback.Current);
+        _time.Advance(TimeSpan.FromSeconds(2));
+        Assert.Null(feedback.Current);
+    }
+
+    [Fact]
     public async Task Undo_and_redo_show_a_quiet_note_that_goes_the_other_way()
     {
         using var history = CreateHistory();

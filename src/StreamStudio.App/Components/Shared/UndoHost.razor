@@ -21,7 +21,9 @@
 }
 else if (Feedback.Current is { } notice)
 {
-    <div class="ss-undo @(notice.IsFailure ? "ss-undo-failed" : "")" role="status" aria-live="polite" data-testid="change-bar">
+    <div class="ss-undo @(notice.IsFailure ? "ss-undo-failed" : "")" role="status" aria-live="polite" data-testid="change-bar"
+         @onmouseenter="() => Feedback.Hold(true)" @onmouseleave="() => Feedback.Hold(false)"
+         @onfocusin="() => Feedback.Hold(true)" @onfocusout="() => Feedback.Hold(false)">
         <span class="ss-undo-message">@notice.Message</span>
         @if (notice.ActionLabel is not null && notice.Action is not null)
         {
