@@ -184,7 +184,29 @@ internal sealed unsafe class VerticalPicture : IDisposable
         }
     }
 
-    /// <summary>Copies an item's arrangement to another item (a duplicate shows in the same place on TikTok).</summary>
+    /// <summary>Saves a whole arrangement as read by <see cref="ReadJson"/> (or removes it when there's none).</summary>
+    internal static void WriteJson(nint item, string? json)
+    {
+        using var settings = new DataRef(Obs.obs_sceneitem_get_private_settings(item));
+        if (settings.IsNull)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            Obs.obs_data_erase(settings, SettingsKey);
+            return;
+        }
+
+        using var data = new DataRef(Obs.obs_data_create_from_json(json));
+        if (!data.IsNull)
+        {
+            Obs.obs_data_set_obj(settings, SettingsKey, data);
+        }
+    }
+
+    /// <summary>Copies an item''s arrangement to another item (a duplicate shows in the same place on TikTok).</summary>
     internal static void Copy(nint from, nint to)
     {
         using var source = new DataRef(Obs.obs_sceneitem_get_private_settings(from));

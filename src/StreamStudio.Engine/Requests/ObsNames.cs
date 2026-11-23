@@ -66,6 +66,32 @@ internal static class ObsNames
         return index >= 0;
     }
 
+    private static readonly string[] ScaleFilterNames =
+    [
+        "OBS_SCALE_DISABLE",
+        "OBS_SCALE_POINT",
+        "OBS_SCALE_BICUBIC",
+        "OBS_SCALE_BILINEAR",
+        "OBS_SCALE_LANCZOS",
+        "OBS_SCALE_AREA",
+    ];
+
+    public static string ScaleFilter(ObsScaleType type) => Name(ScaleFilterNames, (int)type);
+
+    public static bool TryParseScaleFilter(string text, out ObsScaleType type)
+    {
+        var index = Array.IndexOf(ScaleFilterNames, text);
+        type = index < 0 ? ObsScaleType.Disable : (ObsScaleType)index;
+        return index >= 0;
+    }
+
+    public static bool TryParseBlending(string text, out ObsBlendingType type)
+    {
+        var index = Array.IndexOf(BlendingTypes, text);
+        type = index < 0 ? ObsBlendingType.Normal : (ObsBlendingType)index;
+        return index >= 0;
+    }
+
     public static bool TryParseBounds(string text, out ObsBoundsType type)
     {
         var index = Array.IndexOf(BoundsTypes, text);

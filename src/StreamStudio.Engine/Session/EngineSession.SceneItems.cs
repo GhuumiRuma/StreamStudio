@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using StreamStudio.Engine.Contracts.Ipc;
 using StreamStudio.Engine.Frontend;
@@ -26,6 +27,10 @@ internal sealed partial class EngineSession
         _router.Add("SetSceneItemLocked", SetSceneItemLocked, RouteFlags.Mutates);
         _router.Add("GetSceneItemIndex", GetSceneItemIndex);
         _router.Add("SetSceneItemIndex", SetSceneItemIndex, RouteFlags.Mutates);
+        _router.Add("GetSceneItemBlendMode", GetSceneItemBlendMode);
+        _router.Add("SetSceneItemBlendMode", SetSceneItemBlendMode, RouteFlags.Mutates);
+        _router.Add("GetSceneItemExtras", GetSceneItemExtras);
+        _router.Add("SetSceneItemExtras", SetSceneItemExtras, RouteFlags.Mutates);
     }
 
     private JsonNode? GetSceneItemList(RequestArgs args)
@@ -242,6 +247,57 @@ internal sealed partial class EngineSession
     {
         using var item = args.SceneItem(SceneFilter.SceneOrGroup);
         return new JsonObject { ["sceneItemIndex"] = Obs.obs_sceneitem_get_order_position(item) };
+    }
+
+    private JsonNode? GetSceneItemBlendMode(RequestArgs args)
+    {
+        using var item = args.SceneItem(SceneFilter.SceneOrGroup);
+        return new JsonObject { ["sceneItemBlendMode"] = ObsNames.Blending(Obs.obs_sceneitem_get_blending_mode(item)) };
+    }
+
+    private JsonNode? SetSceneItemBlendMode(RequestArgs args)
+    {
+        using var item = args.SceneItem(SceneFilter.SceneOrGroup);
+        if (!ObsNames.TryParseBlending(args.String("sceneItemBlendMode"), out var mode))
+        {
+            throw new RequestFailure(EngineStatus.InvalidRequestField, "The field sceneItemBlendMode is not a known blend mode.");
+        }
+
+        Obs.obs_sceneitem_set_blending_mode(item, mode);
+        return null;
+    }
+
+    /// <summary>What an item keeps beyond OBS's standard requests: its scale filter and TikTok arrangement (null when it has none).</summary>
+    private JsonNode? GetSceneItemExtras(RequestArgs args)
+    {
+        using var item = args.SceneItem(SceneFilter.SceneOrGroup);
+        return new JsonObject
+        {
+            ["sceneItemScaleFilter"] = ObsNames.ScaleFilter(Obs.obs_sceneitem_get_scale_filter(item)),
+            ["sceneItemTikTok"] = VerticalPicture.ReadJson(item) is { } json ? JsonNode.Parse(json) : null,
+        };
+    }
+
+    private JsonNode? SetSceneItemExtras(RequestArgs args)
+    {
+        using var item = args.SceneItem(SceneFilter.SceneOrGroup);
+        if (args.OptionalString("sceneItemScaleFilter") is { } filter)
+        {
+            if (!ObsNames.TryParseScaleFilter(filter, out var type))
+            {
+                throw new RequestFailure(EngineStatus.InvalidRequestField, "The field sceneItemScaleFilter is not a known scale filter.");
+            }
+
+            Obs.obs_sceneitem_set_scale_filter(item, type);
+        }
+
+        // Present but empty (or null) takes the arrangement off; missing leaves it alone.
+        if (args.Data.TryGetProperty("sceneItemTikTok", out var tikTok))
+        {
+            VerticalPicture.WriteJson(item, tikTok.ValueKind == JsonValueKind.Object ? tikTok.GetRawText() : null);
+        }
+
+        return null;
     }
 
     private JsonNode? SetSceneItemIndex(RequestArgs args)
