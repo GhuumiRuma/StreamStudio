@@ -30,6 +30,32 @@ public static class HistoryWords
         return next.Available ? $"Redo: {next.Description} (Ctrl+Y)" : $"Can't redo “{next.Description}”: {next.UnavailableReason}";
     }
 
+    public const string RecentLabel = "Recent changes";
+    public const string RecentTip = "Recent changes: see what you changed and go back several steps at once";
+    public const string RecentEmpty = "Nothing changed yet.";
+
+    /// <summary>Plain name for where a change was made, shown beside it in the Recent changes list.</summary>
+    public static string AreaName(string? area) => area switch
+    {
+        "soundboards" => "Sounds",
+        "stickers" => "Stickers",
+        "goals" => "Goals",
+        "timers" => "Timers",
+        "texts" => "Texts",
+        "socials" => "Social links",
+        "screens" => "Screens",
+        "chat" => "Chat",
+        "alerts" => "Alerts",
+        "settings" => "Settings",
+        "layout" => "Layout",
+        _ => "Other",
+    };
+
+    /// <summary>One line of the Recent changes list. A change that can't be undone says why, in the same line.</summary>
+    public static string RecentLine(HistoryItem item) => item.Available
+        ? $"Undo up to here: {item.Description} · {AreaName(item.Area)}"
+        : $"{item.Description} · {AreaName(item.Area)}: can't undo. {item.UnavailableReason}";
+
     /// <summary>The note shown after a change is made.</summary>
     public static string Changed(string description) => description;
 

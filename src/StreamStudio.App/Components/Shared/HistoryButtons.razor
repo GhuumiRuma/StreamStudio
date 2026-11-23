@@ -13,6 +13,11 @@
         <FluentIcon Value="@(new Icons.Regular.Size20.ArrowRedo())" Color="Color.Custom" CustomColor="currentColor" />
         <span>@HistoryWords.RedoLabel</span>
     </button>
+    <button type="button" class="ss-history-button" data-testid="recent-changes-button" @ref="_recent" title="@HistoryWords.RecentTip" aria-haspopup="menu" aria-label="@HistoryWords.RecentLabel" @onclick="OpenRecent">
+        <FluentIcon Value="@(new Icons.Regular.Size20.History())" Color="Color.Custom" CustomColor="currentColor" />
+        <span>@HistoryWords.RecentLabel</span>
+    </button>
+    <PopoverMenu @ref="_menu" Label="@HistoryWords.RecentLabel" OnPick="PickRecent" />
 </div>
 
 @code {
@@ -20,6 +25,23 @@
     private string RedoTip => HistoryWords.RedoTip(History.RedoItems.FirstOrDefault() is { Available: false } stuck ? stuck : History.NextRedo, History.IsBusy);
     private bool CanUndo => !History.IsBusy && History.NextUndo is not null;
     private bool CanRedo => !History.IsBusy && History.NextRedo is not null;
+
+    private PopoverMenu? _menu;
+    private ElementReference _recent;
+
+    private void OpenRecent()
+    {
+        var items = History.UndoItems.Take(15).ToList();
+        var choices = items.Count == 0
+            ? new[] { new MenuChoice("none", HistoryWords.RecentEmpty, Enabled: false) }
+            : items.Select(i => new MenuChoice(i.Id.ToString(), HistoryWords.RecentLine(i), Enabled: i.Available && !History.IsBusy)).ToArray();
+        _menu?.OpenUnder([choices], _recent, keyboard: true);
+    }
+
+    private async Task PickRecent(string key)
+    {
+        if (Guid.TryParse(key, out var id)) await Feedback.UndoUpToAsync(id);
+    }
 
     protected override void OnInitialized() => History.Changed += OnChanged;
 
