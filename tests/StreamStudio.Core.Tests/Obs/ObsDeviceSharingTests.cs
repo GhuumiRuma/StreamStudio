@@ -238,6 +238,23 @@ public sealed class ObsDeviceSharingTests : IDisposable
     }
 
     [Fact]
+    public async Task AnItemThatCouldNotBeRemovedIsNotPutBackAgainByTheRollback()
+    {
+        await using var server = await FakeObsServer.StartAsync(configure: TwoCopies);
+        var (studio, controller) = await OpenAsync(server);
+        using var _ = studio;
+        await using var __ = controller;
+        var token = TestContext.Current.CancellationToken;
+        var found = Assert.Single(await studio.FindDuplicateDevicesAsync(token));
+        var before = server.Scenes.ToDictionary(s => s.Name, s => s.Items.Select(i => i.SourceName).Order().ToArray());
+        server.FailRequestTypeOnce = "RemoveSceneItem";
+
+        await Assert.ThrowsAsync<ObsRequestException>(() => studio.ShareDeviceAsync(found, cancellationToken: token));
+
+        foreach (var scene in server.Scenes) Assert.Equal(before[scene.Name], scene.Items.Select(i => i.SourceName).Order().ToArray());
+    }
+
+    [Fact]
     public async Task WhenPuttingThingsBackFailsTooTheOriginalFailureIsKeptAndMarked()
     {
         await using var server = await FakeObsServer.StartAsync(configure: TwoCopies);

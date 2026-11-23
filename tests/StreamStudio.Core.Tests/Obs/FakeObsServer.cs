@@ -87,6 +87,9 @@ internal sealed class FakeObsServer : IAsyncDisposable
     public bool ScreenshotFails { get; set; }
     public string? FailRequestType { get; set; }
 
+    /// <summary>Fails only the first call of this request type, then works again.</summary>
+    public string? FailRequestTypeOnce { get; set; }
+
     /// <summary>Group sources and the names of the sources inside them.</summary>
     public Dictionary<string, List<string>> GroupMembers { get; } = new(StringComparer.Ordinal);
     public int ConnectionCount { get; private set; }
@@ -387,6 +390,12 @@ internal sealed class FakeObsServer : IAsyncDisposable
         lock (_gate)
         {
             if (type == FailRequestType) return (false, 500, "fake failure", null);
+            if (type == FailRequestTypeOnce)
+            {
+                FailRequestTypeOnce = null;
+                return (false, 500, "fake failure", null);
+            }
+
             if (!_availableRequests.Contains(type)) return (false, ObsRequestException.UnknownRequestType, "unknown request", null);
             try { return HandleKnownRequest(type, data); }
             catch (ObsRequestException ex) { return (false, ex.Code, ex.Comment, null); }

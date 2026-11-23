@@ -94,8 +94,8 @@ internal sealed partial class ObsStudioService
                         recipe = recipe with { Input = input };
                     }
 
-                    removed.Add(recipe);
                     await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = item.Id }, cancellationToken).ConfigureAwait(false);
+                    removed.Add(recipe);
                 }
             }
         }

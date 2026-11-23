@@ -418,8 +418,19 @@
         Settings.Update(s => { if (!s.DismissedDeviceShares.Contains(key)) s.DismissedDeviceShares.Add(key); });
     }
 
+    private DateTime _nextDuplicateCheck = DateTime.MinValue;
+
     private void CheckDuplicatesIfNeeded()
     {
+        if (!_state.Connected)
+        {
+            // Check again, straight away, once it reconnects.
+            _duplicatesChecked = false;
+            _nextDuplicateCheck = DateTime.MinValue;
+            return;
+        }
+
+        if (DateTime.UtcNow < _nextDuplicateCheck) return;
         var busy = string.Join('|', _state.SourceIssues.Where(i => i.Kind == ObsSourceIssue.CameraBusy).Select(i => i.SourceName).Order(StringComparer.Ordinal));
         var first = !_duplicatesChecked && _state.Connected && _state.Scenes.Count > 0 && _state.Inputs.Count > 0;
         if (!first && (busy.Length == 0 || busy == _busySignature)) return;
@@ -444,6 +455,7 @@
         catch (Exception ex)
         {
             // The note just doesn't show; nothing is changed.
+            _nextDuplicateCheck = DateTime.UtcNow.AddMinutes(1);
             Logger.LogInformation(ex, "Couldn't check for a camera added several times.");
         }
         finally

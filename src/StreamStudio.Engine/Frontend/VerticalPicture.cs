@@ -206,7 +206,7 @@ internal sealed unsafe class VerticalPicture : IDisposable
         }
     }
 
-    /// <summary>Copies an item''s arrangement to another item (a duplicate shows in the same place on TikTok).</summary>
+    /// <summary>Copies an item's arrangement to another item (a duplicate shows in the same place on TikTok).</summary>
     internal static void Copy(nint from, nint to)
     {
         using var source = new DataRef(Obs.obs_sceneitem_get_private_settings(from));
