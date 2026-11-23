@@ -110,11 +110,30 @@ public sealed class AppSettings
     public CameraWindowSettings CameraWindow { get; set; } = new();
     public RecorderSettings Recorder { get; set; } = new();
 
+    /// <summary>How much Stream Studio writes down about itself, and how long it keeps it. Everything stays on this PC.</summary>
+    public ProblemReportSettings Problems { get; set; } = new();
     /// <summary>Her scene groups ("YouTube videos", "Reels", "Shorts"): named lists of scenes to show together.</summary>
     public List<SceneGroup> SceneGroups { get; set; } = [];
 
     /// <summary>Last main window position/size (restored on start), or null for the default.</summary>
     public WindowPlacement? Window { get; set; }
+}
+
+/// <summary>Settings → Help → Problems and logs. Nothing here makes anything leave this PC.</summary>
+public sealed class ProblemReportSettings
+{
+    public static readonly int[] KeepDaysChoices = [7, 14, 30];
+
+    /// <summary>Save a report in the logs folder when Stream Studio or its video engine stops unexpectedly.</summary>
+    public bool KeepReports { get; set; } = true;
+
+    /// <summary>How long logs and reports are kept: 7, 14 or 30 days.</summary>
+    public int KeepDays { get; set; } = 14;
+
+    /// <summary>Write much more detail to the log (for finding a problem). Off normally.</summary>
+    public bool DetailedLog { get; set; }
+
+    public int KeepDaysOrDefault => KeepDaysChoices.Contains(KeepDays) ? KeepDays : 14;
 }
 
 /// <summary>

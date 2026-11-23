@@ -91,7 +91,8 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
         }
 
         var timestamp = DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
-        var line = $"{timestamp} {Level(level)} {category}: {_masker.Mask(message)}";
+        var id = eventId.Id == 0 ? "" : $"[{eventId.Id}]";
+        var line = $"{timestamp} {Level(level)} {category}{id}: {_masker.Mask(message)}";
         if (exception is not null)
         {
             line += Environment.NewLine + _masker.Mask(exception.ToString());

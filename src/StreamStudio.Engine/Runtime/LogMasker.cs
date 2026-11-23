@@ -46,7 +46,17 @@ internal sealed partial class LogMasker
         }
 
         masked = SecretQueryRegex().Replace(masked, static match => match.Groups[1].Value + "=****");
-        return TwitchKeyRegex().Replace(masked, "****");
+        masked = TwitchKeyRegex().Replace(masked, "****");
+        return ProfileFolder is null ? masked : masked.Replace(ProfileFolder, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase).Replace(ProfileFolder.Replace('\\', '/'), "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The Windows profile folder, whose name is a user name, so it never reaches a log file.</summary>
+    private static readonly string? ProfileFolder = ReadProfileFolder();
+
+    private static string? ReadProfileFolder()
+    {
+        var folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\', '/');
+        return folder.Length < 4 ? null : folder;
     }
 
     private static void AddSecretForms(HashSet<string> values, string secret)

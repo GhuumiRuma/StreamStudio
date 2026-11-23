@@ -6,12 +6,24 @@ namespace StreamStudio.Core.Security;
 
 internal sealed partial class SecretMasker : ISecretMasker
 {
+    private const string ProfilePlaceholder = "%USERPROFILE%";
     private static readonly RegexOptions Options = RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase;
     private readonly object _gate = new();
     private readonly HashSet<string> _secrets = new(StringComparer.Ordinal);
+    private readonly string? _profileFolder;
     private volatile Matcher _matcher = Matcher.Empty;
     private int _version;
     private int _builtVersion;
+
+    public SecretMasker() : this(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)) { }
+
+    /// <param name="profileFolder">The user's profile folder. Its name (a Windows user name) is replaced with %USERPROFILE%.</param>
+    public SecretMasker(string? profileFolder)
+    {
+        _profileFolder = string.IsNullOrWhiteSpace(profileFolder) || profileFolder.TrimEnd('\\', '/').Length < 4
+            ? null
+            : profileFolder.TrimEnd('\\', '/');
+    }
 
     public void Register(string? secret)
     {
@@ -38,7 +50,15 @@ internal sealed partial class SecretMasker : ISecretMasker
         }
 
         var matcher = GetMatcher();
-        return matcher.Mask(text);
+        var masked = matcher.Mask(text);
+        return _profileFolder is null ? masked : MaskProfile(masked);
+    }
+
+    private string MaskProfile(string text)
+    {
+        var result = text.Replace(_profileFolder!, ProfilePlaceholder, StringComparison.OrdinalIgnoreCase);
+        var slashes = _profileFolder!.Replace('\\', '/');
+        return result.Replace(slashes, ProfilePlaceholder, StringComparison.OrdinalIgnoreCase);
     }
 
     private Matcher GetMatcher()

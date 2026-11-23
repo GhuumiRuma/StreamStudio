@@ -5,6 +5,18 @@ namespace StreamStudio.Core.Tests.Security;
 public sealed class SecretMaskerTests
 {
     [Fact]
+    public void The_profile_folder_is_shown_as_a_placeholder_in_either_slash_style()
+    {
+        var masker = new SecretMasker(@"C:\Users\madeupperson");
+
+        var masked = masker.Mask(@"Missing C:\Users\MadeUpPerson\AppData\x.dll and C:/Users/madeupperson/y.dll");
+
+        Assert.DoesNotContain("madeupperson", masked, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(@"%USERPROFILE%\AppData\x.dll", masked);
+        Assert.Contains("%USERPROFILE%/y.dll", masked);
+    }
+
+    [Fact]
     public void MasksExactUrlEncodedSegmentsAndQueryValuesLongestFirst()
     {
         var masker = new SecretMasker();
