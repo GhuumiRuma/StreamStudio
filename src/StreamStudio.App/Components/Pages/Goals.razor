@@ -8,7 +8,6 @@
 @inject IStudioEvents StudioEvents
 @inject IOverlayInfo OverlayInfo
 @inject IMediaLibrary MediaLibrary
-@inject IUndoService Undo
 
 <PageTitle>Goals</PageTitle>
 
@@ -165,18 +164,18 @@
         goal.Box.Z = StageItems.NextZ(state);
         state.Goals.Add(goal);
         _selected = new StageItemRef(StageItemKind.Goal, goal.Id);
-    });
+    }, "Added a goal");
 
     private void SelectGoal(string id) => _selected = new StageItemRef(StageItemKind.Goal, id);
 
-    private void UpdateGoal(string id, Action<Goal> mutate) => Studio.Update(StudioAreas.Goals, state =>
+    private void UpdateGoal(string id, Action<Goal> mutate, string description = "Changed a goal", string? field = null) => Studio.Update(StudioAreas.Goals, state =>
     {
         var goal = state.Goals.FirstOrDefault(g => g.Id == id);
         if (goal is not null) mutate(goal);
-    });
+    }, description, $"goal:{id}:{field}");
 
-    private void AddProgress(string id, double amount) => Studio.Update(StudioAreas.Goals, state => StudioActions.AddToGoal(state, id, amount));
-    private void SetProgress(string id, double value) => Studio.Update(StudioAreas.Goals, state => StudioActions.SetGoal(state, id, value));
+    private void AddProgress(string id, double amount) => Studio.Update(StudioAreas.Goals, state => StudioActions.AddToGoal(state, id, amount), "Added to a goal");
+    private void SetProgress(string id, double value) => Studio.Update(StudioAreas.Goals, state => StudioActions.SetGoal(state, id, value), "Changed a goal's progress");
     private void ApplyAdd(string id) => AddProgress(id, Amount(id));
     private void ApplySet(string id) => SetProgress(id, SetValue(id));
 
@@ -184,16 +183,7 @@
     {
         var old = Studio.Current.Goals.FirstOrDefault(g => g.Id == id);
         if (old is null) return;
-        var oldCurrent = old.Current;
-        var oldCelebrated = old.Celebrated;
-        Studio.Update(StudioAreas.Goals, state => StudioActions.ResetGoal(state, id));
-        Undo.Offer($"Reset “{old.Title}”", () => Studio.Update(StudioAreas.Goals, state =>
-        {
-            var goal = state.Goals.FirstOrDefault(g => g.Id == id);
-            if (goal is null) return;
-            goal.Current = oldCurrent;
-            goal.Celebrated = oldCelebrated;
-        }));
+        Studio.Update(StudioAreas.Goals, state => StudioActions.ResetGoal(state, id), $"Reset “{old.Title}”");
     }
 
     private void DuplicateGoal(string id) => Studio.Update(StudioAreas.Goals, state =>
@@ -207,17 +197,16 @@
         copy.Box.Z = StageItems.NextZ(state);
         state.Goals.Add(copy);
         _selected = new StageItemRef(StageItemKind.Goal, copy.Id);
-    });
+    }, "Copied a goal");
 
     private void DeleteGoal(string id)
     {
         var snapshot = Studio.Current;
         var index = snapshot.Goals.FindIndex(g => g.Id == id);
         if (index < 0) return;
-        var removed = StudioJson.DeepClone(snapshot.Goals[index]);
-        Studio.Update(StudioAreas.Goals, state => state.Goals.RemoveAll(g => g.Id == id));
+        var title = snapshot.Goals[index].Title;
+        Studio.Update(StudioAreas.Goals, state => state.Goals.RemoveAll(g => g.Id == id), $"Deleted “{title}”");
         if (_selected?.Id == id) _selected = null;
-        Undo.Offer($"Deleted “{removed.Title}”", () => Studio.Update(StudioAreas.Goals, state => state.Goals.Insert(Math.Min(index, state.Goals.Count), StudioJson.DeepClone(removed))));
     }
 
     private Task DeleteFromStage(StageItemRef item)
@@ -239,7 +228,7 @@
         UpdateGoal(id, g => g.CelebrationSoundMediaId = result.MediaId);
     }
 
-    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)));
+    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), "Moved a goal", $"box:{kind}:{id}");
 
     private async Task AddOnEnter(KeyboardEventArgs e, string id)
     {

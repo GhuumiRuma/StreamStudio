@@ -182,7 +182,7 @@
     private void OnMessage(object? sender, ChatMessage e) => _redraw?.Request();
     private void OnDelete(object? sender, ChatDeletion e) => _redraw?.Request();
 
-    private void UpdateChat(Action<ChatOverlaySettings> mutate) => Studio.Update(StudioAreas.Chat, state => mutate(state.Chat));
+    private void UpdateChat(Action<ChatOverlaySettings> mutate, string description = "Changed the chat overlay", string? field = null) => Studio.Update(StudioAreas.Chat, state => mutate(state.Chat), description, $"chat:{field}");
 
     private void CommitChannel(ChangeEventArgs e)
     {
@@ -214,7 +214,7 @@
         OverlayFeed.PublishSampleChat(message);
     }
 
-    private void PlaceChat(StagePosition position) => Studio.Update(StudioAreas.Chat, state => StageItems.SetBox(state, new StageItemRef(StageItemKind.Chat, StageItems.ChatId), StagePlacement.Place(state.Chat.Box, position)));
+    private void PlaceChat(StagePosition position) => Studio.Update(StudioAreas.Chat, state => StageItems.SetBox(state, new StageItemRef(StageItemKind.Chat, StageItems.ChatId), StagePlacement.Place(state.Chat.Box, position)), "Moved the chat overlay", "chat:box");
     private static string Value(ChangeEventArgs e, string? fallback) => e.Value?.ToString() ?? fallback ?? string.Empty;
     private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
     private static double Number(ChangeEventArgs e, double fallback, double min, double max) => double.TryParse(e.Value?.ToString(), out var value) ? Math.Clamp(value, min, max) : fallback;

@@ -240,12 +240,12 @@
     private static string SoundLabel(SoundItem sound) =>
         string.IsNullOrWhiteSpace(sound.Emoji) ? sound.Name : sound.Emoji + " " + sound.Name;
 
-    private void Update(Action<AlertSettings> mutate) => Studio.Update(StudioAreas.Alerts, state => mutate(state.Alerts ??= new AlertSettings()));
+    private void Update(Action<AlertSettings> mutate, string description = "Changed alerts", string? field = null) => Studio.Update(StudioAreas.Alerts, state => mutate(state.Alerts ??= new AlertSettings()), description, $"alerts:{field}");
 
-    private void UpdateRule(AlertKind kind, Action<AlertRule> mutate) => Studio.Update(StudioAreas.Alerts, state =>
+    private void UpdateRule(AlertKind kind, Action<AlertRule> mutate, string description = "Changed an alert", string? field = null) => Studio.Update(StudioAreas.Alerts, state =>
     {
         if ((state.Alerts ??= new AlertSettings()).Rule(kind) is { } rule) mutate(rule);
-    });
+    }, description, $"alert:{kind}:{field}");
 
     private void PickSound(AlertKind kind, ChangeEventArgs e)
     {

@@ -8,7 +8,6 @@
 @inject IOverlayInfo OverlayInfo
 @inject IObsStudio ObsStudio
 @inject ILiveSceneInfo SceneOnAir
-@inject IUndoService Undo
 @inject TimeProvider Clock
 
 <PageTitle>Text &amp; banners</PageTitle>
@@ -372,14 +371,14 @@
             item.Box.Z = StageItems.NextZ(state);
             state.Texts.Add(item);
             _selected = new StageItemRef(StageItemKind.Text, item.Id);
-        });
+        }, "Added a text");
     }
 
     private void SelectText(string id) => _selected = new StageItemRef(StageItemKind.Text, id);
-    private void UpdateText(string id, Action<TextItem> mutate) => Studio.Update(StudioAreas.Texts, state => { var item = state.Texts.FirstOrDefault(t => t.Id == id); if (item is not null) mutate(item); });
-    private Task SetHotkey(string id, string? value) { UpdateText(id, t => t.Hotkey = value); return Task.CompletedTask; }
+    private void UpdateText(string id, Action<TextItem> mutate, string description = "Changed a text", string? field = null) => Studio.Update(StudioAreas.Texts, state => { var item = state.Texts.FirstOrDefault(t => t.Id == id); if (item is not null) mutate(item); }, description, $"text:{id}:{field}");
+    private Task SetHotkey(string id, string? value) { UpdateText(id, t => t.Hotkey = value, "Changed a text's shortcut"); return Task.CompletedTask; }
     private void ToggleText(string id) => Studio.Update(StudioAreas.Texts, state => StudioActions.ToggleText(state, id, Clock.GetUtcNow()));
-    private void SetShownIn(string id, string scene, bool shown) => UpdateText(id, t => SceneVisibility.Set(t, scene, shown, _sceneNames));
+    private void SetShownIn(string id, string scene, bool shown) => UpdateText(id, t => SceneVisibility.Set(t, scene, shown, _sceneNames), shown ? "Showed a text in a scene" : "Took a text out of a scene");
     private void ShowInScene(string id) { if (ViewScene is { } scene) SetShownIn(id, scene, true); }
     private void RemoveFromScene(string id) { if (ViewScene is { } scene) SetShownIn(id, scene, false); }
 
@@ -398,20 +397,19 @@
             copy.Box.Z = StageItems.NextZ(state);
             state.Texts.Add(copy);
             _selected = new StageItemRef(StageItemKind.Text, copy.Id);
-        });
+        }, "Copied a text");
     }
 
     private void DeleteText(string id)
     {
         var snapshot = Studio.Current; var index = snapshot.Texts.FindIndex(t => t.Id == id); if (index < 0) return;
-        var removed = StudioJson.DeepClone(snapshot.Texts[index]);
-        Studio.Update(StudioAreas.Texts, state => state.Texts.RemoveAll(t => t.Id == id));
+        var name = snapshot.Texts[index].Name;
+        Studio.Update(StudioAreas.Texts, state => state.Texts.RemoveAll(t => t.Id == id), $"Deleted “{name}”");
         if (_selected?.Id == id) _selected = null;
-        Undo.Offer($"Deleted “{removed.Name}”", () => Studio.Update(StudioAreas.Texts, state => state.Texts.Insert(Math.Min(index, state.Texts.Count), StudioJson.DeepClone(removed))));
     }
 
     private Task DeleteFromStage(StageItemRef item) { if (item.Kind == StageItemKind.Text) DeleteText(item.Id); return Task.CompletedTask; }
-    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)));
+    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), "Moved a text", $"box:{kind}:{id}");
 
     private static string KindName(TextKind kind) => kind switch
     {

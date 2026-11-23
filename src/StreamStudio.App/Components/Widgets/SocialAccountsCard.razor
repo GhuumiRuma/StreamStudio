@@ -82,7 +82,7 @@
     });
 
     private void Add(string network, string handle) =>
-        Studio.Update(StudioAreas.Socials, state => state.Socials.Add(new SocialLink { Network = network, Handle = handle.Trim() }));
+        Studio.Update(StudioAreas.Socials, state => state.Socials.Add(new SocialLink { Network = network, Handle = handle.Trim() }), "Added a social link");
 
     private void AddTyped()
     {
@@ -99,14 +99,13 @@
     }
 
     private void Update(string id, Action<SocialLink> mutate) =>
-        Studio.Update(StudioAreas.Socials, state => { var link = state.Socials.FirstOrDefault(l => l.Id == id); if (link is not null) mutate(link); });
+        Studio.Update(StudioAreas.Socials, state => { var link = state.Socials.FirstOrDefault(l => l.Id == id); if (link is not null) mutate(link); }, "Changed a social link", $"social:{id}");
 
     private void Remove(string id)
     {
         if (SocialLinks.Remember(Studio.Current, id) is not { } removed) return;
         var name = SocialLinks.Display(removed.Account) is { Length: > 0 } shown ? shown : SocialNetworks.Get(removed.Account.Network).Name;
-        Studio.Update(StudioAreas.Socials, state => state.Socials.RemoveAll(l => l.Id == id));
-        Undo.Offer($"Removed {name}", () => Studio.Update(StudioAreas.Socials, state => SocialLinks.Restore(state, removed)));
+        Studio.Update(StudioAreas.Socials, state => state.Socials.RemoveAll(l => l.Id == id), $"Removed {name}");
     }
 
     private static string Value(ChangeEventArgs e, string fallback) => e.Value?.ToString() ?? fallback;

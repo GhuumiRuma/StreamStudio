@@ -222,7 +222,7 @@
     {
         var item = new StageItemRef(ParseKind(kind), id);
         var clean = StageEditorMath.KeepVisible(new LayoutBox { X = box.X, Y = box.Y, Width = Math.Max(StageEditorMath.MinimumSize, box.Width), Height = Math.Max(StageEditorMath.MinimumSize, box.Height), Rotation = box.Rotation, Z = box.Z });
-        Studio.Update(StageItems.AreaOf(item.Kind), s => StageItems.SetBox(s, item, clean));
+        Studio.Update(StageItems.AreaOf(item.Kind), s => StageItems.SetBox(s, item, clean), "Moved or resized an item", $"box:{item.Kind}:{item.Id}");
         _liveText = $"{StageItems.Find(Studio.Current, item, Scene)?.Label ?? "Item"} moved to {Math.Round(clean.X)}, {Math.Round(clean.Y)}";
         if (final)
         {
@@ -260,7 +260,7 @@
         };
         if (box is not null)
         {
-            Studio.Update(StageItems.AreaOf(item.Kind), s => StageItems.SetBox(s, item, box));
+            Studio.Update(StageItems.AreaOf(item.Kind), s => StageItems.SetBox(s, item, box), "Moved an item", $"box:{item.Kind}:{item.Id}");
             _liveText = $"{Current.Label} moved to {Math.Round(box.X)}, {Math.Round(box.Y)}";
         }
     }
@@ -268,7 +268,7 @@
     private void MoveLayer(int steps)
     {
         if (Selected is not { } item) return;
-        Studio.Update(StudioAreas.All, s => StageItems.MoveLayer(s, item, steps));
+        Studio.Update(StudioAreas.All, s => StageItems.MoveLayer(s, item, steps), steps > 0 ? "Brought an item forward" : "Sent an item back");
     }
 
     private void MoveIntoSafeZone()
@@ -276,7 +276,7 @@
         if (Current is null || Selected is not { } selected) return;
         var box = Current.Box.Clone();
         box.X = Stage.VerticalSafeLeft + (Stage.VerticalSafeWidth - box.Width) / 2;
-        Studio.Update(StageItems.AreaOf(selected.Kind), s => StageItems.SetBox(s, selected, StageEditorMath.KeepVisible(box)));
+        Studio.Update(StageItems.AreaOf(selected.Kind), s => StageItems.SetBox(s, selected, StageEditorMath.KeepVisible(box)), "Moved an item into the vertical safe area");
     }
 
     private void TakeActiveScreenOff() => Studio.Update(StudioAreas.Screens, s => s.ActiveScreenId = null);
@@ -285,7 +285,7 @@
     {
         if (Current is null || Selected is not { } selected || !Enum.TryParse<StagePosition>(e.Value?.ToString(), out var position)) return;
         var box = StagePlacement.Place(Current.Box, position);
-        Studio.Update(StageItems.AreaOf(selected.Kind), s => StageItems.SetBox(s, selected, box));
+        Studio.Update(StageItems.AreaOf(selected.Kind), s => StageItems.SetBox(s, selected, box), "Moved an item", $"box:{selected.Kind}:{selected.Id}");
     }
 
     private void CommitNumber(string property, object? raw)
@@ -300,13 +300,13 @@
             case nameof(LayoutBox.Height): box.Height = Math.Max(StageEditorMath.MinimumSize, value); break;
             case nameof(LayoutBox.Rotation): box = StageEditorMath.Rotate(box, value, false); break;
         }
-        Studio.Update(StageItems.AreaOf(selected.Kind), s => StageItems.SetBox(s, selected, StageEditorMath.KeepVisible(box)));
+        Studio.Update(StageItems.AreaOf(selected.Kind), s => StageItems.SetBox(s, selected, StageEditorMath.KeepVisible(box)), "Resized or moved an item", $"box:{selected.Kind}:{selected.Id}");
     }
 
     private void SetStickerLockAspect(bool value)
     {
         if (Selected is not { Kind: StageItemKind.Sticker } selected) return;
-        Studio.Update(StudioAreas.Stickers, s => { var sticker = s.Stickers.FirstOrDefault(x => x.Id == selected.Id); if (sticker is not null) sticker.LockAspect = value; });
+        Studio.Update(StudioAreas.Stickers, s => { var sticker = s.Stickers.FirstOrDefault(x => x.Id == selected.Id); if (sticker is not null) sticker.LockAspect = value; }, "Changed whether a sticker keeps its shape");
     }
 
     private string BoxStyle(StageItem item)
