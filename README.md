@@ -994,11 +994,13 @@ never tries to work out who anyone is.
   **Even out skin tone**, **Soft glow**, **Reduce shine**, **Under eyes** (**Brighten**, **Smooth**),
   **Eyes** (**Brighten whites**, **Sharpen**), **Whiten teeth** and **Skin warmth** (**Cooler to
   warmer**).
-- **Makeup** (tick the ones you want): **Foundation** (**Colour**, **Coverage**), **Blush**
+- **Makeup** (tick the ones you want): **Foundation** (**Colour**, **Coverage**), **Brow sides** (**Colour**,
+  **Strength**: a tint on the skin at the sides of your eyebrows), **Blush**
   (**Colour**, **Strength**, **Size**, **Height**), **Contour** and **Highlight** (**Colour**,
   **Strength**), **Lipstick** (**Colour**, **Strength**, **Finish**: **Matte**, **Satin**, **Gloss** or
-  **Metallic**, then **Shine** and **Lip liner**), **Eyeshadow** (**Lid colour**, **Crease colour**,
-  **Strength**, **Sparkle**, **Reach**), **Eyeliner** (**Colour**, **Strength**, **Thickness**,
+  **Metallic**, then **Shine**, **Lip liner** with its own **Lip liner colour**, and **Fuller lips**), **Eyeshadow** (**Lid colour**, **Crease colour**,
+  **Strength**, **Sparkle**, **Reach**, plus **Inner corner** and **Outer corner** with their own colours),
+  **Eyeliner** (**Colour**, **Strength**, **Thickness**,
   **Wing**), **Lashes** (**Colour**, **Strength**, **Length**) and **Eyebrows** (**Colour**,
   **Strength**, **Thickness**).
 - **Following your face** (a part you open) has **Keep it steady** (higher stops the makeup wobbling
@@ -1022,6 +1024,18 @@ Good to know:
 - It uses some of your PC's power while a face is in view (very little when there isn't one). If your
   stream or recording stutters, lower **How often it looks for your face**.
 
+### Magic Mirror: try makeup on
+
+**Magic Mirror** (in the sidebar) opens its own window, like the ReelForge editor does, for trying
+makeup on in peace. It shows your camera large, with every makeup setting beside it: all the areas,
+the ready-made looks and **My looks**. What you change shows straight away, and on your stream too
+if that camera is on air.
+
+- **Camera:** pick which camera to try makeup on. If it doesn't have **Makeup and touch-up** yet,
+  **Try makeup on this camera** adds it with the light **Natural** look.
+- **Show me like a mirror** flips the picture in this window only. Your viewers and recordings are never
+  flipped.
+- It needs Stream Studio's own video engine. Close the window when you're done.
 ### When another app has your camera
 
 Only one app at a time can use a camera or capture card. If another app has it, its row in the scene
@@ -2309,6 +2323,19 @@ words; this section has the details.
   leaks (for example, on screen) while you use your own OBS, use **Reset overlay link** on the OBS setup
   page, then set up OBS again.
 
+## Problems and logs
+
+If something goes wrong, Stream Studio writes it to a log on this PC and, when it or its video engine
+stops unexpectedly, saves a short note about it. **Nothing is ever sent anywhere.** Keys are hidden,
+and alert names and messages, chat text and anything your camera saw are never written down.
+
+Open **Settings**, then **Help**, then **Problems and logs**:
+
+- **Save a note when something stops unexpectedly** switches the notes on or off.
+- **Keep notes and logs for** 7, 14 or 30 days. Older ones are deleted.
+- **Copy help info** copies a short summary (versions and recent log lines, keys hidden) to share when you ask for help.
+- **Open notes folder** and **Open log folder** show the files; **Delete all notes** removes the notes.
+- If the last time Stream Studio ended unexpectedly, a small message at the top says so, with **See help info** and **Dismiss**.
 ## Troubleshooting
 
 | Problem | What to do |
