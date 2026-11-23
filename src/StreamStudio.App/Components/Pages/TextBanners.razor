@@ -394,6 +394,7 @@
             copy.Id = StudioIds.New();
             copy.Name = item.Name + " copy";
             copy.Hotkey = null;
+            copy.Visible = false;
             copy.Box = LayoutBox.FreeSpotInSafeZone(item.Box.Width, item.Box.Height, item.Box.Y, state.OccupiedBoxes(scene, copy));
             copy.Box.Z = StageItems.NextZ(state);
             state.Texts.Add(copy);

@@ -43,7 +43,7 @@
                 @foreach (var goal in GoalItems)
                 {
                     var isSelected = _selected?.Kind == StageItemKind.Goal && _selected.Value.Id == goal.Id;
-                    <article class="ss-card widget-card @(isSelected ? "is-selected" : null)" data-item-id="@goal.Id" tabindex="0" @onclick="@(() => SelectGoal(goal.Id))">
+                    <article @key="goal.Id" class="ss-card widget-card @(isSelected ? "is-selected" : null)" data-item-id="@goal.Id" tabindex="0" @onclick="@(() => SelectGoal(goal.Id))">
                         <div class="ss-row">
                             <input class="ss-input title-input" data-item-rename aria-label="Goal title" value="@goal.Title" @onchange="e => UpdateGoal(goal.Id, g => g.Title = Value(e, g.Title))" />
                             @if (goal.Current >= goal.Target)
@@ -194,6 +194,7 @@
         var copy = StudioJson.DeepClone(goal);
         copy.Id = StudioIds.New();
         copy.Title = goal.Title + " copy";
+        copy.Visible = false;
         copy.Box = LayoutBox.FreeSpotInSafeZone(goal.Box.Width, goal.Box.Height, goal.Box.Y, state.OccupiedBoxes());
         copy.Box.Z = StageItems.NextZ(state);
         state.Goals.Add(copy);

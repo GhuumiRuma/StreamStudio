@@ -48,7 +48,7 @@
         <section class="ss-grid screen-grid" aria-label="Screens">
             @foreach (var screen in State.Screens)
             {
-                <article class="ss-card screen-card @(screen.Id == _editingScreenId ? "is-selected" : null)" data-item-id="@screen.Id" tabindex="0">
+                <article @key="screen.Id" class="ss-card screen-card @(screen.Id == _editingScreenId ? "is-selected" : null)" data-item-id="@screen.Id" tabindex="0">
                     <div class="screen-thumb" style="@BackgroundStyle(screen)"><strong style="color:@screen.TitleStyle.Color">@screen.Title</strong><span>@screen.Subtitle</span></div>
                     <div class="ss-row"><h2 class="ss-card-title">@screen.Name</h2><ItemMenu Name="@screen.Name" CanRename="false" CanMoveUp="@ListMoves.CanMove(State.Screens, s => s.Id == screen.Id, -1)" CanMoveDown="@ListMoves.CanMove(State.Screens, s => s.Id == screen.Id, 1)" OnCommand="@(c => ItemCommand(screen.Id, c))" /></div>
                     <div class="ss-row"><FluentButton Appearance="@(State.ActiveScreenId == screen.Id ? Appearance.Outline : Appearance.Accent)" OnClick="() => ToggleScreen(screen.Id)">@(State.ActiveScreenId == screen.Id ? "Hide" : "Show on stream")</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => Edit(screen.Id)">Edit</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => Duplicate(screen.Id)">Duplicate</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => Delete(screen.Id)">Delete</FluentButton></div>

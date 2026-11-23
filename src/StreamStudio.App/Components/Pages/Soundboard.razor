@@ -56,7 +56,7 @@
         <FluentTabs ActiveTabId="@SelectedBoardTab" ActiveTabIdChanged="OnTabChanged" ShowActiveIndicator="true">
             @foreach (var boardItem in State.Soundboards)
             {
-                <FluentTab Id="@BoardTabId(boardItem.Id)" Label="@boardItem.Name"><span></span></FluentTab>
+                <FluentTab @key="boardItem.Id" Id="@BoardTabId(boardItem.Id)" Label="@boardItem.Name"><span></span></FluentTab>
             }
         </FluentTabs>
     </section>

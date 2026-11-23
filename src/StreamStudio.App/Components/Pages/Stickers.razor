@@ -44,7 +44,7 @@
         <section class="ss-grid sticker-grid" aria-label="Sticker library">
             @foreach (var sticker in State.Stickers)
             {
-                <article class="ss-card sticker-card @(Selected?.Kind == StageItemKind.Sticker && Selected?.Id == sticker.Id ? "is-selected" : null)" data-item-id="@sticker.Id" tabindex="0">
+                <article @key="sticker.Id" class="ss-card sticker-card @(Selected?.Kind == StageItemKind.Sticker && Selected?.Id == sticker.Id ? "is-selected" : null)" data-item-id="@sticker.Id" tabindex="0">
                     @if (Media.GetPath(sticker.MediaId) is null)
                     {
                         <div class="sticker-thumb sticker-missing" role="group" aria-label="@sticker.Name file missing">
@@ -107,7 +107,7 @@
         @if (State.StickerGroups.Count == 0) { <p class="ss-muted">Create a preset to show several stickers together.</p> }
         @foreach (var group in State.StickerGroups)
         {
-            <article class="group-card" data-item-id="@group.Id" tabindex="0">
+            <article @key="group.Id" class="group-card" data-item-id="@group.Id" tabindex="0">
                 <div class="ss-row"><input class="ss-input group-name" data-item-rename value="@group.Name" @onchange="e => UpdateGroup(group.Id, g => g.Name = e.Value?.ToString() ?? string.Empty)" /><FluentSwitch Value="@group.Exclusive" ValueChanged="v => UpdateGroup(group.Id, g => g.Exclusive = v)">Exclusive</FluentSwitch><ItemMenu Name="@group.Name" CanMoveUp="@ListMoves.CanMove(State.StickerGroups, g => g.Id == group.Id, -1)" CanMoveDown="@ListMoves.CanMove(State.StickerGroups, g => g.Id == group.Id, 1)" OnCommand="@(c => GroupCommand(group.Id, c))" /></div>
                 <div class="sticker-checks">@foreach (var sticker in State.Stickers) { <label><input type="checkbox" checked="@group.StickerIds.Contains(sticker.Id)" @onchange="e => ToggleGroupSticker(group.Id, sticker.Id, e.Value is true)" /> @sticker.Name</label> }</div>
                 <HotkeyRecorder Label="Group shortcut" BindingId="@($"sticker-group:{group.Id}")" Value="@group.Hotkey" ValueChanged="v => UpdateGroup(group.Id, g => g.Hotkey = v)" />

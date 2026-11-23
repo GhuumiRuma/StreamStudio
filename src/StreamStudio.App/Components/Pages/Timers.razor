@@ -45,7 +45,7 @@
                     var now = _now;
                     var isSelected = _selected?.Kind == StageItemKind.Timer && _selected.Value.Id == timer.Id;
                     var usedBy = TimerPresentation.ScreenNamesUsingTimer(Studio.Current, timer.Id);
-                    <article class="ss-card widget-card @(isSelected ? "is-selected" : null)" data-item-id="@timer.Id" tabindex="0" @onclick="@(() => SelectTimer(timer.Id))">
+                    <article @key="timer.Id" class="ss-card widget-card @(isSelected ? "is-selected" : null)" data-item-id="@timer.Id" tabindex="0" @onclick="@(() => SelectTimer(timer.Id))">
                         <div class="ss-row">
                             <input class="ss-input title-input" data-item-rename value="@timer.Name" aria-label="Timer name" @onchange="e => UpdateTimer(timer.Id, t => t.Name = Value(e, t.Name))" />
                             <StatusChip Kind="@TimerChip(timer, now)" Text="@TimerPresentation.StateText(timer, now)" />
@@ -205,7 +205,7 @@
     private void DuplicateTimer(string id) => Studio.Update(StudioAreas.Timers, state =>
     {
         var timer = state.Timers.FirstOrDefault(t => t.Id == id); if (timer is null) return;
-        var copy = StudioJson.DeepClone(timer); copy.Id = StudioIds.New(); copy.Name = timer.Name + " copy"; copy.State = TimerRunState.Stopped; copy.RunningSince = null; copy.ElapsedMsBeforeRun = 0; copy.Box = LayoutBox.FreeSpotInSafeZone(timer.Box.Width, timer.Box.Height, timer.Box.Y, state.OccupiedBoxes()); copy.Box.Z = StageItems.NextZ(state); state.Timers.Add(copy); _selected = new StageItemRef(StageItemKind.Timer, copy.Id);
+        var copy = StudioJson.DeepClone(timer); copy.Id = StudioIds.New(); copy.Name = timer.Name + " copy"; copy.Visible = false; copy.State = TimerRunState.Stopped; copy.RunningSince = null; copy.ElapsedMsBeforeRun = 0; copy.Box = LayoutBox.FreeSpotInSafeZone(timer.Box.Width, timer.Box.Height, timer.Box.Y, state.OccupiedBoxes()); copy.Box.Z = StageItems.NextZ(state); state.Timers.Add(copy); _selected = new StageItemRef(StageItemKind.Timer, copy.Id);
     }, "Copied a timer");
 
     private void ItemCommand(string id, string command)
