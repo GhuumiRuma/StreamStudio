@@ -14,6 +14,8 @@ using StreamStudio.Core.Obs;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
+using StreamStudio.Core.Security;
+using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
 using StreamStudio.Core.Sounds;
 using StreamStudio.Core.Storage;
@@ -99,6 +101,7 @@ public partial class App : Application
 #endif
             _host = AppHost.Build(_args, _paths);
             _logger = _host.Services.GetService<ILogger<App>>();
+            AttachCrashReports(_host.Services);
             if (_logger is not null)
             {
                 _stallLog = WindowStallLog.Start(Dispatcher, _logger);
@@ -219,6 +222,7 @@ public partial class App : Application
         }
 
         TrySet(_signals.Closing);
+        _marker.End();
         _watchCts?.Cancel();
         HideWindowForQuit();
         _host?.Services.GetService<CloseQuestions>()?.CancelPending();
@@ -906,6 +910,25 @@ public partial class App : Application
         base.OnExit(e);
     }
 
+    private void AttachCrashReports(IServiceProvider services)
+    {
+        try
+        {
+            var settings = services.GetRequiredService<ISettingsService>();
+            _crashes.Attach(
+                services.GetRequiredService<ISecretMasker>(),
+                services.GetRequiredService<ILogHistory>(),
+                () => new CrashReportOptions(settings.Current.Problems.KeepReports, settings.Current.Problems.KeepDaysOrDefault));
+            _crashes.SetContext("Video engine", settings.Current.UsesBuiltInEngine() ? "built in" : "own OBS");
+            try { _crashes.SetContext("WebView2", Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString()); }
+            catch (Exception ex) { _logger?.LogDebug(ex, "Could not read the WebView2 version"); }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Problem reports will have fewer details this run");
+        }
+    }
+
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         e.Handled = true;
@@ -985,7 +1008,7 @@ public partial class App : Application
     private void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
         _logger?.LogCritical(e.ExceptionObject as Exception, "Fatal app exception");
-        _crashes.Write("fatal", e.ExceptionObject as Exception);
+        _crashes.Write(CrashReportWriter.FatalSource, e.ExceptionObject as Exception);
     }
 
     /// <summary>
@@ -994,6 +1017,8 @@ public partial class App : Application
     /// </summary>
     private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
     {
+        // Windows may end the process before OnExit runs; that is a normal way out, not a crash.
+        _marker.End();
         _logger?.LogInformation("Windows is {What}, so Stream Studio is quitting.", e.ReasonSessionEnding == ReasonSessionEnding.Logoff ? "signing out" : "shutting down or restarting");
         var quit = ShutdownGracefullyAsync(QuitReason.SignOut);
         if (quit.IsCompleted)

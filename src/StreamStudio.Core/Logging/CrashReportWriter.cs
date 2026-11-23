@@ -42,16 +42,23 @@ public interface ICrashReportWriter
 public sealed class CrashReportWriter : ICrashReportWriter
 {
     public const string FolderName = "crashes";
+
+    /// <summary>The source of a report about the app itself failing. These are never rate-limited.</summary>
+    public const string FatalSource = "fatal";
+
+    /// <summary>Least time between reports that are not fatal, so an error repeating in a loop writes one file, not thousands.</summary>
+    public static readonly TimeSpan QuietGap = TimeSpan.FromSeconds(30);
     private const int LogLines = 200;
     private const int MaxFrames = 60;
     private readonly string _directory;
-    private readonly ISecretMasker _masker;
-    private readonly ILogHistory? _history;
+    private ISecretMasker _masker;
+    private ILogHistory? _history;
     private readonly TimeProvider _time;
-    private readonly Func<CrashReportOptions> _options;
+    private Func<CrashReportOptions> _options;
     private readonly ConcurrentDictionary<string, string> _context = new(StringComparer.Ordinal);
     private readonly long _startedAt;
     private int _writing;
+    private long _lastQuietWrite;
 
     internal CrashReportWriter(AppPaths paths, ISecretMasker masker, ILogHistory? history, TimeProvider time, Func<CrashReportOptions>? options = null)
     {
@@ -71,6 +78,14 @@ public sealed class CrashReportWriter : ICrashReportWriter
 
     public void SetContext(string name, string value) => _context[name] = value;
 
+    /// <summary>Once the app is running: reports then include the recent log lines and follow the saved settings.</summary>
+    public void Attach(ISecretMasker masker, ILogHistory history, Func<CrashReportOptions> options)
+    {
+        _masker = masker;
+        _history = history;
+        _options = options;
+    }
+
     public string? Write(string source, Exception? exception)
     {
         // A report written while another is being written (a crash inside the handler) is skipped, never repeated.
@@ -87,6 +102,17 @@ public sealed class CrashReportWriter : ICrashReportWriter
                 return null;
             }
 
+            if (source != FatalSource)
+            {
+                var last = Interlocked.Read(ref _lastQuietWrite);
+                if (last != 0 && _time.GetElapsedTime(last) < QuietGap)
+                {
+                    return null;
+                }
+
+                Interlocked.Exchange(ref _lastQuietWrite, _time.GetTimestamp());
+            }
+
             System.IO.Directory.CreateDirectory(_directory);
             var now = _time.GetLocalNow();
             var path = NextPath(now);
@@ -94,8 +120,10 @@ public sealed class CrashReportWriter : ICrashReportWriter
             Prune();
             return path;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        catch (Exception ex)
         {
+            // Writing a report must never be the thing that crashes the app.
+            Debug.WriteLine(ex.Message);
             return null;
         }
         finally

@@ -23,6 +23,12 @@ Stream Studio runs on your own PC. **Its makers don't run a server for it, don't
 
 Logs and **Copy diagnostics** reports stay on your PC. Copy diagnostics only copies a report to your clipboard; where you paste it is up to you. Your camera and microphone are only used for the picture and sound you choose to put on your stream, and for the sound recorder while its window is open. If you turn on [Makeup and touch-up](#makeup-and-touch-up), your camera's picture is also looked at on this PC to find faces. Nothing you record goes online.
 
+### Problem reports
+
+If Stream Studio or its video engine stops unexpectedly, it saves a short **problem report** as a text file in `logs\crashes`, inside `%LOCALAPPDATA%\StreamStudioData`. It holds the error and where in the app it happened, the last 200 lines of the log, the app and Windows versions, and whether the built-in video engine was in use. Keys are masked, and alert names and messages, chat text and anything your camera saw are never in it. Reports are kept for the number of days you pick in **Settings**, **Help**, **Problems and logs** (7, 14 or 30), and you can switch them off there. Nothing is sent: a report is only read if you open it and share it yourself.
+
+To tell you that the last time ended unexpectedly, Stream Studio keeps a tiny file named `session.marker` (just the time it started) in `%LOCALAPPDATA%\StreamStudioData` while it runs and deletes it when it closes normally.
+
 ## Who Stream Studio talks to
 
 | Who | When | What they get |
