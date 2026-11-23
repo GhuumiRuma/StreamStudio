@@ -1,0 +1,121 @@
+@namespace StreamStudio.App.Components.Widgets
+@implements IDisposable
+@inject IStudioService Studio
+@inject ITwitchAccount Account
+@inject IUndoService Undo
+
+@* The viewer's social media accounts, kept once and picked by any social media bar. They are typed in (a name or an
+   address); Stream Studio never signs in to these sites. *@
+<section class="ss-card social-card" aria-labelledby="@_titleId">
+    <div class="ss-row">
+        <h2 class="ss-card-title" id="@_titleId">My social media</h2>
+        <HelpTip Topic="my social media">Type the name of each account you want viewers to see. Stream Studio only shows the names and icons. It doesn't sign in to these sites.</HelpTip>
+        <span class="ss-spacer"></span>
+        @if (TwitchLogin is { } login)
+        {
+            <FluentButton Appearance="Appearance.Outline" OnClick="@(() => Add(SocialNetworks.Twitch.Id, login))">Add my Twitch (@login)</FluentButton>
+        }
+    </div>
+    <p class="ss-muted social-intro">Add your accounts once, then show them in any social media bar with their icons. Each bar can scroll them one after the other or hold them still.</p>
+
+    @if (Links.Count > 0)
+    {
+        <ul class="social-list" aria-label="Your accounts">
+            @foreach (var link in Links)
+            {
+                var network = SocialNetworks.Get(link.Network);
+                var label = SocialLinks.Display(link);
+                <li class="social-row" @key="link.Id">
+                    <label class="ss-check"><input type="checkbox" checked="@link.Enabled" @onchange="e => Update(link.Id, l => l.Enabled = Checked(e))" /> Show</label>
+                    <select class="ss-input social-network" aria-label="Network for @(label.Length == 0 ? network.Name : label)" value="@link.Network" @onchange="e => Update(link.Id, l => l.Network = Value(e, l.Network))">
+                        @foreach (var option in SocialNetworks.All)
+                        {
+                            <option value="@option.Id">@option.Name</option>
+                        }
+                    </select>
+                    <input class="ss-input social-handle" aria-label="@network.Name name or address" placeholder="@network.Example" value="@link.Handle" @onchange="e => Update(link.Id, l => l.Handle = Value(e, l.Handle).Trim())" />
+                    <span class="social-shown @(link.Enabled ? null : "is-off")" title="What viewers see">
+                        <span class="social-dot" style="background:@network.Color" aria-hidden="true"></span>
+                        @(label.Length == 0 ? "Nothing to show yet" : label)
+                    </span>
+                    <FluentButton Appearance="Appearance.Outline" OnClick="@(() => Remove(link.Id))">Remove</FluentButton>
+                </li>
+            }
+        </ul>
+    }
+
+    <div class="social-row social-add">
+        <select class="ss-input social-network" aria-label="Network to add" value="@NewNetwork" @onchange="e => _network = Value(e, NewNetwork)">
+            @foreach (var option in SocialNetworks.All)
+            {
+                <option value="@option.Id">@option.Name</option>
+            }
+        </select>
+        <input class="ss-input social-handle" aria-label="Name or address to add" placeholder="@SocialNetworks.Get(NewNetwork).Example" @bind="_handle" @bind:event="oninput" @onkeydown="OnKeyDown" />
+        <FluentButton Appearance="Appearance.Accent" Disabled="@(_handle.Trim().Length == 0)" OnClick="AddTyped">Add account</FluentButton>
+    </div>
+</section>
+
+@code {
+    private readonly string _titleId = "social-card-" + Guid.NewGuid().ToString("N")[..8];
+    private string? _network;
+    private string _handle = "";
+    private bool _disposed;
+
+    private IReadOnlyList<SocialLink> Links => Studio.Current.Socials;
+
+    /// <summary>The network picked to add: what she chose, otherwise the first one she hasn't added yet.</summary>
+    private string NewNetwork => _network ?? SocialNetworks.All.FirstOrDefault(n => Links.All(l => l.Network != n.Id))?.Id ?? SocialNetworks.Twitch.Id;
+
+    /// <summary>Her Twitch name, offered as a one-click account until she has added Twitch.</summary>
+    private string? TwitchLogin => Account.Status.Login is { Length: > 0 } login && Links.All(l => l.Network != SocialNetworks.Twitch.Id) ? login.Trim() : null;
+
+    protected override void OnInitialized()
+    {
+        Studio.Changed += OnChanged;
+        Account.Changed += OnChanged;
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (!_disposed) StateHasChanged();
+    });
+
+    private void Add(string network, string handle) =>
+        Studio.Update(StudioAreas.Socials, state => state.Socials.Add(new SocialLink { Network = network, Handle = handle.Trim() }));
+
+    private void AddTyped()
+    {
+        var handle = _handle.Trim();
+        if (handle.Length == 0) return;
+        Add(NewNetwork, handle);
+        _handle = "";
+        _network = null;
+    }
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") AddTyped();
+    }
+
+    private void Update(string id, Action<SocialLink> mutate) =>
+        Studio.Update(StudioAreas.Socials, state => { var link = state.Socials.FirstOrDefault(l => l.Id == id); if (link is not null) mutate(link); });
+
+    private void Remove(string id)
+    {
+        if (SocialLinks.Remember(Studio.Current, id) is not { } removed) return;
+        var name = SocialLinks.Display(removed.Account) is { Length: > 0 } shown ? shown : SocialNetworks.Get(removed.Account.Network).Name;
+        Studio.Update(StudioAreas.Socials, state => state.Socials.RemoveAll(l => l.Id == id));
+        Undo.Offer($"Removed {name}", () => Studio.Update(StudioAreas.Socials, state => SocialLinks.Restore(state, removed)));
+    }
+
+    private static string Value(ChangeEventArgs e, string fallback) => e.Value?.ToString() ?? fallback;
+    private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Studio.Changed -= OnChanged;
+        Account.Changed -= OnChanged;
+    }
+}

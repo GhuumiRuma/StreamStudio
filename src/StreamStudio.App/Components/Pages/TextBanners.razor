@@ -6,29 +6,62 @@
 @implements IDisposable
 @inject IStudioService Studio
 @inject IOverlayInfo OverlayInfo
+@inject IObsStudio ObsStudio
+@inject ILiveSceneInfo SceneOnAir
 @inject IUndoService Undo
 @inject TimeProvider Clock
 
 <PageTitle>Text &amp; banners</PageTitle>
 
-<PageHeader Title="Text &amp; banners"><Description>Show banners, scrolling tickers, and lower thirds with your own style and hotkeys.</Description>
+<PageHeader Title="Text &amp; banners"><Description>Show banners, scrolling tickers, social media bars and lower thirds with your own style and hotkeys, and choose which scenes each one shows in.</Description>
     <Actions>
         <OverlayStatus />
-        @foreach (var template in TextWidgetTemplates.All)
-        {
-            <FluentButton Appearance="@(template == TextWidgetTemplates.All[0] ? Appearance.Accent : Appearance.Outline)" OnClick="@(() => AddText(template))">@template.Name</FluentButton>
-        }
     </Actions>
 </PageHeader>
 
-
 <div class="tools-page widgets-page">
-    <StageEditor EditableKinds="@TextKinds" @bind-Selected="_selected" OnDeleteRequested="DeleteFromStage" Class="widgets-stage" />
+    <section class="ss-card scene-bar" aria-labelledby="text-scene-title">
+        <div class="ss-row">
+            <h2 class="ss-card-title" id="text-scene-title">Scene</h2>
+            <div class="scene-chips" role="group" aria-labelledby="text-scene-title">
+                <button type="button" class="scene-chip @(ViewScene is null ? "is-active" : null)" aria-pressed="@(ViewScene is null ? "true" : "false")" @onclick="() => PickScene(null)">
+                    @if (ViewScene is null) { <span aria-hidden="true">✓</span> }
+                    All scenes
+                </button>
+                @foreach (var scene in _sceneNames)
+                {
+                    var isViewed = ViewScene == scene;
+                    var isLiveScene = scene == _obs.ProgramScene;
+                    <button type="button" class="scene-chip @(isViewed ? "is-active" : null)" aria-pressed="@(isViewed ? "true" : "false")" title="@(isLiveScene ? "This scene is showing right now" : null)" @onclick="() => PickScene(scene)">
+                        @if (isViewed) { <span aria-hidden="true">✓</span> }
+                        @scene
+                        @if (isLiveScene)
+                        {
+                            <span class="scene-live" aria-hidden="true"></span>
+                            <span class="ss-visually-hidden">(showing right now)</span>
+                        }
+                    </button>
+                }
+            </div>
+        </div>
+        <p class="ss-muted scene-note">@SceneNote</p>
+        <div class="ss-row scene-add" role="group" aria-label="@AddLabel">
+            <span class="scene-add-label" aria-hidden="true">@AddLabel</span>
+            @foreach (var template in TextWidgetTemplates.All)
+            {
+                <FluentButton Appearance="@(template == TextWidgetTemplates.All[0] ? Appearance.Accent : Appearance.Outline)" OnClick="@(() => AddText(template))">@template.Name</FluentButton>
+            }
+        </div>
+    </section>
+
+    <StageEditor EditableKinds="@TextKinds" @bind-Selected="_selected" OnDeleteRequested="DeleteFromStage" Scene="@ViewScene" Class="widgets-stage" />
+
+    <SocialAccountsCard />
 
     <section class="ss-stack">
         @if (Texts.Count == 0)
         {
-            <EmptyState Title="Add your first text" Emoji="💬"><ChildContent><p>Create a banner, ticker, or lower third that you can show on stream.</p></ChildContent><Actions>
+            <EmptyState Title="Add your first text" Emoji="💬"><ChildContent><p>Create a banner, ticker, social media bar or lower third that you can show on stream.</p></ChildContent><Actions>
                     @foreach (var template in TextWidgetTemplates.All)
                     {
                         <FluentButton Appearance="Appearance.Accent" OnClick="@(() => AddText(template))">@template.Name</FluentButton>
@@ -38,21 +71,76 @@
         }
         else
         {
+            var inView = InView;
+            _drawn = (SceneOnAir.LiveScene, SceneOnAir.Since, Clock.GetUtcNow());
+            if (ViewScene is not null && inView.Count == 0)
+            {
+                <p class="ss-muted">Nothing shows in “@ViewScene” yet. Add something with the buttons above, or show one of the others below in this scene.</p>
+            }
+
             <div class="ss-grid">
-                @foreach (var text in Texts)
+                @foreach (var text in inView)
                 {
                     var isSelected = _selected?.Kind == StageItemKind.Text && _selected.Value.Id == text.Id;
-                    <article class="ss-card widget-card @(isSelected ? "is-selected" : null)" @onclick="@(() => SelectText(text.Id))">
+                    var onStream = StreamChip(SceneVisibility.OnStream(text, Socials, _drawn.Scene, _drawn.Since, _drawn.At));
+                    var isSocials = text.Kind == TextKind.Socials;
+                    var scrollsAcross = text.Kind == TextKind.Ticker || (isSocials && text.SocialLayout == SocialLayout.Scroll);
+                    <article @key="text.Id" class="ss-card widget-card @(isSelected ? "is-selected" : null)" @onclick="@(() => SelectText(text.Id))">
                         <div class="ss-row">
                             <input class="ss-input title-input" value="@text.Name" aria-label="Text item name" @onchange="e => UpdateText(text.Id, t => t.Name = Value(e, t.Name))" />
-                            <StatusChip Kind="@(text.Visible ? ChipKind.Live : ChipKind.Neutral)" Text="@(text.Visible ? "Showing" : "Hidden")" />
+                            <StatusChip Kind="@onStream.Kind" Text="@onStream.Text" Title="@onStream.Title" />
                             <StatusChip Kind="@(text.Kind == TextKind.Ticker ? ChipKind.Busy : ChipKind.Neutral)" Text="@KindName(text.Kind)" />
                         </div>
 
-                        <div class="text-swatch" style="font-family:@text.Style.FontFamily; font-size:@Math.Min(text.Style.FontSize, 42)px; font-weight:@(text.Style.Bold ? 800 : 400); color:@text.Style.Color; background:@text.Style.Background; text-align:@text.Style.Align; -webkit-text-stroke:@(text.Style.OutlineWidth)px @text.Style.OutlineColor">
-                            <div>@text.Text</div>
-                            @if (text.Kind == TextKind.LowerThird && !string.IsNullOrWhiteSpace(text.Subtitle)) { <small>@text.Subtitle</small> }
+                        <div class="shows-in" role="group" aria-label="@($"Scenes for {text.Name}")">
+                            <span class="shows-in-label">Shows in</span>
+                            @if (_sceneNames.Count == 0)
+                            {
+                                <span class="ss-muted">@(SceneVisibility.Summary(text, _sceneNames)). You can pick scenes here once Stream Studio has them.</span>
+                            }
+                            else
+                            {
+                                <div class="scene-chips">
+                                    @foreach (var scene in _sceneNames)
+                                    {
+                                        var isShown = SceneVisibility.IsShownIn(text, scene);
+                                        <button type="button" class="scene-chip is-small @(isShown ? "is-on" : null)" aria-pressed="@(isShown ? "true" : "false")" @onclick="() => SetShownIn(text.Id, scene, !isShown)">
+                                            @if (isShown) { <span aria-hidden="true">✓</span> }
+                                            @scene
+                                        </button>
+                                    }
+                                </div>
+                                <span class="ss-muted">@SceneVisibility.Summary(text, _sceneNames)</span>
+                            }
                         </div>
+
+                        @if (isSocials)
+                        {
+                            var accounts = SocialLinks.ForOverlay(Socials).Where(a => SocialLinks.IsPicked(text, a.Id)).ToList();
+                            <div class="text-swatch social-swatch" style="font-family:@text.Style.FontFamily; font-size:@Math.Min(text.Style.FontSize, 28)px; font-weight:@(text.Style.Bold ? 800 : 400); color:@text.Style.Color; background:@text.Style.Background">
+                                @if (accounts.Count == 0)
+                                {
+                                    <span class="social-swatch-note">Your social media shows here</span>
+                                }
+                                else
+                                {
+                                    @foreach (var account in accounts)
+                                    {
+                                        <span class="social-badge">
+                                            <span class="social-dot" style="background:@(text.ColoredIcons ? account.Color : "currentColor")" aria-hidden="true"></span>
+                                            <span class="social-name">@(text.ShowHandles ? account.Label : account.Name)</span>
+                                        </span>
+                                    }
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="text-swatch" style="font-family:@text.Style.FontFamily; font-size:@Math.Min(text.Style.FontSize, 42)px; font-weight:@(text.Style.Bold ? 800 : 400); color:@text.Style.Color; background:@text.Style.Background; text-align:@text.Style.Align; -webkit-text-stroke:@(text.Style.OutlineWidth)px @text.Style.OutlineColor">
+                                <div>@PreviewText(text.Text)</div>
+                                @if (text.Kind == TextKind.LowerThird && !string.IsNullOrWhiteSpace(text.Subtitle)) { <small>@PreviewText(text.Subtitle)</small> }
+                            </div>
+                        }
 
                         <div class="form-grid">
                             <label>Kind
@@ -65,19 +153,55 @@
                                     @foreach (var animation in Enum.GetValues<ShowAnimation>()) { <option value="@animation">@animation</option> }
                                 </select>
                             </label>
+                            <label title="Shows for this many seconds when viewers switch to its scene, then hides. 0 keeps it up the whole time.">Only at scene start (seconds) <input class="ss-input" type="number" min="0" value="@(text.SceneIntroSeconds ?? 0)" @onchange="e => UpdateText(text.Id, t => t.SceneIntroSeconds = IntOrNull(e))" /></label>
                             <label>Auto-hide seconds <input class="ss-input" type="number" min="0" value="@(text.AutoHideSeconds ?? 0)" @onchange="e => UpdateText(text.Id, t => t.AutoHideSeconds = IntOrNull(e))" /></label>
-                            @if (text.Kind == TextKind.Ticker)
+                            @if (scrollsAcross)
                             {
-                                <label>Ticker speed <input class="ss-input" type="range" min="30" max="320" value="@text.TickerSpeed" @onchange="e => UpdateText(text.Id, t => t.TickerSpeed = Number(e, t.TickerSpeed, 10))" /></label>
+                                <label>@(isSocials ? "Scroll speed" : "Ticker speed") <input class="ss-input" type="range" min="30" max="320" value="@text.TickerSpeed" @onchange="e => UpdateText(text.Id, t => t.TickerSpeed = Number(e, t.TickerSpeed, 10))" /></label>
                             }
                         </div>
 
-                        <label class="field">Text
-                            <textarea class="ss-input textarea" value="@text.Text" @onchange="e => UpdateText(text.Id, t => t.Text = Value(e, t.Text))"></textarea>
-                        </label>
-                        @if (text.Kind == TextKind.LowerThird)
+                        @if (isSocials)
                         {
-                            <label class="field">Subtitle <input class="ss-input" value="@text.Subtitle" @onchange="e => UpdateText(text.Id, t => t.Subtitle = EmptyToNull(Value(e, null)))" /></label>
+                            var accountIds = Socials.Select(s => s.Id).ToArray();
+                            <div class="form-grid">
+                                <label title="Scroll across shows your accounts one after the other. Stand still shows them side by side.">Layout
+                                    <select class="ss-input" value="@text.SocialLayout" @onchange="e => UpdateText(text.Id, t => t.SocialLayout = EnumValue<SocialLayout>(e, t.SocialLayout))">
+                                        <option value="@SocialLayout.Scroll">Scroll across</option>
+                                        <option value="@SocialLayout.Static">Stand still</option>
+                                    </select>
+                                </label>
+                                <label class="ss-check"><input type="checkbox" checked="@text.ShowHandles" @onchange="e => UpdateText(text.Id, t => t.ShowHandles = Checked(e))" /> Show names next to the icons</label>
+                                <label class="ss-check" title="Off shows every icon in white"><input type="checkbox" checked="@text.ColoredIcons" @onchange="e => UpdateText(text.Id, t => t.ColoredIcons = Checked(e))" /> Coloured icons</label>
+                            </div>
+                            @if (accountIds.Length == 0)
+                            {
+                                <p class="ss-muted field-hint">Add your accounts under “My social media” and they show up here.</p>
+                            }
+                            else if (SocialLinks.CanPickAccounts(text, accountIds.Length))
+                            {
+                                <fieldset class="ss-fieldset">
+                                    <legend>Accounts in this bar</legend>
+                                    <div class="ss-choices">
+                                        @foreach (var account in Socials)
+                                        {
+                                            var accountId = account.Id;
+                                            <label class="ss-check"><input type="checkbox" checked="@SocialLinks.IsPicked(text, accountId)" @onchange="e => UpdateText(text.Id, t => SocialLinks.SetPicked(t, accountId, Checked(e), accountIds))" /> @AccountName(account)</label>
+                                        }
+                                    </div>
+                                </fieldset>
+                            }
+                        }
+                        else
+                        {
+                            <label class="field">Text
+                                <textarea class="ss-input textarea" value="@text.Text" @onchange="e => UpdateText(text.Id, t => t.Text = Value(e, t.Text))"></textarea>
+                                <span class="ss-muted field-hint">Type @TextWidgetTemplates.SceneNameWord to show the name of the scene viewers are in.</span>
+                            </label>
+                            @if (text.Kind == TextKind.LowerThird)
+                            {
+                                <label class="field">Subtitle <input class="ss-input" value="@text.Subtitle" @onchange="e => UpdateText(text.Id, t => t.Subtitle = EmptyToNull(Value(e, null)))" /></label>
+                            }
                         }
 
                         <div class="form-grid">
@@ -106,12 +230,36 @@
                         <div class="ss-row compact-row">
                             <PositionButtons Current="@CurrentPosition(text.Box)" OnPlace="@(pos => Place(StageItemKind.Text, text.Id, text.Box, pos))" />
                             <FluentButton Appearance="@(text.Visible ? Appearance.Neutral : Appearance.Accent)" OnClick="@(() => ToggleText(text.Id))">@(text.Visible ? "Hide" : "Show")</FluentButton>
+                            @if (ViewScene is not null)
+                            {
+                                <FluentButton Appearance="Appearance.Outline" Title="It stays in the other scenes it belongs to" OnClick="@(() => RemoveFromScene(text.Id))">Remove from this scene</FluentButton>
+                            }
                             <FluentButton OnClick="@(() => DuplicateText(text.Id))">Duplicate</FluentButton>
                             <FluentButton Appearance="Appearance.Outline" OnClick="@(() => DeleteText(text.Id))">Delete</FluentButton>
                         </div>
                     </article>
                 }
             </div>
+
+            var outOfView = OutOfView;
+            if (ViewScene is not null && outOfView.Count > 0)
+            {
+                <section class="ss-card" aria-labelledby="text-other-title">
+                    <h2 class="ss-card-title" id="text-other-title">Not in “@ViewScene”</h2>
+                    <ul class="other-list">
+                        @foreach (var text in outOfView)
+                        {
+                            <li class="other-row" @key="text.Id">
+                                <span class="other-name">@text.Name</span>
+                                <StatusChip Kind="ChipKind.Neutral" Text="@KindName(text.Kind)" Dot="false" />
+                                <span class="ss-muted">Shows in: @(SceneVisibility.Summary(text, _sceneNames))</span>
+                                <span class="ss-spacer"></span>
+                                <FluentButton Appearance="Appearance.Outline" OnClick="@(() => ShowInScene(text.Id))">Show in this scene</FluentButton>
+                            </li>
+                        }
+                    </ul>
+                </section>
+            }
         }
     </section>
 </div>
@@ -120,19 +268,138 @@
     private static readonly IReadOnlyCollection<StageItemKind> TextKinds = [StageItemKind.Text];
     private static readonly string[] Fonts = ["Segoe UI", "Arial", "Verdana", "Georgia", "Impact", "Comic Sans MS", "Consolas", "Trebuchet MS"];
     private StageItemRef? _selected;
+    private string? _scene;
+    private ObsStudioState _obs = default!;
+    private IReadOnlyList<string> _sceneNames = [];
+    private bool _disposed;
+    private ITimer? _introTimer;
+    private DateTimeOffset? _introEnds;
+
+    // The scene on air, since when, and the moment the cards were drawn for: the intro timer goes by the same moment, so a
+    // card drawn a moment before its text's seconds at scene start are over is always drawn again.
+    private (string? Scene, DateTimeOffset? Since, DateTimeOffset At) _drawn;
+
     private IReadOnlyList<TextItem> Texts => Studio.Current.Texts;
+    private IReadOnlyList<SocialLink> Socials => Studio.Current.Socials;
 
-    protected override void OnInitialized() { Studio.Changed += OnStudioChanged; OverlayInfo.Changed += OnOverlayChanged; }
-    private void OnStudioChanged(object? sender, StudioChangedEventArgs e) => _ = InvokeAsync(StateHasChanged);
-    private void OnOverlayChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    /// <summary>The scene she is working on, or null for every scene (also when that scene is gone from OBS).</summary>
+    private string? ViewScene => _scene is not null && _sceneNames.Contains(_scene, StringComparer.Ordinal) ? _scene : null;
 
-    private void AddText(TextTemplate template) => Studio.Update(StudioAreas.Texts, state => { var item = TextWidgetTemplates.Create(template, state.OccupiedBoxes()); item.Box.Z = StageItems.NextZ(state); state.Texts.Add(item); _selected = new StageItemRef(StageItemKind.Text, item.Id); });
+    private IReadOnlyList<TextItem> InView => ViewScene is { } scene ? Texts.Where(t => SceneVisibility.IsShownIn(t, scene)).ToList() : Texts;
+    private IReadOnlyList<TextItem> OutOfView => ViewScene is { } scene ? Texts.Where(t => !SceneVisibility.IsShownIn(t, scene)).ToList() : [];
+
+    private string AddLabel => ViewScene is { } scene ? $"Add to “{scene}”:" : "Add to every scene:";
+
+    private string SceneNote => _sceneNames.Count == 0
+        ? "Your scenes show up here once Stream Studio has them. Until then, everything you add shows in every scene."
+        : ViewScene is { } scene
+            ? $"Showing what viewers see in “{scene}”. Anything you add here shows in this scene only."
+            : "Anything you add here shows in every scene. Pick a scene to work on just that one.";
+
+    protected override void OnInitialized()
+    {
+        ReadObs();
+        Studio.Changed += OnChanged;
+        OverlayInfo.Changed += OnChanged;
+        ObsStudio.StateChanged += OnObsChanged;
+        SceneOnAir.Changed += OnChanged;
+    }
+
+    private void ReadObs()
+    {
+        _obs = ObsStudio.State;
+        _sceneNames = _obs.Scenes.Select(s => s.Name).ToArray();
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (!_disposed) StateHasChanged();
+    });
+
+    private void OnObsChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        ReadObs();
+        StateHasChanged();
+    });
+
+    protected override void OnAfterRender(bool firstRender) => WatchIntros();
+
+    /// <summary>Draws the cards again when a text's seconds at scene start are over, so its card stops saying "Showing" then.</summary>
+    private void WatchIntros()
+    {
+        if (_disposed) return;
+        var ends = SceneVisibility.NextIntroEnd(Texts, _drawn.Scene, _drawn.Since, _drawn.At);
+        if (ends == _introEnds) return;
+        _introEnds = ends;
+        if (ends is not { } due)
+        {
+            _introTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            return;
+        }
+
+        _introTimer ??= Clock.CreateTimer(_ => OnIntroEnded(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        // Rounded up to whole milliseconds as timers count them, and at most an hour at a time: she can type more seconds than a timer can wait.
+        var wait = Math.Clamp(Math.Ceiling((due - Clock.GetUtcNow()).TotalMilliseconds), 0, TimeSpan.FromHours(1).TotalMilliseconds);
+        _introTimer.Change(TimeSpan.FromMilliseconds(wait), Timeout.InfiniteTimeSpan);
+    }
+
+    private void OnIntroEnded() => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        _introEnds = null;
+        StateHasChanged();
+    });
+
+    /// <summary>The colour and words of a text's chip, and why it isn't showing when it isn't.</summary>
+    private static (ChipKind Kind, string Text, string? Title) StreamChip(TextOnStream onStream) => onStream switch
+    {
+        TextOnStream.Showing => (ChipKind.Live, "Showing", null),
+        TextOnStream.WaitsForScene => (ChipKind.Busy, "Waits for its scene", "It's switched on. It shows as soon as viewers are in one of its scenes."),
+        TextOnStream.ShownAtSceneStart => (ChipKind.Busy, "Shown at scene start", "Its time at scene start is over. It shows again the next time viewers switch to one of its scenes."),
+        TextOnStream.NothingToShow => (ChipKind.Warning, "Nothing to show", "It stays off stream until it has an account to show. Add or switch one on under “My social media”, or pick one under “Accounts in this bar”."),
+        _ => (ChipKind.Neutral, "Hidden", null),
+    };
+
+    private void PickScene(string? scene) => _scene = scene;
+
+    private void AddText(TextTemplate template)
+    {
+        var scene = ViewScene;
+        Studio.Update(StudioAreas.Texts, state =>
+        {
+            var item = TextWidgetTemplates.Create(template, state.OccupiedBoxes(scene), scene);
+            item.Box.Z = StageItems.NextZ(state);
+            state.Texts.Add(item);
+            _selected = new StageItemRef(StageItemKind.Text, item.Id);
+        });
+    }
+
     private void SelectText(string id) => _selected = new StageItemRef(StageItemKind.Text, id);
     private void UpdateText(string id, Action<TextItem> mutate) => Studio.Update(StudioAreas.Texts, state => { var item = state.Texts.FirstOrDefault(t => t.Id == id); if (item is not null) mutate(item); });
     private Task SetHotkey(string id, string? value) { UpdateText(id, t => t.Hotkey = value); return Task.CompletedTask; }
     private void ToggleText(string id) => Studio.Update(StudioAreas.Texts, state => StudioActions.ToggleText(state, id, Clock.GetUtcNow()));
+    private void SetShownIn(string id, string scene, bool shown) => UpdateText(id, t => SceneVisibility.Set(t, scene, shown, _sceneNames));
+    private void ShowInScene(string id) { if (ViewScene is { } scene) SetShownIn(id, scene, true); }
+    private void RemoveFromScene(string id) { if (ViewScene is { } scene) SetShownIn(id, scene, false); }
 
-    private void DuplicateText(string id) => Studio.Update(StudioAreas.Texts, state => { var item = state.Texts.FirstOrDefault(t => t.Id == id); if (item is null) return; var copy = StudioJson.DeepClone(item); copy.Id = StudioIds.New(); copy.Name = item.Name + " copy"; copy.Hotkey = null; copy.Box = LayoutBox.FreeSpotInSafeZone(item.Box.Width, item.Box.Height, item.Box.Y, state.OccupiedBoxes()); copy.Box.Z = StageItems.NextZ(state); state.Texts.Add(copy); _selected = new StageItemRef(StageItemKind.Text, copy.Id); });
+    private void DuplicateText(string id)
+    {
+        var scene = ViewScene;
+        Studio.Update(StudioAreas.Texts, state =>
+        {
+            var item = state.Texts.FirstOrDefault(t => t.Id == id);
+            if (item is null) return;
+            var copy = StudioJson.DeepClone(item);
+            copy.Id = StudioIds.New();
+            copy.Name = item.Name + " copy";
+            copy.Hotkey = null;
+            copy.Box = LayoutBox.FreeSpotInSafeZone(item.Box.Width, item.Box.Height, item.Box.Y, state.OccupiedBoxes(scene, copy));
+            copy.Box.Z = StageItems.NextZ(state);
+            state.Texts.Add(copy);
+            _selected = new StageItemRef(StageItemKind.Text, copy.Id);
+        });
+    }
 
     private void DeleteText(string id)
     {
@@ -145,7 +412,29 @@
 
     private Task DeleteFromStage(StageItemRef item) { if (item.Kind == StageItemKind.Text) DeleteText(item.Id); return Task.CompletedTask; }
     private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)));
-    private static string KindName(TextKind kind) => kind switch { TextKind.Banner => "Banner", TextKind.Ticker => "Scrolling ticker", TextKind.LowerThird => "Lower third", _ => kind.ToString() };
+
+    private static string KindName(TextKind kind) => kind switch
+    {
+        TextKind.Banner => "Banner",
+        TextKind.Ticker => "Scrolling ticker",
+        TextKind.LowerThird => "Lower third",
+        TextKind.Socials => "Social media bar",
+        _ => kind.ToString(),
+    };
+
+    /// <summary>The preview shows the scene's name where the words hold it, the way the stage does.</summary>
+    private string PreviewText(string? words) => words is null || !words.Contains(TextWidgetTemplates.SceneNameWord, StringComparison.OrdinalIgnoreCase)
+        ? words ?? string.Empty
+        : words.Replace(TextWidgetTemplates.SceneNameWord, ViewScene ?? "Scene", StringComparison.OrdinalIgnoreCase);
+
+    private static string AccountName(SocialLink link)
+    {
+        var label = SocialLinks.Display(link);
+        var name = SocialNetworks.Get(link.Network).Name;
+        var shown = label.Length == 0 ? name : $"{name}: {label}";
+        return link.Enabled ? shown : $"{shown} (switched off)";
+    }
+
     private static string Value(ChangeEventArgs e, string? fallback) => e.Value?.ToString() ?? fallback ?? string.Empty;
     private static string? EmptyToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
     private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
@@ -161,7 +450,6 @@
     }
     private static T EnumValue<T>(ChangeEventArgs e, T fallback) where T : struct, Enum => Enum.TryParse<T>(e.Value?.ToString(), out var value) ? value : fallback;
 
-
     private static StagePosition? CurrentPosition(LayoutBox box)
     {
         foreach (var position in Enum.GetValues<StagePosition>())
@@ -172,9 +460,13 @@
         return null;
     }
 
-    public void Dispose() { Studio.Changed -= OnStudioChanged; OverlayInfo.Changed -= OnOverlayChanged; }
+    public void Dispose()
+    {
+        _disposed = true;
+        Studio.Changed -= OnChanged;
+        OverlayInfo.Changed -= OnChanged;
+        ObsStudio.StateChanged -= OnObsChanged;
+        SceneOnAir.Changed -= OnChanged;
+        _introTimer?.Dispose();
+    }
 }
-
-
-
-

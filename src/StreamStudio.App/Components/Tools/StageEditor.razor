@@ -65,7 +65,7 @@
     </div>
 
     <div class="stage-frame" role="application" tabindex="0" aria-label="Stage editor. Tab to an item, use arrow keys to move it, Shift plus arrows moves faster, Delete removes it." @onkeydown="OnKeyDown">
-        <StagePreview ShowSafeZone="@SafeZoneVisible" ShowHidden="true" Animations="@Animations">
+        <StagePreview ShowSafeZone="@SafeZoneVisible" ShowHidden="true" Animations="@Animations" Scene="@Scene" AllScenes="@(Scene is null)">
             <Background><ObsPictureBackdrop /></Background>
         </StagePreview>
         <div class="interaction-layer" @onclick="ClearSelection">
@@ -124,8 +124,11 @@
     [Parameter] public string? Class { get; set; }
     [Parameter] public string? Style { get; set; }
 
-    private IReadOnlyList<StageItem> Items => StageItems.FromStudio(Studio.Current);
-    private StageItem? Current => Selected is { } selected ? StageItems.Find(Studio.Current, selected) : null;
+    /// <summary>Only the texts of this scene are drawn and can be picked. Left empty, every text is, whatever its scene.</summary>
+    [Parameter] public string? Scene { get; set; }
+
+    private IReadOnlyList<StageItem> Items => StageItems.FromStudio(Studio.Current, Scene);
+    private StageItem? Current => Selected is { } selected ? StageItems.Find(Studio.Current, selected, Scene) : null;
     private bool SafeZoneVisible => ShowSafeZone ?? (_safeZoneOverride ?? SafeZone.ShouldShow(Settings.Current));
     private Screen? ActiveScreen => Studio.Current.ActiveScreenId is { } id ? Studio.Current.Screens.FirstOrDefault(s => s.Id == id) : null;
 
@@ -133,6 +136,15 @@
     {
         Settings.Changed += OnChanged;
         Studio.Changed += OnChanged;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Another scene was picked, and the selected text isn't in it.
+        if (Selected is { } selected && StageItems.Find(Studio.Current, selected, Scene) is null)
+        {
+            await SetSelected(null);
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -187,7 +199,7 @@
     {
         _ = InvokeAsync(async () =>
         {
-            if (Selected is { } selected && StageItems.Find(Studio.Current, selected) is null)
+            if (Selected is { } selected && StageItems.Find(Studio.Current, selected, Scene) is null)
             {
                 await SetSelected(null);
             }
@@ -202,7 +214,7 @@
     public void BeginDragFromJs(string kind, string id)
     {
         _draggingRef = new StageItemRef(ParseKind(kind), id);
-        _dragStartBox = StageItems.Find(Studio.Current, _draggingRef.Value)?.Box.Clone();
+        _dragStartBox = StageItems.Find(Studio.Current, _draggingRef.Value, Scene)?.Box.Clone();
     }
 
     [JSInvokable]
@@ -211,7 +223,7 @@
         var item = new StageItemRef(ParseKind(kind), id);
         var clean = StageEditorMath.KeepVisible(new LayoutBox { X = box.X, Y = box.Y, Width = Math.Max(StageEditorMath.MinimumSize, box.Width), Height = Math.Max(StageEditorMath.MinimumSize, box.Height), Rotation = box.Rotation, Z = box.Z });
         Studio.Update(StageItems.AreaOf(item.Kind), s => StageItems.SetBox(s, item, clean));
-        _liveText = $"{StageItems.Find(Studio.Current, item)?.Label ?? "Item"} moved to {Math.Round(clean.X)}, {Math.Round(clean.Y)}";
+        _liveText = $"{StageItems.Find(Studio.Current, item, Scene)?.Label ?? "Item"} moved to {Math.Round(clean.X)}, {Math.Round(clean.Y)}";
         if (final)
         {
             _draggingRef = null;

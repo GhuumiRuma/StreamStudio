@@ -4,6 +4,7 @@
 .widget-card.is-selected { border-color: var(--app-accent); box-shadow: 0 0 0 2px rgba(139,92,246,.22); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .form-grid label, .field { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; font-weight: 600; }
+.form-grid label:not(.ss-check) { justify-content: space-between; }
 .title-input { font-size: 17px; font-weight: 650; }
 .tiny { max-width: 96px; }
 .color { min-width: 54px; padding: 0 4px; }
@@ -21,3 +22,42 @@
 
 .form-grid label.ss-check, label.ss-check { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 500; }
 .form-grid label.ss-check input, label.ss-check input { flex: 0 0 auto; }
+
+.scene-bar { display: flex; flex-direction: column; gap: 10px; }
+.scene-bar .ss-card-title { margin: 0; }
+.scene-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.scene-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 14px;
+    border: 1px solid var(--app-border);
+    border-radius: 999px;
+    background: var(--app-panel);
+    color: var(--app-text);
+    font: inherit;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.scene-chip:hover { border-color: rgba(139,92,246,.6); }
+.scene-chip:focus-visible { outline: 3px solid var(--app-accent); outline-offset: 2px; }
+.scene-chip.is-active, .scene-chip.is-on { border-color: var(--app-accent); background: var(--app-panel-2); font-weight: 600; }
+.scene-chip.is-small { padding: 2px 10px; font-size: 13px; }
+.scene-live { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--app-ok); }
+.scene-note { margin: 0; font-size: 13.5px; }
+.scene-add { gap: 8px; }
+.scene-add-label { font-weight: 600; font-size: 13.5px; }
+
+.shows-in { display: flex; flex-direction: column; gap: 6px; }
+.shows-in-label { font-size: 13.5px; font-weight: 600; }
+.field-hint { margin: 0; font-size: 12.5px; font-weight: 400; }
+
+.social-swatch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; overflow-wrap: normal; }
+.social-badge { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; white-space: nowrap; }
+.social-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.social-dot { flex: 0 0 auto; width: .5em; height: .5em; border-radius: 50%; border: 1px solid rgba(128,128,128,.6); }
+.social-swatch-note { font-size: .6em; opacity: .7; }
+
+.other-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.other-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.other-name { font-weight: 600; overflow-wrap: anywhere; }

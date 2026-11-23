@@ -49,6 +49,29 @@ public sealed class LayoutPlacementTests
     }
 
     [Fact]
+    public void WhenTheBottomIsTaken_TheNewItemSlidesUpToJustAboveWhatIsInTheWay_NotToTheTopOfTheStage()
+    {
+        var ticker = new LayoutBox { X = 680, Y = 930, Width = 560, Height = 100 };
+
+        var box = LayoutBox.FreeSpotInSafeZone(600, 84, 980, [ticker]);
+
+        Assert.False(box.Overlaps(ticker, gap: 12));
+        Assert.True(ticker.Y - (box.Y + box.Height) < 40, $"It should sit right above the ticker, but is at {box.Y}.");
+    }
+
+    [Fact]
+    public void WhenOnlyTheTopOfTheColumnIsFree_TheNewItemTakesThatSpot()
+    {
+        var below = new LayoutBox { X = Stage.VerticalSafeLeft, Y = 100, Width = Stage.VerticalSafeWidth, Height = Stage.Height - 100 };
+
+        var box = LayoutBox.FreeSpotInSafeZone(300, 80, 390, [below]);
+
+        Assert.False(box.Overlaps(below, gap: 12));
+        Assert.Equal(0, box.Y);
+        Assert.Equal(LayoutBox.CenteredInSafeZone(300, 80).X, box.X);
+    }
+
+    [Fact]
     public void FullStage_FallsBackToThePreferredSpot()
     {
         var everything = new LayoutBox { X = 0, Y = 0, Width = Stage.Width, Height = Stage.Height };
@@ -75,6 +98,26 @@ public sealed class LayoutPlacementTests
 
         studio.Chat.Enabled = true;
         Assert.Same(studio.Chat.Box, Assert.Single(studio.OccupiedBoxes()));
+    }
+
+    [Theory]
+    [InlineData("Game", "Game", new[] { 1d, 2d, 4d })]
+    [InlineData("Game", "Game|Chatting", new[] { 1d, 2d, 3d, 4d })]
+    [InlineData("Game", null, new[] { 1d, 2d, 3d, 4d, 6d })]
+    [InlineData("Game", "", new[] { 1d, 2d, 4d })]
+    [InlineData(null, "Game", new[] { 1d, 2d, 3d, 4d, 5d, 6d })]
+    public void ACopyKeepsClearOfTheTextsInAllItsScenes_NotJustInTheSceneSheIsWorkingOn(string? workingOn, string? copyScenes, double[] expected)
+    {
+        var studio = new StudioState();
+        studio.Stickers.Add(new Sticker { Box = new LayoutBox { X = 1 } });
+        studio.Texts.Add(new TextItem { Scenes = ["Game"], Box = new LayoutBox { X = 2 } });
+        studio.Texts.Add(new TextItem { Scenes = ["Chatting"], Box = new LayoutBox { X = 3 } });
+        studio.Texts.Add(new TextItem { Scenes = null, Box = new LayoutBox { X = 4 } });
+        studio.Texts.Add(new TextItem { Scenes = [], Box = new LayoutBox { X = 5 } });
+        studio.Texts.Add(new TextItem { Scenes = ["Break"], Box = new LayoutBox { X = 6 } });
+        var copy = new TextItem { Scenes = copyScenes is null ? null : [.. copyScenes.Split('|', StringSplitOptions.RemoveEmptyEntries)] };
+
+        Assert.Equal(expected, studio.OccupiedBoxes(workingOn, copy).Select(box => box.X));
     }
 
     [Theory]

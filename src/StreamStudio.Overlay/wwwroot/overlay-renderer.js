@@ -141,10 +141,22 @@
         mediaQuery: options.mediaQuery || '',
         soundFinished: options.soundFinished,
         assetBaseUrl: typeof options.assetBaseUrl === 'string' ? options.assetBaseUrl : ASSET_BASE,
-        previewScreenId: options.previewScreenId || null
+        previewScreenId: options.previewScreenId || null,
+        // The editor draws one scene's texts (scene) or every text whatever its scene (allScenes); the stream follows the live scene.
+        scene: typeof options.scene === 'string' && options.scene ? options.scene : null,
+        allScenes: !!options.allScenes
       },
       serverOffset: 0,
       liveSince: null,
+      // The scene on air and when it went on air (ms), and the social accounts the app says to show.
+      scene: null,
+      sceneSince: null,
+      socials: [],
+      // What the last drawing was for (which scene, since when), so a different one counts as a scene change.
+      sceneStamp: undefined,
+      sceneChanged: false,
+      // When the earliest scene intro on stage ends (ms), so the stage is drawn again then; 0 for none.
+      introEnds: 0,
       state: null,
       nodes: {},
       chatMessages: [],
@@ -171,7 +183,7 @@
 
     resize(ctx);
     window.addEventListener('resize', function () { resize(ctx); });
-    ctx.timerHandle = window.setInterval(function () { updateTimers(ctx); fitBanners(ctx); updateChatFade(ctx); }, 250);
+    ctx.timerHandle = window.setInterval(function () { updateTimers(ctx); fitBanners(ctx); updateChatFade(ctx); endIntros(ctx); }, 250);
     drawSafeZone(ctx);
 
     return {
@@ -212,6 +224,9 @@
       ctx.state = message.state || {};
       ctx.serverOffset = parseTime(message.serverTime) === null ? 0 : parseTime(message.serverTime) - Date.now();
       ctx.liveSince = parseTime(message.liveSince);
+      ctx.scene = typeof message.scene === 'string' && message.scene ? message.scene : null;
+      ctx.sceneSince = parseTime(message.sceneSince);
+      ctx.socials = Array.isArray(message.socialAccounts) ? message.socialAccounts : [];
       render(ctx);
     } else if (message.type === 'sound') {
       playSound(ctx, message);
@@ -237,27 +252,90 @@
     resize(ctx);
     drawSafeZone(ctx);
     if (!ctx.state) { return; }
+    var stamp = sceneStamp(ctx);
+    ctx.sceneChanged = ctx.sceneStamp !== undefined && ctx.sceneStamp !== stamp;
+    ctx.sceneStamp = stamp;
+    ctx.introEnds = 0;
     renderItems(ctx, ctx.state.stickers || [], 'sticker', renderSticker);
     renderItems(ctx, ctx.state.goals || [], 'goal', renderGoal);
     renderItems(ctx, ctx.state.timers || [], 'timer', renderTimer);
-    renderItems(ctx, ctx.state.texts || [], 'text', renderTextItem);
+    renderItems(ctx, ctx.state.texts || [], 'text', renderTextItem, textShown);
     if (chatKey(ctx) !== ctx.chatKey) { renderChat(ctx); }
     renderScreen(ctx);
     updateTimers(ctx);
   }
 
-  function renderItems(ctx, items, kind, renderer) {
+  // Which scene the stage is being drawn for. The stream follows the live scene, so the live scene going on air again
+  // (a new time) counts as a scene change too, even when the page never saw it leave.
+  function sceneStamp(ctx) {
+    if (ctx.options.allScenes) { return '*'; }
+    if (ctx.options.scene) { return 's:' + ctx.options.scene; }
+    return 'l:' + (ctx.scene || '') + '|' + (ctx.sceneSince === null ? '' : ctx.sceneSince);
+  }
+
+  // The scene texts are drawn for: the one the editor picked, otherwise the live one (null when it isn't known).
+  function sceneShown(ctx) { return ctx.options.scene || ctx.scene; }
+
+  // Whether a text belongs to a scene. Without a list of scenes it belongs to every scene; with one, only to those in it.
+  function shownInScene(scenes, scene) {
+    if (!Array.isArray(scenes)) { return true; }
+    return typeof scene === 'string' && scenes.indexOf(scene) >= 0;
+  }
+
+  // When a scene intro ends (ms, the server's clock), or null when it isn't an intro or the scene's start isn't known.
+  function introEnd(seconds, since) {
+    return seconds > 0 && typeof since === 'number' ? since + seconds * 1000 : null;
+  }
+
+  // The words with {scene} replaced by the scene's name.
+  function withScene(value, scene) {
+    var words = value === undefined || value === null ? '' : String(value);
+    return words.toLowerCase().indexOf('{scene}') < 0 ? words : words.replace(/\{scene\}/gi, function () { return scene || 'Scene'; });
+  }
+
+  // The social accounts a bar shows: all the app sent, or only the ones the bar names, in the app's order.
+  function socialsFor(socials, ids) {
+    var shown = [];
+    for (var i = 0; i < socials.length; i++) {
+      var account = socials[i];
+      if (!account || typeof account.label !== 'string' || !account.label) { continue; }
+      if (Array.isArray(ids) && ids.indexOf(account.id) < 0) { continue; }
+      shown.push(account);
+    }
+    return shown;
+  }
+
+  // Whether a text is on the stage right now, apart from being switched on: it belongs to the scene being drawn, its
+  // scene intro is still running, and a social media bar has something to show (the editor draws it empty, with a hint).
+  function textShown(ctx, item) {
+    if (!ctx.options.allScenes && !shownInScene(item.scenes, sceneShown(ctx))) { return false; }
+    var following = !ctx.options.showHidden && !ctx.options.allScenes && !ctx.options.scene;
+    if (following && item.sceneIntroSeconds > 0) {
+      var ends = introEnd(item.sceneIntroSeconds, ctx.sceneSince);
+      if (ends === null || nowMs(ctx) >= ends) { return false; }
+      if (!ctx.introEnds || ends < ctx.introEnds) { ctx.introEnds = ends; }
+    }
+    return !(item.kind === 'socials' && !ctx.options.showHidden && socialsFor(ctx.socials, item.socialIds).length === 0);
+  }
+
+  // Draws the stage again once a scene intro has run out, so its text goes without waiting for the next message.
+  function endIntros(ctx) {
+    if (ctx.introEnds && nowMs(ctx) >= ctx.introEnds) { render(ctx); }
+  }
+
+  function renderItems(ctx, items, kind, renderer, gate) {
     var live = {};
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
       if (!item || !item.id) { continue; }
       var key = kind + ':' + item.id;
       var el = ctx.nodes[key];
-      if (!item.visible && !ctx.options.showHidden) {
+      if ((!item.visible && !ctx.options.showHidden) || (gate && !gate(ctx, item))) {
         if (el) { beginExit(ctx, key, el); }
         continue;
       }
       live[key] = true;
+      var entering = !el || el.classList.contains('ss-exiting');
       if (!el) {
         el = document.createElement('div');
         el.className = 'ss-item ss-' + kind;
@@ -268,10 +346,11 @@
         innerOf(el);
       }
       el.style.display = '';
-      el.classList.remove('ss-exiting');
-      innerOf(el).classList.remove('ss-exit');
+      cancelExit(el);
       el.dataset.animations = ctx.options.animations ? '1' : '0';
       el.classList.toggle('ss-hidden-ghost', !item.visible);
+      // A text plays its animation when it comes onto the stage for a new scene, and again for each scene its intro starts.
+      if (gate && (entering ? ctx.sceneChanged || item.sceneIntroSeconds > 0 : ctx.sceneChanged && item.sceneIntroSeconds > 0)) { el.dataset.enter = '1'; }
       renderer(ctx, el, item);
     }
     for (var nodeKey in ctx.nodes) {
@@ -286,7 +365,14 @@
     if (!ctx.options.animations) { removeNode(ctx, key, el); return; }
     el.classList.add('ss-exiting');
     innerOf(el).classList.add('ss-exit');
-    window.setTimeout(function () { removeNode(ctx, key, el); }, 260);
+    el.ssExitTimer = window.setTimeout(function () { removeNode(ctx, key, el); }, 260);
+  }
+
+  // An item back on the stage before its exit has finished stays: its removal is called off.
+  function cancelExit(el) {
+    if (el.ssExitTimer) { window.clearTimeout(el.ssExitTimer); el.ssExitTimer = 0; }
+    el.classList.remove('ss-exiting');
+    innerOf(el).classList.remove('ss-exit');
   }
 
   function removeNode(ctx, key, el) {
@@ -297,10 +383,14 @@
   function animate(el, item) {
     var target = innerOf(el);
     var stamp = item.shownAt || '';
+    // Set by renderItems when the text came onto the stage with its scene; it's used up by this drawing.
+    var entering = el.dataset.enter === '1';
+    delete el.dataset.enter;
     target.classList.remove('ss-exit');
     if (!ctxAnimationsEnabled(el) || !item.visible) { return; }
-    if (el.dataset.shownAt !== stamp && stamp) {
-      el.dataset.shownAt = stamp;
+    var shown = el.dataset.shownAt !== stamp && stamp;
+    if (shown || entering) {
+      if (shown) { el.dataset.shownAt = stamp; }
       target.classList.remove('ss-anim-fade', 'ss-anim-pop', 'ss-anim-slide', 'ss-anim-bounce');
       if (item.animation && item.animation !== 'none') {
         void target.offsetWidth;
@@ -475,33 +565,120 @@
 
   function renderTextItem(ctx, el, item) {
     applyBox(el, item.box);
+    var socials = item.kind === 'socials';
+    var scrolling = socials && item.socialLayout !== 'static';
     el.classList.toggle('ss-lower-third', item.kind === 'lowerThird');
     el.classList.toggle('ss-banner', item.kind === 'banner');
     el.classList.toggle('ss-ticker', item.kind === 'ticker');
+    el.classList.toggle('ss-socials', socials);
+    el.classList.toggle('ss-socials-scroll', scrolling);
+    el.classList.toggle('ss-socials-static', socials && !scrolling);
     el.style.setProperty('--ss-accent', item.style && validHex(item.style.color) && item.style.color !== '#FFFFFF' ? item.style.color : '#8B5CF6');
     var inner = innerOf(el);
     applyTextStyle(inner, item.style);
     animate(el, item);
+    var scene = sceneShown(ctx);
     if (item.kind === 'lowerThird') {
       if (!inner.querySelector('small')) { inner.textContent = ''; inner.appendChild(document.createElement('div')); inner.appendChild(document.createElement('small')); }
-      text(inner.childNodes[0], item.text || ''); text(inner.childNodes[1], item.subtitle || '');
+      text(inner.childNodes[0], withScene(item.text, scene)); text(inner.childNodes[1], withScene(item.subtitle, scene));
+    } else if (socials) {
+      renderSocials(ctx, el, inner, item, scrolling);
     } else if (item.kind === 'ticker') {
       if (!inner.querySelector('.ss-ticker-text')) { inner.textContent = ''; var span = document.createElement('span'); span.className = 'ss-ticker-text'; inner.appendChild(span); }
-      text(inner.firstChild, item.text || '');
+      text(inner.firstChild, withScene(item.text, scene));
       inner.firstChild.style.animationDuration = Math.max(6, (inner.firstChild.offsetWidth + pick(item.box && item.box.width, 600)) / Math.max(20, pick(item.tickerSpeed, 120))) + 's';
     } else {
       if (!inner.querySelector('.ss-banner-text')) { inner.textContent = ''; var banner = document.createElement('div'); banner.className = 'ss-banner-text'; inner.appendChild(banner); }
-      text(inner.firstChild, item.text || '');
+      text(inner.firstChild, withScene(item.text, scene));
       inner.dataset.baseFont = String(pick(item.style && item.style.fontSize, 48));
       delete inner.dataset.fitKey;
       if (!fitBanner(inner) && item.kind === 'banner' && ctx.bannerRetry.indexOf(el) < 0) { ctx.bannerRetry.push(el); }
     }
   }
 
+  // A bar of social media accounts: each one's logo (its name for a network without a logo) and handle, scrolling past one
+  // after the other or standing side by side. Its accounts are only drawn again when what it shows changes, so the scroll
+  // isn't restarted by every other change on the stage.
+  function renderSocials(ctx, el, inner, item, scrolling) {
+    var accounts = socialsFor(ctx.socials, item.socialIds);
+    var strip = inner.querySelector('.ss-socials-strip');
+    if (!strip) {
+      inner.textContent = '';
+      strip = document.createElement('span');
+      strip.className = 'ss-socials-strip';
+      inner.appendChild(strip);
+    }
+    var handles = item.showHandles !== false;
+    var colored = item.coloredIcons !== false;
+    var empty = accounts.length === 0;
+    var key = JSON.stringify([accounts, handles, colored, empty, ctx.options.assetBaseUrl]);
+    var built = strip.dataset.key !== key;
+    if (built) {
+      strip.dataset.key = key;
+      strip.textContent = '';
+      strip.classList.toggle('ss-socials-strip-empty', empty);
+      if (empty) {
+        var hint = document.createElement('span');
+        hint.className = 'ss-socials-empty';
+        text(hint, 'Your social media shows here');
+        strip.appendChild(hint);
+      }
+      for (var i = 0; i < accounts.length; i++) { strip.appendChild(socialEntry(accounts[i], handles, colored, ctx.options.assetBaseUrl)); }
+    }
+    if (scrolling) {
+      // Its length is the box plus the accounts (it starts just outside the box), so every account takes the same time to cross it.
+      var speed = Math.max(20, pick(item.tickerSpeed, 90));
+      var motion = pick(item.box && item.box.width, 600) + '|' + pick(item.style && item.style.fontSize, 40) + '|' + speed;
+      if ((built || strip.dataset.motion !== motion) && strip.offsetWidth > 0) {
+        strip.dataset.motion = motion;
+        strip.style.animationDuration = Math.max(6, strip.offsetWidth / speed) + 's';
+      }
+    } else {
+      inner.dataset.baseFont = String(pick(item.style && item.style.fontSize, 40));
+      delete inner.dataset.fitKey;
+      if (!fitBanner(inner) && ctx.bannerRetry.indexOf(el) < 0) { ctx.bannerRetry.push(el); }
+    }
+  }
+
+  // One account in a social media bar: its logo, or its name where there's no logo to show, then its handle.
+  function socialEntry(account, handles, colored, assetBase) {
+    var entry = document.createElement('span');
+    entry.className = colored ? 'ss-social' : 'ss-social ss-social-mono';
+    entry.dataset.network = typeof account.network === 'string' && /^[a-z0-9-]+$/.test(account.network) ? account.network : '';
+    var name = typeof account.name === 'string' && account.name ? account.name : String(account.network || '');
+    var badge = document.createElement('span');
+    badge.className = 'ss-social-badge';
+    text(badge, name);
+    if (colored && validHex(account.color)) { badge.style.background = account.color; badge.style.color = readableOn(account.color); }
+    var mark = badge;
+    if (typeof account.icon === 'string' && LOGO_FILE.test(account.icon)) {
+      var logo = document.createElement('img');
+      logo.className = 'ss-social-icon';
+      logo.alt = name;
+      logo.onerror = function () { if (this.parentNode) { this.parentNode.replaceChild(badge, this); } };
+      logo.src = (assetBase || '') + account.icon;
+      mark = logo;
+    }
+    entry.appendChild(mark);
+    if (handles) {
+      var label = document.createElement('span');
+      label.className = 'ss-social-label';
+      text(label, account.label);
+      entry.appendChild(label);
+    }
+    return entry;
+  }
+
+  // Dark words on a light colour and white on a dark one, for the name badge of a network without a logo.
+  function readableOn(hex) {
+    var luma = (parseInt(hex.slice(1, 3), 16) * 299 + parseInt(hex.slice(3, 5), 16) * 587 + parseInt(hex.slice(5, 7), 16) * 114) / 1000;
+    return luma > 150 ? '#111' : '#fff';
+  }
+
   // Shrinks a banner's font (never grows it, and never below half size) so its line fits the box; longer text gets an ellipsis.
-  // False when it can't be measured yet (not laid out), so it's tried again.
+  // False when it can't be measured yet (not laid out), so it's tried again. A standing social media bar fits the same way.
   function fitBanner(inner) {
-    var line = inner.querySelector('.ss-banner-text');
+    var line = inner.querySelector('.ss-banner-text') || inner.querySelector('.ss-socials-strip');
     var base = parseFloat(inner.dataset.baseFont || '0');
     if (!line || !(base > 0)) { return true; }
     var width = inner.clientWidth, height = inner.clientHeight;
@@ -522,7 +699,7 @@
   function fitBanners(ctx) {
     for (var i = ctx.bannerRetry.length - 1; i >= 0; i--) {
       var el = ctx.bannerRetry[i];
-      if (el.parentNode !== ctx.layers.items || !el.classList.contains('ss-banner') || fitBanner(innerOf(el))) { ctx.bannerRetry.splice(i, 1); }
+      if (el.parentNode !== ctx.layers.items || !(el.classList.contains('ss-banner') || el.classList.contains('ss-socials-static')) || fitBanner(innerOf(el))) { ctx.bannerRetry.splice(i, 1); }
     }
   }
 
@@ -908,6 +1085,8 @@
     // Pure chat helpers, for the page-script tests.
     chat: { platformInfo: platformInfo, removesChat: removesChat, keepRecent: keepRecent, badgeInfo: badgeInfo, maxMessages: MAX_CHAT },
     // Pure alert helper, for the page-script tests.
-    alerts: { view: alertView, textMax: ALERT_TEXT_MAX, messageMax: ALERT_MESSAGE_MAX }
+    alerts: { view: alertView, textMax: ALERT_TEXT_MAX, messageMax: ALERT_MESSAGE_MAX },
+    // Pure scene and social media helpers, for the page-script tests.
+    scenes: { shownInScene: shownInScene, introEnd: introEnd, withScene: withScene, socialsFor: socialsFor, readableOn: readableOn }
   };
 })();

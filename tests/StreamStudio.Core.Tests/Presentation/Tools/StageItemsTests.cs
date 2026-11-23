@@ -37,6 +37,20 @@ public sealed class StageItemsTests
     }
 
     [Fact]
+    public void ASceneLeavesOutTextsThatBelongToOtherScenes()
+    {
+        var state = Sample();
+        state.Texts.Add(new TextItem { Id = "x2", Name = "Game only", Box = new LayoutBox { Z = 4 }, Scenes = ["Game"] });
+        state.Texts.Add(new TextItem { Id = "x3", Name = "Chat only", Box = new LayoutBox { Z = 5 }, Scenes = ["Chatting"] });
+
+        Assert.Equal(["s2", "t1", "g1", "s1", "x1", "x2", "x3"], StageItems.FromStudio(state).Select(i => i.Id));
+        Assert.Equal(["s2", "t1", "g1", "s1", "x1", "x2"], StageItems.FromStudio(state, "Game").Select(i => i.Id));
+        Assert.NotNull(StageItems.Find(state, new StageItemRef(StageItemKind.Text, "x3")));
+        Assert.Null(StageItems.Find(state, new StageItemRef(StageItemKind.Text, "x3"), "Game"));
+        Assert.NotNull(StageItems.Find(state, new StageItemRef(StageItemKind.Text, "x2"), "Game"));
+    }
+
+    [Fact]
     public void ItemsAreCopiesSoEditingThemDoesNotChangeTheState()
     {
         var state = Sample();

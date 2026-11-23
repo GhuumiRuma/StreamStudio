@@ -35,11 +35,14 @@ public static class StageItems
         _ => StudioAreas.All,
     };
 
-    /// <summary>All positioned items, bottom to top as the overlay draws them. The chat box is included (last) only while the chat overlay is enabled.</summary>
-    public static IReadOnlyList<StageItem> FromStudio(StudioState state)
+    /// <summary>
+    /// All positioned items, bottom to top as the overlay draws them. The chat box is included (last) only while the chat overlay is enabled.
+    /// With a <paramref name="scene"/>, texts that don't belong to that scene are left out; null lists everything.
+    /// </summary>
+    public static IReadOnlyList<StageItem> FromStudio(StudioState state, string? scene = null)
     {
         ArgumentNullException.ThrowIfNull(state);
-        var items = LayerItems(state).Select(entry => entry.Item).ToList();
+        var items = LayerItems(state, scene).Select(entry => entry.Item).ToList();
         if (state.Chat.Enabled)
         {
             items.Add(ChatItem(state.Chat));
@@ -48,7 +51,7 @@ public static class StageItems
         return items;
     }
 
-    public static StageItem? Find(StudioState state, StageItemRef item)
+    public static StageItem? Find(StudioState state, StageItemRef item, string? scene = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         if (item.Kind == StageItemKind.Chat)
@@ -56,7 +59,7 @@ public static class StageItems
             return item.Id == ChatId ? ChatItem(state.Chat) : null;
         }
 
-        return LayerItems(state).Select(entry => entry.Item).FirstOrDefault(candidate => candidate.Ref == item);
+        return LayerItems(state, scene).Select(entry => entry.Item).FirstOrDefault(candidate => candidate.Ref == item);
     }
 
     /// <summary>Replaces an item's box. Call it on the mutable clone inside <see cref="IStudioService.Update"/>. Returns false when the item doesn't exist.</summary>
@@ -134,8 +137,8 @@ public static class StageItems
     }
 
     // Live boxes (not copies) of the item-layer entries, in draw order: by Z, then kind (sticker, goal, timer, text,
-    // matching the renderer's DOM order for equal Z), then list order.
-    private static IEnumerable<(StageItem Item, LayoutBox Box)> LayerItems(StudioState state)
+    // matching the renderer's DOM order for equal Z), then list order. With a scene, texts of other scenes are skipped.
+    private static IEnumerable<(StageItem Item, LayoutBox Box)> LayerItems(StudioState state, string? scene = null)
     {
         var entries = new List<(StageItem Item, LayoutBox Box, int KindOrder, int Index)>();
         for (var i = 0; i < state.Stickers.Count; i++)
@@ -159,6 +162,11 @@ public static class StageItems
         for (var i = 0; i < state.Texts.Count; i++)
         {
             var t = state.Texts[i];
+            if (scene is not null && !SceneVisibility.IsShownIn(t, scene))
+            {
+                continue;
+            }
+
             entries.Add((new StageItem(StageItemKind.Text, t.Id, Label(t.Name, "Text"), t.Box.Clone(), t.Visible, false), t.Box, 3, i));
         }
 

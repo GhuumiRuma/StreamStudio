@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Time.Testing;
+using StreamStudio.Core.Presentation.Tools;
 using StreamStudio.Core.Presentation.Widgets;
 using StreamStudio.Core.Studio;
 
@@ -146,6 +147,48 @@ public sealed class WidgetsPresentationTests
         Assert.DoesNotContain(templates, t => new[] { "TikTok", "YouTube", "Kick" }.Any(name => t.Text.Contains(name, StringComparison.OrdinalIgnoreCase)));
         Assert.Contains(templates, t => t.Kind == TextKind.Ticker && t.TickerSpeed > 0);
         Assert.Contains(templates, t => t.Kind == TextKind.LowerThird && !string.IsNullOrWhiteSpace(t.Subtitle));
+    }
+
+    [Fact]
+    public void TextTemplatesIncludeLikeAndSubscribeASceneTitleAndASocialMediaBar()
+    {
+        TextItem Make(string name) => TextWidgetTemplates.Create(TextWidgetTemplates.All.Single(t => t.Name == name));
+
+        var like = Make("Like and subscribe");
+        Assert.Equal(TextKind.Ticker, like.Kind);
+        Assert.Contains("subscribe", like.Text, StringComparison.OrdinalIgnoreCase);
+
+        var title = Make("Scene title");
+        Assert.Equal(TextWidgetTemplates.SceneNameWord, title.Text);
+        Assert.Equal(5, title.SceneIntroSeconds);
+
+        var bar = Make("Social media bar");
+        Assert.Equal(TextKind.Socials, bar.Kind);
+        Assert.Null(bar.SceneIntroSeconds);
+        Assert.Equal(SocialLayout.Scroll, bar.SocialLayout);
+        Assert.True(bar.Box.Y > 900);
+        Assert.True(SafeZone.Contains(bar.Box), "A new social media bar should show on a vertical stream too.");
+    }
+
+    [Fact]
+    public void ASocialMediaBarAddedBesideABottomTickerStaysNearTheBottomJustAboveIt()
+    {
+        var ticker = TextWidgetTemplates.Create(TextWidgetTemplates.All.Single(t => t.Name == "Like and subscribe"));
+
+        var bar = TextWidgetTemplates.Create(TextWidgetTemplates.All.Single(t => t.Name == "Social media bar"), [ticker.Box]);
+
+        Assert.False(bar.Box.Overlaps(ticker.Box));
+        Assert.True(bar.Box.Y > Stage.Height / 2, $"The bar should stay on the bottom half of the stage, but is at {bar.Box.Y}.");
+        Assert.True(bar.Box.Y < ticker.Box.Y);
+    }
+
+    [Fact]
+    public void ATextMadeInASceneBelongsToThatSceneOnly()
+    {
+        var template = TextWidgetTemplates.All[0];
+
+        Assert.Null(TextWidgetTemplates.Create(template).Scenes);
+        Assert.Equal(["Game"], TextWidgetTemplates.Create(template, scene: "Game").Scenes);
     }
 
     [Fact]

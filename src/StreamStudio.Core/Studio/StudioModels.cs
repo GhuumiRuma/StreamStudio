@@ -46,8 +46,9 @@ public sealed class LayoutBox
 
     /// <summary>
     /// Where to put a NEW item so it doesn't land on top of existing ones. It tries the safe-zone centre column first
-    /// (from <paramref name="preferredY"/> downwards, then from the top), then anywhere on the stage, and falls back to
-    /// the preferred spot when the stage is full. Overlap uses unrotated boxes plus a small gap.
+    /// (from <paramref name="preferredY"/> downwards, then upwards from just above it, so an item meant for the bottom of the
+    /// stage stays near the bottom), then anywhere on the stage, and falls back to the preferred spot when the stage is full.
+    /// Overlap uses unrotated boxes plus a small gap.
     /// </summary>
     public static LayoutBox FreeSpotInSafeZone(double width, double height, double preferredY, IEnumerable<LayoutBox> occupied)
     {
@@ -66,7 +67,7 @@ public sealed class LayoutBox
 
         var centreX = box.X;
         for (var y = startY; y <= maxY; y += Step) if (Free(centreX, y)) return box;
-        for (var y = 0.0; y < startY; y += Step) if (Free(centreX, y)) return box;
+        for (var y = startY - Step; y > -Step; y -= Step) if (Free(centreX, Math.Max(y, 0))) return box;
 
         var maxX = Math.Max(0, Stage.Width - width);
         for (var y = 0.0; y <= maxY; y += Step)
@@ -116,6 +117,9 @@ public sealed class StudioState
     public List<Goal> Goals { get; set; } = [];
     public List<StreamTimer> Timers { get; set; } = [];
     public List<TextItem> Texts { get; set; } = [];
+
+    /// <summary>The viewer's social media accounts, shown by any social media bar in Text &amp; banners.</summary>
+    public List<SocialLink> Socials { get; set; } = [];
     public List<Screen> Screens { get; set; } = [];
 
     /// <summary>The full-screen scene currently covering the stage (Starting soon / BRB / Ending), or null.</summary>
@@ -126,13 +130,29 @@ public sealed class StudioState
     /// <summary>Sound alerts for Twitch follows, subs, cheers, raids and more (0.12.0).</summary>
     public AlertSettings Alerts { get; set; } = new();
 
-    /// <summary>The boxes of every item that sits on the stage (stickers, goals, timers, texts and the chat box when it's on); used to place new items in free space.</summary>
-    public IEnumerable<LayoutBox> OccupiedBoxes()
+    /// <summary>
+    /// The boxes of every item that sits on the stage (stickers, goals, timers, texts and the chat box when it's on); used to place new items in free space.
+    /// With a <paramref name="scene"/>, texts that don't show in that scene are left out: they never share the screen with a new item there.
+    /// </summary>
+    public IEnumerable<LayoutBox> OccupiedBoxes(string? scene = null) => BoxesOnStage(t => scene is null || SceneVisibility.IsShownIn(t, scene));
+
+    /// <summary>
+    /// Like <see cref="OccupiedBoxes(string?)"/>, for a new <paramref name="text"/> that can also show in scenes other than <paramref name="scene"/>,
+    /// such as a copy that keeps the original's scenes: the texts it has a scene in common with count too.
+    /// </summary>
+    public IEnumerable<LayoutBox> OccupiedBoxes(string? scene, TextItem text) =>
+        BoxesOnStage(t => scene is null || SceneVisibility.IsShownIn(t, scene) || SceneVisibility.ShareAScene(t, text));
+
+    private IEnumerable<LayoutBox> BoxesOnStage(Func<TextItem, bool> includeText)
     {
         foreach (var s in Stickers) yield return s.Box;
         foreach (var g in Goals) yield return g.Box;
         foreach (var t in Timers) yield return t.Box;
-        foreach (var t in Texts) yield return t.Box;
+        foreach (var t in Texts)
+        {
+            if (includeText(t)) yield return t.Box;
+        }
+
         if (Chat.Enabled) yield return Chat.Box;
     }
 
@@ -320,7 +340,23 @@ public sealed class StreamTimer
     public TextStyle Style { get; set; } = new() { FontSize = 72 };
 }
 
-public enum TextKind { Banner, Ticker, LowerThird }
+public enum TextKind { Banner, Ticker, LowerThird, Socials }
+
+/// <summary>How a social media bar lays its accounts out: scrolling one after the other, or standing still in a row.</summary>
+public enum SocialLayout { Scroll, Static }
+
+/// <summary>One of the viewer's social media accounts, kept once and shown in any social media bar.</summary>
+public sealed class SocialLink
+{
+    public string Id { get; set; } = StudioIds.New();
+
+    /// <summary>The network's id in <see cref="SocialNetworks"/>.</summary>
+    public string Network { get; set; } = "";
+
+    /// <summary>What the viewer types: a name such as "myname" or a full address.</summary>
+    public string Handle { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+}
 
 public sealed class TextItem
 {
@@ -328,6 +364,24 @@ public sealed class TextItem
     public string Name { get; set; } = "";
     public TextKind Kind { get; set; } = TextKind.Banner;
     public string Text { get; set; } = "";
+
+    /// <summary>The scenes this text belongs to. Null: every scene. An empty list: none.</summary>
+    public List<string>? Scenes { get; set; }
+
+    /// <summary>When set, the text shows only for this many seconds after its scene goes live; null keeps it up while the scene is live.</summary>
+    public int? SceneIntroSeconds { get; set; }
+
+    /// <summary>Social media bars only: scroll the accounts or hold them still.</summary>
+    public SocialLayout SocialLayout { get; set; } = SocialLayout.Scroll;
+
+    /// <summary>Social media bars only: show each account's name next to its icon.</summary>
+    public bool ShowHandles { get; set; } = true;
+
+    /// <summary>Social media bars only: tint each icon in its network's colour.</summary>
+    public bool ColoredIcons { get; set; } = true;
+
+    /// <summary>Social media bars only: the accounts to show. Null: every account that is switched on.</summary>
+    public List<string>? SocialIds { get; set; }
 
     /// <summary>Second line for lower thirds.</summary>
     public string? Subtitle { get; set; }

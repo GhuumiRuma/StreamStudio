@@ -113,3 +113,15 @@ html, body, .streamstudio-overlay-page { margin: 0; width: 100%; height: 100%; o
 .ss-banner .ss-item-inner { font-size: min(1em, 48px); }
 .ss-lower-third .ss-item-inner { font-size: 44px; }
 .ss-ticker .ss-item-inner { white-space: nowrap; justify-content: flex-start; width: 100%; overflow: hidden; -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent); mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent); }
+.ss-socials .ss-item-inner { display: flex; align-items: center; justify-content: center; width: 100%; max-width: 100%; white-space: nowrap; overflow: hidden; }
+.ss-socials-strip { display: inline-flex; align-items: center; flex: none; gap: 1.6em; }
+.ss-socials-scroll .ss-item-inner { justify-content: flex-start; -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent); mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent); }
+.ss-socials-scroll .ss-socials-strip { padding-left: 100%; animation: ssSocials 30s linear infinite; }
+@keyframes ssSocials { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+.ss-socials-static .ss-socials-strip { margin: 0 auto; }
+.ss-socials .ss-socials-strip-empty { margin: 0 auto; padding-left: 0; animation: none; }
+.ss-socials-empty { font-weight: 600; font-style: italic; opacity: .6; }
+.ss-social { display: inline-flex; align-items: center; flex: none; gap: .4em; }
+.ss-social-icon { display: block; flex: none; width: 1.1em; height: 1.1em; object-fit: contain; }
+.ss-social-mono .ss-social-icon { filter: brightness(0) invert(1); }
+.ss-social-badge { display: inline-block; padding: .08em .5em; border-radius: 999px; background: rgba(255,255,255,.18); font-size: .62em; font-weight: 900; letter-spacing: .03em; line-height: 1.25; }

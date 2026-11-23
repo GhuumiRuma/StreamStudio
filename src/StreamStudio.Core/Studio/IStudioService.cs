@@ -27,6 +27,7 @@ public static class StudioAreas
     public const string Goals = "goals";
     public const string Timers = "timers";
     public const string Texts = "texts";
+    public const string Socials = "socials";
     public const string Screens = "screens";
     public const string Chat = "chat";
     public const string Alerts = "alerts";

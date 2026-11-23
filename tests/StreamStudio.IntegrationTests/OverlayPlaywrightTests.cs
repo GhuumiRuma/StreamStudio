@@ -14,6 +14,7 @@ using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Chat;
+using StreamStudio.Core.Obs;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.TwitchChat;
 using StreamStudio.IntegrationTests.Chat;
@@ -144,6 +145,157 @@ public sealed class OverlayPlaywrightTests
         await page.WaitForTimeoutAsync(700);
         var after = await page.Locator(".ss-ticker-text").EvaluateAsync<string>("e => getComputedStyle(e).transform");
         Assert.NotEqual(before, after);
+    }
+
+    [Fact]
+    public async Task TextsShowOnlyInTheirScenesAsTheLiveSceneChanges()
+    {
+        AssertIntegration();
+        await using var fx = await IntegrationOverlayHost.StartAsync();
+        fx.LiveScene.Set("Game", DateTimeOffset.UtcNow);
+        fx.Studio.Update(StudioAreas.Texts, s =>
+        {
+            s.Texts.Add(new TextItem { Id = "everywhere", Kind = TextKind.Banner, Text = "On every scene", Visible = true, Box = new LayoutBox { X = 100, Y = 100, Width = 560, Height = 100 } });
+            s.Texts.Add(new TextItem { Id = "game", Kind = TextKind.Banner, Text = "Game only", Scenes = ["Game"], Visible = true, Box = new LayoutBox { X = 100, Y = 300, Width = 560, Height = 100 } });
+            s.Texts.Add(new TextItem { Id = "break", Kind = TextKind.Banner, Text = "Break only", Scenes = ["Break"], Visible = true, Box = new LayoutBox { X = 100, Y = 500, Width = 560, Height = 100 } });
+            s.Texts.Add(new TextItem { Id = "nowhere", Kind = TextKind.Banner, Text = "On no scene", Scenes = [], Visible = true, Box = new LayoutBox { X = 100, Y = 700, Width = 560, Height = 100 } });
+        });
+        await using var browser = await LaunchBrowserAsync();
+        var page = await OpenOverlayAsync(browser, fx);
+        await Assertions.Expect(page.Locator("[data-item-id='game']")).ToBeVisibleAsync(Visible());
+        await Assertions.Expect(page.Locator("[data-item-id='everywhere']")).ToBeVisibleAsync(Visible());
+        await Assertions.Expect(page.Locator("[data-item-id='break']")).ToHaveCountAsync(0, Soon());
+        await Assertions.Expect(page.Locator("[data-item-id='nowhere']")).ToHaveCountAsync(0, Soon());
+
+        fx.LiveScene.Set("Break", DateTimeOffset.UtcNow);
+        await Assertions.Expect(page.Locator("[data-item-id='break']")).ToBeVisibleAsync(new() { Timeout = 2000 });
+        await Assertions.Expect(page.Locator("[data-item-id='game']")).ToHaveCountAsync(0, Soon());
+        await Assertions.Expect(page.Locator("[data-item-id='everywhere']")).ToBeVisibleAsync(Visible());
+        await Assertions.Expect(page.Locator("[data-item-id='nowhere']")).ToHaveCountAsync(0, Soon());
+
+        // The text for the new scene comes in with its animation; the one on every scene just stays.
+        await Assertions.Expect(page.Locator("[data-item-id='break'] .ss-item-inner")).ToHaveClassAsync(new Regex("ss-anim-slide"));
+        await Assertions.Expect(page.Locator("[data-item-id='everywhere'] .ss-item-inner")).Not.ToHaveClassAsync(new Regex("ss-anim-"));
+    }
+
+    [Fact]
+    public async Task SceneTitleNamesItsSceneThenGoesAndComesBackWhenTheSceneDoes()
+    {
+        AssertIntegration();
+        await using var fx = await IntegrationOverlayHost.StartAsync();
+        fx.Studio.Update(StudioAreas.Texts, s => s.Texts.Add(new TextItem { Id = "title", Kind = TextKind.Banner, Text = "Now: {scene}", SceneIntroSeconds = 2, Visible = true, Box = new LayoutBox { X = 100, Y = 100, Width = 800, Height = 100 } }));
+        await using var browser = await LaunchBrowserAsync();
+        var page = await OpenOverlayAsync(browser, fx);
+
+        // The scene goes on air once the page is connected, so a slow browser start can't use up its two-second intro.
+        await EventuallyAsync(() => fx.App.Services.GetRequiredService<IOverlayInfo>().BrowserClientCount == 1);
+        fx.LiveScene.Set("Just chatting", DateTimeOffset.UtcNow);
+        await Assertions.Expect(page.Locator("[data-item-id='title'] .ss-banner-text")).ToHaveTextAsync("Now: Just chatting", new() { Timeout = 2000 });
+        await Assertions.Expect(page.Locator("[data-item-id='title']")).ToHaveCountAsync(0, new() { Timeout = 6000 });
+
+        fx.LiveScene.Set("Playing", DateTimeOffset.UtcNow);
+        await Assertions.Expect(page.Locator("[data-item-id='title'] .ss-banner-text")).ToHaveTextAsync("Now: Playing", new() { Timeout = 2000 });
+        await Assertions.Expect(page.Locator("[data-item-id='title'] .ss-item-inner")).ToHaveClassAsync(new Regex("ss-anim-slide"));
+        await Assertions.Expect(page.Locator("[data-item-id='title']")).ToHaveCountAsync(0, new() { Timeout = 6000 });
+    }
+
+    [Fact]
+    public async Task TextStaysWhenItsSceneComesBackBeforeItHasFadedOut()
+    {
+        AssertIntegration();
+        await using var fx = await IntegrationOverlayHost.StartAsync();
+        fx.Studio.Update(StudioAreas.Texts, s => s.Texts.Add(new TextItem { Id = "game", Kind = TextKind.Banner, Text = "Game only", Scenes = ["Game"], Visible = true, Box = new LayoutBox { X = 100, Y = 300, Width = 560, Height = 100 } }));
+        await using var browser = await LaunchBrowserAsync();
+        var page = await OpenPreviewPageAsync(browser, fx);
+        // Drawn the way the stream draws it, following the scene on air, with no other messages coming in.
+        await page.EvaluateAsync("() => window.__ssRenderer.setOptions({ showHidden: false, showSafeZone: false })");
+        string StateOn(string scene, int seq) => JsonSerializer.Serialize(new { type = "state", seq, serverTime = DateTimeOffset.UtcNow, liveSince = (DateTimeOffset?)null, scene, sceneSince = DateTimeOffset.UtcNow, state = fx.Studio.Current }, StudioJson.Wire);
+
+        // Game, Break and Game again, all at once, so the text is back before its 260 ms fade-out has ended.
+        var wasFading = await page.EvaluateAsync<bool>("""
+            messages => new Promise(resolve => {
+              window.__ssRenderer.handleMessage(messages[0]);
+              window.__ssRenderer.handleMessage(messages[1]);
+              const fading = document.querySelector("[data-item-id='game']")?.classList.contains('ss-exiting') === true;
+              window.__ssRenderer.handleMessage(messages[2]);
+              // Timers run in order, so the fade-out's own timer has run by the time this one does.
+              setTimeout(() => resolve(fading), 600);
+            })
+            """, new[] { StateOn("Game", 2), StateOn("Break", 3), StateOn("Game", 4) });
+        Assert.True(wasFading, "The text didn't start to fade out when its scene went off air.");
+
+        var game = page.Locator("[data-item-id='game']");
+        await Assertions.Expect(game).ToBeVisibleAsync(Visible());
+        await Assertions.Expect(game).Not.ToHaveClassAsync(new Regex("ss-exiting"));
+        await Assertions.Expect(game.Locator(".ss-banner-text")).ToHaveTextAsync("Game only");
+    }
+
+    [Fact]
+    public async Task SocialBarScrollsOrStandsStillAndShowsEachAccount()
+    {
+        AssertIntegration();
+        await using var fx = await IntegrationOverlayHost.StartAsync();
+        fx.Studio.Update(StudioAreas.All, s =>
+        {
+            s.Socials.Add(new SocialLink { Id = "tw", Network = "twitch", Handle = "sample_channel" });
+            s.Socials.Add(new SocialLink { Id = "yt", Network = "youtube", Handle = "sample" });
+            s.Socials.Add(new SocialLink { Id = "off", Network = "kick", Handle = "switched_off", Enabled = false });
+            s.Texts.Add(new TextItem { Id = "scrolling", Kind = TextKind.Socials, SocialLayout = SocialLayout.Scroll, Visible = true, Box = new LayoutBox { X = 100, Y = 300, Width = 900, Height = 84 }, Style = new TextStyle { FontSize = 40 } });
+            s.Texts.Add(new TextItem { Id = "still", Kind = TextKind.Socials, SocialLayout = SocialLayout.Static, Visible = true, Box = new LayoutBox { X = 100, Y = 500, Width = 900, Height = 84 }, Style = new TextStyle { FontSize = 40 } });
+        });
+        await using var browser = await LaunchBrowserAsync();
+        var page = await OpenOverlayAsync(browser, fx);
+        await Assertions.Expect(page.Locator("[data-item-id='scrolling'] .ss-social")).ToHaveCountAsync(2, Soon());
+        await Assertions.Expect(page.Locator("[data-item-id='still'] .ss-social")).ToHaveCountAsync(2, Soon());
+
+        // Twitch has its logo; a network without one is a name in a coloured badge. A switched-off account isn't shown.
+        await Assertions.Expect(page.Locator("[data-item-id='still'] [data-network='twitch'] img.ss-social-icon")).ToHaveCountAsync(1, Soon());
+        await Assertions.Expect(page.Locator("[data-item-id='still'] [data-network='twitch'] .ss-social-label")).ToHaveTextAsync("sample_channel");
+        await Assertions.Expect(page.Locator("[data-item-id='still'] [data-network='youtube'] .ss-social-badge")).ToHaveTextAsync("YouTube");
+        await Assertions.Expect(page.Locator("[data-item-id='still'] [data-network='youtube'] .ss-social-label")).ToHaveTextAsync("@sample");
+        await Assertions.Expect(page.Locator("[data-item-id='still'] [data-network='kick']")).ToHaveCountAsync(0, Soon());
+        Assert.True(await page.Locator("[data-item-id='still'] img.ss-social-icon").EvaluateAsync<bool>("e => e.complete && e.naturalWidth > 0"), "The Twitch logo didn't load.");
+
+        // The standing bar sits still inside its box; the scrolling one moves.
+        var item = await page.Locator("[data-item-id='still']").BoundingBoxAsync();
+        Assert.NotNull(item);
+        foreach (var entry in await page.Locator("[data-item-id='still'] .ss-social").AllAsync())
+        {
+            var box = await entry.BoundingBoxAsync();
+            Assert.NotNull(box);
+            Assert.True(box!.X >= item!.X - 1 && box.X + box.Width <= item.X + item.Width + 1, $"An account sticks out of the standing bar: {box.X:0}+{box.Width:0} in {item.X:0}+{item.Width:0}");
+        }
+
+        Assert.Equal("none", await page.Locator("[data-item-id='still'] .ss-socials-strip").EvaluateAsync<string>("e => getComputedStyle(e).animationName"));
+        var strip = page.Locator("[data-item-id='scrolling'] .ss-socials-strip");
+        var before = await strip.EvaluateAsync<string>("e => getComputedStyle(e).transform");
+        await page.WaitForTimeoutAsync(700);
+        var after = await strip.EvaluateAsync<string>("e => getComputedStyle(e).transform");
+        Assert.NotEqual(before, after);
+
+        if (ShotsDir() is { } shots)
+        {
+            Directory.CreateDirectory(shots);
+            await ApplyBusyBackgroundAsync(page);
+            await page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(shots, "social-bars.png"), FullPage = true });
+        }
+    }
+
+    [Fact]
+    public async Task SocialBarStaysOffTheStreamUntilThereIsAnAccountToShow()
+    {
+        AssertIntegration();
+        await using var fx = await IntegrationOverlayHost.StartAsync();
+        fx.Studio.Update(StudioAreas.Texts, s => s.Texts.Add(new TextItem { Id = "bar", Kind = TextKind.Socials, SocialLayout = SocialLayout.Static, Visible = true, Box = new LayoutBox { X = 100, Y = 900, Width = 900, Height = 84 }, Style = new TextStyle { FontSize = 40 } }));
+        await using var browser = await LaunchBrowserAsync();
+        var page = await OpenOverlayAsync(browser, fx);
+        await Assertions.Expect(page.Locator("[data-item-id='bar']")).ToHaveCountAsync(0, Soon());
+
+        fx.Studio.Update(StudioAreas.Socials, s => s.Socials.Add(new SocialLink { Id = "tw", Network = "twitch", Handle = "sample_channel" }));
+        await Assertions.Expect(page.Locator("[data-item-id='bar'] .ss-social")).ToHaveCountAsync(1, new() { Timeout = 2000 });
+
+        fx.Studio.Update(StudioAreas.Socials, s => s.Socials[0].Enabled = false);
+        await Assertions.Expect(page.Locator("[data-item-id='bar']")).ToHaveCountAsync(0, new() { Timeout = 2000 });
     }
 
     [Fact]
@@ -630,7 +782,7 @@ internal sealed class IntegrationOverlayHost : IAsyncDisposable
 {
     private readonly IntegrationMedia _media;
 
-    private IntegrationOverlayHost(WebApplication app, int port, IntegrationStudio studio, IntegrationSecrets secrets, IntegrationChat chat, IStudioEvents events, IntegrationMedia media)
+    private IntegrationOverlayHost(WebApplication app, int port, IntegrationStudio studio, IntegrationSecrets secrets, IntegrationChat chat, IStudioEvents events, IntegrationMedia media, IntegrationLiveScene liveScene)
     {
         App = app;
         Port = port;
@@ -638,6 +790,7 @@ internal sealed class IntegrationOverlayHost : IAsyncDisposable
         Secrets = secrets;
         Chat = chat;
         Events = events;
+        LiveScene = liveScene;
         _media = media;
     }
 
@@ -647,6 +800,7 @@ internal sealed class IntegrationOverlayHost : IAsyncDisposable
     public IntegrationSecrets Secrets { get; }
     public IntegrationChat Chat { get; }
     public IStudioEvents Events { get; }
+    public IntegrationLiveScene LiveScene { get; }
     public string Url => "http://127.0.0.1:" + Port;
     public string Token => Secrets.Get(SecretNames.OverlayToken)!;
     public string? GetMediaPath(string mediaId) => _media.GetPath(mediaId);
@@ -661,6 +815,7 @@ internal sealed class IntegrationOverlayHost : IAsyncDisposable
         var secrets = new IntegrationSecrets();
         var chat = new IntegrationChat();
         var media = new IntegrationMedia();
+        var liveScene = new IntegrationLiveScene();
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseKestrel(o => o.Listen(IPAddress.Loopback, port));
         builder.Services.AddRouting();
@@ -669,6 +824,7 @@ internal sealed class IntegrationOverlayHost : IAsyncDisposable
         builder.Services.AddSingleton<IStudioStateProvider>(studio);
         builder.Services.AddSingleton<IStudioService>(studio);
         builder.Services.AddSingleton<IStreamRuntimeInfo>(new IntegrationRuntime());
+        builder.Services.AddSingleton<ILiveSceneInfo>(liveScene);
         if (twitchChatServer is null)
         {
             builder.Services.AddSingleton<IChatFeed>(chat);
@@ -687,7 +843,7 @@ internal sealed class IntegrationOverlayHost : IAsyncDisposable
         app.UseWebSockets();
         app.MapStreamStudioOverlay();
         await app.StartAsync();
-        return new IntegrationOverlayHost(app, port, studio, secrets, chat, app.Services.GetRequiredService<IStudioEvents>(), media);
+        return new IntegrationOverlayHost(app, port, studio, secrets, chat, app.Services.GetRequiredService<IStudioEvents>(), media, liveScene);
     }
 
     public async ValueTask DisposeAsync()
@@ -735,6 +891,19 @@ internal sealed class IntegrationRuntime : IStreamRuntimeInfo
 {
     public DateTimeOffset? LiveSince => DateTimeOffset.UtcNow.AddMinutes(-3);
     public event EventHandler? Changed { add { } remove { } }
+}
+
+internal sealed class IntegrationLiveScene : ILiveSceneInfo
+{
+    public string? LiveScene { get; private set; }
+    public DateTimeOffset? Since { get; private set; }
+    public event EventHandler? Changed;
+    public void Set(string? scene, DateTimeOffset? since)
+    {
+        LiveScene = scene;
+        Since = since;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 }
 
 internal sealed class IntegrationChat : IChatFeed

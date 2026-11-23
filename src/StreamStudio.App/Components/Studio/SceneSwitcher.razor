@@ -9,6 +9,7 @@
 @inject IUndoService Undo
 @inject IToastService Toasts
 @inject ISettingsService Settings
+@inject IStudioService Studio
 @inject ISceneImportBringOver BringOver
 @inject NavigationManager Navigation
 
@@ -455,6 +456,11 @@
                     break;
                 case NameKind.Duplicate:
                     var copy = await ObsStudio.DuplicateSceneAsync(request.SceneName!, newName);
+                    if (SceneVisibility.IsUsed(Studio.Current, request.SceneName!))
+                    {
+                        Studio.Update(StudioAreas.Texts, s => SceneVisibility.CopyScene(s, request.SceneName!, copy));
+                    }
+
                     ObsStudio.SelectScene(string.Equals(copy, _state.ProgramScene, StringComparison.Ordinal) ? null : copy);
                     break;
             }

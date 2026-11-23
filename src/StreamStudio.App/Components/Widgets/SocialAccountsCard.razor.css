@@ -1,0 +1,10 @@
+.social-card { display: flex; flex-direction: column; gap: 12px; }
+.social-intro { margin: 0; }
+.social-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.social-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.social-network { flex: 0 0 150px; }
+.social-handle { flex: 1 1 220px; min-width: 160px; }
+.social-shown { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 190px; min-width: 120px; color: var(--app-muted); font-size: 13.5px; overflow-wrap: anywhere; }
+.social-shown.is-off { opacity: .6; }
+.social-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--app-border); }
+.social-add { padding-top: 4px; }
