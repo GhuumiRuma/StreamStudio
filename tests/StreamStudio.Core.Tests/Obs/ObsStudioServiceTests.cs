@@ -920,14 +920,14 @@ public sealed class ObsStudioServiceTests : IDisposable
         var duplicated = await studio.DuplicateSceneAsync("Spare", "Copy", TestContext.Current.CancellationToken);
         await EventuallyAsync(() => studio.State.Scenes.Any(s => s.Name == duplicated));
         studio.SelectScene(duplicated);
-        Assert.Equal("Copy", studio.State.SelectedScene);
+        await EventuallyAsync(() => studio.State.SelectedScene == "Copy");
 
         var recipe = await studio.RemoveSceneAsync("Copy", TestContext.Current.CancellationToken);
-        Assert.Null(studio.State.SelectedScene);
+        await EventuallyAsync(() => studio.State.SelectedScene is null);
         await studio.RestoreSceneAsync(recipe, TestContext.Current.CancellationToken);
         await EventuallyAsync(() => studio.State.Scenes.Any(s => s.Name == "Copy"));
         studio.SelectScene("Copy");
-        Assert.Equal("Copy", studio.State.SelectedScene);
+        await EventuallyAsync(() => studio.State.SelectedScene == "Copy");
     }
 
     [Fact]
