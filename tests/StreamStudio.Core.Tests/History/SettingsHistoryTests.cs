@@ -1,6 +1,9 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using StreamStudio.Core.History;
+using StreamStudio.Core.Recording;
+using StreamStudio.Core.Relay;
 using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
@@ -15,13 +18,16 @@ public sealed class SettingsHistoryTests : IDisposable
     private readonly UndoHistory _history;
     private readonly SettingsService _settings;
     private bool _live;
+    private readonly FakeOfflineRecording _recording = new();
+    private readonly StudioActivity _activity;
 
     public SettingsHistoryTests()
     {
         var paths = AppPaths.ForRoot(_root);
         paths.EnsureCreated();
         _history = new UndoHistory(new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero)), NullLogger<UndoHistory>.Instance, null);
-        _settings = new SettingsService(paths, NullLogger<SettingsService>.Instance, _history, () => _live);
+        _activity = new StudioActivity(new ServiceCollection().AddSingleton<IOfflineRecording>(_recording).BuildServiceProvider());
+        _settings = new SettingsService(paths, NullLogger<SettingsService>.Instance, _history, () => _live ? StudioBusy.Streaming : _activity.Busy);
     }
 
     public void Dispose()
@@ -81,6 +87,35 @@ public sealed class SettingsHistoryTests : IDisposable
 
         Assert.Equal(HistoryWords.StopTheStreamFirst, refused.Blocked);
         Assert.True(_settings.Current.Relay.AllowLanIngest);
+    }
+
+    [Fact]
+    public async Task Undoing_an_engine_switch_while_a_recording_runs_on_the_record_page_is_refused_and_the_recording_keeps_going()
+    {
+        _settings.Update(s => s.VideoEngine = VideoEngineKind.OwnObs, HistoryWords.SwitchedVideoEngine);
+        var chosen = _settings.Current.VideoEngine;
+        _recording.Status = new OfflineRecordingStatus(StreamRecordingPhase.Recording);
+
+        var refused = await _history.UndoAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(HistoryWords.StopTheRecordingFirst, refused.Blocked);
+        Assert.Equal(chosen, _settings.Current.VideoEngine);
+        Assert.Equal(StreamRecordingPhase.Recording, _recording.Status.Phase);
+        Assert.NotNull(_history.NextUndo);
+
+        _recording.Status = new OfflineRecordingStatus();
+        Assert.True((await _history.UndoAsync(TestContext.Current.CancellationToken)).Done);
+    }
+
+    private sealed class FakeOfflineRecording : IOfflineRecording
+    {
+        public OfflineRecordingStatus Status { get; set; } = new();
+        public event EventHandler? Changed { add { } remove { } }
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ToggleAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<TimeSpan?> MarkAsync(CancellationToken cancellationToken = default) => Task.FromResult<TimeSpan?>(null);
     }
 
     [Fact]

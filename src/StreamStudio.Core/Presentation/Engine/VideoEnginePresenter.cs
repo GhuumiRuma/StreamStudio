@@ -110,6 +110,7 @@ public static class VideoEnginePresenter
         "Stream Studio runs it in the background instead of the built-in engine. Choose this only if you rely on its plugins.";
 
     public const string LockedWhileLive = "You can change this after you stop streaming.";
+    public const string LockedWhileRecording = "You can change this after you stop recording.";
 
     public const string SetupWhileLive = "You're live right now. Stop streaming first, then come back here.";
 
@@ -316,7 +317,8 @@ public static class VideoEnginePresenter
         bool hasReport,
         bool live,
         CultureInfo? culture = null,
-        TimeZoneInfo? zone = null)
+        TimeZoneInfo? zone = null,
+        bool recording = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(engine);
@@ -324,7 +326,7 @@ public static class VideoEnginePresenter
         ArgumentNullException.ThrowIfNull(tools);
         var imported = settings.BuiltInEngine.ImportedFromObsAt;
         var copyText = imported is null ? "Copy my scenes from OBS" : "Copy my scenes from OBS again";
-        var locked = live ? LockedWhileLive : null;
+        var locked = live ? (recording ? LockedWhileRecording : LockedWhileLive) : null;
         var selected = settings.VideoEngine ?? VideoEngineKind.OwnObs;
         if (selected != VideoEngineKind.BuiltIn)
         {
@@ -355,8 +357,8 @@ public static class VideoEnginePresenter
     }
 
     /// <summary>The question before going back to her own OBS.</summary>
-    public static ConfirmView SwitchToOwnObs(bool live) => live
-        ? new ConfirmView("Use your own OBS again?", LockedWhileLive, "Close", CanConfirm: false)
+    public static ConfirmView SwitchToOwnObs(bool live, bool recording = false) => live
+        ? new ConfirmView("Use your own OBS again?", recording ? LockedWhileRecording : LockedWhileLive, "Close", CanConfirm: false)
         : new ConfirmView(
             "Use your own OBS again?",
             "Stream Studio closes its video engine and connects to OBS on this PC instead, so OBS needs to be open. "

@@ -209,8 +209,9 @@
     private int? ProgressPercent => _progress?.Fraction is double fraction ? (int)Math.Round(fraction * 100) : null;
 
     private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
-    private bool Live => Activity.IsBusy;
-    private VideoEngineCardView Card => VideoEnginePresenter.Card(Settings.Current, Engine.Status, Obs.Status, Tools.Status, Import.LastReport is not null, Live);
+    private bool Live => Activity.Busy != StudioBusy.Nothing;
+    private bool Recording => Activity.Busy == StudioBusy.Recording;
+    private VideoEngineCardView Card => VideoEnginePresenter.Card(Settings.Current, Engine.Status, Obs.Status, Tools.Status, Import.LastReport is not null, Live, recording: Recording);
     private string ToolsSummary => VideoEnginePresenter.ToolsSummary(Tools.Status, BuiltIn);
 
     protected override async Task OnInitializedAsync()
@@ -234,7 +235,7 @@
         {
             if (kind == VideoEngineKind.OwnObs)
             {
-                if (!await StudioUi.ConfirmAsync(Dialogs, VideoEnginePresenter.SwitchToOwnObs(Live)) || Live) return;
+                if (!await StudioUi.ConfirmAsync(Dialogs, VideoEnginePresenter.SwitchToOwnObs(Live, Recording)) || Live) return;
                 Settings.Update(s => s.VideoEngine = VideoEngineKind.OwnObs, HistoryWords.SwitchedVideoEngine);
                 Toasts.ShowInfo(VideoEnginePresenter.SwitchedToOwnObs);
                 return;

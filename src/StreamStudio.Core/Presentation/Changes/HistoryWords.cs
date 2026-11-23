@@ -148,6 +148,7 @@ public static class HistoryWords
     public const string ChangedRecordingMaxStorage = "Changed how much space recordings can use";
     public const string ChangedRecordingVoiceClips = "Changed voice clips";
     public const string StopTheStreamFirst = "Stop the stream first, then try again.";
+    public const string StopTheRecordingFirst = "Stop the recording first, then try again.";
     public const string NothingToPutBack = "There's nothing to put back for this one.";
     public static string LetViewersHear(string name) => $"Let viewers hear “{name}” too";
     public static string HearInHeadphones(string name, bool on) => on ? $"Turned on hearing “{name}” in your headphones" : $"Turned off hearing “{name}” in your headphones";

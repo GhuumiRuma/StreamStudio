@@ -22,7 +22,7 @@ public static class StorageRegistration
             sp.GetRequiredService<AppPaths>(),
             sp.GetRequiredService<ILogger<SettingsService>>(),
             sp.GetService<IUndoHistory>(),
-            () => sp.GetService<IStudioActivity>()?.IsBusy == true));
+            () => sp.GetService<IStudioActivity>()?.Busy ?? StudioBusy.Nothing));
         services.AddSingleton<IStudioActivity, StudioActivity>();
         services.AddSingleton<ISettingsService>(sp => sp.GetRequiredService<SettingsService>());
 
