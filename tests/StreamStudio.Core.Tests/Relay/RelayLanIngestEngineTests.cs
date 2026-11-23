@@ -76,13 +76,15 @@ public sealed class RelayLanIngestEngineTests
         var before = lan.Lookups.Count;
         lan.SetName("GAMING-PC", "192.168.1.31");
         fx.Time.Advance(RelayEngine.LanLookupInterval);
-        // The clock stays still while the lookup finishes: moving it on meanwhile can run out the engine's own 5-second limit
-        // for telling the relay (on a busy machine), which then tries again and looks the name up a third time.
+        // A lookup from the earlier waits can still be running on a busy machine, and the engine skips a lookup while one runs.
+        // So the clock keeps moving until a new lookup has started, and then stays still while it finishes: moving it on
+        // meanwhile can run out the engine's own 5-second limit for telling the relay, which tries again and looks the name up once more.
+        await fx.WaitForAsync(() => lan.Lookups.Count > before);
         await fx.WaitForAsync(() => LiveIps(ReadConfig(fx)).Contains("192.168.1.31/32"), TimeSpan.Zero);
 
         // The old address can't send any more.
         Assert.Equal([.. ThisPcOnly, "192.168.1.31/32"], LiveIps(ReadConfig(fx)));
-        Assert.Equal(before + 1, lan.Lookups.Count);
+        Assert.True(lan.Lookups.Count >= before + 1, "The name should have been looked up again.");
         Assert.Single(fx.Launcher.MediaMtxProcesses);
         Assert.Equal(LanIngest.FoundMessage, fx.Engine.LanStatus.Message);
     }

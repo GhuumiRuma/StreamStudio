@@ -224,9 +224,10 @@ public sealed class MakeupWorkerTests
     {
         var scene = new PretendScene();
         scene.Add(240f, 230f, 200f);
-        var used = new MakeupWorker(() => new FaceAnalyser(scene, scene));
+        // At normal priority: the real thread runs below normal, which a PC with every core busy may not schedule within the two seconds.
+        var used = new MakeupWorker(() => new FaceAnalyser(scene, scene), ThreadPriority.Normal);
         Look(used, 1);
-        var unused = new MakeupWorker(() => new FaceAnalyser(scene, scene));
+        var unused = new MakeupWorker(() => new FaceAnalyser(scene, scene), ThreadPriority.Normal);
 
         var timer = Stopwatch.StartNew();
         used.Dispose();
