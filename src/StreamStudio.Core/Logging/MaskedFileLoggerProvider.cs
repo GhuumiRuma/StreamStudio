@@ -13,7 +13,13 @@ public interface ILogFlushService
     Task<bool> FlushAsync(TimeSpan timeout);
 }
 
-internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExternalScope, ILogFlushService
+/// <summary>Sets how many days of log files are kept.</summary>
+public interface ILogRetention
+{
+    void Apply(int keepDays);
+}
+
+internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExternalScope, ILogFlushService, ILogRetention
 {
     private const long MaxBytes = 10L * 1024 * 1024;
     private const int MaxLinesPerFlush = 256;
@@ -27,13 +33,16 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
     private long _enqueued;
     private long _written;
     private IExternalScopeProvider _scopeProvider = new LoggerExternalScopeProvider();
+    private readonly string _logsDir;
+    public const int DefaultKeepDays = 7;
 
     public MaskedFileLoggerProvider(ISecretMasker masker, AppPaths paths, ILogHistory history)
     {
         _masker = masker;
         _history = (LogHistory)history;
         Directory.CreateDirectory(paths.LogsDir);
-        DeleteOldLogs(paths.LogsDir);
+        _logsDir = paths.LogsDir;
+        DeleteOldLogs(paths.LogsDir, DefaultKeepDays);
         _channel = Channel.CreateBounded<LogEntry>(
             new BoundedChannelOptions(4096)
             {
@@ -44,6 +53,9 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
             dropped => MarkWritten(dropped.Sequence));
         _writer = Task.Run(() => WriteLoopAsync(paths.LogsDir, _stop.Token));
     }
+
+    /// <summary>Deletes log files older than <paramref name="keepDays"/> days (Settings → Problems and logs).</summary>
+    public void Apply(int keepDays) => DeleteOldLogs(_logsDir, Math.Max(1, keepDays));
 
     public ILogger CreateLogger(string categoryName) => new MaskedFileLogger(categoryName, this);
 
@@ -170,9 +182,9 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
         }
     }
 
-    private static void DeleteOldLogs(string logDirectory)
+    private static void DeleteOldLogs(string logDirectory, int keepDays)
     {
-        var cutoff = DateTimeOffset.Now.AddDays(-7);
+        var cutoff = DateTimeOffset.Now.AddDays(-keepDays);
         foreach (var file in Directory.EnumerateFiles(logDirectory, "streamstudio-*.log"))
         {
             try

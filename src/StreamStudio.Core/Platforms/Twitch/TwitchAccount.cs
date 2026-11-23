@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Alerts;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Logging;
 
 namespace StreamStudio.Core.Platforms.Twitch;
 
@@ -224,7 +225,7 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
 
         if (keep.CanBeCanceled)
         {
-            _ = Task.Run(() => KeepAsync(validateNow: true, keep));
+            Task.Run(() => KeepAsync(validateNow: true, keep)).FireAndLog(_logger, "KeepAsync");
             return;
         }
 
@@ -650,7 +651,7 @@ internal sealed class TwitchAccount : ITwitchAccount, IDisposable
         {
             _logger.LogInformation(before is null ? "Twitch connected." : "Twitch connected again, with the permissions she approved.");
             RaiseChanged();
-            _ = Task.Run(() => KeepAsync(validateNow: false, keep));
+            Task.Run(() => KeepAsync(validateNow: false, keep)).FireAndLog(_logger, "KeepAsync");
             return;
         }
 

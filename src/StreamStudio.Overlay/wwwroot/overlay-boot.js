@@ -24,6 +24,8 @@
     ws = new WebSocket(scheme + location.host + '/overlay/ws?token=' + encodeURIComponent(token));
     ws.onopen = function () {
       delay = 1000;
+      window.__ssProblemSink = function (body) { if (ws && ws.readyState === WebSocket.OPEN) { ws.send(body); } };
+      if (window.__ssFlushProblems) { window.__ssFlushProblems(); }
       ws.send(JSON.stringify({ type: 'hello', obs: !!window.obsstudio, version: window.StreamStudioOverlay.version, width: window.innerWidth, height: window.innerHeight }));
     };
     ws.onmessage = function (event) { renderer.handleMessage(event.data); };

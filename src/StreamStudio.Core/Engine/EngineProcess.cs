@@ -28,6 +28,9 @@ internal interface IEngineProcess : IDisposable
 
     Task WaitForExitAsync(CancellationToken cancellationToken);
 
+    /// <summary>The last few lines it printed to its error output (empty when it printed none).</summary>
+    string ErrorTail => "";
+
     /// <summary>Ends it and everything it started (e.g. the browser source's helper processes).</summary>
     void Kill();
 
@@ -57,6 +60,7 @@ internal sealed class Win32EngineProcessLauncher(HelperProcesses? helpers = null
             CreateNoWindow = true,
             ErrorDialog = false,
             WorkingDirectory = launch.WorkingDirectory,
+            RedirectStandardError = true,
         };
         foreach (var argument in launch.Arguments)
         {
@@ -64,6 +68,9 @@ internal sealed class Win32EngineProcessLauncher(HelperProcesses? helpers = null
         }
 
         var process = Process.Start(info) ?? throw new EngineUnavailableException("The video engine couldn't be started.");
+        var errors = new ErrorLines();
+        process.ErrorDataReceived += (_, line) => errors.Add(line.Data);
+        process.BeginErrorReadLine();
         if (helpers is not null)
         {
             helpers.Track(process, "video engine");
@@ -73,14 +80,50 @@ internal sealed class Win32EngineProcessLauncher(HelperProcesses? helpers = null
             _job.Assign(process);
         }
 
-        return new Win32EngineProcess(process);
+        return new Win32EngineProcess(process, errors);
     }
 
     public void Dispose() => _job.Dispose();
 }
 
-internal sealed partial class Win32EngineProcess(Process process) : IEngineProcess
+/// <summary>The last lines a process printed to its error output.</summary>
+internal sealed class ErrorLines
 {
+    private const int MaxLines = 40;
+    private const int MaxLineLength = 500;
+    private readonly Queue<string> _lines = new();
+
+    public void Add(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return;
+        }
+
+        lock (_lines)
+        {
+            if (_lines.Count == MaxLines)
+            {
+                _lines.Dequeue();
+            }
+
+            _lines.Enqueue(line.Length > MaxLineLength ? line[..MaxLineLength] : line);
+        }
+    }
+
+    public override string ToString()
+    {
+        lock (_lines)
+        {
+            return string.Join(Environment.NewLine, _lines);
+        }
+    }
+}
+
+internal sealed partial class Win32EngineProcess(Process process, ErrorLines? errors = null) : IEngineProcess
+{
+    public string ErrorTail => errors?.ToString() ?? "";
+
     private const uint DuplicateCloseSource = 0x00000001;
     private const uint DuplicateSameAccess = 0x00000002;
 

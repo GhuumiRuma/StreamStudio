@@ -16,6 +16,7 @@
 @inject AppPaths Paths
 @inject IOverlayInfo Overlay
 @inject ILogHistory Logs
+@inject ICrashReportWriter Crashes
 @inject ISecretMasker Masker
 @inject IClipboardService Clipboard
 @inject IFilePickerService Picker
@@ -170,15 +171,29 @@
         <QualityPanel />
     </div>
 
-    <article class="ss-card ss-stack help-card">
-        <h2 class="ss-card-title">Help</h2>
+    <article id="problems" class="ss-card ss-stack help-card">
+        <h2 class="ss-card-title">@ProblemsWords.Title</h2>
+        <p class="ss-muted">@ProblemsWords.Intro</p>
+        <label class="switch-line"><input id="keep-reports" type="checkbox" checked="@Settings.Current.Problems.KeepReports" @onchange="e => SetBool(s => s.Problems.KeepReports = ToBool(e.Value))" /> @ProblemsWords.KeepReportsLabel</label>
+        <label class="ss-field">@ProblemsWords.KeepDaysLabel
+            <select id="keep-days" class="ss-input" value="@Settings.Current.Problems.KeepDaysOrDefault" @onchange="e => SetKeepDays(e.Value?.ToString())">
+                @foreach (var days in ProblemReportSettings.KeepDaysChoices)
+                {
+                    <option value="@days">@ProblemsWords.KeepDaysChoice(days)</option>
+                }
+            </select>
+        </label>
+        <p class="ss-muted" role="status">@ProblemsWords.ReportCount(Crashes.List().Count)</p>
         <div class="ss-row">
-            <FluentButton Appearance="Appearance.Accent" OnClick="CopyDiagnosticsAsync">Copy diagnostics</FluentButton>
-            <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenFolder(Logs.LogDirectory)">Open log folder</FluentButton>
+            <FluentButton Appearance="Appearance.Accent" OnClick="CopyDiagnosticsAsync">@ProblemsWords.CopyDiagnostics</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenFolder(Crashes.Directory)">@ProblemsWords.OpenReportsFolder</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenFolder(Logs.LogDirectory)">@ProblemsWords.OpenLogFolder</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="DeleteReports">@ProblemsWords.DeleteReports</FluentButton>
+        </div>
+        <div class="ss-row">
             <FluentButton Appearance="Appearance.Outline" OnClick="RunSetupAgain">Run setup again</FluentButton>
         </div>
-    </article>
-</section>
+    </article></section>
 
 @code {
     private ToolInstallProgress? _progress;
@@ -350,8 +365,15 @@
         var version = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
         var text = DiagnosticsBuilder.Build(new DiagnosticsSnapshot(version, Environment.OSVersion.VersionString, Tools.Status, Relay.Status, Obs.Status, Overlay.ObsClientCount, Overlay.BrowserClientCount, Settings.Current, Logs.Recent(300)), Masker.Mask);
         await Clipboard.SetTextAsync(text);
-        _message = "Copied — keys are hidden.";
+        _message = ProblemsWords.CopiedHelpInfo;
     }
+
+    private void SetKeepDays(string? value)
+    {
+        if (int.TryParse(value, out var days) && ProblemReportSettings.KeepDaysChoices.Contains(days)) Settings.Update(s => s.Problems.KeepDays = days);
+    }
+
+    private void DeleteReports() => _message = ProblemsWords.Deleted(Crashes.DeleteAll());
 
     private void RunSetupAgain()
     {

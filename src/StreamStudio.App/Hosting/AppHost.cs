@@ -28,7 +28,7 @@ namespace StreamStudio.App.Hosting;
 /// </summary>
 public static class AppHost
 {
-    public static WebApplication Build(string[] args, AppPaths paths)
+    public static WebApplication Build(string[] args, AppPaths paths, ICrashReportWriter? crashes = null)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
@@ -50,6 +50,7 @@ public static class AppHost
         });
 
         builder.Services.AddSingleton(paths);
+        builder.Services.AddSingleton<ICrashReportWriter>(crashes ?? CrashReportWriter.CreateStandalone(paths));
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(1));
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddStreamStudioMasking();

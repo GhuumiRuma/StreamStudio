@@ -26,6 +26,9 @@ public interface ICrashReportWriter
     /// <summary>Remembers one line about this PC or the app (a version, the engine mode) for later reports. Values are masked when written.</summary>
     void SetContext(string name, string value);
 
+    /// <summary>The folder the reports are kept in.</summary>
+    string Directory { get; }
+
     IReadOnlyList<CrashReportInfo> List();
 
     /// <summary>The newest report, or null.</summary>
@@ -33,6 +36,9 @@ public interface ICrashReportWriter
 
     /// <summary>Deletes reports older than the limits.</summary>
     void Prune();
+
+    /// <summary>Deletes every report. Returns how many were deleted.</summary>
+    int DeleteAll();
 }
 
 /// <summary>
@@ -168,6 +174,22 @@ public sealed class CrashReportWriter : ICrashReportWriter
             try { File.Delete(files[i].Path); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.WriteLine(ex.Message); }
         }
+    }
+
+    public int DeleteAll()
+    {
+        var deleted = 0;
+        foreach (var report in List())
+        {
+            try
+            {
+                File.Delete(report.Path);
+                deleted++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.WriteLine(ex.Message); }
+        }
+
+        return deleted;
     }
 
     private string NextPath(DateTimeOffset now)

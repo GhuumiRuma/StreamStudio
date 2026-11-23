@@ -16,6 +16,7 @@
 <div class="app-shell @ThemeClass">
     <NavMenu />
     <main class="app-body" id="main-content" tabindex="-1">
+        <PreviousRunBanner />
         <EngineNoticeBanner />
         <ErrorBoundary @ref="_errorBoundary">
             <ChildContent>@Body</ChildContent>

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Logging;
 
 namespace StreamStudio.Core.Chat;
 
@@ -133,7 +134,7 @@ public sealed class ChatWindowOnStream : IChatWindowOnStream, IDisposable
             else
             {
                 var screenIds = screen!.ScreenIds;
-                _ = Task.Run(() => LookAsync(generation, screenIds, captures));
+                Task.Run(() => LookAsync(generation, screenIds, captures)).FireAndLog(_logger, "LookAsync");
             }
 
             // The window and the scenes are read outside the lock (each has its own), so a look on another thread that

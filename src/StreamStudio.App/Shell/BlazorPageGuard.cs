@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components.WebView.Wpf;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
+using StreamStudio.Core.Logging;
 using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 
@@ -23,6 +24,7 @@ internal sealed class BlazorPageGuard
     private readonly IServiceProvider _services;
     private readonly Dispatcher _dispatcher;
     private readonly ILogger _logger;
+    private readonly ScriptProblemLog _scriptProblems;
     private bool? _controlNewWindowHandlerRemoved;
 
     public BlazorPageGuard(BlazorWebView view, IServiceProvider services, Dispatcher dispatcher, ILogger logger)
@@ -35,6 +37,7 @@ internal sealed class BlazorPageGuard
         _services = services;
         _dispatcher = dispatcher;
         _logger = logger;
+        _scriptProblems = new ScriptProblemLog(logger);
         view.UrlLoading += OnUrlLoading;
     }
 
@@ -48,6 +51,43 @@ internal sealed class BlazorPageGuard
         core.NavigationStarting += OnNavigationStarting;
         core.NewWindowRequested += OnNewWindowRequested;
         core.ContextMenuRequested += OnContextMenuRequested;
+        core.WebMessageReceived += OnScriptProblemMessage;
+        core.ProcessFailed += OnProcessFailed;
+    }
+
+    internal const string ScriptProblemPrefix = "ss-script-problem:";
+
+    // The page's error bridge (js/error-bridge.js) reports what went wrong in its scripts, to be written to the log.
+    private void OnScriptProblemMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        string? message;
+        try { message = e.TryGetWebMessageAsString(); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return; }
+        if (message is not null && message.StartsWith(ScriptProblemPrefix, StringComparison.Ordinal))
+        {
+            _scriptProblems.TryLog(message[ScriptProblemPrefix.Length..]);
+        }
+    }
+
+    // The page's browser process stopped. A page that only lost its renderer is reloaded; one whose browser process ended
+    // can't be, so it is only recorded. Either way a problem report is kept on this PC.
+    private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        var kind = e.ProcessFailedKind.ToString();
+        AppEvents.PageProcessFailed(_logger, kind);
+        _services.GetService<ICrashReportWriter>()?.Write("page", new PageProcessFailedException($"The page's {kind} process stopped ({e.Reason}, exit code {e.ExitCode})."));
+        if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive
+            && !_dispatcher.HasShutdownStarted)
+        {
+            _ = _dispatcher.InvokeAsync(() =>
+            {
+                try { _view.WebView?.CoreWebView2?.Reload(); }
+                catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or ObjectDisposedException)
+                {
+                    _logger.LogWarning(ex, "The page couldn't be reloaded after its process stopped");
+                }
+            });
+        }
     }
 
     // The control's default hands any address outside the app to Windows, whatever the scheme. Cancel that, so
@@ -154,3 +194,6 @@ internal sealed class BlazorPageGuard
         return uri.Host is not (AppHost or "localhost" or MediaUrls.PreviewHost);
     }
 }
+
+/// <summary>Only used to put a stopped page process in a problem report.</summary>
+internal sealed class PageProcessFailedException(string message) : Exception(message);

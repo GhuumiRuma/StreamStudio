@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Logging;
 
 namespace StreamStudio.Core.Obs;
 
@@ -492,7 +493,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
             if (!applied) return;
 
             // New cameras are checked once per connection, so this is usually no requests at all.
-            _ = Task.Run(() => CheckCamerasQuietlyAsync(TimeSpan.Zero), CancellationToken.None);
+            Task.Run(() => CheckCamerasQuietlyAsync(TimeSpan.Zero), CancellationToken.None).FireAndLog(_logger, "CheckCamerasQuietlyAsync");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

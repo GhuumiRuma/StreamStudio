@@ -92,6 +92,8 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
     private readonly IAppVisibility _visibility;
     private readonly TimeProvider _time;
     private readonly ILogger<ObsPreviewService> _logger;
+
+    private void LogListenerFailure(Exception ex) => _logger.LogDebug(ex, "A preview listener failed while a picture was updated");
     private readonly object _gate = new();
     private readonly List<Feed> _feeds = [];
     private readonly Dictionary<string, Thumbnail> _thumbnails = new(StringComparer.Ordinal);
@@ -533,9 +535,10 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
             {
                 Changed?.Invoke(this, EventArgs.Empty);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // A closed page can't stop the pictures for everyone else.
+                owner.LogListenerFailure(ex);
             }
         }
 

@@ -15,6 +15,7 @@ using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Chat;
+using StreamStudio.Core.Logging;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Storage;
 
@@ -1005,6 +1006,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         private readonly WebSocket _socket = socket;
         private readonly Func<SocketClient, Task> _remove = remove;
         private readonly ILogger _logger = logger;
+        private readonly ScriptProblemLog _scriptProblems = new(logger);
         private Task? _sendLoop;
 
         public Guid Id { get; } = Guid.NewGuid();
@@ -1137,6 +1139,10 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
                         Obs = obs;
                         KindChanged?.Invoke(this, EventArgs.Empty);
                     }
+                }
+                else if (type.ValueKind == JsonValueKind.String && type.GetString() == "scriptProblem")
+                {
+                    _scriptProblems.TryLog(text);
                 }
                 else if (type.ValueKind == JsonValueKind.String && type.GetString() == "soundFinished"
                     && doc.RootElement.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String

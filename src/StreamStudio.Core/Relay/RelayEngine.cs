@@ -15,6 +15,7 @@ using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tools;
+using StreamStudio.Core.Logging;
 
 namespace StreamStudio.Core.Relay;
 
@@ -144,7 +145,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
 
     Task IHostedService.StartAsync(CancellationToken cancellationToken)
     {
-        _ = Task.Run(() => StartAsync(CancellationToken.None), CancellationToken.None);
+        Task.Run(() => StartAsync(CancellationToken.None), CancellationToken.None).FireAndLog(_logger, "StartAsync");
         return Task.CompletedTask;
     }
 
@@ -235,7 +236,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         _lanStatus = lan ? LanIngest.Describe(names, _lanLookup, _lanLookedUp, _lanPort, LocalAddressToward) : LanIngestStatus.Off;
         SetStatus(BuildOfflineStatus(RelayPhase.WaitingForObs, null), force: true);
         _pollTask = Task.Run(() => PollLoopAsync(generation, _runCts.Token), CancellationToken.None);
-        _ = Task.Run(() => DetectVerticalEncoderAsync(CancellationToken.None), CancellationToken.None);
+        Task.Run(() => DetectVerticalEncoderAsync(CancellationToken.None), CancellationToken.None).FireAndLog(_logger, "DetectVerticalEncoderAsync");
     }
 
     private async Task StopCoreAsync(CancellationToken cancellationToken)
@@ -477,7 +478,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         var stale = _time.GetUtcNow() - _lanLookedUpAt >= LanLookupInterval;
         if ((changed || stale) && Interlocked.CompareExchange(ref _lanLookupBusy, 1, 0) == 0)
         {
-            _ = Task.Run(() => LookUpOtherPcAsync(names, key, generation), CancellationToken.None);
+            Task.Run(() => LookUpOtherPcAsync(names, key, generation), CancellationToken.None).FireAndLog(_logger, "LookUpOtherPcAsync");
         }
     }
 
@@ -826,7 +827,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
             _cachedEncoder = null;
             if (_tools.IsReady)
             {
-                _ = Task.Run(() => DetectVerticalEncoderAsync(CancellationToken.None), CancellationToken.None);
+                Task.Run(() => DetectVerticalEncoderAsync(CancellationToken.None), CancellationToken.None).FireAndLog(_logger, "DetectVerticalEncoderAsync");
             }
         }
         PublishStatus();

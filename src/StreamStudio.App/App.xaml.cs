@@ -99,7 +99,7 @@ public partial class App : Application
                 throw new InvalidOperationException("Test startup failure requested.");
             }
 #endif
-            _host = AppHost.Build(_args, _paths);
+            _host = AppHost.Build(_args, _paths, _crashes);
             _logger = _host.Services.GetService<ILogger<App>>();
             AttachCrashReports(_host.Services);
             if (_logger is not null)
@@ -919,6 +919,18 @@ public partial class App : Application
                 services.GetRequiredService<ISecretMasker>(),
                 services.GetRequiredService<ILogHistory>(),
                 () => new CrashReportOptions(settings.Current.Problems.KeepReports, settings.Current.Problems.KeepDaysOrDefault));
+            services.GetService<PreviousRunNotice>()?.Set(_marker.PreviousRunEndedUnexpectedly);
+            var retention = services.GetService<ILogRetention>();
+            retention?.Apply(settings.Current.Problems.KeepDaysOrDefault);
+            var lastDays = settings.Current.Problems.KeepDaysOrDefault;
+            settings.Changed += (_, _) =>
+            {
+                var days = settings.Current.Problems.KeepDaysOrDefault;
+                if (days == lastDays) return;
+                lastDays = days;
+                retention?.Apply(days);
+                _crashes.Prune();
+            };
             _crashes.SetContext("Video engine", settings.Current.UsesBuiltInEngine() ? "built in" : "own OBS");
             try { _crashes.SetContext("WebView2", Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString()); }
             catch (Exception ex) { _logger?.LogDebug(ex, "Could not read the WebView2 version"); }

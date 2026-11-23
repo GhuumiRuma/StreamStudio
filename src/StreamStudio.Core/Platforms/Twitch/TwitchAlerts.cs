@@ -4,6 +4,7 @@ using StreamStudio.Core.Alerts;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Logging;
 
 namespace StreamStudio.Core.Platforms.Twitch;
 
@@ -274,7 +275,7 @@ internal sealed class TwitchAlerts : ITwitchAlerts, IAsyncDisposable
                     var run = _run;
                     var grant = GrantLocked();
                     var token = _sessionToken;
-                    _ = Task.Run(() => SubscribeKindsAsync(run, sessionId, grant, more, token), CancellationToken.None);
+                    Task.Run(() => SubscribeKindsAsync(run, sessionId, grant, more, token), CancellationToken.None).FireAndLog(_logger, "SubscribeKindsAsync");
                 }
             }
 
@@ -356,7 +357,7 @@ internal sealed class TwitchAlerts : ITwitchAlerts, IAsyncDisposable
                 _deleting[kind] = id;
                 var run = _run;
                 var token = _sessionToken;
-                _ = Task.Run(() => DeleteKindAsync(run, kind, id, token), CancellationToken.None);
+                Task.Run(() => DeleteKindAsync(run, kind, id, token), CancellationToken.None).FireAndLog(_logger, "DeleteKindAsync");
             }
             else
             {

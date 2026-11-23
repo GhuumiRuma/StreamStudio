@@ -1,0 +1,30 @@
+@* Shown once at the top of every page after Stream Studio closed unexpectedly last time. Stays until she dismisses it. *@
+@using StreamStudio.Core.Logging
+@implements IDisposable
+@inject PreviousRunNotice Notice
+@inject NavigationManager Navigation
+
+@if (Notice.Pending)
+{
+    <section class="previous-run" aria-label="@ProblemsWords.PreviousRunLabel">
+        <div role="status" class="ss-warning previous-run-text"><span aria-hidden="true">⚠</span><span>@ProblemsWords.PreviousRunMessage</span></div>
+        <div class="ss-row previous-run-actions">
+            <FluentButton Appearance="Appearance.Outline" OnClick="ShowDetails">@ProblemsWords.PreviousRunDetails</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="Notice.Dismiss">@ProblemsWords.PreviousRunDismiss</FluentButton>
+        </div>
+    </section>
+}
+
+@code {
+    protected override void OnInitialized() => Notice.Changed += OnChanged;
+
+    private void ShowDetails()
+    {
+        Notice.Dismiss();
+        Navigation.NavigateTo("/settings#problems");
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Notice.Changed -= OnChanged;
+}

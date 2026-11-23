@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Hosting;
+using StreamStudio.Core.Logging;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Processes;
@@ -104,6 +105,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
     private DateTimeOffset? _nextStartAt;
     private string? _failedMessage;
     private bool _recovering;
+    private readonly ICrashReportWriter? _crashes;
     private int _restarts;
     private DateTimeOffset? _resumeStreamUntil;
     private Task<bool>? _gameCaptureFiles;
@@ -117,8 +119,9 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         ILogger<EngineSupervisor> logger,
         EngineSupervisorOptions? options = null,
         TimeProvider? timeProvider = null,
-        HelperProcesses? helpers = null)
-        : this(settings, tools, relay, paths, logger, helpers is null ? null : new Win32EngineProcessLauncher(helpers), null, options, timeProvider)
+        HelperProcesses? helpers = null,
+        ICrashReportWriter? crashes = null)
+        : this(settings, tools, relay, paths, logger, helpers is null ? null : new Win32EngineProcessLauncher(helpers), null, options, timeProvider, crashes)
     {
         _ownsLauncher = true;
     }
@@ -132,8 +135,10 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         IEngineProcessLauncher? launcher,
         IEngineHostFiles? files,
         EngineSupervisorOptions? options = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ICrashReportWriter? crashes = null)
     {
+        _crashes = crashes;
         _settings = settings;
         _tools = tools;
         _relay = relay;
@@ -790,7 +795,14 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
             running.Process.Kill();
         }
 
+        var errorTail = running.Process.ErrorTail;
         running.Process.Dispose();
+        if (errorTail.Length > 0)
+        {
+            _logger.LogWarning("The video engine said, just before it stopped:{NewLine}{Lines}", Environment.NewLine, errorTail);
+        }
+
+        _crashes?.Write("video engine", new EngineStoppedException($"The video engine stopped unexpectedly (exit code {code?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}).{(errorTail.Length > 0 ? Environment.NewLine + "Its last words:" + Environment.NewLine + errorTail : "")}", reason));
         _logger.LogWarning(reason, "The video engine stopped unexpectedly (exit code {Code}).", code?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none");
         if (running.StreamActive)
         {

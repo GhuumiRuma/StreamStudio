@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Logging;
 
 namespace StreamStudio.Core.Platforms.Twitch;
 
@@ -340,7 +341,7 @@ internal sealed class TwitchEventSub : IAsyncDisposable
                             Tell(listener, EventSubConnection.Connected, cancellationToken);
                             var sessionId = frame.SessionId!;
                             var token = session.Token;
-                            _ = Task.Run(() => SubscribeAsync(listener, sessionId, token), CancellationToken.None);
+                            Task.Run(() => SubscribeAsync(listener, sessionId, token), CancellationToken.None).FireAndLog(_logger, "SubscribeAsync");
                         }
                         else
                         {
