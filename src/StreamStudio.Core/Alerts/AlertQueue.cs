@@ -81,6 +81,9 @@ public interface IAlertQueue
 internal sealed class AlertQueue : IAlertQueue, IDisposable
 {
     internal const int MaxWaiting = 30;
+
+    /// <summary>How long a reward sound may hold up the alerts behind it when the overlay never says it finished.</summary>
+    internal static readonly TimeSpan RewardSoundLimit = TimeSpan.FromMinutes(15);
     internal const int MaxRecent = 20;
 
     /// <summary>Follow bots can send hundreds of follows a minute: past this many in a minute, follow alerts are skipped.</summary>
@@ -192,7 +195,7 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
         if (reward.SoundMediaId is null || MediaIds.KindOf(reward.SoundMediaId) != MediaKind.Audio || _confirmedSound is null) return AlertAddResult.NothingToShow;
         var show = new AlertShow(Guid.NewGuid().ToString("N"), AlertKind.Redemption, false, AlertText.Fill("{name} redeemed {reward}!", alert),
             null, null, MediaKind.Image, reward.SoundMediaId, Clamp01(reward.Volume * state.MasterVolume),
-            (state.Alerts?.Box ?? new AlertSettings().Box).Clone(), TimeSpan.FromHours(4), alert.Test);
+                        (state.Alerts?.Box ?? new AlertSettings().Box).Clone(), RewardSoundLimit, alert.Test);
         lock (_gate)
         {
             if (_disposed) return AlertAddResult.Off;

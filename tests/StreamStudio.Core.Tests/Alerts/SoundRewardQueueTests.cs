@@ -88,7 +88,7 @@ public sealed class SoundRewardQueueTests
 
         queue.ClearWaiting();
         Assert.False(await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5)));
-        time.Advance(TimeSpan.FromHours(4));
+        time.Advance(AlertQueue.RewardSoundLimit);
         Assert.False(await playing.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.True(playback.Token.IsCancellationRequested);
     }
