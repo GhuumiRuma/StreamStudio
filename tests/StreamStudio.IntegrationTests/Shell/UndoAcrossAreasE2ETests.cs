@@ -21,32 +21,33 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
             async Task Click(string scope, string text, bool prefix = false) =>
                 await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(30), text, ct, new object?[] { scope.Length == 0 ? null : scope, text, prefix });
 
-            // A click that lands before the page is interactive is lost, so click again until the change shows.
-            async Task ClickUntil(string text, string expected, bool prefix = false)
+            // Wait until the page has switched (its own title), then press the button once, by its exact label.
+            async Task Open(string path, string title)
             {
-                var deadline = DateTime.UtcNow.AddSeconds(45);
-                while (true)
-                {
-                    await Click("", text, prefix);
-                    try { await WaitForAsync($"() => ({UndoTitle})().includes({System.Text.Json.JsonSerializer.Serialize(expected)})", TimeSpan.FromSeconds(4), expected, ct); return; }
-                    catch (TimeoutException) when (DateTime.UtcNow < deadline) { }
-                }
+                await NavigateAsync(path);
+                await WaitForAsync($"() => document.title.includes({System.Text.Json.JsonSerializer.Serialize(title)})", TimeSpan.FromSeconds(30), $"the {title} page", ct);
+            }
+
+            async Task ClickOnce(string text, string expected)
+            {
+                await Click("", text);
+                await WaitForAsync($"() => ({UndoTitle})().includes({System.Text.Json.JsonSerializer.Serialize(expected)})", TimeSpan.FromSeconds(30), expected, ct);
             }
 
             async Task ExpectTitle(string script, string contains, string what) =>
                 await WaitForAsync($"() => ({script})().includes({System.Text.Json.JsonSerializer.Serialize(contains)})", TimeSpan.FromSeconds(15), what, ct);
 
-            await NavigateAsync("/soundboard");
-            await ClickUntil("+ New board", "Undo: Added a soundboard (Ctrl+Z)");
+            await Open("/soundboard", "Soundboard");
+            await ClickOnce("+ New board", "Undo: Added a soundboard (Ctrl+Z)");
             await ExpectTitle(UndoTitle, "Undo: Added a soundboard (Ctrl+Z)", "the soundboard change in the Undo button");
 
-            await NavigateAsync("/stickers");
-            await ClickUntil("New group", "Undo: Added a sticker group (Ctrl+Z)");
+            await Open("/stickers", "Stickers");
+            await ClickOnce("New group", "Undo: Added a sticker group (Ctrl+Z)");
             await ExpectTitle(UndoTitle, "Undo: Added a sticker group (Ctrl+Z)", "the sticker change in the Undo button");
             await ShootAsync("undo-header-and-change-bar", ct, settle: "[data-testid=change-bar]");
 
-            await NavigateAsync("/goals");
-            await ClickUntil("Add ", "Undo: Added a goal (Ctrl+Z)", prefix: true);
+            await Open("/goals", "Goals");
+            await ClickOnce("Add Follower goal", "Undo: Added a goal (Ctrl+Z)");
             await ExpectTitle(UndoTitle, "Undo: Added a goal (Ctrl+Z)", "the goal change in the Undo button");
 
             // The header buttons take the changes back newest first, across areas.
