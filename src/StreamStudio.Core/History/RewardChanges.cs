@@ -1,0 +1,50 @@
+using StreamStudio.Core.Platforms.Twitch;
+using StreamStudio.Core.Presentation.Changes;
+
+namespace StreamStudio.Core.History;
+
+/// <summary>
+/// Undo for deleting a sound reward: makes it again on Twitch with its old values (Twitch gives it a new id),
+/// and Redo deletes whichever one it made.
+/// </summary>
+public sealed class RewardChanges(IUndoHistory history, ITwitchSoundRewards rewards)
+{
+    /// <param name="deleted">The reward as it was before it was deleted.</param>
+    /// <param name="made">Called with the new id once the reward exists again, so the page can move its extras (stickers) across.</param>
+    /// <param name="changed">Called after Undo or Redo so the page redraws.</param>
+    public void RecordDeleted(SoundRewardView deleted, Func<string, Task>? made = null, Func<Task>? changed = null)
+    {
+        var currentId = deleted.Id;
+        var attempted = false;
+        history.Record(new DelegateEntry(HistoryWords.DeletedReward(deleted.Name), "rewards",
+            async ct =>
+            {
+                // Look first: an earlier press may have made it and then lost the answer, and Twitch refuses two with one title.
+                var looked = await rewards.RefreshAsync(ct).ConfigureAwait(false);
+                if (!looked.Success) throw new HistoryBlockedException(looked.Error ?? HistoryWords.RewardNotMade);
+                var existing = rewards.Rewards.FirstOrDefault(r => r.Name == deleted.Name);
+                if (existing is not null && !attempted) throw new HistoryCannotApplyException(HistoryWords.RewardTitleTaken);
+                if (existing is null)
+                {
+                    attempted = true;
+                    var result = await rewards.CreateAsync(deleted.Name, deleted.Cost, deleted.CooldownSeconds, deleted.SoundMediaId ?? "", deleted.SoundName, deleted.Volume, ct).ConfigureAwait(false);
+                    if (!result.Success) throw new HistoryBlockedException(result.Error ?? HistoryWords.RewardNotMade);
+                    await rewards.RefreshAsync(ct).ConfigureAwait(false);
+                    existing = rewards.Rewards.FirstOrDefault(r => r.Name == deleted.Name) ?? throw new HistoryBlockedException(HistoryWords.RewardNotMade);
+                }
+
+                currentId = existing.Id;
+                if (made is not null) await made(currentId).ConfigureAwait(false);
+                if (!deleted.Enabled || deleted.Paused) await rewards.PauseAsync(currentId, true, ct).ConfigureAwait(false);
+                if (changed is not null) await changed().ConfigureAwait(false);
+            },
+            async ct =>
+            {
+                var gone = await rewards.DeleteAsync(currentId, ct).ConfigureAwait(false);
+                if (!gone.Success) throw new HistoryBlockedException(gone.Error ?? HistoryWords.RewardNotMade);
+                attempted = false;
+                if (changed is not null) await changed().ConfigureAwait(false);
+            },
+            files: deleted.SoundMediaId is { Length: > 0 } sound ? [sound] : []));
+    }
+}

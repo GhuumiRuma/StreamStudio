@@ -135,6 +135,7 @@ public static class HistoryWords
     public const string RenamedDestination = "Renamed a stream destination";
     public const string ChangedStreamKey = "Changed a stream key";
     public static string DeletedReward(string name) => $"Deleted the reward “{name}”";
+    public const string RewardTitleTaken = "There is already a reward with that title on Twitch, so this one can't be made again.";
     public const string RewardNotMade = "Couldn't make that reward again. Check Twitch is connected and try again.";
     public static string DeletedClip(string name) => $"Deleted the clip “{name}”";
     public const string ClipNameTaken = "Another file now has that clip's name. Move or rename it, then try again.";

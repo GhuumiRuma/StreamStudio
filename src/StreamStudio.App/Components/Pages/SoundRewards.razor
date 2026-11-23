@@ -5,6 +5,7 @@
 @inject IUndoHistory History
 @inject ITwitchAccount Account
 @inject ITwitchSoundRewards Rewards
+@inject RewardChanges RewardChanges
 @inject ITwitchAlerts Listening
 @inject IAlertQueue Queue
 @inject IMediaLibrary Media
@@ -288,31 +289,11 @@
         finally { _busy = false; }
     }
 
-    // Undo makes the reward again on Twitch with its old values. Twitch gives it a new id, so redo deletes whichever one it made.
-    private void RecordDeletedReward(SoundRewardView reward, StickerTrigger? stickers)
-    {
-        var currentId = reward.Id;
-        History.Record(new DelegateEntry(HistoryWords.DeletedReward(reward.Name), "rewards",
-            async ct =>
-            {
-                var known = Rewards.Rewards.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
-                var made = await Rewards.CreateAsync(reward.Name, reward.Cost, reward.CooldownSeconds, reward.SoundMediaId ?? "", reward.SoundName, reward.Volume, ct);
-                if (!made.Success) throw new HistoryBlockedException(made.Error ?? HistoryWords.RewardNotMade);
-                await Rewards.RefreshAsync(ct);
-                var fresh = Rewards.Rewards.FirstOrDefault(r => !known.Contains(r.Id) && r.Name == reward.Name)
-                    ?? throw new HistoryBlockedException(HistoryWords.RewardNotMade);
-                currentId = fresh.Id;
-                if (stickers is not null) SetRewardStickers(currentId, stickers);
-                if (!reward.Enabled || reward.Paused) await Rewards.PauseAsync(currentId, true, ct);
-                await InvokeAsync(StateHasChanged);
-            },
-            async ct =>
-            {
-                var gone = await Rewards.DeleteAsync(currentId, ct);
-                if (!gone.Success) throw new HistoryBlockedException(gone.Error ?? HistoryWords.RewardNotMade);
-                await InvokeAsync(StateHasChanged);
-            }));
-    }
+    // Undo makes the reward again on Twitch with its old values; see RewardChanges.
+    private void RecordDeletedReward(SoundRewardView reward, StickerTrigger? stickers) =>
+        RewardChanges.RecordDeleted(reward,
+            stickers is null ? null : id => { SetRewardStickers(id, stickers); return Task.CompletedTask; },
+            () => InvokeAsync(StateHasChanged));
 
     private void Test(SoundRewardView reward)
     {
