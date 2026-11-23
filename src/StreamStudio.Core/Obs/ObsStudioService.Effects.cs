@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 
 namespace StreamStudio.Core.Obs;
 
@@ -63,7 +64,8 @@ internal sealed partial class ObsStudioService
     public async Task CreateSourceFilterAsync(string sourceName, string filterName, string filterKind, JsonObject? settings, int index, bool enabled, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        // OBS itself ignores the place and on/off sent with CreateSourceFilter, so they follow as one batch: made, switched off, put in place, switched on.
+        // The built-in engine uses the place and on/off sent with CreateSourceFilter (attached off, placed, then switched on);
+        // OBS itself ignores them, so they follow as steps of the same batch. It runs inside one frame, so no frame draws it halfway.
         var requests = new List<ObsBatchRequest>
         {
             new("CreateSourceFilter", new JsonObject
@@ -72,14 +74,30 @@ internal sealed partial class ObsStudioService
                 ["filterName"] = filterName,
                 ["filterKind"] = filterKind,
                 ["filterSettings"] = settings?.DeepClone() ?? new JsonObject(),
+                ["filterIndex"] = Math.Max(0, index),
+                ["filterEnabled"] = enabled,
             }),
         };
         if (!enabled) requests.Add(new ObsBatchRequest("SetSourceFilterEnabled", new JsonObject { ["sourceName"] = sourceName, ["filterName"] = filterName, ["filterEnabled"] = false }));
         requests.Add(new ObsBatchRequest("SetSourceFilterIndex", new JsonObject { ["sourceName"] = sourceName, ["filterName"] = filterName, ["filterIndex"] = Math.Max(0, index) }));
-        var results = await _obs.RequestBatchAsync(requests, true, cancellationToken).ConfigureAwait(false);
+        var results = await _obs.RequestBatchInOneFrameAsync(requests, true, cancellationToken).ConfigureAwait(false);
         ScheduleRefresh();
         var failed = results.FirstOrDefault(r => !r.Success);
-        if (failed is not null || results.Count < requests.Count) throw new InvalidOperationException("The effect could not be put back.");
+        if (failed is null && results.Count >= requests.Count) return;
+        if (results.Count > 0 && results[0].Success)
+        {
+            // A half-made effect would make a retry refuse as "name taken", so it is taken off again.
+            try
+            {
+                await _obs.RequestAsync("RemoveSourceFilter", new JsonObject { ["sourceName"] = sourceName, ["filterName"] = filterName }, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException)
+            {
+                _logger.LogInformation("Couldn't take a half-made effect off again: {Message}", ex.Message);
+            }
+        }
+
+        throw new InvalidOperationException("The effect could not be put back.");
     }
 
     public async Task SetSourceFilterSettingsAsync(string sourceName, string filterName, JsonObject settings, CancellationToken cancellationToken = default)

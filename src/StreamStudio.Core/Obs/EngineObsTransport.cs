@@ -57,7 +57,13 @@ internal sealed class EngineObsTransport : IObsTransport
         }
     }
 
-    public async Task<IReadOnlyList<ObsBatchResult>> RequestBatchAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<ObsBatchResult>> RequestBatchAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default) =>
+        BatchAsync(requests, haltOnFailure, 0, cancellationToken);
+
+    public Task<IReadOnlyList<ObsBatchResult>> RequestBatchInOneFrameAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default) =>
+        BatchAsync(requests, haltOnFailure, 1, cancellationToken);
+
+    private async Task<IReadOnlyList<ObsBatchResult>> BatchAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure, int executionType, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(requests);
         if (requests.Count == 0)
@@ -68,7 +74,7 @@ internal sealed class EngineObsTransport : IObsTransport
         var data = new JsonObject
         {
             ["haltOnFailure"] = haltOnFailure,
-            ["executionType"] = 0,
+            ["executionType"] = executionType,
             ["requests"] = ObsBatch.BuildRequests(requests),
         };
         JsonElement response;

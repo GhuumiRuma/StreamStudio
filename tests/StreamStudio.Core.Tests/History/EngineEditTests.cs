@@ -138,9 +138,29 @@ public sealed class EngineEditTests : IDisposable
         // The fake, like OBS, ignores place and on/off on creation, so they must have been sent after it, in order.
         var sent = rig.Server.RequestTypes.Where(t => t is "CreateSourceFilter" or "SetSourceFilterEnabled" or "SetSourceFilterIndex").ToArray();
         Assert.Equal(["CreateSourceFilter", "SetSourceFilterEnabled", "SetSourceFilterIndex"], sent);
+        // The built-in engine uses these fields on creation (attach off, place, switch on), so they are sent too.
+        var created = rig.Server.Payload("CreateSourceFilter");
+        Assert.Equal(1, created.GetProperty("filterIndex").GetInt32());
+        Assert.False(created.GetProperty("filterEnabled").GetBoolean());
 
         Done(await rig.History.RedoAsync(ct));
         Assert.Equal(["Blur", "Crop"], Names(rig.Cam));
+    }
+
+    [Fact]
+    public async Task An_effect_put_back_that_stops_halfway_is_taken_off_again_so_a_retry_is_not_refused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        await rig.Changes.RemoveEffectAsync("Cam", "Key", ct);
+
+        rig.Server.FailRequestType = "SetSourceFilterIndex";
+        Assert.False((await rig.History.UndoAsync(ct)).Done);
+        Assert.Equal(["Blur", "Crop"], Names(rig.Cam));
+
+        rig.Server.FailRequestType = null;
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(["Blur", "Key", "Crop"], Names(rig.Cam));
     }
 
     [Fact]

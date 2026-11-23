@@ -123,6 +123,12 @@ public interface IObsConnection
     Task<JsonElement> RequestAsync(string requestType, JsonObject? requestData = null, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<ObsBatchResult>> RequestBatchAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// A batch that runs inside one video frame (obs-websocket SerialFrame), so no frame is drawn halfway. Transports that
+    /// can't say so run it as an ordinary batch.
+    /// </summary>
+    Task<IReadOnlyList<ObsBatchResult>> RequestBatchInOneFrameAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default) =>
+        RequestBatchAsync(requests, haltOnFailure, cancellationToken);
 
     /// <summary>
     /// Asks OBS for extra (usually high-volume) events, e.g. <see cref="ObsEventSubscriptions.InputVolumeMeters"/>, until the
