@@ -7,6 +7,9 @@
 @inject IObsPreview Preview
 @inject IFaceLookLibrary Library
 @inject IFilePickerService FilePicker
+@inject EngineChanges Changes
+@inject FaceLookLibraryChanges LibraryChanges
+@inject IUndoHistory History
 
 @* The editor for one "Makeup and touch-up" effect. Every control is drawn from FaceLookSchema, so each setting the video
    engine knows has one here. A change goes to the engine as it's made and the picture on the left shows it. The effects
@@ -37,11 +40,7 @@
             {
                 <div class="look-feedback-strip">
                     <span class="look-feedback-text">@_feedback</span>
-                    @if (_undo is not null)
-                    {
-                        <button type="button" class="look-button" @onclick="Undo">Undo</button>
-                        <button type="button" class="look-button look-button-quiet" @onclick="DismissFeedback">Dismiss</button>
-                    }
+                    <button type="button" class="look-button look-button-quiet" @onclick="DismissFeedback">Dismiss</button>
                 </div>
             }
         </div>
@@ -199,7 +198,7 @@
     private FaceLookPreset? _activePreset;
     private string? _activeSavedId;
     private string? _feedback;
-    private Action? _undo;
+    private JsonObject _applied = new();
     private string? _problem;
     private volatile string? _pushProblem;
     private NameMode _nameMode;
@@ -241,8 +240,10 @@
         _steadiness = FaceLookFilter.SteadinessFrom(Settings);
         _rate = FaceLookFilter.RateFrom(Settings);
         _enabled = Enabled;
+        _applied = FaceLookFilter.Settings(_look, _steadiness, _rate);
         _sender = new LatestValueSender<JsonObject>(SendAsync, OnSendFailed);
         Library.Changed += OnLibraryChanged;
+        Changes.LookReplayed += OnLookReplayed;
         RebuildSaved();
         _feed = Preview.OpenFeed(new ObsPreviewOptions(SourceName, Width: PictureWidth, Fps: 4, Quality: 75));
         RefreshActive();
@@ -308,6 +309,7 @@
     private void Push()
     {
         var settings = FaceLookFilter.Settings(_look, _steadiness, _rate);
+        _applied = (JsonObject)settings.DeepClone();
         _sender?.Post(settings);
         SettingsChanged?.Invoke(settings);
         RefreshActive();
@@ -317,13 +319,50 @@
         }
     }
 
-    /// <summary>A change she made by hand. The last message is forgotten: an Undo would now undo more than it says.</summary>
-    private void Edited()
+    /// <summary>A change she made by hand. Changes to the same setting in a row become one entry in the history.</summary>
+    private void Edited(string field)
+    {
+        _feedback = null;
+        Commit(HistoryWords.ChangedLook, field);
+    }
+
+    /// <summary>Sends the look and records the change from the one sent before, so Undo and Redo anywhere in the app can step it.</summary>
+    private void Commit(string description, string? field)
     {
         _problem = null;
-        _feedback = null;
-        _undo = null;
+        var before = _applied;
         Push();
+        if (!JsonNode.DeepEquals(before, _applied))
+        {
+            Changes.RecordLookEdit(SourceName, FilterName, before, _applied, description, field);
+        }
+    }
+
+    /// <summary>Undo or Redo set a look back (from here, the main window or Ctrl+Z): show it and keep the list around in step.</summary>
+    private void OnLookReplayed(object? sender, LookReplayedEventArgs e)
+    {
+        if (e.Source != SourceName || e.Effect != FilterName)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var settings = e.Settings;
+            _look = FaceLookFilter.LookFrom(JsonSerializer.SerializeToElement(settings));
+            _steadiness = FaceLookFilter.SteadinessFrom(JsonSerializer.SerializeToElement(settings));
+            _rate = FaceLookFilter.RateFrom(JsonSerializer.SerializeToElement(settings));
+            _applied = (JsonObject)settings.DeepClone();
+            _problem = null;
+            SettingsChanged?.Invoke(settings);
+            RefreshActive();
+            StateHasChanged();
+        });
     }
 
     private async Task SendAsync(JsonObject settings)
@@ -383,19 +422,19 @@
     private void ChangeStrength(int percent)
     {
         _look.Intensity = percent / 100.0;
-        Edited();
+        Edited("strength");
     }
 
     private void ChangeSteadiness(int percent)
     {
         _steadiness = FaceLookFilter.CleanSteadiness(percent / 100.0);
-        Edited();
+        Edited("steadiness");
     }
 
     private void ChangeRate(int perSecond)
     {
         _rate = FaceLookFilter.CleanRate(perSecond);
-        Edited();
+        Edited("rate");
     }
 
     private void ChangeWho(string? value)
@@ -403,27 +442,27 @@
         if (Enum.TryParse(value, out FaceLookWho who) && Enum.IsDefined(who))
         {
             _look.Who = who;
-            Edited();
+            Edited("who");
         }
     }
 
     private void ToggleFeature(FaceLookFeature feature, bool on)
     {
         _look.SetOn(feature, on);
-        Edited();
+        Edited("on:" + feature.Key);
     }
 
     private void ChangeNumber(FaceLookField field, int percent)
     {
         _look.SetNumber(field, percent / 100.0);
-        Edited();
+        Edited(field.Key);
     }
 
     private void ChangeText(FaceLookField field, string? value)
     {
         if (_look.SetText(field, value))
         {
-            Edited();
+            Edited(field.Key);
         }
     }
 
@@ -526,31 +565,20 @@
 
     // ---- Ready-made and saved looks -----------------------------------------------------------------------------
 
-    /// <summary>Takes a look as it is, so one click on Undo puts back what she had.</summary>
-    private void Restore(FaceLook before)
-    {
-        _look.CopyFrom(before);
-        Push();
-    }
-
     private void UsePreset(FaceLookPreset preset)
     {
-        var before = _look.Clone();
         var who = _look.Who;
         _look.CopyFrom(preset.Look);
         _look.Who = who;
-        _problem = null;
-        Push();
-        SayWithUndo(FaceLookWords.Used(preset.Name), () => Restore(before));
+        Commit(HistoryWords.UsedLook(preset.Name), null);
+        Say(FaceLookWords.Used(preset.Name));
     }
 
     private void UseSaved(SavedEntry entry)
     {
-        var before = _look.Clone();
         _look.CopyFrom(entry.Look);
-        _problem = null;
-        Push();
-        SayWithUndo(FaceLookWords.Used(entry.Name), () => Restore(before));
+        Commit(HistoryWords.UsedLook(entry.Name), null);
+        Say(FaceLookWords.Used(entry.Name));
     }
 
     private void StartAgain()
@@ -560,27 +588,23 @@
             return;
         }
 
-        var before = _look.Clone();
         var who = _look.Who;
         _look.CopyFrom(natural);
         _look.Who = who;
-        _problem = null;
-        Push();
-        SayWithUndo(FaceLookWords.StartedAgain, () => Restore(before));
+        Commit(HistoryWords.StartedLookAgain, null);
+        Say(FaceLookWords.StartedAgain);
     }
 
     private void SwitchEverythingOff()
     {
-        var before = _look.Clone();
         foreach (var feature in FaceLookSchema.Features)
         {
             _look.SetOn(feature, false);
         }
 
         _look.Name = "";
-        _problem = null;
-        Push();
-        SayWithUndo(FaceLookWords.SwitchedOff, () => Restore(before));
+        Commit(HistoryWords.SwitchedLookOff, null);
+        Say(FaceLookWords.SwitchedOff);
     }
 
     private void RebuildSaved() => _saved = Library.Looks.Select(s => new SavedEntry(s.Id, s.Name, s.ToLook())).ToList();
@@ -645,14 +669,14 @@
 
     private void DeleteSaved(SavedEntry entry)
     {
-        if (Library.Remove(entry.Id) is not { } removed)
+        if (LibraryChanges.Delete(entry.Id) is not { } removed)
         {
             _problem = FaceLookWords.NotThere;
             return;
         }
 
         _problem = null;
-        SayWithUndo(FaceLookWords.Deleted(removed.Look.Name), () => Library.Restore(removed.Look, removed.Index));
+        Say(FaceLookWords.Deleted(removed.Look.Name));
     }
 
     // ---- Naming a look --------------------------------------------------------------------------------------------
@@ -722,7 +746,7 @@
     {
         var copy = _look.Clone();
         copy.Name = name;
-        if (Library.Save(copy) is not { } saved)
+        if (LibraryChanges.Save(copy) is not { } saved)
         {
             _nameProblem = FaceLookWords.LibraryFull(Library.Looks.Count);
             return;
@@ -737,7 +761,7 @@
     private void RenameSaved(string name)
     {
         var id = _renameId;
-        if (id is null || !Library.Rename(id, name))
+        if (id is null || !LibraryChanges.Rename(id, name))
         {
             _nameProblem = id is not null && Library.Looks.Any(l => l.Id == id) ? FaceLookWords.NameTaken : FaceLookWords.NotThere;
             return;
@@ -781,22 +805,18 @@
             return;
         }
 
-        var before = _look.Clone();
-        var added = Library.Add(look);
+        using var group = History.BeginGroup(FaceLookLibraryChanges.Area, HistoryWords.OpenedLook(look.Name));
+        var added = LibraryChanges.Add(look);
         _look.CopyFrom(look);
-        Push();
+        Commit(HistoryWords.UsedLook(look.Name), null);
         if (added is null)
         {
             _problem = FaceLookWords.LibraryFull(Library.Looks.Count);
-            SayWithUndo(FaceLookWords.Used(look.Name), () => Restore(before));
+            Say(FaceLookWords.Used(look.Name));
             return;
         }
 
-        SayWithUndo(FaceLookWords.Opened(added.Name), () =>
-        {
-            Library.Remove(added.Id);
-            Restore(before);
-        });
+        Say(FaceLookWords.Opened(added.Name));
     }
 
     private async Task ExportAsync()
@@ -833,30 +853,11 @@
 
     // ---- Messages and Undo ------------------------------------------------------------------------------------------
 
-    private void Say(string text)
-    {
-        _feedback = text;
-        _undo = null;
-    }
-
-    private void SayWithUndo(string text, Action undo)
-    {
-        _feedback = text;
-        _undo = undo;
-    }
-
-    private void Undo()
-    {
-        var undo = _undo;
-        Say(FaceLookWords.Undone);
-        undo?.Invoke();
-        _focus = FocusTarget.Feedback;
-    }
+    private void Say(string text) => _feedback = text;
 
     private void DismissFeedback()
     {
         _feedback = null;
-        _undo = null;
         _focus = FocusTarget.Feedback;
     }
 
@@ -951,6 +952,7 @@
 
         _disposed = true;
         Library.Changed -= OnLibraryChanged;
+        Changes.LookReplayed -= OnLookReplayed;
         _feed?.Dispose();
         await RestoreAfterCompareAsync();
     }

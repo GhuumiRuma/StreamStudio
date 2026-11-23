@@ -131,6 +131,28 @@ public static class HistoryWords
 
     public static string DeletedLayout(string name) => $"Deleted “{name}” from My layouts";
 
+    public const string ChangedLook = "Changed your makeup look";
+
+    public static string UsedLook(string name) => $"Used the look “{name}”";
+
+    public const string StartedLookAgain = "Started your makeup look again";
+
+    public const string SwitchedLookOff = "Switched all your makeup off";
+
+    public static string SavedLook(string name) => $"Saved “{name}” to My looks";
+
+    public static string RenamedLook(string from, string to) => $"Renamed the look “{from}” to “{to}”";
+
+    public static string DeletedLook(string name) => $"Deleted “{name}” from My looks";
+
+    public static string OpenedLook(string name) => $"Opened the look “{name}”";
+
+    public static string RenamedRecording(string from, string to) => $"Renamed the recording “{from}” to “{to}”";
+
+    public static string DeletedRecording(string name) => $"Deleted the recording “{name}”";
+
+    public static string AddedRecording(string name) => $"Added the recording “{name}”";
+
     /// <summary>Marks a change to something viewers are watching right now.</summary>
     public static string NameTaken(string name) => $"Something else is called “{name}” now, so this can't be put back.";
 

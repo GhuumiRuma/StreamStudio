@@ -570,9 +570,8 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         await UseChipAsync("Glam", ct);
         await WaitUiAsync(ChipIsScript, "Natural to stop being in use", ct, new object[] { "Natural", "false" });
         await WaitUiAsync(FeedbackIsScript, "the message about Glam", ct, FaceLookWords.Used("Glam"));
-        await ClickEditorButtonAsync("Undo");
+        await ClickUndoAsync(ct);
         await WaitUiAsync(ChipIsScript, "Undo to put Natural back", ct, new object[] { "Natural", "true" });
-        await WaitUiAsync(FeedbackIsScript, "the message about Undo", ct, FaceLookWords.Undone);
         await UseChipAsync("Glam", ct);
         Log("Ready-made looks and Undo work.");
     }
@@ -703,7 +702,7 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         await PickMenuItemAsync("Delete");
         await WaitUiAsync(ChipGoneScript, "the look to be deleted", ct, SecondName);
         await WaitUiAsync(FeedbackIsScript, "the message about deleting it", ct, FaceLookWords.Deleted(SecondName));
-        await ClickEditorButtonAsync("Undo");
+        await ClickUndoAsync(ct);
         await WaitUiAsync("name => !(" + ChipGoneScript + ")(name)", "Undo to bring the look back", ct, SecondName);
         await WaitUiAsync(NoProblemScript, "no problem to be shown", ct);
         Log("Saving, renaming, using and deleting looks work.");
@@ -718,7 +717,7 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         await ClickEditorButtonAsync(FaceLookWords.SwitchOffButton);
         await WaitUiAsync(SummaryIsScript, "nothing to be switched on", ct, "Nothing is switched on yet.");
         await WaitUiAsync(FeedbackIsScript, "the message about switching everything off", ct, FaceLookWords.SwitchedOff);
-        await ClickEditorButtonAsync("Undo");
+        await ClickUndoAsync(ct);
         await WaitUiAsync(ChipIsScript, "Undo to put Natural back", ct, new object[] { "Natural", "true" });
         Log("Start again and Switch everything off work.");
     }
@@ -795,6 +794,13 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
 
     private Task ClickEditorButtonAsync(string text) =>
         ClickAsync(ClickButtonScript, new object?[] { Editor, text, false }, $"click “{text}”");
+
+    /// <summary>The Undo button at the top of the window: the one history for the whole app.</summary>
+    private async Task ClickUndoAsync(CancellationToken ct)
+    {
+        await WaitUiAsync("() => { const b = document.querySelector('[data-testid=undo-button]'); return !!b && !b.disabled; }", "Undo to be ready", ct);
+        await ClickAsync("() => { document.querySelector('[data-testid=undo-button]').click(); return true; }", null, "click Undo at the top");
+    }
 
     private Task ClickNameFormButtonAsync(string text) =>
         ClickAsync(ClickButtonScript, new object?[] { ".look-name-form", text, false }, $"click “{text}” in the name box");

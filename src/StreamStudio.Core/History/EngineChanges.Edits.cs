@@ -114,6 +114,34 @@ public sealed partial class EngineChanges
         }, cancellationToken);
     }
 
+    /// <summary>Raised after Undo or Redo set a look back, so an open editor shows it. The settings are the whole look.</summary>
+    public event EventHandler<LookReplayedEventArgs>? LookReplayed;
+
+    /// <summary>
+    /// Records a change to a makeup look that was just made (the editor sends them as she drags). <paramref name="before"/> and
+    /// <paramref name="after"/> are the whole look. Changes with the same <paramref name="field"/> in a row become one entry.
+    /// </summary>
+    public void RecordLookEdit(string source, string effect, JsonObject before, JsonObject after, string description, string? field)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        var src = _map.Source(source);
+        var back = (JsonObject)before.DeepClone();
+        var again = (JsonObject)after.DeepClone();
+        _history.Record(Edit(description, SourcesArea,
+            async c =>
+            {
+                await SetEffectSettingsAsync(src, effect, back, c).ConfigureAwait(false);
+                LookReplayed?.Invoke(this, new LookReplayedEventArgs(src.Name, effect, back));
+            },
+            async c =>
+            {
+                await SetEffectSettingsAsync(src, effect, again, c).ConfigureAwait(false);
+                LookReplayed?.Invoke(this, new LookReplayedEventArgs(src.Name, effect, again));
+            },
+            MergeKeyFor("look:" + effect, src, field)));
+    }
+
     /// <summary>Adds an effect to a source. Undo takes it off again; redo puts it back where it was, as it was.</summary>
     public Task AddEffectAsync(string source, string effect, string kind, JsonObject? settings, CancellationToken cancellationToken = default)
     {
