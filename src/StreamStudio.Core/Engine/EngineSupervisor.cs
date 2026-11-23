@@ -640,7 +640,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
             channel = new EngineChannel(server);
             var running = new RunningEngine(process, channel, _time.GetUtcNow());
             channel.EventReceived += (type, data) => OnEngineEvent(running, type, data);
-            channel.HandlerFailed += ex => _logger.LogWarning(ex, "A video engine event couldn't be handled.");
+            channel.HandlerFailed += ex => _logger.LogWarning(ex, "A video engine message couldn't be handled, or its connection closed badly.");
             channel.Start();
 
             JsonElement response;

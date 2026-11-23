@@ -116,16 +116,14 @@ public sealed class StoreHistoryTests : IDisposable
     public async Task An_action_that_touches_the_studio_and_the_settings_makes_one_entry_and_undoes_both()
     {
         AddGoal();
-        var runner = new UserActionRunner(NullLogger<UserActionRunner>.Instance, _time, _history);
 
-        var result = await runner.RunAsync("test", "change", "Changed the goal and the theme", _ =>
+        await _history.RunActionAsync("test", "Changed the goal and the theme", _ =>
         {
             _studio.Update(StudioAreas.Goals, s => s.Goals[0].Title = "New title");
             _settings.Update(s => s.Theme = ThemePreference.Dark);
-            return Task.CompletedTask;
-        }, null, TestContext.Current.CancellationToken);
+            return Task.FromResult(true);
+        }, TestContext.Current.CancellationToken);
 
-        Assert.True(result.Succeeded);
         var item = Assert.Single(_history.UndoItems);
         Assert.Equal("Changed the goal and the theme", item.Description);
 

@@ -17,7 +17,6 @@ public static class LoggingRegistration
         logging.Services.AddSingleton<ILogFlushService>(sp => sp.GetRequiredService<MaskedFileLoggerProvider>());
         logging.Services.AddSingleton<ILogRetention>(sp => sp.GetRequiredService<MaskedFileLoggerProvider>());
         logging.Services.AddSingleton<ILoggerProvider>(sp => sp.GetRequiredService<MaskedFileLoggerProvider>());
-        logging.Services.AddSingleton<IUserActionRunner, UserActionRunner>();
         logging.Services.AddSingleton<PreviousRunNotice>();
         return logging;
     }

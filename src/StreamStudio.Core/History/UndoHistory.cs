@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Logging;
 using StreamStudio.Core.Presentation.Changes;
 
 namespace StreamStudio.Core.History;
@@ -306,6 +307,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
     {
         var now = _time.GetUtcNow();
         entry.At = now;
+        AppEvents.ChangeRecorded(_logger, entry.Area);
         if (entry.UsesEngine) entry.EngineSession = _engineSession();
         var left = new List<HistoryEntry>();
         lock (_lock)
@@ -398,12 +400,14 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                     }
                     catch (HistoryBlockedException ex)
                     {
+                        AppEvents.ChangeRefused(_logger, undo ? "Undo" : "Redo", entry.Area, "blocked");
                         return new HistoryResult(false, entry.Description, notes, ex.Message, Failed: true, EntryId: entry.Id);
                     }
                     catch (Exception ex)
                     {
                         // A passing failure (a timeout, a dropped connection) leaves the change available so she can try again.
                         _logger.LogWarning(ex, "A step in the history failed.");
+                        AppEvents.ChangeRefused(_logger, undo ? "Undo" : "Redo", entry.Area, "failed");
                         return new HistoryResult(false, entry.Description, notes, blocked ?? HistoryWords.CouldNotPutBack, Failed: true, EntryId: entry.Id);
                     }
 
@@ -411,6 +415,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                     {
                         // A lasting reason: grey it, say why, and change nothing else in this press.
                         lock (_lock) entry.Stuck = step.Note ?? "What this changed isn't there any more.";
+                        AppEvents.ChangeRefused(_logger, undo ? "Undo" : "Redo", entry.Area, "greyed");
                         RaiseChanged();
                         return new HistoryResult(false, entry.Description, notes, entry.Stuck, EntryId: entry.Id);
                     }
@@ -440,6 +445,12 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                     }
 
                     if (leftForGood) Leave([entry], undone: true);
+                    if (step.Outcome != HistoryOutcome.AlreadyDone)
+                    {
+                        if (undo) AppEvents.Undone(_logger, entry.Area);
+                        else AppEvents.Redone(_logger, entry.Area);
+                    }
+
                     RaiseChanged();
                     if (step.Outcome == HistoryOutcome.AlreadyDone) return new HistoryResult(false, entry.Description, notes, blocked, EntryId: entry.Id, AlreadyDone: true);
                     if (step.Note is not null) notes.Add(step.Note);

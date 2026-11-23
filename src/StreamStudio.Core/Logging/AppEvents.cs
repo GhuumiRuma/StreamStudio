@@ -4,7 +4,7 @@ namespace StreamStudio.Core.Logging;
 
 /// <summary>
 /// The app's structured events. Each has a fixed number, so a line in the log can be found and counted:
-/// 1000s starting and stopping, 6000s what she did, 9000s crashes and page script problems.
+/// 1000s starting and stopping, 6000s the changes she made, undid and redid, 9000s crashes and page script problems.
 /// Messages carry kinds, counts and times only: never names, titles, paths, chat or alert text, accounts or addresses.
 /// </summary>
 public static partial class AppEvents
@@ -12,10 +12,10 @@ public static partial class AppEvents
     public const int AppStartedId = 1000;
     public const int AppStoppedId = 1001;
     public const int PreviousRunEndedUnexpectedlyId = 1002;
-    public const int UserActionId = 6000;
-    public const int UserActionFailedId = 6001;
     public const int UndoId = 6002;
     public const int RedoId = 6003;
+    public const int ChangeRecordedId = 6004;
+    public const int ChangeRefusedId = 6005;
     public const int CrashReportSavedId = 9000;
     public const int CrashReportFailedId = 9001;
     public const int PageScriptProblemId = 9002;
@@ -30,17 +30,17 @@ public static partial class AppEvents
     [LoggerMessage(EventId = PreviousRunEndedUnexpectedlyId, Level = LogLevel.Warning, Message = "The last run did not end cleanly.")]
     public static partial void PreviousRunEndedUnexpectedly(ILogger logger);
 
-    [LoggerMessage(EventId = UserActionId, Level = LogLevel.Information, Message = "Action {Action} in {Area} finished in {Milliseconds} ms.")]
-    public static partial void UserAction(ILogger logger, string action, string area, long milliseconds);
-
-    [LoggerMessage(EventId = UserActionFailedId, Level = LogLevel.Warning, Message = "Action {Action} in {Area} failed after {Milliseconds} ms.")]
-    public static partial void UserActionFailed(ILogger logger, Exception exception, string action, string area, long milliseconds);
-
     [LoggerMessage(EventId = UndoId, Level = LogLevel.Information, Message = "Undid a change in {Area}.")]
     public static partial void Undone(ILogger logger, string area);
 
     [LoggerMessage(EventId = RedoId, Level = LogLevel.Information, Message = "Redid a change in {Area}.")]
     public static partial void Redone(ILogger logger, string area);
+
+    [LoggerMessage(EventId = ChangeRecordedId, Level = LogLevel.Information, Message = "Recorded a change in {Area}.")]
+    public static partial void ChangeRecorded(ILogger logger, string area);
+
+    [LoggerMessage(EventId = ChangeRefusedId, Level = LogLevel.Information, Message = "{Action} in {Area} did not happen: {Outcome}.")]
+    public static partial void ChangeRefused(ILogger logger, string action, string area, string outcome);
 
     [LoggerMessage(EventId = CrashReportSavedId, Level = LogLevel.Information, Message = "A problem report was saved on this PC ({Source}).")]
     public static partial void CrashReportSaved(ILogger logger, string source);

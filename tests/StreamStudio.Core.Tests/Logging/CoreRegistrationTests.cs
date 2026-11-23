@@ -35,7 +35,6 @@ public sealed class CoreRegistrationTests
         try
         {
             Assert.Same(crashes, provider.GetRequiredService<ICrashReportWriter>());
-            Assert.NotNull(provider.GetRequiredService<IUserActionRunner>());
             Assert.NotNull(provider.GetRequiredService<PreviousRunNotice>());
             Assert.NotNull(provider.GetRequiredService<ILogRetention>());
             Assert.NotNull(provider.GetRequiredService<ILogHistory>());

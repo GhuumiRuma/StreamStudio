@@ -74,7 +74,7 @@ public partial class App : Application
         _crashes = CrashReportWriter.CreateStandalone(paths);
         _marker = new SessionMarker(paths);
         _toolsCheck = toolsCheck;
-        _exitWatchdog = new ExitWatchdog(OnQuitStuck);
+        _exitWatchdog = new ExitWatchdog(OnQuitStuck, ex => _logger?.LogWarning(ex, "The quit timer's last step failed."));
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
     }
 

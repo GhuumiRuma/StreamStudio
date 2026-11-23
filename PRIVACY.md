@@ -29,7 +29,7 @@ If Stream Studio or its video engine stops unexpectedly, it saves a short **prob
 
 When you press **Not now** on the note about a camera added twice, Stream Studio saves which camera that was in your settings, so the note doesn't come back.
 
-The list of changes you can undo is kept in memory only and is never written to disk. A sound or picture you delete stays on disk until nothing, including Undo, could bring it back; anything left over when Stream Studio closes is cleaned up the next time it starts. A recording you delete from My recordings is moved into a `trash` folder inside the recordings folder, and removed for good once Undo could no longer bring it back, or at the next start.
+The list of changes you can undo is kept in memory only and is never written to disk. A sound or picture you delete stays on disk until nothing, including Undo, could bring it back; anything left over when Stream Studio closes is cleaned up the next time it starts. A recording you delete from My recordings is moved into a `trash` folder inside the recordings folder, and removed for good once Undo could no longer bring it back, or at the next start. A clip you delete from the stream-recording controls is moved into a hidden `.trash` folder inside the clips folder and kept the same way.
 
 To tell you that the last time ended unexpectedly, Stream Studio keeps a tiny file named `session.marker` (just the time it started) in `%LOCALAPPDATA%\StreamStudioData` while it runs and deletes it when it closes normally.
 
