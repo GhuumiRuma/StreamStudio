@@ -560,6 +560,7 @@ internal sealed partial class RecorderWindow : Window
     // Coming back to the window (no old focus) must not select what she had already typed.
     private void OnNameGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
+        _logger.LogInformation("Recorder name field has the keyboard");
         if (e.OldFocus is not null)
         {
             NameBox.SelectAll();

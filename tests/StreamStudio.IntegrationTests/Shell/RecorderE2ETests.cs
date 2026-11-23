@@ -252,8 +252,7 @@ public sealed class RecorderE2ETests : StudioAppTestBase
 
         // In the review, the keyboard starts on Play; one Tab reaches the name, which is all selected, so the typing replaces it.
         await Task.Delay(300, ct);
-        Assert.True(await PostAsync(() => E2ENative.PostKey(handle, E2ENative.VkTab)), "Couldn't post Tab to the recorder window.");
-        await Task.Delay(200, ct);
+        await TabToTheNameAsync(handle, ct);
         Assert.True(await PostAsync(() => E2ENative.PostText(handle, TypedName)), "Couldn't type the name into the recorder window.");
         await Task.Delay(300, ct);
         var doneBefore = Phases(AppLogText(), "Done");
@@ -471,6 +470,28 @@ public sealed class RecorderE2ETests : StudioAppTestBase
         var handle = await WaitForWindowAsync(TimeSpan.FromSeconds(20), ct);
         await WaitForLogAsync(text => Phases(text, "Ready") >= times, $"the recorder to be ready ({times}. time)", TimeSpan.FromSeconds(10), ct);
         return handle;
+    }
+
+    /// <summary>Tabs until the name field has the keyboard: under load the window may not have put it on Play yet, so the first Tab can land elsewhere.</summary>
+    private async Task TabToTheNameAsync(nint handle, CancellationToken ct)
+    {
+        var before = Count(AppLogText(), "Recorder name field has the keyboard");
+        for (var attempt = 1; attempt <= 4; attempt++)
+        {
+            Assert.True(await PostAsync(() => E2ENative.PostKey(handle, E2ENative.VkTab)), "Couldn't post Tab to the recorder window.");
+            var watch = Stopwatch.StartNew();
+            while (watch.Elapsed < TimeSpan.FromSeconds(2))
+            {
+                if (Count(AppLogText(), "Recorder name field has the keyboard") > before)
+                {
+                    return;
+                }
+
+                await Task.Delay(100, ct);
+            }
+        }
+
+        Assert.Fail($"The name field never got the keyboard.\n{AppLogTail(20)}");
     }
 
     private Task<bool> PostAsync(Func<bool> post) => Desktop.RunAsync(post);
