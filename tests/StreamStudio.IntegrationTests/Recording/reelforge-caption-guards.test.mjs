@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // The guard is a TypeScript file; Node runs it by dropping the type annotations.
-import { guardedAddress, installCaptionGuards } from '../../../build/ReelForgeCaptionGuards.ts';
+import { cacheNameFor, guardedAddress, installCaptionGuards } from '../../../build/ReelForgeCaptionGuards.ts';
 
 const HOME = 'https://reelforge.streamstudio.local/assets/captions.worker-abc.js';
+// Where Transformers.js keeps saved downloads unless it is told otherwise, and so where an older build saved models.
+const DEFAULT_STORE = 'transformers-cache';
 const TINY = 'onnx-community/whisper-tiny_timestamped';
 const BASE = 'onnx-community/whisper-base_timestamped';
 const TINY_VERSION = '517244293732ee2d58139af5814231b7e6830a0d';
@@ -61,6 +63,7 @@ function fakeEnvironment(wasm = { wasmPaths: { mjs: 'https://cdn.example.test/a.
   const requests = [];
   const env = {
     backends: { onnx: { wasm } },
+    cacheKey: DEFAULT_STORE,
     fetch: async (input, init) => {
       requests.push({ input, init });
       return 'response';
@@ -73,6 +76,26 @@ test('installing the guards stops the speech engine coming from a CDN', () => {
   const { env } = fakeEnvironment();
   installCaptionGuards(env, HOME);
   assert.equal(env.backends.onnx.wasm.wasmPaths, undefined);
+});
+
+test('installing the guards moves saved models away from the store an older build used', () => {
+  const { env } = fakeEnvironment();
+  installCaptionGuards(env, HOME);
+  assert.notEqual(env.cacheKey, DEFAULT_STORE);
+  assert.ok(env.cacheKey.includes(`${TINY}@${TINY_VERSION}`), env.cacheKey);
+  assert.ok(env.cacheKey.includes(`${BASE}@${BASE_VERSION}`), env.cacheKey);
+
+  const { env: later } = fakeEnvironment();
+  installCaptionGuards(later, HOME);
+  assert.equal(later.cacheKey, env.cacheKey);
+});
+
+test('the store name changes with any reviewed version, but not with the order they are listed in', () => {
+  const name = cacheNameFor(new Map([[TINY, TINY_VERSION], [BASE, BASE_VERSION]]));
+  assert.equal(cacheNameFor(new Map([[BASE, BASE_VERSION], [TINY, TINY_VERSION]])), name);
+  assert.notEqual(cacheNameFor(new Map([[TINY, '0'.repeat(40)], [BASE, BASE_VERSION]])), name);
+  assert.notEqual(cacheNameFor(new Map([[TINY, TINY_VERSION], [BASE, '0'.repeat(40)]])), name);
+  assert.notEqual(cacheNameFor(new Map([[TINY, TINY_VERSION]])), name);
 });
 
 test('installing the guards redirects model requests and refuses everything else', async () => {
