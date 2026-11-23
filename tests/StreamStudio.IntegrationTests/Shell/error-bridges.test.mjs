@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+// The two small scripts that tell the app about script problems in its page and in the overlay. Each is loaded the way
+// the page loads it, in a context with a fake window.
+const appSource = readFileSync(new URL('../../../src/StreamStudio.App/wwwroot/js/error-bridge.js', import.meta.url), 'utf8');
+const overlaySource = readFileSync(new URL('../../../src/StreamStudio.Overlay/wwwroot/overlay-errors.js', import.meta.url), 'utf8');
+
+function load(source, extra = {}) {
+  const listeners = {};
+  const window = {
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+    ...extra
+  };
+  vm.runInNewContext(source, { window, String, JSON });
+  return { window, listeners };
+}
+
+test('the app page posts a problem with the prefix, cut short', () => {
+  const posted = [];
+  const { listeners } = load(appSource, { chrome: { webview: { postMessage: m => posted.push(m) } } });
+  listeners.error({ message: 'x'.repeat(1000), filename: 'app.js', lineno: 3, colno: 4 });
+  assert.equal(posted.length, 1);
+  assert.ok(posted[0].startsWith('ss-script-problem:'));
+  const body = JSON.parse(posted[0].slice('ss-script-problem:'.length));
+  assert.equal(body.kind, 'error');
+  assert.equal(body.message.length, 300);
+  assert.equal(body.line, 3);
+});
+
+test('the app page stops after twenty and never throws without the app', () => {
+  const posted = [];
+  const { listeners } = load(appSource, { chrome: { webview: { postMessage: m => posted.push(m) } } });
+  for (let i = 0; i < 50; i++) listeners.error({ message: 'm' });
+  assert.equal(posted.length, 20);
+  const bare = load(appSource);
+  assert.doesNotThrow(() => bare.listeners.unhandledrejection({ reason: new Error('late') }));
+});
+
+test('the overlay keeps up to five until its connection is up, then sends them', () => {
+  const { window, listeners } = load(overlaySource);
+  for (let i = 0; i < 8; i++) listeners.error({ message: 'm' + i });
+  const sent = [];
+  window.__ssProblemSink = body => sent.push(JSON.parse(body));
+  window.__ssFlushProblems();
+  assert.equal(sent.length, 5);
+  assert.equal(sent[0].type, 'scriptProblem');
+  listeners.unhandledrejection({ reason: { message: 'later' } });
+  assert.equal(sent.at(-1).kind, 'promise');
+});
