@@ -13,7 +13,7 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
     private readonly ILogger<SettingsService> _logger;
     private AppSettings _current;
 
-    private static readonly HashSet<string> Recorded = new(StringComparer.Ordinal) { "theme", "closeWindow", "closeToTray", "startWithWindows", "hotkeys", "editor", "sceneGroups", "streamRecording", "chatPanel", "relay", "destinations", "videoEngine", "recorder", "problems", "firstRunCompleted" };
+    private static readonly HashSet<string> Recorded = new(StringComparer.Ordinal) { "theme", "closeWindow", "closeToTray", "startWithWindows", "hotkeys", "editor", "sceneGroups", "streamRecording", "chatPanel", "relay", "destinations", "videoEngine", "recorder", "problems" };
 
     /// <summary>Choices that restart the relay or the video engine when they change, so undo and redo wait until the stream is over.</summary>
     private static readonly string[][] Restarting = [["videoEngine"], ["relay", "ingestPort"], ["relay", "allowLanIngest"]];
