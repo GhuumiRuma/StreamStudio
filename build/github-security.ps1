@@ -167,14 +167,17 @@ function Test-Ruleset {
     if ((Get-Prop $Ruleset 'target') -ne 'branch') { return $false }
     if (@(Get-Prop $Ruleset 'bypass_actors' | Where-Object { $null -ne $_ }).Count -gt 0) { return $false }
     if (@(Get-Prop $Ruleset 'conditions.ref_name.include') -notcontains '~DEFAULT_BRANCH') { return $false }
+    # An exclude list could take main itself out of the ruleset.
+    if (@(Get-Prop $Ruleset 'conditions.ref_name.exclude' | Where-Object { $null -ne $_ }).Count -gt 0) { return $false }
     $rules = @(Get-Prop $Ruleset 'rules' | Where-Object { $null -ne $_ })
     $types = @($rules | ForEach-Object { $_.type })
     foreach ($type in 'deletion', 'non_fast_forward', 'pull_request', 'required_status_checks') {
         if ($types -notcontains $type) { return $false }
     }
-    $contexts = @($rules | Where-Object { $_.type -eq 'required_status_checks' } |
-            ForEach-Object { $_.parameters.required_status_checks } | ForEach-Object { $_.context })
-    $contexts -contains $RequiredCheck
+    # The check must come from GitHub Actions too: a same-named check from any other source doesn't count.
+    $statusChecks = @($rules | Where-Object { $_.type -eq 'required_status_checks' } |
+            ForEach-Object { $_.parameters.required_status_checks })
+    @($statusChecks | Where-Object { $_.context -eq $RequiredCheck -and $_.integration_id -eq $GitHubActionsAppId }).Count -gt 0
 }
 
 function Test-Environment {
@@ -185,10 +188,11 @@ function Test-Environment {
         throw "$($r.Message) (HTTP $($r.Status))"
     }
     $environment = $r.Data
-    $reviewRule = @(Get-Prop $environment 'protection_rules' | Where-Object { $_.type -eq 'required_reviewers' }) | Select-Object -First 1
-    if (-not $reviewRule) { return $false }
-    $reviewerIds = @($reviewRule.reviewers | ForEach-Object { Get-Prop $_ 'reviewer.id' })
-    if ($reviewerIds -notcontains $Ctx.OwnerId) { return $false }
+    # Any one required reviewer can approve a release, so the owner has to be the only reviewer, and a person, not a team.
+    $reviewers = @(Get-Prop $environment 'protection_rules' | Where-Object { $_.type -eq 'required_reviewers' } |
+            ForEach-Object { $_.reviewers } | Where-Object { $null -ne $_ })
+    if ($reviewers.Count -ne 1) { return $false }
+    if ($reviewers[0].type -ne 'User' -or (Get-Prop $reviewers[0] 'reviewer.id') -ne $Ctx.OwnerId) { return $false }
     if (-not (Get-Prop $environment 'deployment_branch_policy.custom_branch_policies')) { return $false }
     $policies = Get-Json "repos/$($Ctx.Repo)/environments/$EnvironmentName/deployment-branch-policies"
     @(Get-Prop $policies 'branch_policies' | Where-Object { $_.name -eq 'main' }).Count -gt 0
