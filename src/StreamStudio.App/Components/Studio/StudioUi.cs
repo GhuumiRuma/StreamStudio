@@ -150,14 +150,7 @@ internal static class StudioUi
 
     private static async Task RunUndoAsync(Func<Task> restore)
     {
-        try
-        {
-            await restore();
-        }
-        catch (Exception ex)
-        {
-            throw new HistoryCannotApplyException("Couldn't undo that. " + Describe(ex), ex);
-        }
+        await UndoFailures.RunAsync(restore, Say("What this changed isn’t there any more."));
     }
 
     /// <summary>
