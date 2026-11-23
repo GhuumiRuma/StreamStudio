@@ -92,11 +92,16 @@ public sealed class EngineIdentityTests : IDisposable
         items.Single(i => i.SourceName == "Logo").Index = 2;
     }
 
-    [Fact]
-    public async Task A_restored_scene_numbers_its_items_afresh_and_every_change_still_hits_its_own_item_through_several_cycles()
+    // Seed 0 is no delay; the others hold every answer back by random milliseconds so a refresh can land at any point.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task A_restored_scene_numbers_its_items_afresh_and_every_change_still_hits_its_own_item_through_several_cycles(int jitterSeed)
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var rig = await RigAsync(Mix);
+        await using var rig = await RigAsync(s => { Mix(s); if (jitterSeed != 0) s.JitterSeed = jitterSeed; });
         Assert.Equal(["Webcam", "Game", "Logo"], BottomUp(rig.Server, "Mix"));
         Assert.Equal([2, 1, 3], rig.Server.Scenes.Single(s => s.Name == "Mix").Items.OrderBy(i => i.Index).Select(i => i.Id));
 

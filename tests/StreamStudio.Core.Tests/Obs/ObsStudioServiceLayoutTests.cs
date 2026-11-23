@@ -165,6 +165,8 @@ public sealed class ObsStudioServiceLayoutTests : IDisposable
     {
         return await FakeObsServer.StartAsync(configure: s =>
         {
+            // STREAMSTUDIO_TEST_JITTER_SEED=n runs the tests that use this server with random delays, to look for races.
+            if (int.TryParse(Environment.GetEnvironmentVariable("STREAMSTUDIO_TEST_JITTER_SEED"), out var seed)) s.JitterSeed = seed;
             s.AddInput("Background", "image_source", new JsonObject(), "Scene");
             s.AddInput("Camera", "dshow_input", new JsonObject(), "Scene");
             s.AddInput("Title", "text_gdiplus_v3", new JsonObject { ["text"] = "Live" }, "Scene");

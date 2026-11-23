@@ -102,6 +102,27 @@ internal sealed class FakeObsServer : IAsyncDisposable
     /// <summary>Like OBS, which holds a removed source for a moment (its mixer still has it) and deletes it right after.</summary>
     public TimeSpan RemovedInputLingers { get; set; }
 
+    private Random? _jitter;
+
+    /// <summary>
+    /// When set, every answer and the events before it are held back by a random few milliseconds (the same seed gives the same
+    /// delays), so a refresh the app scheduled can land before, between or after them, as it does on a busy PC.
+    /// </summary>
+    public int? JitterSeed
+    {
+        get => _jitterSeed;
+        set { _jitterSeed = value; _jitter = value is { } seed ? new Random(seed) : null; }
+    }
+
+    private int? _jitterSeed;
+
+    private Task JitterAsync()
+    {
+        int ms;
+        lock (_gate) ms = _jitter?.Next(0, 9) ?? -1;
+        return ms < 0 ? Task.CompletedTask : Task.Delay(ms);
+    }
+
     /// <summary>Group sources and the names of the sources inside them.</summary>
     public Dictionary<string, List<string>> GroupMembers { get; } = new(StringComparer.Ordinal);
     public int ConnectionCount { get; private set; }
@@ -350,6 +371,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
                     if (!ok && halt) break;
                 }
 
+                await JitterAsync();
                 await FlushEventsAsync(socket);
                 BatchHold? hold = null;
                 lock (_gate)
@@ -409,6 +431,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
     private async Task RespondAsync(WebSocket socket, string type, string id, JsonElement data)
     {
         var (ok, code, comment, response) = HandleRequest(type, data);
+        await JitterAsync();
         await FlushEventsAsync(socket);
         var d = new JsonObject { ["requestType"] = type, ["requestId"] = id, ["requestStatus"] = Status(ok, code, comment) };
         if (response is not null) d["responseData"] = response;
