@@ -297,7 +297,10 @@ public sealed record ObsItemRecipe(
     bool Enabled,
     bool Locked,
     ObsTransform Transform,
-    ObsInputRecipe? Input);
+    ObsInputRecipe? Input,
+    string? BlendMode = null,
+    string? ScaleFilter = null,
+    JsonElement? TikTok = null);
 
 /// <summary>An input's kind, settings, filters and audio, captured before OBS deletes it.</summary>
 public sealed record ObsInputRecipe(

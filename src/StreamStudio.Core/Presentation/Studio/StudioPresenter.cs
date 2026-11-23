@@ -369,10 +369,12 @@ public static class StudioPresenter
     public static string DuplicateDeviceMessage(ObsDuplicateDevice duplicate)
     {
         ArgumentNullException.ThrowIfNull(duplicate);
-        var names = duplicate.DuplicateNames.Append(duplicate.KeepName).Select(n => $"“{n}”").ToArray();
+        var names = duplicate.AllNames.Select(n => $"“{n}”").ToArray();
         var list = names.Length == 2 ? names[0] + " and " + names[1] : string.Join(", ", names[..^1]) + " and " + names[^1];
         var thing = duplicate.LooksLikeCaptureCard ? "capture card" : "camera";
-        return $"{list} all use your {thing}. It works in only one source at a time.";
+        var message = $"{list} {(names.Length == 2 ? "both" : "all")} use your {thing}. It works in only one source at a time.";
+        if (duplicate.BlockedReason is { } blocked) return message + " " + blocked;
+        return duplicate.SetupsMatch ? message : message + " Their effects or settings differ, so choose whose to keep. The others are not mixed in.";
     }
 
     public static string ShareDeviceLabel(ObsDuplicateDevice duplicate)
@@ -381,10 +383,23 @@ public static class StudioPresenter
         return $"Share “{duplicate.KeepName}” in every scene";
     }
 
-    public static string ShareDeviceDone(ObsDuplicateDevice duplicate)
+    public static string KeepSetupLabel(string sourceName) => $"Keep the set-up from “{sourceName}”";
+
+    public static string DuplicateDismissKey(ObsDuplicateDevice duplicate)
     {
         ArgumentNullException.ThrowIfNull(duplicate);
-        return $"Your {(duplicate.LooksLikeCaptureCard ? "capture card" : "camera")} now shows from “{duplicate.KeepName}” in every scene";
+        return string.Join("|", duplicate.AllNames.Order(StringComparer.Ordinal));
+    }
+
+    public static string ShareDeviceFailed(bool leftHalfDone) =>
+        leftHalfDone
+            ? "Couldn't share that camera, and some sources may be left half moved. Check your scenes."
+            : "Couldn't share that camera. Nothing was changed.";
+
+    public static string ShareDeviceDone(ObsDuplicateDevice duplicate, string? keepName = null)
+    {
+        ArgumentNullException.ThrowIfNull(duplicate);
+        return $"Your {(duplicate.LooksLikeCaptureCard ? "capture card" : "camera")} now shows from “{keepName ?? duplicate.KeepName}” in every scene";
     }
 
     public static string CameraBusyMessage(ObsSourceIssue issue, StreamingAppStatus apps)

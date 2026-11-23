@@ -86,6 +86,9 @@ internal sealed class FakeObsServer : IAsyncDisposable
     public bool VirtualCamActive { get; set; }
     public bool ScreenshotFails { get; set; }
     public string? FailRequestType { get; set; }
+
+    /// <summary>Group sources and the names of the sources inside them.</summary>
+    public Dictionary<string, List<string>> GroupMembers { get; } = new(StringComparer.Ordinal);
     public int ConnectionCount { get; private set; }
     public bool StudioMode { get { lock (_gate) return _studioMode; } set { lock (_gate) _studioMode = value; } }
     /// <summary>Null is how OBS reports "no scene on air" (Studio Mode right after a new scene collection).</summary>
@@ -102,7 +105,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         "SetInputName", "GetSceneItemTransform", "SetSceneItemTransform", "GetInputKindList", "GetInputDefaultSettings",
         "GetInputPropertiesListPropertyItems", "RemoveInput", "GetSourceFilterList", "CreateSourceFilter", "RemoveSourceFilter", "SetSourceFilterEnabled",
         "GetInputVolume", "SetInputVolume", "GetInputMute", "SetInputMute", "ToggleInputMute", "GetInputAudioMonitorType",
-        "GetSourceScreenshot", "GetRecordStatus", "GetReplayBufferStatus", "GetVirtualCamStatus", "GetSpecialInputs", "OpenInputPropertiesDialog"
+        "GetSceneItemBlendMode", "SetSceneItemBlendMode", "GetSceneItemExtras", "SetSceneItemExtras", "GetGroupSceneItemList", "GetSourceScreenshot", "GetRecordStatus", "GetReplayBufferStatus", "GetVirtualCamStatus", "GetSpecialInputs", "OpenInputPropertiesDialog"
     ];
 
     public static async Task<FakeObsServer> StartAsync(
@@ -450,6 +453,20 @@ internal sealed class FakeObsServer : IAsyncDisposable
             case "DuplicateSceneItem": response = DuplicateSceneItem(data); break;
             case "RemoveSceneItem": RemoveSceneItemCore(RequiredS(data, "sceneName"), I(data, "sceneItemId") ?? 0); break;
             case "SetSceneItemEnabled": FindItem(data).Enabled = B(data, "sceneItemEnabled") ?? false; break;
+            case "GetSceneItemBlendMode": response = new JsonObject { ["sceneItemBlendMode"] = FindItem(data).BlendMode }; break;
+            case "SetSceneItemBlendMode": FindItem(data).BlendMode = RequiredS(data, "sceneItemBlendMode"); break;
+            case "GetSceneItemExtras":
+                var extrasItem = FindItem(data);
+                response = new JsonObject { ["sceneItemScaleFilter"] = extrasItem.ScaleFilter, ["sceneItemTikTok"] = extrasItem.TikTok?.DeepClone() };
+                break;
+            case "SetSceneItemExtras":
+                var extrasTarget = FindItem(data);
+                if (data.TryGetProperty("sceneItemScaleFilter", out var scaleFilter)) extrasTarget.ScaleFilter = scaleFilter.GetString() ?? extrasTarget.ScaleFilter;
+                if (data.TryGetProperty("sceneItemTikTok", out var tikTok)) extrasTarget.TikTok = tikTok.ValueKind == JsonValueKind.Object ? JsonNode.Parse(tikTok.GetRawText()) as JsonObject : null;
+                break;
+            case "GetGroupSceneItemList":
+                response = new JsonObject { ["sceneItems"] = new JsonArray(GroupMembers.GetValueOrDefault(RequiredS(data, "sceneName"), []).Select(n => (JsonNode)new JsonObject { ["sourceName"] = n }).ToArray()) };
+                break;
             case "SetSceneItemLocked": FindItem(data).Locked = B(data, "sceneItemLocked") ?? false; break;
             case "SetSceneItemIndex": SetItemIndex(RequiredS(data, "sceneName"), I(data, "sceneItemId") ?? 0, I(data, "sceneItemIndex") ?? 0); break;
             case "GetSceneItemTransform": response = new JsonObject { ["sceneItemTransform"] = FindItem(data).Transform.DeepClone() }; break;
@@ -550,7 +567,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
     {
         Inputs.TryGetValue(item.SourceName, out var input);
         var isScene = Scenes.Any(s => s.Name == item.SourceName);
-        return new JsonObject { ["sceneItemId"] = item.Id, ["sourceName"] = item.SourceName, ["inputKind"] = input?.Kind, ["sourceType"] = isScene ? "OBS_SOURCE_TYPE_SCENE" : "OBS_SOURCE_TYPE_INPUT", ["isGroup"] = false, ["sceneItemIndex"] = item.Index, ["sceneItemEnabled"] = item.Enabled, ["sceneItemLocked"] = item.Locked, ["sceneItemTransform"] = item.Transform.DeepClone() };
+        return new JsonObject { ["sceneItemId"] = item.Id, ["sourceName"] = item.SourceName, ["inputKind"] = input?.Kind, ["sourceType"] = isScene ? "OBS_SOURCE_TYPE_SCENE" : "OBS_SOURCE_TYPE_INPUT", ["isGroup"] = GroupMembers.ContainsKey(item.SourceName), ["sceneItemIndex"] = item.Index, ["sceneItemEnabled"] = item.Enabled, ["sceneItemLocked"] = item.Locked, ["sceneItemTransform"] = item.Transform.DeepClone() };
     }
 
     private void RemoveSceneItemCore(string sceneName, int id)
@@ -700,6 +717,9 @@ internal sealed class FakeObsServer : IAsyncDisposable
         public int Index { get; set; } = index;
         public bool Enabled { get; set; } = enabled;
         public bool Locked { get; set; }
+        public string BlendMode { get; set; } = "OBS_BLEND_NORMAL";
+        public string ScaleFilter { get; set; } = "OBS_SCALE_BICUBIC";
+        public JsonObject? TikTok { get; set; }
         public JsonObject Transform { get; set; } = DefaultTransform(sourceName);
     }
 

@@ -103,8 +103,8 @@ public interface IObsStudio
     /// <summary>Cameras and capture cards that were added as more than one source (each copy opens the device).</summary>
     Task<IReadOnlyList<ObsDuplicateDevice>> FindDuplicateDevicesAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Points every scene item of the duplicates at the one source to keep, then removes the copies.</summary>
-    Task<ObsDeviceShare> ShareDeviceAsync(ObsDuplicateDevice duplicate, CancellationToken cancellationToken = default);
+    /// <summary>Points every scene item of the copies at one source (<paramref name="keepName"/>, by default the suggested one), keeping each item's place and settings, then removes the copies. The kept source keeps its own set-up; nothing is merged.</summary>
+    Task<ObsDeviceShare> ShareDeviceAsync(ObsDuplicateDevice duplicate, string? keepName = null, CancellationToken cancellationToken = default);
 
     Task UnshareDeviceAsync(ObsDeviceShare share, CancellationToken cancellationToken = default);
 

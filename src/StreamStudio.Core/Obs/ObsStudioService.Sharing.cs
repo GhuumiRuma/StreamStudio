@@ -6,6 +6,8 @@ namespace StreamStudio.Core.Obs;
 
 internal sealed partial class ObsStudioService
 {
+    private static readonly string[] DeviceSettingKeys = ["video_device_id", "audio_device_id", "last_video_device_id", "device_id"];
+
     public async Task<IReadOnlyList<ObsDuplicateDevice>> FindDuplicateDevicesAsync(CancellationToken cancellationToken = default)
     {
         var state = State;
@@ -25,72 +27,95 @@ internal sealed partial class ObsStudioService
             }
         }
 
+        var groups = byDevice.Values.Where(n => n.Count >= 2).ToArray();
+        if (groups.Length == 0) return [];
+
+        var inGroups = await SourcesUsedInGroupsAsync(state, cancellationToken).ConfigureAwait(false);
         var result = new List<ObsDuplicateDevice>();
-        foreach (var (device, names) in byDevice)
+        foreach (var (device, names) in byDevice.Where(p => p.Value.Count >= 2))
         {
-            if (names.Count < 2) continue;
             var keep = names.OrderByDescending(n => state.UsageCount(n)).First();
-            var name = CaptureDevices.NameFromDeviceId(device[(device.IndexOf('|', StringComparison.Ordinal) + 1)..]);
-            result.Add(new ObsDuplicateDevice(keep, names.Where(n => n != keep).ToArray(), CaptureDevices.LooksLikeCaptureCard(name)));
+            var deviceName = CaptureDevices.NameFromDeviceId(device[(device.IndexOf('|', StringComparison.Ordinal) + 1)..]);
+            string? blocked = null;
+            if (inGroups is null || names.Any(inGroups.Contains))
+            {
+                blocked = inGroups is null ? ObsSharingWords.GroupsUnknown : ObsSharingWords.UsedInGroup;
+            }
+
+            var setupsMatch = true;
+            if (blocked is null)
+            {
+                setupsMatch = await SetupsMatchAsync(names, cancellationToken).ConfigureAwait(false);
+            }
+
+            result.Add(new ObsDuplicateDevice(keep, names.Where(n => n != keep).ToArray(), CaptureDevices.LooksLikeCaptureCard(deviceName), setupsMatch, blocked));
         }
 
         return result;
     }
 
-    public async Task<ObsDeviceShare> ShareDeviceAsync(ObsDuplicateDevice duplicate, CancellationToken cancellationToken = default)
+    public async Task<ObsDeviceShare> ShareDeviceAsync(ObsDuplicateDevice duplicate, string? keepName = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(duplicate);
         RequireConnected();
+        if (duplicate.BlockedReason is { } blocked) throw new InvalidOperationException(blocked);
+        var keep = keepName ?? duplicate.KeepName;
+        if (!duplicate.Involves(keep)) throw new ArgumentException("That source isn't one of the copies.", nameof(keepName));
+
         var removed = new List<ObsItemRecipe>();
         var added = new List<(string SceneName, int ItemId)>();
-        var filtersAdded = new List<string>();
         try
         {
-            var keep = duplicate.KeepName;
-            var keepFilters = (await GetSourceFiltersAsync(keep, cancellationToken).ConfigureAwait(false)).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
-            var scenesWithKeep = State.Scenes.Where(s => s.Contains(keep)).Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
-            foreach (var other in duplicate.DuplicateNames)
+            var remaining = duplicate.AllNames.Where(n => n != keep).ToDictionary(n => n, n => State.UsageCount(n), StringComparer.Ordinal);
+            foreach (var other in remaining.Keys.ToArray())
             {
-                foreach (var filter in await GetSourceFiltersAsync(other, cancellationToken).ConfigureAwait(false))
-                {
-                    if (!keepFilters.Add(filter.Name)) continue;
-                    await CreateSourceFilterAsync(keep, filter.Name, filter.Kind, JsonNode.Parse(filter.Settings.GetRawText()) as JsonObject, cancellationToken).ConfigureAwait(false);
-                    filtersAdded.Add(filter.Name);
-                    if (!filter.Enabled) await SetSourceFilterEnabledAsync(keep, filter.Name, false, cancellationToken).ConfigureAwait(false);
-                }
-
-                var items = State.Scenes.SelectMany(s => s.Items.Where(i => string.Equals(i.SourceName, other, StringComparison.Ordinal)).Select(i => (Scene: s.Name, Item: i))).ToArray();
+                var items = State.Scenes
+                    .SelectMany(s => s.Items.Where(i => string.Equals(i.SourceName, other, StringComparison.Ordinal)).Select(i => (Scene: s.Name, Item: i)))
+                    .ToArray();
                 foreach (var (scene, item) in items)
                 {
-                    var newId = 0;
-                    if (scenesWithKeep.Add(scene))
-                    {
-                        // Hidden until it's in place, so viewers never see it jump.
-                        var created = await _obs.RequestAsync("CreateSceneItem", new JsonObject { ["sceneName"] = scene, ["sourceName"] = keep, ["sceneItemEnabled"] = false }, cancellationToken).ConfigureAwait(false);
-                        newId = ObsSources.ReadInt(created, "sceneItemId") ?? 0;
-                        if (newId > 0)
-                        {
-                            added.Add((scene, newId));
-                            await _obs.RequestAsync("SetSceneItemTransform", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = newId, ["sceneItemTransform"] = item.Transform.ToRequestJson() }, cancellationToken).ConfigureAwait(false);
-                        }
-                    }
+                    var recipe = await CaptureItemSettingsAsync(new ObsItemRecipe(scene, other, item.Index, item.Enabled, item.Locked, item.Transform, null), item.Id, cancellationToken).ConfigureAwait(false);
 
-                    removed.Add(await RemoveItemAsync(scene, item.Id, cancellationToken).ConfigureAwait(false));
-                    if (newId <= 0) continue;
+                    // The new item goes in hidden and in place first, so viewers never see a gap or a jump.
+                    var created = await _obs.RequestAsync("CreateSceneItem", new JsonObject { ["sceneName"] = scene, ["sourceName"] = keep, ["sceneItemEnabled"] = false }, cancellationToken).ConfigureAwait(false);
+                    var newId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
+                    added.Add((scene, newId));
+                    await ApplyItemSettingsAsync(recipe with { SourceName = keep }, newId, cancellationToken).ConfigureAwait(false);
+                    await _obs.RequestAsync("SetSceneItemTransform", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = newId, ["sceneItemTransform"] = item.Transform.ToRequestJson() }, cancellationToken).ConfigureAwait(false);
                     await _obs.RequestAsync("SetSceneItemIndex", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = newId, ["sceneItemIndex"] = item.Index }, cancellationToken).ConfigureAwait(false);
                     if (item.Locked) await _obs.RequestAsync("SetSceneItemLocked", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = newId, ["sceneItemLocked"] = true }, cancellationToken).ConfigureAwait(false);
                     if (item.Enabled) await _obs.RequestAsync("SetSceneItemEnabled", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = newId, ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false);
+
+                    // The last item of a copy takes the copy itself with it, so keep enough to bring it back.
+                    remaining[other]--;
+                    if (remaining[other] <= 0)
+                    {
+                        var input = (await CaptureInputsAsync([other], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(other);
+                        recipe = recipe with { Input = input };
+                    }
+
+                    removed.Add(recipe);
+                    await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = item.Id }, cancellationToken).ConfigureAwait(false);
                 }
             }
         }
-        catch
+        catch (Exception original)
         {
-            await UnshareDeviceAsync(new ObsDeviceShare(duplicate.KeepName, removed, added, filtersAdded), CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await UnshareDeviceAsync(new ObsDeviceShare(keep, removed, added), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception rollback)
+            {
+                _logger.LogError(rollback, "Couldn't put the sources back after sharing a camera failed.");
+                original.Data[ObsDeviceShare.LeftHalfDoneKey] = true;
+            }
+
             throw;
         }
 
         await RefreshAsync(cancellationToken).ConfigureAwait(false);
-        return new ObsDeviceShare(duplicate.KeepName, removed, added, filtersAdded);
+        return new ObsDeviceShare(keep, removed, added);
     }
 
     public async Task UnshareDeviceAsync(ObsDeviceShare share, CancellationToken cancellationToken = default)
@@ -99,23 +124,127 @@ internal sealed partial class ObsStudioService
         RequireConnected();
 
         // The recipe that carries the input recreates it, so it goes first.
-        foreach (var recipe in share.Removed.OrderBy(r => r.Input is null ? 1 : 0))
+        foreach (var recipe in share.Removed.Where(r => r.Input is not null))
         {
             await RestoreItemAsync(recipe, cancellationToken).ConfigureAwait(false);
         }
 
+        // Keep going after a failure so as much as possible is put back, then report the first one.
+        ObsRequestException? failure = null;
         foreach (var (scene, id) in share.Added)
         {
             try { await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = id }, cancellationToken).ConfigureAwait(false); }
-            catch (ObsRequestException ex) { _logger.LogInformation("Couldn't take the shared source out of a scene: {Message}", ex.Message); }
+            catch (ObsRequestException ex)
+            {
+                _logger.LogWarning("Couldn't take the shared source out of a scene: {Message}", ex.Message);
+                failure ??= ex;
+            }
         }
 
-        foreach (var filter in share.FiltersAdded)
+        foreach (var recipe in share.Removed.Where(r => r.Input is null))
         {
-            try { await RemoveSourceFilterAsync(share.KeepName, filter, cancellationToken).ConfigureAwait(false); }
-            catch (ObsRequestException ex) { _logger.LogInformation("Couldn't take a filter off the shared source: {Message}", ex.Message); }
+            await RestoreItemAsync(recipe, cancellationToken).ConfigureAwait(false);
         }
 
         await RefreshAsync(cancellationToken).ConfigureAwait(false);
+        if (failure is not null) throw failure;
     }
+
+    /// <summary>Names of the sources used inside groups (their items aren't in the scene lists); null when that couldn't be checked.</summary>
+    private async Task<HashSet<string>?> SourcesUsedInGroupsAsync(ObsStudioState state, CancellationToken cancellationToken)
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in state.Scenes.SelectMany(s => s.Items).Where(i => i.IsGroup).Select(i => i.SourceName).Distinct(StringComparer.Ordinal))
+        {
+            try
+            {
+                var response = await _obs.RequestAsync("GetGroupSceneItemList", new JsonObject { ["sceneName"] = group }, cancellationToken).ConfigureAwait(false);
+                if (response.ValueKind == JsonValueKind.Object && response.TryGetProperty("sceneItems", out var items) && items.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in items.EnumerateArray())
+                    {
+                        if (ObsSources.ReadString(item, "sourceName") is { } name) used.Add(name);
+                    }
+                }
+            }
+            catch (ObsRequestException ex)
+            {
+                _logger.LogInformation("Couldn't look inside a group: {Message}", ex.Message);
+                return null;
+            }
+        }
+
+        return used;
+    }
+
+    /// <summary>True when the copies have the same filters (names, kinds, settings, order, on or off) and device settings.</summary>
+    private async Task<bool> SetupsMatchAsync(IReadOnlyList<string> names, CancellationToken cancellationToken)
+    {
+        var captured = await CaptureInputsAsync(names, cancellationToken).ConfigureAwait(false);
+        var signatures = new List<string>();
+        foreach (var name in names)
+        {
+            if (!captured.TryGetValue(name, out var input)) return false;
+            var offset = "";
+            if (_obs.Capabilities.Supports("GetInputAudioSyncOffset"))
+            {
+                try
+                {
+                    var response = await _obs.RequestAsync("GetInputAudioSyncOffset", new JsonObject { ["inputName"] = name }, cancellationToken).ConfigureAwait(false);
+                    offset = ObsSources.ReadInt(response, "inputAudioSyncOffset")?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                }
+                catch (ObsRequestException)
+                {
+                    // Not readable: counts the same for every copy.
+                }
+            }
+
+            signatures.Add(SetupSignature(input, offset));
+        }
+
+        return signatures.Distinct(StringComparer.Ordinal).Count() == 1;
+    }
+
+    internal static string SetupSignature(ObsInputRecipe input, string syncOffset = "")
+    {
+        var filters = new JsonArray();
+        foreach (var filter in input.Filters)
+        {
+            filters.Add(new JsonObject
+            {
+                ["name"] = filter.Name,
+                ["kind"] = filter.Kind,
+                ["on"] = filter.Enabled,
+                ["settings"] = CanonicalSettings(filter.Settings, stripDevice: false),
+            });
+        }
+
+        return new JsonObject
+        {
+            ["kind"] = input.Kind,
+            ["settings"] = CanonicalSettings(input.Settings, stripDevice: true),
+            ["filters"] = filters,
+            ["volume"] = input.VolumeMul is { } v ? Math.Round(v, 4) : null,
+            ["muted"] = input.Muted,
+            ["monitor"] = input.MonitorType,
+            ["sync"] = syncOffset,
+        }.ToJsonString();
+    }
+
+    /// <summary>Settings as text that doesn't depend on the order of keys; the device itself is left out (it's the same on purpose).</summary>
+    private static JsonNode? CanonicalSettings(JsonElement settings, bool stripDevice)
+    {
+        if (settings.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return new JsonObject();
+        return Canonical(settings, stripDevice);
+    }
+
+    private static JsonNode? Canonical(JsonElement element, bool stripDevice) => element.ValueKind switch
+    {
+        JsonValueKind.Object => new JsonObject(element.EnumerateObject()
+            .Where(p => !(stripDevice && DeviceSettingKeys.Contains(p.Name, StringComparer.Ordinal)))
+            .OrderBy(p => p.Name, StringComparer.Ordinal)
+            .Select(p => KeyValuePair.Create(p.Name, Canonical(p.Value, false)))),
+        JsonValueKind.Array => new JsonArray(element.EnumerateArray().Select(e => Canonical(e, false)).ToArray()),
+        _ => JsonNode.Parse(element.GetRawText()),
+    };
 }

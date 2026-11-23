@@ -112,7 +112,7 @@ internal sealed partial class ObsStudioService
             input = (await CaptureInputsAsync([item.SourceName], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(item.SourceName);
         }
 
-        var recipe = new ObsItemRecipe(sceneName, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, input);
+        var recipe = await CaptureItemSettingsAsync(new ObsItemRecipe(sceneName, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, input), itemId, cancellationToken).ConfigureAwait(false);
         await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId }, cancellationToken).ConfigureAwait(false);
         Update(s =>
         {

@@ -255,7 +255,62 @@ internal sealed partial class ObsStudioService
         if (setIndex) follow.Add(new("SetSceneItemIndex", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemIndex"] = Math.Max(0, recipe.Index) }));
         if (recipe.Locked) follow.Add(new("SetSceneItemLocked", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemLocked"] = true }));
         await _obs.RequestBatchAsync(follow, false, cancellationToken).ConfigureAwait(false);
+        await ApplyItemSettingsAsync(recipe, itemId, cancellationToken).ConfigureAwait(false);
         return itemId;
+    }
+
+    /// <summary>Adds what only some engines can read: blend mode, scale filter and the TikTok placement. Missing support just leaves them out.</summary>
+    private async Task<ObsItemRecipe> CaptureItemSettingsAsync(ObsItemRecipe recipe, int itemId, CancellationToken cancellationToken)
+    {
+        var caps = _obs.Capabilities;
+        try
+        {
+            if (caps.Supports("GetSceneItemBlendMode"))
+            {
+                var blend = await _obs.RequestAsync("GetSceneItemBlendMode", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId }, cancellationToken).ConfigureAwait(false);
+                recipe = recipe with { BlendMode = ObsSources.ReadString(blend, "sceneItemBlendMode") };
+            }
+
+            if (caps.Supports("GetSceneItemExtras"))
+            {
+                var extras = await _obs.RequestAsync("GetSceneItemExtras", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId }, cancellationToken).ConfigureAwait(false);
+                recipe = recipe with { ScaleFilter = ObsSources.ReadString(extras, "sceneItemScaleFilter") };
+                if (extras.ValueKind == JsonValueKind.Object && extras.TryGetProperty("sceneItemTikTok", out var tikTok) && tikTok.ValueKind == JsonValueKind.Object)
+                {
+                    recipe = recipe with { TikTok = tikTok.Clone() };
+                }
+            }
+        }
+        catch (ObsRequestException ex)
+        {
+            _logger.LogInformation("Couldn't read everything about a scene item: {Message}", ex.Message);
+        }
+
+        return recipe;
+    }
+
+    private async Task ApplyItemSettingsAsync(ObsItemRecipe recipe, int itemId, CancellationToken cancellationToken)
+    {
+        var caps = _obs.Capabilities;
+        try
+        {
+            if (recipe.BlendMode is { } blend && caps.Supports("SetSceneItemBlendMode"))
+            {
+                await _obs.RequestAsync("SetSceneItemBlendMode", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemBlendMode"] = blend }, cancellationToken).ConfigureAwait(false);
+            }
+
+            if ((recipe.ScaleFilter is not null || recipe.TikTok is not null) && caps.Supports("SetSceneItemExtras"))
+            {
+                var extras = new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId };
+                if (recipe.ScaleFilter is { } scale) extras["sceneItemScaleFilter"] = scale;
+                if (recipe.TikTok is { } tikTok) extras["sceneItemTikTok"] = JsonNode.Parse(tikTok.GetRawText());
+                await _obs.RequestAsync("SetSceneItemExtras", extras, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (ObsRequestException ex)
+        {
+            _logger.LogInformation("Couldn't put back everything about a scene item: {Message}", ex.Message);
+        }
     }
 
     private static JsonNode? ToNode(JsonElement element) =>

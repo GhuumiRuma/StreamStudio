@@ -73,6 +73,9 @@ public sealed class AppSettings
     /// <summary>The one-time "Stream Studio is still running" tray balloon was shown.</summary>
     public bool CloseToTrayHintShown { get; set; }
 
+    /// <summary>Cameras or capture cards whose "this is added several times" note was dismissed (each copy's name, joined). Not part of any undo.</summary>
+    public List<string> DismissedDeviceShares { get; set; } = [];
+
     /// <summary>
     /// Twitch and YouTube servers that still had the old unencrypted defaults were moved to the secure ones (0.8.0).
     /// It happens once, so a server she types herself afterwards is never changed.
