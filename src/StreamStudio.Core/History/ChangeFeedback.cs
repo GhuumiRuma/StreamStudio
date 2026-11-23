@@ -86,6 +86,13 @@ public sealed class ChangeFeedback : IDisposable
             }
             else if (!result.Done)
             {
+                // An old-style offer that can't apply any more has nothing left to offer.
+                if (result.Blocked is not null)
+                {
+                    var gone = _history.UndoItems.Concat(_history.RedoItems).Where(i => i.Area == OfferArea && !i.Available).Select(i => i.Id).ToHashSet();
+                    if (gone.Count > 0) _history.RemoveWhere(e => gone.Contains(e.Id));
+                }
+
                 if (result.Blocked is { } reason) Show(new ChangeNotice(HistoryWords.CannotBecause(undo, result.Description, reason), null, null, false, _time.GetUtcNow() + ChangedFor));
             }
             else

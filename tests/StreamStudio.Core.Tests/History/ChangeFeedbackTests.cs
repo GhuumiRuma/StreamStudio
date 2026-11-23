@@ -51,6 +51,85 @@ public sealed class ChangeFeedbackTests
     }
 
     [Fact]
+    public void A_note_goes_away_when_its_change_leaves_the_history()
+    {
+        using var history = CreateHistory();
+        using var feedback = new ChangeFeedback(history, _time);
+        history.Record(Entry("Ticked a box"));
+        Assert.NotNull(feedback.Current);
+
+        history.RemoveWhere(_ => true);
+
+        Assert.Null(feedback.Current);
+    }
+
+    [Fact]
+    public async Task The_notices_Undo_undoes_the_change_it_names_not_the_newest_one()
+    {
+        using var history = CreateHistory();
+        using var feedback = new ChangeFeedback(history, _time);
+        var log = new List<string>();
+        history.Record(new DelegateEntry("First", "test", _ => { log.Add("First"); return Task.CompletedTask; }));
+        var first = feedback.Current!;
+        history.Record(new DelegateEntry("Second", "test", _ => { log.Add("Second"); return Task.CompletedTask; }));
+
+        // The bar now names "Second"; pressing the old notice's action (held by a stale click) must not touch it.
+        await feedback.Current!.Action!();
+        Assert.Equal(["Second"], log);
+        Assert.NotNull(first);
+    }
+
+    [Fact]
+    public async Task A_failed_undo_shows_its_reason_with_Try_again_and_the_retry_works()
+    {
+        using var history = CreateHistory();
+        using var feedback = new ChangeFeedback(history, _time);
+        var fail = true;
+        history.Record(Entry("Moved a box", () => fail ? throw new InvalidOperationException("x") : Task.CompletedTask));
+        Assert.False(await feedback.StepAsync(true, TestContext.Current.CancellationToken));
+        var notice = feedback.Current!;
+        Assert.True(notice.IsFailure);
+        Assert.Equal("Try again", notice.ActionLabel);
+
+        fail = false;
+        await notice.Action!();
+
+        Assert.Empty(history.UndoItems);
+        Assert.Equal("Undone: Moved a box", feedback.Current?.Message);
+    }
+
+    [Fact]
+    public void An_engine_session_change_greys_engine_changes_and_raises_Changed()
+    {
+        var session = 1L;
+        using var history = new UndoHistory(_time, NullLogger<UndoHistory>.Instance, () => session);
+        var raised = 0;
+        history.Changed += (_, _) => raised++;
+        history.Record(new DelegateEntry("Moved Webcam", "test", _ => Task.CompletedTask) { UsesEngine = true, EngineSession = 1 });
+        var before = raised;
+
+        session = 2;
+        history.EngineSessionMayHaveChanged();
+
+        Assert.True(raised > before);
+        Assert.False(history.UndoItems[0].Available);
+    }
+
+    [Fact]
+    public async Task The_old_bars_Undo_that_fails_shows_a_reason_instead_of_nothing()
+    {
+        using var history = CreateHistory();
+        using var feedback = new ChangeFeedback(history, _time);
+        using var undo = new UndoService(_time, NullLogger<UndoService>.Instance, history, feedback);
+        undo.OfferAsync("Deleted “Webcam”", () => throw new InvalidOperationException("no"));
+
+        Assert.True(undo.UndoLatest());
+        for (var i = 0; i < 100 && feedback.Current is not { IsFailure: true }; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
+
+        Assert.True(feedback.Current?.IsFailure);
+    }
+
+    [Fact]
     public void Old_style_offers_are_left_to_their_own_bar()
     {
         using var history = CreateHistory();

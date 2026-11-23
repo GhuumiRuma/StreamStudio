@@ -172,7 +172,7 @@
     {
         var goal = state.Goals.FirstOrDefault(g => g.Id == id);
         if (goal is not null) mutate(goal);
-    }, description, $"goal:{id}:{field}");
+    }, description, field is null ? null : $"goal:{id}:{field}");
 
     private void AddProgress(string id, double amount) => Studio.Update(StudioAreas.Goals, state => StudioActions.AddToGoal(state, id, amount), "Added to a goal");
     private void SetProgress(string id, double value) => Studio.Update(StudioAreas.Goals, state => StudioActions.SetGoal(state, id, value), "Changed a goal's progress");
@@ -205,6 +205,8 @@
         var index = snapshot.Goals.FindIndex(g => g.Id == id);
         if (index < 0) return;
         var title = snapshot.Goals[index].Title;
+        // Taking it off the stream is a live change, kept out of the history so undoing the delete never puts it back on stream.
+        if (snapshot.Goals[index].Visible) Studio.Update(StudioAreas.Goals, state => { if (state.Goals.FirstOrDefault(g => g.Id == id) is { } shown) shown.Visible = false; });
         Studio.Update(StudioAreas.Goals, state => state.Goals.RemoveAll(g => g.Id == id), $"Deleted “{title}”");
         if (_selected?.Id == id) _selected = null;
     }

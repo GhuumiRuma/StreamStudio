@@ -311,15 +311,9 @@
 
     private void DeleteGroup(SceneGroup group)
     {
-        var snapshot = new SceneGroup { Id = group.Id, Name = group.Name, Scenes = [.. group.Scenes] };
-        var index = Groups.ToList().FindIndex(g => g.Id == group.Id);
-        Settings.Update(s => s.SceneGroups.RemoveAll(g => g.Id == snapshot.Id));
+        // A group lives in the settings, so this is an ordinary recorded change (no engine involved).
+        Settings.Update(s => s.SceneGroups.RemoveAll(g => g.Id == group.Id), $"Deleted the group “{group.Name}”");
         _groupId = null;
-        StudioUi.OfferUndo(Undo, Toasts, $"Deleted the group “{snapshot.Name}”", () =>
-        {
-            Settings.Update(s => s.SceneGroups.Insert(Math.Clamp(index, 0, s.SceneGroups.Count), snapshot));
-            return Task.CompletedTask;
-        });
     }
 
     private void SetInGroup(string groupId, string sceneName, bool included) =>

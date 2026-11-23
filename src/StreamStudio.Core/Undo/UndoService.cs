@@ -58,11 +58,14 @@ internal sealed class UndoService : IUndoService, IDisposable
     private readonly ILogger<UndoService> logger;
     private readonly IUndoHistory? _history;
 
-    public UndoService(TimeProvider timeProvider, ILogger<UndoService> logger, IUndoHistory? history = null)
+    private readonly ChangeFeedback? _feedback;
+
+    public UndoService(TimeProvider timeProvider, ILogger<UndoService> logger, IUndoHistory? history = null, ChangeFeedback? feedback = null)
     {
         this.timeProvider = timeProvider;
         this.logger = logger;
         _history = history;
+        _feedback = feedback;
         if (history is not null) history.Changed += OnHistoryChanged;
     }
 
@@ -139,7 +142,9 @@ internal sealed class UndoService : IUndoService, IDisposable
 
         if (_history is not null && entry.HistoryId is { } id)
         {
-            _history.UndoEntryAsync(id).FireAndLog(logger, "undo");
+            // Through the change bar, so a failure says so with a Try again instead of vanishing.
+            if (_feedback is not null) _feedback.StepEntryAsync(id, true).FireAndLog(logger, "undo");
+            else _history.UndoEntryAsync(id).FireAndLog(logger, "undo");
         }
         else
         {

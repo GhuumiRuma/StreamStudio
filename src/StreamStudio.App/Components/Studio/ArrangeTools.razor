@@ -914,7 +914,7 @@
         {
             Library.Restore(done.Layout, done.Index);
             return Task.CompletedTask;
-        });
+        }, usesEngine: false);
     }
 
     private Task OpenSaveAsync()

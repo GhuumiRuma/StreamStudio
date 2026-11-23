@@ -141,11 +141,11 @@ internal static class StudioUi
     }
 
     /// <summary>Offers Undo for an OBS change. The undo runs in the background and says so if OBS refuses.</summary>
-    public static void OfferUndo(IUndoService undo, IToastService toasts, string message, Func<Task> restore, TimeSpan? window = null)
+    public static void OfferUndo(IUndoService undo, IToastService toasts, string message, Func<Task> restore, TimeSpan? window = null, bool usesEngine = true)
     {
         ArgumentNullException.ThrowIfNull(undo);
         ArgumentNullException.ThrowIfNull(restore);
-        undo.OfferAsync(message, () => RunUndoAsync(restore), usesEngine: true, window: window ?? TimeSpan.FromSeconds(15));
+        undo.OfferAsync(message, () => RunUndoAsync(restore), usesEngine: usesEngine, window: window ?? TimeSpan.FromSeconds(15));
     }
 
     private static async Task RunUndoAsync(Func<Task> restore)

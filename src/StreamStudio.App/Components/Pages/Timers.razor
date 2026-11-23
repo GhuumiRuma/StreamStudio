@@ -163,7 +163,7 @@
     }, "Added a timer");
 
     private void SelectTimer(string id) => _selected = new StageItemRef(StageItemKind.Timer, id);
-    private void UpdateTimer(string id, Action<StreamTimer> mutate, string description = "Changed a timer", string? field = null) => Studio.Update(StudioAreas.Timers, state => { var timer = state.Timers.FirstOrDefault(t => t.Id == id); if (timer is not null) mutate(timer); }, description, $"timer:{id}:{field}");
+    private void UpdateTimer(string id, Action<StreamTimer> mutate, string description = "Changed a timer", string? field = null) => Studio.Update(StudioAreas.Timers, state => { var timer = state.Timers.FirstOrDefault(t => t.Id == id); if (timer is not null) mutate(timer); }, description, field is null ? null : $"timer:{id}:{field}");
     private void StartTimer(string id) => Studio.Update(StudioAreas.Timers, state => StudioActions.StartTimer(state, id, Clock.GetUtcNow()));
     private void PauseTimer(string id) => Studio.Update(StudioAreas.Timers, state => StudioActions.PauseTimer(state, id, Clock.GetUtcNow()));
     private void ResetTimer(string id) => Studio.Update(StudioAreas.Timers, state => StudioActions.ResetTimer(state, id));
@@ -212,6 +212,8 @@
         var snapshot = Studio.Current; var index = snapshot.Timers.FindIndex(t => t.Id == id); if (index < 0) return;
         var name = snapshot.Timers[index].Name;
         var linked = snapshot.Screens.Where(s => s.TimerId == id).Select(s => s.Id).ToList();
+        // Taking it off the stream is a live change, kept out of the history so undoing the delete never puts it back on stream.
+        if (snapshot.Timers[index].Visible) Studio.Update(StudioAreas.Timers, state => { if (state.Timers.FirstOrDefault(t => t.Id == id) is { } shown) shown.Visible = false; });
         Studio.Update(StudioAreas.All, state => { state.Timers.RemoveAll(t => t.Id == id); foreach (var screen in state.Screens.Where(s => linked.Contains(s.Id))) screen.TimerId = null; }, $"Deleted “{name}”");
         if (_selected?.Id == id) _selected = null;
     }

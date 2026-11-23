@@ -98,8 +98,8 @@
         if (e.Key == "Enter") AddTyped();
     }
 
-    private void Update(string id, Action<SocialLink> mutate) =>
-        Studio.Update(StudioAreas.Socials, state => { var link = state.Socials.FirstOrDefault(l => l.Id == id); if (link is not null) mutate(link); }, "Changed a social link", $"social:{id}");
+    private void Update(string id, Action<SocialLink> mutate, string? field = null) =>
+        Studio.Update(StudioAreas.Socials, state => { var link = state.Socials.FirstOrDefault(l => l.Id == id); if (link is not null) mutate(link); }, "Changed a social link", field is null ? null : $"social:{id}:{field}");
 
     private void Remove(string id)
     {

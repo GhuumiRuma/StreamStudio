@@ -78,7 +78,7 @@
             </div>
             @if (edit.MusicMediaId is not null)
             {
-                <div class="ss-row"><label>Music volume <input type="range" min="0" max="1" step="0.05" value="@edit.MusicVolume" @oninput="e => UpdateScreen(edit.Id, s => s.MusicVolume = Math.Clamp(ReadDouble(e.Value, s.MusicVolume), 0, 1))" /> @Math.Round(edit.MusicVolume * 100)%</label><FluentButton Appearance="Appearance.Outline" OnClick="() => UpdateScreen(edit.Id, s => s.MusicMediaId = null)">Remove music</FluentButton></div>
+                <div class="ss-row"><label>Music volume <input type="range" min="0" max="1" step="0.05" value="@edit.MusicVolume" @oninput="e => UpdateScreen(edit.Id, s => s.MusicVolume = Math.Clamp(ReadDouble(e.Value, s.MusicVolume), 0, 1), field: MusicVolumeField)" /> @Math.Round(edit.MusicVolume * 100)%</label><FluentButton Appearance="Appearance.Outline" OnClick="() => UpdateScreen(edit.Id, s => s.MusicMediaId = null)">Remove music</FluentButton></div>
             }
             <div class="ss-row"><label>Linked timer <select class="ss-input" value="@edit.TimerId" @onchange="e => SetTimer(edit.Id, e.Value?.ToString())"><option value="">No timer</option>@foreach (var timer in State.Timers) { <option value="@timer.Id">@timer.Name</option> }<option value="__new5">Create a 5-minute countdown</option></select></label></div>
             <HotkeyRecorder Label="Screen shortcut" BindingId="@($"screen:{edit.Id}")" Value="@edit.Hotkey" ValueChanged="v => UpdateScreen(edit.Id, s => s.Hotkey = v)" />
@@ -100,7 +100,8 @@
     private void Edit(string id) => _editingScreenId = id;
     private void ToggleScreen(string id) => Studio.Update(StudioAreas.Screens, s => StudioActions.ToggleScreen(s, id));
     private void HideScreen() => Studio.Update(StudioAreas.Screens, StudioActions.ClearScreen);
-    private void UpdateScreen(string id, Action<Screen> mutate, string description = "Changed a screen", string? field = null) => Studio.Update(StudioAreas.Screens, s => { var screen = s.Screens.FirstOrDefault(x => x.Id == id); if (screen is not null) mutate(screen); }, description, $"screen:{id}:{field}");
+    private const string MusicVolumeField = "musicVolume";
+    private void UpdateScreen(string id, Action<Screen> mutate, string description = "Changed a screen", string? field = null) => Studio.Update(StudioAreas.Screens, s => { var screen = s.Screens.FirstOrDefault(x => x.Id == id); if (screen is not null) mutate(screen); }, description, field is null ? null : $"screen:{id}:{field}");
 
     private void AddCustomScreen() => Studio.Update(StudioAreas.Screens, s => { var screen = new Screen { Name = "Custom screen", Kind = ScreenKind.Custom, Title = "Back soon", Subtitle = "Thanks for hanging out" }; s.Screens.Add(screen); _editingScreenId = screen.Id; }, "Added a screen");
     private void RestoreDefaults() => Studio.Update(StudioAreas.Screens, s => { if (!s.Screens.Any(x => x.Kind == ScreenKind.StartingSoon)) s.Screens.Add(new Screen { Name = "Starting soon", Kind = ScreenKind.StartingSoon, Title = "Starting soon", Subtitle = "Grab a drink, we'll be live in a moment" }); if (!s.Screens.Any(x => x.Kind == ScreenKind.BeRightBack)) s.Screens.Add(new Screen { Name = "Be right back", Kind = ScreenKind.BeRightBack, Title = "Be right back", Subtitle = "Don't go anywhere!" }); if (!s.Screens.Any(x => x.Kind == ScreenKind.Ending)) s.Screens.Add(new Screen { Name = "Ending", Kind = ScreenKind.Ending, Title = "Thanks for watching!", Subtitle = "See you next stream" }); }, "Brought back the standard screens");
@@ -108,7 +109,9 @@
     private void Delete(string id)
     {
         var index = State.Screens.FindIndex(s => s.Id == id); if (index < 0) return; var name = State.Screens[index].Name;
-        Studio.Update(StudioAreas.Screens, s => { if (s.ActiveScreenId == id) s.ActiveScreenId = null; s.Screens.RemoveAll(x => x.Id == id); }, $"Deleted “{name}”"); if (_editingScreenId == id) _editingScreenId = null;
+        // Taking it off the stream is a live change, kept out of the history so undoing the delete never puts it back on stream.
+        if (State.ActiveScreenId == id) Studio.Update(StudioAreas.Screens, s => s.ActiveScreenId = null);
+        Studio.Update(StudioAreas.Screens, s => s.Screens.RemoveAll(x => x.Id == id), $"Deleted “{name}”"); if (_editingScreenId == id) _editingScreenId = null;
     }
 
     private async Task ImportBackgroundAsync(IReadOnlyList<string> paths)

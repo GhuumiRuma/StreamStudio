@@ -196,6 +196,8 @@
         var before = State;
         var index = before.Stickers.FindIndex(s => s.Id == id); if (index < 0) return;
         var name = before.Stickers[index].Name;
+        // Taking it off the stream is a live change, kept out of the history so undoing the delete never puts it back on stream.
+        if (before.Stickers[index].Visible) Studio.Update(StudioAreas.Stickers, s => { if (s.Stickers.FirstOrDefault(x => x.Id == id) is { } shown) { shown.Visible = false; shown.ShownAt = null; } });
         Studio.Update(StudioAreas.All, s => { s.Stickers.RemoveAll(x => x.Id == id); foreach (var g in s.StickerGroups) g.StickerIds.RemoveAll(x => x == id); }, $"Deleted “{name}”");
         Selected = null;
     }
