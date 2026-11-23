@@ -574,6 +574,11 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
                 foreach (var entry in _live.Where(l => l.Step.Target == target))
                 {
                     entry.Step = entry.Step with { Before = Renamed(entry.Step.Before, id, oldName, newName), After = Renamed(entry.Step.After, id, oldName, newName) };
+                    // A rename made outside Stream Studio moves the references too, or later steps would put the old name back.
+                    if (_map is not null && entry.Items.TryGetValue(id, out var item) && string.Equals(item.Source.Name, oldName, StringComparison.Ordinal))
+                    {
+                        _map.RenameSource(item.Source, newName);
+                    }
                 }
             }
         }

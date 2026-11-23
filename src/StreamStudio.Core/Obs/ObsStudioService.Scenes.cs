@@ -109,6 +109,13 @@ internal sealed partial class ObsStudioService
             throw new InvalidOperationException("Another scene shows this scene inside it. Take it out there first, then delete it.");
         }
 
+        // A scene inside a group is in no scene list; when that can't be read, deleting is refused rather than risked.
+        var inGroups = await SourcesUsedInGroupsAsync(state, cancellationToken).ConfigureAwait(false);
+        if (inGroups is null || inGroups.Contains(sceneName))
+        {
+            throw new InvalidOperationException("Another scene shows this scene inside it. Take it out there first, then delete it.");
+        }
+
         if (state.Scenes.Count <= 1) throw new InvalidOperationException("You need at least one scene, so this one can't be deleted.");
         if (string.Equals(state.ProgramScene, sceneName, StringComparison.Ordinal))
         {
