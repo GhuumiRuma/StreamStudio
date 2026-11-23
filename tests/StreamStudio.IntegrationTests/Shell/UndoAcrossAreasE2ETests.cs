@@ -243,6 +243,67 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
         }, TestContext.Current.CancellationToken);
     }
 
+    /// <summary>A stage edit, a shortcut and a destination's server: each is one entry that Undo and Redo move.</summary>
+    [Fact(Timeout = 600000)]
+    public async Task AStageEditAShortcutAndADestinationServerUndoAndRedo()
+    {
+        await RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test undo in the real app.", () =>
+        {
+            WriteSettings(s => s.VideoEngine = VideoEngineKind.OwnObs);
+        }, async ct =>
+        {
+            async Task Click(string text) =>
+                await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(30), text, ct, new object?[] { null, text, false });
+
+            async Task ExpectTitle(string script, string contains, string what) =>
+                await WaitForAsync($"() => ({script})().includes({System.Text.Json.JsonSerializer.Serialize(contains)})", TimeSpan.FromSeconds(15), what, ct);
+
+            async Task Open(string path)
+            {
+                await NavigateAsync(path);
+                await WaitForAsync($"() => location.pathname === {System.Text.Json.JsonSerializer.Serialize(path)}", TimeSpan.FromSeconds(30), $"the {path} page", ct);
+            }
+
+            async Task Round(string description)
+            {
+                await Page.EvaluateAsync("() => document.activeElement?.blur()");
+                await ExpectTitle(UndoTitle, $"Undo: {description} (Ctrl+Z)", description);
+                await Page.Keyboard.PressAsync("Control+Z");
+                await ExpectTitle(RedoTitle, $"Redo: {description} (Ctrl+Y)", $"{description} ready to redo");
+                await Page.Keyboard.PressAsync("Control+Y");
+                await ExpectTitle(UndoTitle, $"Undo: {description} (Ctrl+Z)", $"{description} back");
+            }
+
+            // The stage editor: move a goal with the X box.
+            await Open("/goals");
+            await Click("Add Follower goal");
+            await WaitForAsync("() => !!document.querySelector('.stage-box')", TimeSpan.FromSeconds(30), "the goal on the stage", ct);
+            await Page.Locator(".stage-box").First.ClickAsync();
+            var x = Page.Locator("input.stage-number").First;
+            await WaitForAsync("() => !!document.querySelector('input.stage-number')", TimeSpan.FromSeconds(15), "the position boxes", ct);
+            var before = await x.InputValueAsync();
+            await x.FillAsync(before == "40" ? "60" : "40");
+            await x.PressAsync("Tab");
+            await Round("Resized or moved an item");
+            await WaitForAsync(ChangeBarScript, TimeSpan.FromSeconds(10), "the change bar", ct);
+            await ShootAsync("undo-stage-edit-change-bar", ct, settle: ChangeBarScript);
+
+            // A shortcut.
+            await Open("/shortcuts");
+            await Page.Locator("button.hotkey-box").First.ClickAsync();
+            await Page.Keyboard.PressAsync("Control+Alt+Shift+F10");
+            await Round("Changed a shortcut");
+
+            // A destination's server.
+            await Open("/");
+            await WaitForAsync("() => !!document.querySelector('#server-twitch')", TimeSpan.FromSeconds(30), "the Twitch server box", ct);
+            await Page.EvaluateAsync("() => document.querySelector('#server-twitch').closest('details').open = true");
+            await Page.Locator("#server-twitch").FillAsync("rtmp://example.invalid/app");
+            await Page.Locator("#server-twitch").PressAsync("Tab");
+            await Round("Changed a destination's server");
+        }, TestContext.Current.CancellationToken);
+    }
+
     [Fact(Timeout = 600000)]
     public async Task RecentChangesAndTheItemMenuWorkWithTheKeyboard()
     {
