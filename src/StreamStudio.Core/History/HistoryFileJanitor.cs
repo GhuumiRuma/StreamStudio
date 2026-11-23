@@ -57,6 +57,12 @@ internal sealed class HistoryFileJanitor : IHostedService
                 var inUse = MediaReferences.ReferencedIds(_studio.Current).ToHashSet(StringComparer.Ordinal);
                 foreach (var id in ids)
                 {
+                    if (id.StartsWith(RecordingLibraryChanges.FilePrefix, StringComparison.Ordinal))
+                    {
+                        lock (_lock) _pending.Remove(id);
+                        continue;
+                    }
+
                     if (inUse.Contains(id) || _history.IsFileReferenced(id)) continue;
                     try
                     {

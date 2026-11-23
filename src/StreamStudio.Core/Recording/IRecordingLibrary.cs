@@ -152,6 +152,9 @@ public interface IRecordingLibrary
     /// <summary>Deletes a trashed sound for good. Does nothing if it was put back.</summary>
     Task DiscardTrashedAsync(string id);
 
+    /// <summary>True when the sound's file is waiting in the trash.</summary>
+    bool IsTrashed(string id);
+
     /// <summary>Makes a temporary copy of a sound, named after it, for a page to add. The original stays where it is.</summary>
     Task<RecordingUse> OpenForUseAsync(string id);
 

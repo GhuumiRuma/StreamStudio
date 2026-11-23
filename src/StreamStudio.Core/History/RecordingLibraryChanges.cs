@@ -13,6 +13,9 @@ public sealed class RecordingLibraryChanges(IRecordingLibrary library, IUndoHist
 {
     public const string Area = "recordings";
 
+    /// <summary>Marks a recording id in an entry's <see cref="HistoryEntry.Files"/>: the trash file stays while any entry names it.</summary>
+    public const string FilePrefix = "recording:";
+
     /// <summary>Renames a sound.</summary>
     public async Task<RecordingResult> RenameAsync(string id, string name)
     {
@@ -30,9 +33,11 @@ public sealed class RecordingLibraryChanges(IRecordingLibrary library, IUndoHist
     {
         var result = await library.TrashAsync(id).ConfigureAwait(false);
         if (!result.Ok || result.Recording is not { } removed) return result;
+        if (!library.IsTrashed(removed.Id)) return result;
         history.Record(new DelegateEntry(HistoryWords.DeletedRecording(removed.Name), Area,
             ct => PutBackAsync([removed]),
             ct => TrashCoreAsync([removed]),
+            files: Names([removed]),
             left: () => Discard([removed])));
         return result;
     }
@@ -47,6 +52,7 @@ public sealed class RecordingLibraryChanges(IRecordingLibrary library, IUndoHist
         history.Record(new DelegateEntry(description, Area,
             ct => TrashCoreAsync(added),
             ct => PutBackAsync(added),
+            files: Names(added),
             left: () => Discard(added)));
     }
 
@@ -70,14 +76,21 @@ public sealed class RecordingLibraryChanges(IRecordingLibrary library, IUndoHist
         foreach (var recording in recordings)
         {
             var result = await library.TrashAsync(recording.Id).ConfigureAwait(false);
+            if (result.Problem is RecordingProblem.NotFound && library.IsTrashed(recording.Id)) continue;
             if (result.Problem is { } problem) throw Refusal(problem);
         }
     }
 
     private void Discard(IReadOnlyList<SavedRecording> recordings)
     {
-        foreach (var recording in recordings) _ = library.DiscardTrashedAsync(recording.Id);
+        foreach (var recording in recordings)
+        {
+            if (history.IsFileReferenced(FilePrefix + recording.Id)) continue;
+            _ = library.DiscardTrashedAsync(recording.Id);
+        }
     }
+
+    private static string[] Names(IReadOnlyList<SavedRecording> recordings) => [.. recordings.Select(r => FilePrefix + r.Id)];
 
     private static Exception Refusal(RecordingProblem problem) =>
         problem is RecordingProblem.NotFound

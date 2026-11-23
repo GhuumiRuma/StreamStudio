@@ -96,6 +96,8 @@ internal sealed class FakeRecordingLibrary : IRecordingLibrary
 
     public Task DiscardTrashedAsync(string id) => Task.CompletedTask;
 
+    public bool IsTrashed(string id) => false;
+
     public Task<RecordingUse> OpenForUseAsync(string id) =>
         Task.FromResult(RecordingUse.Failure(RecordingProblem.NotFound));
 

@@ -77,6 +77,62 @@ public sealed class RecordingHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Deleting_again_after_an_undo_keeps_the_file_so_the_second_undo_works()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var kept = await _rig.KeepAsync("Boss pull");
+        var bytes = File.ReadAllBytes(_rig.Master(kept));
+        await _changes.DeleteAsync(kept.Id);
+        Done(await _history.UndoAsync(ct));
+        await _changes.DeleteAsync(kept.Id);
+        await Task.Delay(300, ct);
+
+        Assert.True(File.Exists(TrashFile(kept)));
+        Done(await _history.UndoAsync(ct));
+        Assert.Equal(bytes, File.ReadAllBytes(_rig.Master(kept)));
+    }
+
+    [Fact]
+    public async Task An_import_entry_falling_off_the_history_does_not_take_the_file_of_a_later_delete()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var kept = await _rig.KeepAsync("Boss pull");
+        _changes.RecordImport(new ImportOutcome(1, 1, 0, 0) { AddedRecordings = [kept] });
+        var import = _history.FindUndo(_ => true);
+        await _changes.DeleteAsync(kept.Id);
+
+        // Only the import entry leaves; the delete entry still needs the file.
+        _history.RemoveWhere(e => ReferenceEquals(e, import));
+        await Task.Delay(300, ct);
+
+        Assert.True(File.Exists(TrashFile(kept)));
+    }
+
+    [Fact]
+    public async Task A_sound_whose_file_is_missing_can_still_be_deleted()
+    {
+        var kept = await _rig.KeepAsync("Boss pull");
+        File.Delete(_rig.Master(kept));
+
+        Assert.True((await _changes.DeleteAsync(kept.Id)).Ok);
+
+        Assert.Empty(_rig.Library.List());
+        Assert.Empty(_history.UndoItems);
+    }
+
+    [Fact]
+    public async Task An_undo_of_an_import_retried_after_it_trashed_a_copy_counts_that_copy_as_done()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var kept = await _rig.KeepAsync("Boss pull");
+        _changes.RecordImport(new ImportOutcome(1, 1, 0, 0) { AddedRecordings = [kept] });
+        await _rig.Library.TrashAsync(kept.Id);
+
+        Done(await _history.UndoAsync(ct));
+        Assert.True(File.Exists(TrashFile(kept)));
+    }
+
+    [Fact]
     public async Task An_undone_delete_keeps_its_place_in_the_list()
     {
         var ct = TestContext.Current.CancellationToken;

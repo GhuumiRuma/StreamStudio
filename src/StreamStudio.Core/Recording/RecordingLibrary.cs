@@ -123,6 +123,22 @@ public sealed class RecordingLibrary : IRecordingLibrary
             }
         });
 
+    public bool IsTrashed(string id)
+    {
+        try
+        {
+            lock (_gate)
+            {
+                return RecordingFiles.IsValidId(id) && Directory.Exists(TrashDir) && Directory.GetFiles(TrashDir, id + ".*").Length > 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            Unexpected(ex);
+            return false;
+        }
+    }
+
     public Task<RecordingUse> OpenForUseAsync(string id) =>
         Run(() => OpenForUse(id), RecordingUse.Failure);
 
@@ -403,6 +419,17 @@ public sealed class RecordingLibrary : IRecordingLibrary
                 }
 
                 var target = Path.Combine(TrashDir, entry.Id + "." + entry.Format);
+                if (!File.Exists(master))
+                {
+                    // Nothing to keep: the file is already gone, so the entry can go too.
+                    var gone = entry.ToSaved();
+                    _entries.Remove(entry);
+                    TrySaveIndexLocked(out _);
+                    PublishLocked();
+                    raise = true;
+                    return RecordingResult.Success(gone);
+                }
+
                 try
                 {
                     Directory.CreateDirectory(TrashDir);
