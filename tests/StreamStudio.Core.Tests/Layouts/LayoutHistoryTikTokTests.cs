@@ -175,7 +175,7 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
     }
 
     [Fact]
-    public async Task TikTokUndoStepsOverAChangeThatWasAlreadyPutBack()
+    public async Task TikTokAChangeThatWasAlreadyPutBackEndsThePress()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await StartAsync();
@@ -192,7 +192,9 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
         tiktok.SetQuietly("Scene", camera.Id, null);
         var applied = tiktok.Applied.Length;
 
-        // The camera already follows the normal picture again, so Ctrl+Z goes straight to the title's step.
+        // The camera already follows the normal picture again: that press ends there, and the next one takes the title.
+        Assert.False(await history.UndoAsync(TikTokScene, ct));
+        Assert.Equal("Move Title", history.PeekUndo(TikTokScene)?.Description);
         Assert.True(await history.UndoAsync(TikTokScene, ct));
         Assert.Null(tiktok.PlaceOf("Scene", title.Id));
         Assert.Equal(title.Id, Assert.Single(Assert.Single(tiktok.Applied[applied..]).Changes).Id);

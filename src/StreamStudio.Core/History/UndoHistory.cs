@@ -127,56 +127,46 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
 
     public Task<HistoryResult> RedoWhereAsync(Func<HistoryEntry, bool> match, CancellationToken cancellationToken = default) => StepAsync(undo: false, match, cancellationToken);
 
-    public Task<HistoryResult> UndoEntryAsync(Guid entryId, CancellationToken cancellationToken = default) => StepAsync(undo: true, e => e.Id == entryId, cancellationToken, once: true);
+    public Task<HistoryResult> UndoEntryAsync(Guid entryId, CancellationToken cancellationToken = default) => StepAsync(undo: true, e => e.Id == entryId, cancellationToken);
 
     public Task<HistoryResult> UndoUpToAsync(Guid entryId, CancellationToken cancellationToken = default) =>
         RunAsync(async ct =>
         {
+            // Only the target and what is newer than it, as they stand now: nothing older is ever touched.
+            List<Guid> ids;
+            lock (_lock)
+            {
+                var at = _undo.FindIndex(e => e.Id == entryId);
+                if (at < 0) return HistoryResult.Nothing;
+                ids = _undo.Skip(at).Select(e => e.Id).Reverse().ToList();
+            }
+
             var notes = new List<string>();
             var count = 0;
-            string? blocked = null;
             string? last = null;
-            var failed = false;
-            while (ContainsUndo(entryId))
+            foreach (var id in ids)
             {
-                if (LockedReason(entryId) is { } why)
+                HistoryEntry? entry;
+                string? reason = null;
+                lock (_lock)
                 {
-                    blocked = why;
-                    break;
+                    entry = _undo.FirstOrDefault(e => e.Id == id);
+                    if (entry is not null) reason = ReasonLocked(entry, undo: true);
                 }
 
-                var result = await StepAsync(undo: true, null, ct).ConfigureAwait(false);
-                if (!result.Done)
-                {
-                    blocked = result.Blocked;
-                    failed = result.Failed;
-                    break;
-                }
+                if (entry is null) continue;
+                if (reason is not null) return new HistoryResult(count > 0, last, notes, reason, false, id, false, count, entry.Description);
 
+                var result = await StepAsync(undo: true, e => e.Id == id, ct).ConfigureAwait(false);
+                if (result.Failed || (!result.Done && !result.AlreadyDone)) return new HistoryResult(count > 0, last, notes, result.Blocked, result.Failed, id, false, count, entry.Description);
+                if (!result.Done) continue;
                 count++;
                 last = result.Description;
                 if (result.Notes is not null) notes.AddRange(result.Notes.Where(n => !notes.Contains(n)));
             }
 
-            return new HistoryResult(count > 0, last, notes, blocked, failed);
+            return new HistoryResult(count > 0, last, notes, null, false, null, false, count);
         }, cancellationToken);
-
-    /// <summary>Why the target can't be undone, once everything newer than it that can be undone has been.</summary>
-    private string? LockedReason(Guid entryId)
-    {
-        lock (_lock)
-        {
-            var at = _undo.FindIndex(e => e.Id == entryId);
-            if (at < 0) return null;
-            for (var i = _undo.Count - 1; i > at; i--)
-            {
-                if (ReasonLocked(_undo[i], undo: true) is null) return null;
-            }
-
-            return ReasonLocked(_undo[at], undo: true);
-        }
-    }
-
     public HistoryEntry? FindUndo(Func<HistoryEntry, bool> match)
     {
         lock (_lock) return _undo.LastOrDefault(match);
@@ -337,7 +327,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
         RaiseChanged();
     }
 
-    private async Task<HistoryResult> StepAsync(bool undo, Func<HistoryEntry, bool>? match, CancellationToken cancellationToken, bool once = false) =>
+    private async Task<HistoryResult> StepAsync(bool undo, Func<HistoryEntry, bool>? match, CancellationToken cancellationToken) =>
         await RunAsync(async ct =>
         {
             var notes = new List<string>();
@@ -388,7 +378,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                     {
                         // A passing failure (a timeout, a dropped connection) leaves the change available so she can try again.
                         _logger.LogWarning(ex, "A step in the history failed.");
-                        return new HistoryResult(false, entry.Description, notes, blocked ?? HistoryWords.CouldNotPutBack, Failed: true);
+                        return new HistoryResult(false, entry.Description, notes, blocked ?? HistoryWords.CouldNotPutBack, Failed: true, EntryId: entry.Id);
                     }
 
                     if (step.Outcome == HistoryOutcome.CannotApply)
@@ -396,7 +386,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                         // A lasting reason: grey it, say why, and change nothing else in this press.
                         lock (_lock) entry.Stuck = step.Note ?? "What this changed isn't there any more.";
                         RaiseChanged();
-                        return new HistoryResult(false, entry.Description, notes, entry.Stuck);
+                        return new HistoryResult(false, entry.Description, notes, entry.Stuck, EntryId: entry.Id);
                     }
 
                     var leftForGood = false;
@@ -425,9 +415,9 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
 
                     if (leftForGood) Leave([entry], undone: true);
                     RaiseChanged();
-                    if (step.Outcome == HistoryOutcome.AlreadyDone && !once) continue;
+                    if (step.Outcome == HistoryOutcome.AlreadyDone) return new HistoryResult(false, entry.Description, notes, blocked, EntryId: entry.Id, AlreadyDone: true);
                     if (step.Note is not null) notes.Add(step.Note);
-                    return new HistoryResult(step.Outcome == HistoryOutcome.Applied, entry.Description, notes, blocked);
+                    return new HistoryResult(true, entry.Description, notes, blocked, EntryId: entry.Id, Count: 1);
                 }
             }
             finally

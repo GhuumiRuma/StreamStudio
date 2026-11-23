@@ -7,7 +7,8 @@ public sealed record HistoryItem(Guid Id, string Description, string Area, DateT
 }
 
 /// <summary>What an Undo, Redo or "Undo up to here" did.</summary>
-public sealed record HistoryResult(bool Done, string? Description = null, IReadOnlyList<string>? Notes = null, string? Blocked = null, bool Failed = false)
+public sealed record HistoryResult(bool Done, string? Description = null, IReadOnlyList<string>? Notes = null, string? Blocked = null, bool Failed = false,
+    Guid? EntryId = null, bool AlreadyDone = false, int Count = 0, string? StoppedAt = null)
 {
     public static HistoryResult Nothing { get; } = new(false);
 

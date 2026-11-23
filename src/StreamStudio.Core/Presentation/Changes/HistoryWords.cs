@@ -73,6 +73,14 @@ public static class HistoryWords
         string.IsNullOrWhiteSpace(description) ? reason : $"Can't {(undo ? "undo" : "redo")} “{description}”: {reason}";
 
     /// <summary>The note shown when Undo or Redo couldn't put something back.</summary>
+    public static string AlreadyBack(string description) => $"“{description}” was already back the way it was.";
+
+    public static string StoppedAt(string? description, string? reason, int count) =>
+        (count > 0 ? $"{(count == 1 ? "Undid 1 change" : $"Undid {count} changes")}. " : "") +
+        (string.IsNullOrWhiteSpace(description) ? reason : $"Stopped at “{description}”: {reason}");
+
+    public static string UndoneMany(int count) => count == 1 ? "Undid 1 change" : $"Undid {count} changes";
+
     public static string CouldNot(bool undo, string? reason) =>
         string.IsNullOrWhiteSpace(reason) ? $"Couldn't {(undo ? "undo" : "redo")} that." : $"Couldn't {(undo ? "undo" : "redo")} that. {reason}";
 }

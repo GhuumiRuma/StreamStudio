@@ -82,7 +82,18 @@ public sealed class ChangeFeedback : IDisposable
             var result = await run(cancellationToken).ConfigureAwait(false);
             if (result.Failed)
             {
-                Show(new ChangeNotice(HistoryWords.CouldNot(undo, null), HistoryWords.TryAgain, () => retry!(), true, _time.GetUtcNow() + FailedFor));
+                // Try again goes back to the same change, never to a different one.
+                if (upTo is null && result.EntryId is { } failedId) retry = () => StepEntryAsync(failedId, undo);
+                var reason = result.StoppedAt is null ? null : HistoryWords.StoppedAt(result.StoppedAt, HistoryWords.CouldNotPutBack, result.Count);
+                Show(new ChangeNotice(reason ?? HistoryWords.CouldNot(undo, null), HistoryWords.TryAgain, () => retry!(), true, _time.GetUtcNow() + FailedFor, result.EntryId, undo));
+            }
+            else if (result.AlreadyDone)
+            {
+                Show(new ChangeNotice(HistoryWords.AlreadyBack(result.Description ?? ""), null, null, false, _time.GetUtcNow() + ChangedFor));
+            }
+            else if (result is { StoppedAt: not null } || (!result.Done && upTo is not null && result.Blocked is not null))
+            {
+                Show(new ChangeNotice(HistoryWords.StoppedAt(result.StoppedAt ?? result.Description, result.Blocked, result.Count), null, null, false, _time.GetUtcNow() + ChangedFor));
             }
             else if (!result.Done)
             {
@@ -99,7 +110,7 @@ public sealed class ChangeFeedback : IDisposable
             {
                 var description = result.Description ?? "";
                 var next = (undo ? _history.RedoItems : _history.UndoItems).FirstOrDefault(i => i.Description == description);
-                var message = HistoryWords.Stepped(undo, description);
+                var message = upTo is not null && result.Count > 1 ? HistoryWords.UndoneMany(result.Count) : HistoryWords.Stepped(undo, description);
                 if (result.NoteText is { } note) message += " " + note;
                 if (upTo is not null || next is null) Show(new ChangeNotice(message, null, null, false, _time.GetUtcNow() + ChangedFor));
                 else

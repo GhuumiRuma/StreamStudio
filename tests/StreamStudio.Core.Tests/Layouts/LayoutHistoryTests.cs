@@ -196,7 +196,7 @@ public sealed class LayoutHistoryTests : IDisposable
     }
 
     [Fact]
-    public async Task UndoStepsOverAChangeThatWasAlreadyPutBack()
+    public async Task AChangeThatWasAlreadyPutBackEndsThePress()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await StartAsync();
@@ -209,6 +209,10 @@ public sealed class LayoutHistoryTests : IDisposable
         var camera = Find(studio, "Camera");
         await studio.SetTransformAsync("Scene", camera.Id, camera.Transform with { PositionX = 0 }, ct);
 
+        // The press ends at the change it names; it never reaches past it to an older one.
+        Assert.False(await history.UndoAsync("Scene", ct));
+        Assert.Equal(300, X(server, "Title"));
+        Assert.Equal("Move Title", history.PeekUndo("Scene")?.Description);
         Assert.True(await history.UndoAsync("Scene", ct));
 
         Assert.Equal(0, X(server, "Title"));
