@@ -45,6 +45,8 @@ public partial class App : Application
     private readonly string[] _args;
     private readonly SingleInstanceSignals _signals;
     private readonly AppPaths _paths;
+    private readonly CrashReportWriter _crashes;
+    private readonly SessionMarker _marker;
     private readonly ToolDataMigrationResult? _toolsCheck;
     private readonly List<string> _quitSteps = [];
     private readonly ExitWatchdog _exitWatchdog;
@@ -67,6 +69,8 @@ public partial class App : Application
         _args = args;
         _signals = signals;
         _paths = paths;
+        _crashes = CrashReportWriter.CreateStandalone(paths);
+        _marker = new SessionMarker(paths);
         _toolsCheck = toolsCheck;
         _exitWatchdog = new ExitWatchdog(OnQuitStuck);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -86,6 +90,7 @@ public partial class App : Application
         try
         {
             _paths.EnsureCreated();
+            _marker.Begin();
 #if DEBUG
             if (Environment.GetEnvironmentVariable("STREAMSTUDIO_TEST_FAIL_STARTUP") == "1")
             {
@@ -882,6 +887,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _watchCts?.Cancel();
+        _marker.End();
         _stallLog?.Dispose();
         if (!_quitting && _host is not null && !_hostStopped)
         {
@@ -909,6 +915,7 @@ public partial class App : Application
             _logger?.LogDebug(e.Exception, "Ignored a JS clean-up error after the page reloaded");
             return;
         }
+        _crashes.Write("window", e.Exception);
 
         _logger?.LogError(e.Exception, "Unhandled UI exception");
 
@@ -971,10 +978,15 @@ public partial class App : Application
     private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
     {
         _logger?.LogError(e.Exception, "Unhandled background exception");
+        _crashes.Write("background task", e.Exception);
         e.SetObserved();
     }
 
-    private void OnUnhandledException(object sender, UnhandledExceptionEventArgs e) => _logger?.LogCritical(e.ExceptionObject as Exception, "Fatal app exception");
+    private void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        _logger?.LogCritical(e.ExceptionObject as Exception, "Fatal app exception");
+        _crashes.Write("fatal", e.ExceptionObject as Exception);
+    }
 
     /// <summary>
     /// Windows is signing out, restarting or shutting down. It only waits a few seconds for an answer, so Stream Studio
