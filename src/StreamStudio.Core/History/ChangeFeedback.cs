@@ -46,7 +46,7 @@ public sealed class ChangeFeedback : IDisposable
         {
             lock (_gate)
             {
-                if (_notice is not null && ((_heldSince is null && _notice.ExpiresAt <= _time.GetUtcNow()) || !StillOffers(_notice))) _notice = null;
+                if (_notice is not null && ((_heldSince is null && _notice.ExpiresAt <= _time.GetUtcNow()) || !StillOffers(_notice))) CloseNotice();
                 return _notice;
             }
         }
@@ -77,7 +77,7 @@ public sealed class ChangeFeedback : IDisposable
         lock (_gate)
         {
             if (_notice is null) return;
-            _notice = null;
+            CloseNotice();
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
@@ -180,7 +180,7 @@ public sealed class ChangeFeedback : IDisposable
             foreach (var redo in _history.RedoItems) _seen.Add(redo.Id);
             if (_notice is not null && !StillOffers(_notice))
             {
-                _notice = null;
+                CloseNotice();
                 changed = true;
             }
 
@@ -193,6 +193,13 @@ public sealed class ChangeFeedback : IDisposable
 
         if (notice is not null) Show(notice);
         else if (changed) Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    // A bar that goes away never sends "pointer left", so the hold would stay on for the next one.
+    private void CloseNotice()
+    {
+        _notice = null;
+        _heldSince = null;
     }
 
     private void Show(ChangeNotice notice)

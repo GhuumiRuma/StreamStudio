@@ -53,6 +53,21 @@ public sealed class ChangeFeedbackTests
     }
 
     [Fact]
+    public void Closing_the_note_with_the_pointer_over_it_does_not_keep_the_next_one_open()
+    {
+        using var history = CreateHistory();
+        using var feedback = new ChangeFeedback(history, _time);
+        history.Record(Entry("Changed a goal"));
+        feedback.Hold(true);
+        feedback.Dismiss();
+
+        history.Record(Entry("Changed a timer"));
+        _time.Advance(TimeSpan.FromSeconds(9));
+
+        Assert.Null(feedback.Current);
+    }
+
+    [Fact]
     public async Task Undo_and_redo_show_a_quiet_note_that_goes_the_other_way()
     {
         using var history = CreateHistory();
