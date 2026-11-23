@@ -61,15 +61,42 @@ public sealed class SecureServerTests
     [InlineData("rtmp://localhost/live", DestinationKind.YouTube)]
     [InlineData("rtmp://[::1]:1935/live", DestinationKind.Twitch)]
     [InlineData("rtmp://192.168.1.50/live", DestinationKind.Custom)]
-    [InlineData("rtmp://ingest.example.com/live", DestinationKind.Custom)]
+    [InlineData("rtmp://10.0.0.5:1935/live", DestinationKind.Custom)]
+    [InlineData("rtmp://172.16.4.2/live", DestinationKind.Custom)]
+    [InlineData("rtmp://172.31.255.1/live", DestinationKind.Custom)]
+    [InlineData("rtmp://169.254.10.20/live", DestinationKind.Custom)]
+    [InlineData("rtmp://[fe80::1]/live", DestinationKind.Custom)]
+    [InlineData("rtmp://[fd12:3456:789a::1]/live", DestinationKind.Custom)]
+    [InlineData("rtmp://[::ffff:192.168.1.5]/live", DestinationKind.Custom)]
+    [InlineData("rtmp://mediabox/live", DestinationKind.Custom)]
+    [InlineData("rtmp://nas.local/live", DestinationKind.Custom)]
+    [InlineData("rtmp://NAS.LAN:1935/live", DestinationKind.Custom)]
     [InlineData("", DestinationKind.Twitch)]
     [InlineData("   ", DestinationKind.Kick)]
     [InlineData(null, DestinationKind.YouTube)]
     [InlineData("not a server", DestinationKind.Twitch)]
     [InlineData("http://live.twitch.tv/app", DestinationKind.Twitch)]
-    public void No_warning_for_TikTok_this_PC_unknown_custom_servers_or_unusable_text(string? server, DestinationKind kind)
+    public void No_warning_for_TikTok_this_PC_the_home_network_or_unusable_text(string? server, DestinationKind kind)
     {
         Assert.Equal(new ServerSecurity(false, null, null), DestinationUrl.CheckSecurity(server, kind));
+    }
+
+    [Theory]
+    [InlineData("rtmp://ingest.example.com/live")]
+    [InlineData("rtmp://ingest.example.com:1935/live?backup=1")]
+    [InlineData("RTMP://INGEST.EXAMPLE.COM/live")]
+    [InlineData("rtmp://8.8.8.8/live")]
+    [InlineData("rtmp://172.15.0.1/live")]
+    [InlineData("rtmp://172.32.0.1/live")]
+    [InlineData("rtmp://192.169.1.1/live")]
+    [InlineData("rtmp://11.0.0.1/live")]
+    [InlineData("rtmp://[2001:db8::1]/live")]
+    [InlineData("rtmp://[::ffff:8.8.8.8]/live")]
+    [InlineData("rtmp://192.168.1.50.example.com/live")]
+    [InlineData("rtmp://nas.local.example.com/live")]
+    public void A_custom_server_outside_the_home_network_warns_when_it_isnt_secure_with_nothing_to_switch_to(string server)
+    {
+        Assert.Equal(new ServerSecurity(false, DestinationUrl.NotSecureWarning, null), DestinationUrl.CheckSecurity(server, DestinationKind.Custom));
     }
 
     [Fact]
@@ -134,7 +161,7 @@ public sealed class SecureServerTests
 
         Assert.True(result.Success, result.Error);
         Assert.Equal(expected, result.Target);
-        Assert.Null(DestinationUrl.CheckSecurity(server, DestinationKind.Custom).Warning);
+        Assert.NotEqual(DestinationUrl.NameAndPasswordWarning, DestinationUrl.CheckSecurity(server, DestinationKind.Custom).Warning);
     }
 
     [Theory]
@@ -245,11 +272,11 @@ public sealed class SecureServerTests
     }
 
     [Theory]
-    [InlineData(@"C:\Users\Monica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\Monica\AppData\Local\StreamStudioData\runtime", @"C:\Users\Monica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem")]
-    [InlineData(@"C:\Users\Mónica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\Mónica\AppData\Local\StreamStudioData\runtime", "trusted-roots.pem")]
-    [InlineData(@"C:\Users\Mónica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"c:\users\mónica\appdata\local\streamstudiodata\runtime\", "trusted-roots.pem")]
-    [InlineData(@"C:\Users\Mónica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\Mónica\AppData\Local\StreamStudioData", null)]
-    [InlineData(@"C:\Users\Mónica\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\StreamStudio\runtime", null)]
+    [InlineData(@"C:\Users\Alex\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\Alex\AppData\Local\StreamStudioData\runtime", @"C:\Users\Alex\AppData\Local\StreamStudioData\runtime\trusted-roots.pem")]
+    [InlineData(@"C:\Users\José\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\José\AppData\Local\StreamStudioData\runtime", "trusted-roots.pem")]
+    [InlineData(@"C:\Users\José\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"c:\users\josé\appdata\local\streamstudiodata\runtime\", "trusted-roots.pem")]
+    [InlineData(@"C:\Users\José\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\Users\José\AppData\Local\StreamStudioData", null)]
+    [InlineData(@"C:\Users\José\AppData\Local\StreamStudioData\runtime\trusted-roots.pem", @"C:\StreamStudio\runtime", null)]
     [InlineData(@"C:\StreamStudio\runtime\raíces.pem", @"C:\StreamStudio\runtime", null)]
     [InlineData(null, @"C:\StreamStudio\runtime", null)]
     [InlineData("", @"C:\StreamStudio\runtime", null)]

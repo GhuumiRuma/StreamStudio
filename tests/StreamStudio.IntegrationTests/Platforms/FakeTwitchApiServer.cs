@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Platforms.Twitch;
 using HttpMediaType = System.Net.Http.Headers.MediaTypeHeaderValue;
 
 namespace StreamStudio.IntegrationTests.Platforms;
@@ -806,7 +807,9 @@ internal sealed class FakeTwitchApiServer : IAsyncDisposable
         }
     }
 
-    private static bool Registered(string clientId) => clientId is ClientId or OtherClientId;
+    // Stream Studio's own Client ID is registered too: it's what the app connects with until she pastes one of her own.
+    private static bool Registered(string clientId) =>
+        clientId is ClientId or OtherClientId || string.Equals(clientId, TwitchClientId.BuiltIn, StringComparison.Ordinal);
 
     private FakeGrant GrantLocked(string clientId)
     {

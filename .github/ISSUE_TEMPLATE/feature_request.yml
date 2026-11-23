@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest something new, or a change that would make Stream Studio better for you.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Tell us what you're trying to do, and why. You don't have to know how it should work.
+
+        Please don't paste stream keys, tokens or your `secrets.dat` file here. Found a **security problem**? Don't use this form. Use this repository's **Security** tab, then **Report a vulnerability**.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to do?
+      description: Describe it like you're telling a friend. What would you click, see or hear?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why do you want it?
+      description: What's hard or missing today? How would this help your stream or your viewers?
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today? (optional)
+      description: Any workaround you use, or another app that does this well.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else? (optional)
+      description: Pictures, sketches and links are welcome. Hide anything private first.

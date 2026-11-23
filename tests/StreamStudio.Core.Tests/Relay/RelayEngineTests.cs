@@ -420,7 +420,7 @@ public sealed class RelayEngineTests
         var source = probe.Arguments.Single(a => a.StartsWith("testsrc2=", StringComparison.Ordinal));
         var size = System.Text.RegularExpressions.Regex.Match(source, @"size=(\d+)x(\d+)");
         Assert.True(size.Success, source);
-        // NVENC refuses frames under about 145x49; 128x128 failed on the owner's RTX 3090.
+        // NVENC refuses frames under about 145x49; 128x128 failed on an NVIDIA RTX card.
         Assert.True(int.Parse(size.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) >= 256, source);
         Assert.True(int.Parse(size.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) >= 256, source);
     }
@@ -554,7 +554,19 @@ internal sealed class RelayTestFixture
     public async Task WaitForPhaseAsync(RelayPhase phase) => await WaitForAsync(() => Engine.Status.Phase == phase);
 
     public async Task WaitForDestinationAsync(string id, DestinationPhase phase) =>
-        await WaitForAsync(() => Engine.Status.Destinations.FirstOrDefault(d => d.Id == id)?.Phase == phase);
+        await WaitForAsync(() => DestinationIsIn(id, phase));
+
+    // For a test that then reads how long is left until a retry: the clock stays still while waiting, so the seconds left
+    // can't drift. Only the clock would correct a status that two threads published out of order, so each check asks for
+    // it to be published again.
+    public async Task WaitForRetryAsync(string id) =>
+        await WaitForAsync(() =>
+        {
+            Settings.Update(_ => { });
+            return DestinationIsIn(id, DestinationPhase.Retrying);
+        }, TimeSpan.Zero);
+
+    private bool DestinationIsIn(string id, DestinationPhase phase) => Engine.Status.Destinations.FirstOrDefault(d => d.Id == id)?.Phase == phase;
 
     // The engine reports Connecting just before it launches FFmpeg, so tests that use the process wait for both.
     public async Task WaitForConnectingProcessAsync(string id, int processCount = 1)
@@ -567,7 +579,9 @@ internal sealed class RelayTestFixture
 
     public async Task WaitForAsync(Func<bool> condition, TimeSpan? step = null)
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        // Generous, because a busy machine (a game running, a shared CI runner) can stall these tests for seconds;
+        // a test whose condition is met doesn't wait at all.
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (!condition())
         {
             Time.Advance(step ?? TimeSpan.FromMilliseconds(50));

@@ -15,6 +15,7 @@ $dist = Join-Path $work 'dist'
 $stamp = Join-Path $dist 'streamstudio-build.txt'
 $inputs = $revision + (Get-FileHash (Join-Path $PSScriptRoot 'ReelForgeEntry.ts')).Hash `
     + (Get-FileHash (Join-Path $PSScriptRoot 'ReelForgeBridge.ts')).Hash `
+    + (Get-FileHash (Join-Path $PSScriptRoot 'ReelForgeCaptionGuards.ts')).Hash `
     + (Get-FileHash $PSCommandPath).Hash
 if ((Test-Path (Join-Path $dist 'index.html')) -and (Test-Path $stamp) -and (Get-Content -Raw $stamp).Trim() -eq $inputs) { return }
 
@@ -28,17 +29,44 @@ if (-not (Test-Path (Join-Path $source 'package.json'))) {
 
 Copy-Item (Join-Path $PSScriptRoot 'ReelForgeEntry.ts') (Join-Path $source 'src\streamstudioEntry.ts') -Force
 Copy-Item (Join-Path $PSScriptRoot 'ReelForgeBridge.ts') (Join-Path $source 'src\streamstudioBridge.ts') -Force
+Copy-Item (Join-Path $PSScriptRoot 'ReelForgeCaptionGuards.ts') (Join-Path $source 'src\streamstudioCaptionGuards.ts') -Force
 $html = Join-Path $source 'index.html'
 $original = Get-Content -Raw $html
 if ($original -notmatch '/src/(main\.tsx|streamstudioEntry\.ts)') { throw 'ReelForge entry point changed; review the integration.' }
 $original.Replace('/src/main.tsx', '/src/streamstudioEntry.ts') | Set-Content $html -Encoding utf8
+
+# ReelForge's auto-captions would otherwise (1) fetch the speech engine from a public CDN, with no integrity check,
+# and (2) fetch each speech model from its host's moving "main" branch. ReelForgeCaptionGuards.ts makes captions
+# use the engine already bundled with the editor and fetch only the reviewed version of each model. Anything
+# unexpected stops the build so the change gets looked at. The lasting fix belongs upstream in GhuumiRuma/reelforge.
+$captions = Join-Path $source 'src\engine\captions.worker.ts'
+$captionsOriginal = Join-Path $source 'captions.worker.ts.orig'
+if (-not (Test-Path -LiteralPath $captionsOriginal)) {
+    if (-not (Test-Path -LiteralPath $captions)) { throw 'ReelForge captions engine changed; review the integration.' }
+    Copy-Item -LiteralPath $captions -Destination $captionsOriginal
+}
+$text = [System.IO.File]::ReadAllText($captionsOriginal)
+$importLine = "import { env, pipeline } from '@huggingface/transformers';"
+$envLine = 'env.allowLocalModels = false;'
+foreach ($anchor in @($importLine, $envLine)) {
+    if ([regex]::Matches($text, [regex]::Escape($anchor)).Count -ne 1) { throw 'ReelForge captions engine changed; review the integration.' }
+}
+$guardImport = "import { installCaptionGuards } from '../streamstudioCaptionGuards';"
+$guardCall = @(
+    "// Stream Studio: keep the speech engine inside the editor and fetch only the reviewed speech models."
+    "installCaptionGuards(env);"
+) -join "`n"
+$text = $text.Replace($importLine, "$importLine`n$guardImport").Replace($envLine, "$envLine`n$guardCall")
+[System.IO.File]::WriteAllText($captions, $text, [System.Text.UTF8Encoding]::new($false))
 
 $oldBase = $env:CAPACITOR_BUILD
 $oldSha = $env:GITHUB_SHA
 Push-Location $source
 try {
     if (-not (Test-Path 'node_modules\.bin\vite.cmd')) {
-        & npm.cmd ci --no-audit --no-fund
+        # --ignore-scripts: the build doesn't need any package's install script, and install scripts are how a
+        # poisoned npm package would run its own code on this PC. Package contents are checked against the lock file.
+        & npm.cmd ci --no-audit --no-fund --ignore-scripts
         if ($LASTEXITCODE -ne 0) { throw 'Restoring the pinned ReelForge dependencies failed.' }
     }
     $env:CAPACITOR_BUILD = '1'
@@ -46,6 +74,8 @@ try {
     & npm.cmd run build
     if ($LASTEXITCODE -ne 0) { throw 'Building ReelForge failed.' }
     if (-not (Test-Path 'dist\index.html')) { throw 'ReelForge did not produce an editor.' }
+    # Start empty so a file from an earlier build (such as a captions engine made before a patch) can't ship.
+    if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $dist | Out-Null
     Copy-Item 'dist\*' $dist -Recurse -Force
     $licences = Join-Path $dist 'licences'

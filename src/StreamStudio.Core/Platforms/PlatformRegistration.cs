@@ -18,7 +18,7 @@ public static class PlatformRegistration
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton(static _ => TwitchApiOptions.ForEnvironment(Environment.GetEnvironmentVariable));
         services.TryAddSingleton(static sp => new TwitchApi(sp.GetRequiredService<TwitchApiOptions>(), sp.GetRequiredService<ILogger<TwitchApi>>()));
-        services.TryAddSingleton<TwitchAccount>();
+        services.TryAddSingleton(static sp => ActivatorUtilities.CreateInstance<TwitchAccount>(sp, TwitchClientId.BuiltIn));
         services.TryAddSingleton<ITwitchAccount>(static sp => sp.GetRequiredService<TwitchAccount>());
         services.TryAddSingleton<TwitchChannel>();
         services.AddSingleton<IChannelPlatform>(static sp => sp.GetRequiredService<TwitchChannel>());

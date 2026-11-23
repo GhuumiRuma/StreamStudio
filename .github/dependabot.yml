@@ -1,0 +1,43 @@
+# Dependabot keeps the project's dependencies current. Each week it opens pull requests for outdated GitHub
+# Actions and NuGet packages: minor and patch updates are bundled into one pull request per kind, and major
+# updates get their own. At most 5 are open per kind. Nothing is merged automatically - read each pull
+# request and merge it only when its "Build and test" check is green.
+version: 2
+updates:
+  # The actions used by the workflows in .github/workflows (they are pinned to commit SHAs).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # NuGet packages. From the repository root Dependabot reads StreamStudio.slnx and follows it to every project,
+  # the shared versions in Directory.Packages.props, and the vpk tool in .config/dotnet-tools.json.
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+    groups:
+      # The Velopack package and the vpk tool must stay on the same version, so they always update together.
+      velopack:
+        patterns:
+          - "Velopack"
+          - "vpk"
+      nuget-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"

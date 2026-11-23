@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using StreamStudio.Core.Settings;
 
 namespace StreamStudio.Core.Relay;
@@ -14,7 +16,7 @@ public sealed record PastedDestinationParts(string? Server, string? Key, IReadOn
 /// Whether a server address keeps the stream key private on the way to the platform.
 /// </summary>
 /// <param name="IsSecure">The address uses a secure connection, which Stream Studio checks before sending anything.</param>
-/// <param name="Warning">What to tell her when the platform offers a secure connection but this address doesn't use it.</param>
+/// <param name="Warning">What to tell her when this address isn't secure and the platform offers a secure connection, or it's a custom server outside the home network.</param>
 /// <param name="SecureServer">The platform's secure address to switch to with one click, when there's a known one.</param>
 public sealed record ServerSecurity(bool IsSecure, string? Warning, string? SecureServer);
 
@@ -109,9 +111,10 @@ public static class DestinationUrl
 
     /// <summary>
     /// Whether <paramref name="server"/> is secure and, when it isn't but the platform offers a secure connection, a
-    /// warning and the platform's secure address. TikTok doesn't offer one, so its servers never get a warning; nor do
-    /// servers on this PC, or unknown servers of a custom destination. A secure server with a user name or password in it
-    /// isn't used at all (see <see cref="Build"/>), and says so.
+    /// warning and the platform's secure address. A custom destination's plain address warns too, with nothing to switch
+    /// to, unless the server is on this PC or the home network. TikTok doesn't offer a secure connection, so its servers
+    /// never get a warning. A secure server with a user name or password in it isn't used at all (see <see cref="Build"/>),
+    /// and says so.
     /// </summary>
     public static ServerSecurity CheckSecurity(string? server, DestinationKind kind)
     {
@@ -120,9 +123,26 @@ public static class DestinationUrl
         if (IsSecure(uri)) return HasNameOrPassword(uri, clean) ? new ServerSecurity(false, NameAndPasswordWarning, null) : new ServerSecurity(true, null, null);
         if (!string.Equals(uri.Scheme, "rtmp", StringComparison.OrdinalIgnoreCase) || uri.IsLoopback || kind == DestinationKind.TikTok) return new ServerSecurity(false, null, null);
         var secure = KnownSecureServer(uri, kind);
-        return secure is not null || kind == DestinationKind.Kick
+        return secure is not null || kind == DestinationKind.Kick || (kind == DestinationKind.Custom && !IsOnHomeNetwork(uri))
             ? new ServerSecurity(false, NotSecureWarning, secure)
             : new ServerSecurity(false, null, null);
+    }
+
+    // An address like 192.168.1.50, or a plain computer name like "mediabox" or "nas.local": a server inside the home,
+    // where a plain connection doesn't cross the internet.
+    private static bool IsOnHomeNetwork(Uri uri)
+    {
+        var host = uri.DnsSafeHost;
+        if (!IPAddress.TryParse(host, out var address))
+        {
+            return !host.Contains('.') || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".lan", StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        var bytes = address.GetAddressBytes();
+        return address.AddressFamily == AddressFamily.InterNetworkV6
+            ? address.IsIPv6LinkLocal || (bytes[0] & 0xFE) == 0xFC
+            : bytes[0] == 10 || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31) || (bytes[0] == 192 && bytes[1] == 168) || (bytes[0] == 169 && bytes[1] == 254);
     }
 
     /// <summary>

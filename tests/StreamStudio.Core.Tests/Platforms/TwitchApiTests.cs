@@ -487,6 +487,15 @@ public sealed class TwitchApiTests
     public void Only_Twitchs_own_https_activate_page_is_opened_in_her_browser(string? address, string? opened) =>
         Assert.Equal(opened, TwitchLinks.SafeActivateUri(address));
 
+    [Fact]
+    public void The_privacy_notice_link_is_a_secure_address_the_shell_will_open()
+    {
+        var link = new Uri(TwitchLinks.PrivacyNotice, UriKind.Absolute);
+
+        Assert.Equal(Uri.UriSchemeHttps, link.Scheme);
+        Assert.EndsWith("/PRIVACY.md", link.AbsolutePath, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("abcdefghij0123456789", "abcdefghij0123456789")]
     [InlineData("  abcdefghij0123456789  ", "abcdefghij0123456789")]

@@ -13,14 +13,20 @@
          - *.nupkg + releases.*.json      update packages (for a future update feed)
     3. Prints the SHA-256 of every file it produced.
 
-    The installer isn't code-signed, so Windows SmartScreen shows "Windows protected your PC" the first time;
-    click "More info" > "Run anyway". Pass -SignParams to sign with signtool (see `dotnet vpk pack -h`).
+    Unless you sign it, the installer isn't code-signed, so Windows SmartScreen shows "Windows protected your PC"
+    the first time; click "More info" > "Run anyway". To sign, pass -AzureSigningFile (Azure Artifact Signing) or
+    -SignParams (signtool); see `dotnet vpk pack -h`.
 
 .PARAMETER Version
     SemVer version for the package. Defaults to <Version> in Directory.Build.props.
 
 .PARAMETER OutputDir
     Where the installer and zip go. Defaults to artifacts/releases (git-ignored).
+
+.PARAMETER AzureSigningFile
+    Path to the Azure Artifact Signing metadata JSON file (Endpoint, CodeSigningAccountName, CertificateProfileName).
+    Signs the app, the installer and the update packages. You need to be signed in to Azure first (`az login`; the
+    release workflow does it for you).
 
 .EXAMPLE
     pwsh build/package.ps1
@@ -35,7 +41,8 @@ param(
     [string]$Runtime = 'win-x64',
     [string]$OutputDir,
     [switch]$NoReadyToRun,
-    [string]$SignParams
+    [string]$SignParams,
+    [string]$AzureSigningFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,7 +64,8 @@ $OutputDir = [System.IO.Path]::GetFullPath($OutputDir)
 
 if (-not $Version) {
     [xml]$props = Get-Content -Raw (Join-Path $desktop 'Directory.Build.props')
-    $Version = @($props.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+    $versionNode = $props.SelectSingleNode('/Project/PropertyGroup/Version')
+    if ($versionNode) { $Version = $versionNode.InnerText.Trim() }
     if (-not $Version) { throw 'No <Version> in Directory.Build.props; pass -Version.' }
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
@@ -86,6 +94,7 @@ try {
     $engineExe = Join-Path $engineDir 'StreamStudio.Engine.exe'
     if (-not (Test-Path $engineExe)) { throw "Publish didn't produce $engineExe." }
     Copy-Item (Join-Path $desktop 'THIRD-PARTY-NOTICES.md') $publishDir -Force
+    Copy-Item (Join-Path $desktop 'LICENSE') $publishDir -Force
 
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
     $packArgs = @(
@@ -103,6 +112,10 @@ try {
     $icon = Join-Path $desktop 'src\StreamStudio.App\Assets\StreamStudio.ico'
     if (Test-Path $icon) { $packArgs += @('--icon', $icon) }
     if ($SignParams) { $packArgs += @('--signParams', $SignParams) }
+    if ($AzureSigningFile) {
+        if (-not (Test-Path $AzureSigningFile)) { throw "Signing file '$AzureSigningFile' doesn't exist." }
+        $packArgs += @('--azureTrustedSignFile', (Resolve-Path $AzureSigningFile).Path)
+    }
     Invoke-Checked 'Packing with Velopack' { dotnet @packArgs }
 }
 finally {

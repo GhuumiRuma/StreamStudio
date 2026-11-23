@@ -18,4 +18,26 @@
     <!-- For [LibraryImport] P/Invoke (Job Objects, power requests, hotkeys, DWM). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <!-- Every time packages are restored, NuGet checks them (and the packages they pull in) against its list of known
+       vulnerabilities and warns. On the build server (it sets CI=true) a high or critical one fails the build, so a
+       vulnerable package can't be released by accident. Dependabot proposes the fix. -->
+  <PropertyGroup>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(CI)' == 'true'">
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- Release builds record neutral source paths ("/_/src/...") in the DLLs and PDBs instead of this machine's
+       folders (C:\Users\<name>\...), so a shipped installer doesn't carry the builder's user name. Debug builds keep
+       the real paths so the debugger finds the source. The explicit root keeps this working without a .git folder. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DeterministicSourcePaths>true</DeterministicSourcePaths>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <SourceRoot Include="$(MSBuildThisFileDirectory)" />
+  </ItemGroup>
 </Project>

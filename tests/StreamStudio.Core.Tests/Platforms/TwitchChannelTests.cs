@@ -412,7 +412,11 @@ public sealed class TwitchChannelTests
         time.AdvanceTo(7200);
         await Checks.StaysAsync(() => fake.Requests.Count == 0, "nothing reaches Twitch before she connects");
 
-        Assert.Equal(ChannelStatus.NotSetUp, platform.Status);
+        // Wired the way the app wires it, the account connects with Stream Studio's own Client ID: nothing to set up first.
+        Assert.Equal(new ChannelStatus(ChannelConnection.NotConnected, null, ViewerCount.None), platform.Status);
+        var account = provider.GetRequiredService<ITwitchAccount>().Status;
+        Assert.True(account.HasClientId);
+        Assert.True(account.UsesBuiltInClientId);
         Assert.Equal(0, time.Waiting);
         await hosted.StopAsync(CancellationToken.None);
     }

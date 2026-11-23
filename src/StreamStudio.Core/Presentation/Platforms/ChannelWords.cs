@@ -13,13 +13,31 @@ namespace StreamStudio.Core.Presentation.Platforms;
 /// </summary>
 public static class ChannelWords
 {
-    public const string ConnectTwitchAgain = "Your Twitch sign-in ran out or was taken back. Connect Twitch again: it takes a few seconds, and you don't need a new Client ID.";
+    public const string ConnectTwitchAgain = "Your Twitch sign-in ran out or was taken back. Connect Twitch again: it only takes a few seconds.";
     public const string NotConnectedYet = "Twitch isn't connected yet.";
     public const string ClientIdNote = "Your Client ID isn't a password: it only says which app is asking. You never need the Client Secret.";
     public const string Starting = "Starting…";
     public const string SetUpIntro = "Twitch asks every app to have its own Client ID, so you register Stream Studio on Twitch's developer site once. It's free and takes about 2 minutes. You only do this once.";
+
+    /// <summary>On the Connect Twitch page while Stream Studio's own Twitch app is the one she connects through: nothing to set up.</summary>
+    public const string ConnectNote = "Press Connect Twitch, and Stream Studio gives you a code to approve on Twitch. There's nothing to set up first.";
+
+    /// <summary>The fold-out for connecting through an app she registered on Twitch herself.</summary>
+    public const string OwnAppSummary = "Advanced: use my own Twitch app instead";
+
+    public const string OwnAppNote = "Most people don't need this. If you registered your own app on Twitch's developer site, paste its Client ID here and Stream Studio connects through your app instead.";
+
+    /// <summary>She saved the Client ID of an app of her own.</summary>
+    public const string OwnAppSaved = "Your app's Client ID is saved. Press Connect Twitch, and Stream Studio gives you a code to approve on Twitch.";
+
+    public const string UseStreamStudioApp = "Use Stream Studio's app instead";
     public const string WhereItShows = "While you're live, your viewer count shows on Go Live, under your live status in the menu, and small at the top of the chat window over your game. Change your stream title on Go Live, whether you're live or not.";
     public const string WhatItCanDo = "Stream Studio asks Twitch for one permission, to manage your broadcast settings, so it can change your stream title. It changes only your title, and only when you press Update title. Seeing your viewer count needs no permission. Chat keeps working without any of this. If you turn on alerts, Twitch also asks you to let Stream Studio see the things those alerts are about, like your new followers or subs. It only ever reads them, and only for your own channel.";
+
+    /// <summary>On the Connect Twitch page, beside the link to the full privacy notice.</summary>
+    public const string PrivacyNote = "Your Twitch sign-in stays on this PC, locked so only your Windows account can read it, and it only goes to Twitch. Nothing about you is sent to the people who make Stream Studio.";
+
+    public const string PrivacyLink = "Read the privacy notice";
 
     /// <summary>On the Twitch page, when her alerts need permissions she hasn't approved yet.</summary>
     public const string AlertsNeedApproval = "Your alerts need your OK on Twitch before Twitch sends them. Connect Twitch again to approve them; your connection keeps working meanwhile.";
@@ -31,7 +49,7 @@ public static class ChannelWords
     /// <summary>After Disconnect Twitch: whether Twitch confirmed it took the sign-in back.</summary>
     public static string DisconnectedText(bool takenBack) => takenBack
         ? "Twitch is disconnected. Stream Studio deleted your sign-in from this PC, and Twitch took it back."
-        : "Twitch is disconnected. Stream Studio deleted your sign-in from this PC, but couldn't reach Twitch to take it back, so it stops working by itself. You can also remove your app under Connections in your Twitch settings.";
+        : "Twitch is disconnected. Stream Studio deleted your sign-in from this PC, but couldn't reach Twitch to take it back, so it stops working by itself. You can also remove Stream Studio under Connections in your Twitch settings.";
 
     /// <summary>"1 viewer", "1,234 viewers".</summary>
     public static string Viewers(int count) =>
@@ -133,6 +151,7 @@ public static class ChannelWords
         TwitchConnectProblem.ClientIdFormat => "That doesn't look like a Client ID. It's a long line of small letters and numbers, under “Client ID” on your app's Manage page on Twitch.",
         TwitchConnectProblem.ClientIdRefused => "Twitch doesn't know that Client ID. Copy the Client ID (not the Client Secret) from your app's Manage page on Twitch, and paste it again.",
         TwitchConnectProblem.ConfidentialApp => "Your app on Twitch is set to “Confidential”, and this needs “Public”. Twitch can't change that later, so register a new app with Client Type “Public” and paste its Client ID.",
+        TwitchConnectProblem.BuiltInRefused => "Twitch isn't accepting Stream Studio's app right now. Try again in a minute. If it keeps happening, check for a newer version of Stream Studio, or use your own app: open “Advanced” below.",
         TwitchConnectProblem.Denied => "Twitch says the code was declined. Press Connect Twitch to get a new code.",
         TwitchConnectProblem.DifferentAccount => "That code was approved on a different Twitch account, so Stream Studio kept the account it was already connected to. To use the other account, press Disconnect Twitch first, then connect again.",
         TwitchConnectProblem.Expired => "The code ran out before it was approved. Press Connect Twitch to get a new one.",

@@ -1,0 +1,91 @@
+# Contributing to Stream Studio
+
+Thanks for wanting to help! Bug reports, ideas, fixes and new features are all welcome, and you don't need to be an expert. Not sure if something is a bug or a good idea? Open an issue anyway and say so.
+
+## Ways to help
+
+- **Found a bug?** Open an issue with the **Bug report** form.
+- **Have an idea?** Open an issue with the **Feature request** form.
+- **Found a security problem?** Please don't open an issue. See [SECURITY.md](SECURITY.md).
+- **Want to change the code?** Read on, then open a pull request. For anything big, open an issue first so we can agree on the idea before you spend time on it.
+
+## Build and test
+
+Stream Studio is a **Windows** app (WPF, WebView2 and Windows DPAPI). You need **Windows** and the **.NET 10 SDK**; the Windows-only parts need Windows to build. Run these from the repo root (the solution is `StreamStudio.slnx`):
+
+```powershell
+dotnet build StreamStudio.slnx
+dotnet test --solution StreamStudio.slnx
+dotnet run --project src/StreamStudio.App
+```
+
+- The tests use xUnit v3 on the Microsoft.Testing.Platform runner, which `global.json` turns on.
+- The slow end-to-end tests are **off by default**. They start real MediaMTX, FFmpeg and Edge, so they only run when you set `STREAMSTUDIO_INTEGRATION=1`, and some need extra downloads. You don't need them for most changes. The "For developers" section of the [README](README.md) says what each one needs.
+- To try the app without touching your real settings, set `STREAMSTUDIO_DATA_ROOT` to an empty scratch folder before `dotnet run`.
+- Packages only come from nuget.org (`NuGet.Config`), and CI fails if a package has a known high or critical vulnerability: update it in `Directory.Packages.props`.
+- The page scripts also have Node tests (`*.test.mjs` under `tests`). CI runs them. To run them yourself, install Node (22.18 or newer, which can run the TypeScript guard file one of them imports) and use CI's command from the repo root:
+
+```powershell
+node --test (Get-ChildItem tests -Recurse -Filter *.test.mjs | Where-Object FullName -notmatch '\\(bin|obj)\\' | ForEach-Object FullName)
+```
+
+## Where things live
+
+| Folder | What's in it |
+|---|---|
+| `src\StreamStudio.App` | The Windows app: the WPF window, tray icon, hotkeys and the Blazor pages you see. |
+| `src\StreamStudio.Core` | The brains: settings, secrets, Twitch, alerts, chat, the relay, tool downloads and more. `Presentation\` holds the words and view models for each screen. |
+| `src\StreamStudio.Engine` | The built-in video engine: a windowless process that runs libobs. |
+| `src\StreamStudio.Engine.Contracts` | What the app and the engine share (their pipe protocol, for example). |
+| `src\StreamStudio.Overlay` | The overlay server and renderer that show up on stream. |
+| `tests\StreamStudio.Core.Tests` | Fast unit tests. Its folders mirror `StreamStudio.Core`. |
+| `tests\StreamStudio.Overlay.Tests`, `tests\StreamStudio.Engine.Tests` | More unit tests. |
+| `tests\StreamStudio.IntegrationTests` | The slow end-to-end tests (off by default) and the Node page-script tests. |
+| `tests\StreamStudio.TestGame`, `tests\StreamStudio.VelopackUpdateTestApp` | Small helper apps used by some tests. |
+| `build\` | `package.ps1` builds the installer (see "Packaging" in the README). `reelforge.ps1` builds the bundled video editor. `github-security.ps1` checks the repository's GitHub security settings (the owner runs it). `make-icon.ps1` makes the app icon. |
+| `.github\` | The CI, release and code-scanning workflows, the issue forms and the pull request template. Pin every action to a full commit hash with its version in a comment, like the ones already there (Dependabot keeps them current). |
+
+## Code and test style
+
+There is no `.editorconfig` and no extra analyzer package, so the simple rule is: **match the code around you.** This is what the code does today:
+
+- C# with nullable reference types on, **file-scoped namespaces**, 4 spaces (no tabs) and braces on their own line.
+- PascalCase names. Async methods end in `Async`. Classes are `sealed` (and `internal` unless they need to be public). Services are interfaces, like `ISecretStore`, so tests can swap in fakes.
+- Package versions live in one place, `Directory.Packages.props`. Add a new package's version there, not in the project file.
+- Add a short `///` comment only where something isn't obvious. Try not to add compiler warnings.
+- Words on screen are plain, friendly and in the second person ("you"): say what happened and what to do next (see [PRODUCT.md](PRODUCT.md)). Text shown with the built-in video engine must not say "OBS"; `BuiltInObsWordingGuardTests` checks that.
+- Tests use **xUnit v3** (`[Fact]`, and `[Theory]` with `[InlineData]`). A test class is named `SomethingTests` and sits in a folder that matches the code it tests. A test name reads like a sentence about what should happen, for example `RoundTripsEncryptedSecretsAndRaisesChanged`.
+- Tests stay on your own PC: use a temp folder (`AppPaths.ForRoot(...)`, cleaned up afterwards), `FakeTimeProvider` instead of the real clock, and the fakes that already exist (such as `FakeObsServer`) instead of the internet or a real Twitch account.
+- The app's page is served with a browser sandbox (`PageSandbox`) that doesn't allow new windows, popups, `alert`, `confirm`, `prompt`, printing or downloads, so none of those work on a page. A link that leaves the app has to go through `IShellService.OpenExternal`, which checks it first. If a change really needs one of them, say so in your pull request instead of just adding it to the sandbox.
+
+## Making a change
+
+1. Fork the repository and make a branch for your change.
+2. Keep it **small and focused**: one fix or one feature per pull request, with no unrelated clean-ups mixed in.
+3. **Add or update tests.** A bug fix should come with a test that fails without the fix.
+4. Run the build and the tests (see above) and make sure they pass. CI runs them on every pull request.
+5. If people will notice your change, update the [README](README.md) and add screenshots to your pull request.
+6. Open a pull request and fill in the checklist. Say what changed and why.
+7. Adding a library or a file that someone else made? Check its licence works with the GPL, and add it to [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## Keep secrets and personal data out
+
+Never put any of these in a commit, test, screenshot, issue or pull request: Twitch tokens, stream keys, passwords, a real `secrets.dat`, an overlay link with `token=` in it, or personal information (real names, emails, channel names, or file paths from your PC). Use made-up names and obviously fake values in tests and screenshots. If you spot something real in the repository, tell us privately (see [SECURITY.md](SECURITY.md)).
+
+## Running your own copy / forks
+
+> **Twitch only lets an app use its own Client ID.** If you fork Stream Studio, or make a build with a different name or look, you must register **your own Twitch app** and use its Client ID. Twitch doesn't allow one Client ID to be shared between different apps.
+
+1. Register an app at [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps). Twitch needs two-step login on your account first.
+   - **Client Type:** **Public**. Twitch can't change this later.
+   - **OAuth Redirect URL:** `http://localhost`. Twitch needs one, but the sign-in doesn't use it.
+   - **Category:** **Broadcaster Suite** (or **Other**).
+2. Copy the app's **Client ID**.
+3. In `src\StreamStudio.Core\Platforms\Twitch\TwitchIds.cs`, replace the value of `TwitchClientId.BuiltIn` with your Client ID.
+4. Build and run as usual.
+
+A Client ID isn't a secret, so it's fine in your fork's code. **Never put a Client Secret in the code, the settings or a commit.** Stream Studio signs in with Twitch's Device Code flow, which a Public app uses without one.
+
+## Licence
+
+Stream Studio is free software under the **GNU General Public License, version 3 or later** (see [LICENSE](LICENSE)). When you contribute, you agree that your work is shared under that same licence.

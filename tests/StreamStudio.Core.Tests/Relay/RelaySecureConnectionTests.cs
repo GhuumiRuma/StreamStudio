@@ -26,7 +26,7 @@ public sealed class RelaySecureConnectionTests
         var fx = Create(TwitchSettings(), check, new FakeTrustedRoots(RootsFile));
 
         await fx.StartLiveAsync();
-        await fx.WaitForDestinationAsync("twitch", DestinationPhase.Retrying);
+        await fx.WaitForRetryAsync("twitch");
 
         var status = TwitchStatus(fx);
         Assert.Empty(fx.Launcher.DestinationProcesses);
@@ -170,7 +170,7 @@ public sealed class RelaySecureConnectionTests
         var fx = Create(TwitchSettings(), check, roots);
 
         await fx.StartLiveAsync();
-        await fx.WaitForDestinationAsync("twitch", DestinationPhase.Retrying);
+        await fx.WaitForRetryAsync("twitch");
 
         var status = TwitchStatus(fx);
         Assert.Empty(fx.Launcher.DestinationProcesses);

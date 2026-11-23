@@ -14,6 +14,13 @@ public sealed class TwitchAccountTests
 
     private static readonly TwitchAccountStatus ReadyToConnect = new(ChannelConnection.NotConnected, HasClientId: true);
 
+    // Stream Studio's own Client ID, as the fake Twitch knows it: she connects with it unless she saved one of her own.
+    private const string BuiltIn = FakeTwitchApi.ClientId;
+
+    private static readonly TwitchAccountStatus ConnectedWithBuiltIn = ConnectedAsHer with { UsesBuiltInClientId = true };
+
+    private static readonly TwitchAccountStatus ReadyWithBuiltIn = ReadyToConnect with { UsesBuiltInClientId = true };
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -575,6 +582,172 @@ public sealed class TwitchAccountTests
         Assert.Equal(0, rig.Secrets.Count);
         Assert.Equal(ReadyToConnect, rig.Account.Status);
         await Checks.StaysAsync(() => rig.Fake.Requests.Count == 0, "leftover tokens are deleted, not used");
+        rig.AssertClean();
+    }
+
+    [Fact]
+    public void Stream_Studio_ships_with_a_Client_ID_of_its_own() =>
+        Assert.Equal(TwitchClientId.BuiltIn, TwitchClientId.Normalize(TwitchClientId.BuiltIn));
+
+    [Fact]
+    public async Task With_Stream_Studios_own_Client_ID_she_can_connect_without_setting_anything_up()
+    {
+        using var rig = new TwitchRig(builtInClientId: BuiltIn);
+        rig.Start();
+
+        Assert.Equal(ReadyWithBuiltIn, rig.Account.Status);
+        Assert.Equal(new ChannelStatus(ChannelConnection.NotConnected, null, ViewerCount.None), rig.Channel.Status);
+        Assert.Null(rig.Settings.Current.Twitch.ClientId);
+        await Checks.StaysAsync(() => rig.Fake.Requests.Count == 0, "nothing should reach Twitch before she connects");
+        Assert.Equal(0, rig.Time.Waiting);
+        rig.AssertClean();
+    }
+
+    [Fact]
+    public async Task Connecting_with_Stream_Studios_own_Client_ID_needs_nothing_pasted_and_remembers_it()
+    {
+        using var rig = new TwitchRig(builtInClientId: BuiltIn);
+        rig.Start();
+        rig.Fake.Script("token", FakeReply.Pending, FakeReply.Approved);
+
+        rig.Account.StartConnect();
+        await StepAsync(rig, 5, 10);
+        await rig.ExpectDueAsync(3610);
+
+        TwitchAccountStatus[] seen =
+        [
+            new(ChannelConnection.Connecting, HasClientId: true, UsesBuiltInClientId: true),
+            new(
+                ChannelConnection.Connecting,
+                HasClientId: true,
+                UserCode: FakeTwitchApi.UserCode,
+                ActivateUri: FakeTwitchApi.VerificationUri,
+                CodeExpiresAt: rig.Time.At(1800),
+                UsesBuiltInClientId: true),
+            ConnectedWithBuiltIn,
+        ];
+        Assert.Equal(seen, rig.AccountSeen);
+        Assert.Equal(BuiltIn, Assert.Single(rig.Fake.Requests, static request => request.Endpoint == "device").Form!["client_id"]);
+        Assert.Equal(BuiltIn, rig.Account.Session?.ClientId);
+
+        // It's saved with the sign-in, so renewing it, alerts and taking it back all use the one it was made for.
+        Assert.Equal(BuiltIn, rig.Settings.Current.Twitch.ClientId);
+        rig.AssertClean();
+    }
+
+    [Fact]
+    public async Task A_Client_ID_she_saved_is_used_before_Stream_Studios_own()
+    {
+        using var rig = new TwitchRig(clientIdSaved: true, builtInClientId: FakeTwitchApi.OtherClientId);
+        rig.Start();
+        rig.Fake.Script("token", FakeReply.Approved);
+
+        Assert.Equal(ReadyToConnect, rig.Account.Status);
+        rig.Account.StartConnect();
+        await StepAsync(rig, 5);
+        await rig.ExpectDueAsync(3605);
+
+        Assert.Equal(FakeTwitchApi.ClientId, Assert.Single(rig.Fake.Requests, static request => request.Endpoint == "device").Form!["client_id"]);
+        Assert.Equal(FakeTwitchApi.ClientId, rig.Settings.Current.Twitch.ClientId);
+        Assert.Equal(ConnectedAsHer, rig.Account.Status);
+        rig.AssertClean();
+    }
+
+    [Fact]
+    public async Task She_can_go_back_to_Stream_Studios_own_Client_ID_from_one_she_saved()
+    {
+        using var rig = new TwitchRig(clientIdSaved: true, builtInClientId: FakeTwitchApi.OtherClientId);
+        rig.Start();
+        rig.Fake.Script("token", FakeReply.Approved);
+
+        rig.Account.StartConnect(FakeTwitchApi.OtherClientId);
+        await StepAsync(rig, 5);
+        await rig.ExpectDueAsync(3605);
+
+        Assert.Equal(FakeTwitchApi.OtherClientId, Assert.Single(rig.Fake.Requests, static request => request.Endpoint == "device").Form!["client_id"]);
+        Assert.Equal(FakeTwitchApi.OtherClientId, rig.Settings.Current.Twitch.ClientId);
+        Assert.Equal(ConnectedWithBuiltIn, rig.Account.Status);
+        rig.AssertClean();
+    }
+
+    [Theory]
+    [InlineData(FakeTwitchApi.ClientId, true)]
+    [InlineData(FakeTwitchApi.OtherClientId, false)]
+    public void A_saved_sign_in_is_Stream_Studios_own_only_when_it_was_made_with_its_Client_ID(string builtIn, bool madeWithIt)
+    {
+        using var rig = new TwitchRig(connected: true, builtInClientId: builtIn);
+
+        Assert.Equal(madeWithIt ? ConnectedWithBuiltIn : ConnectedAsHer, rig.Account.Status);
+    }
+
+    [Fact]
+    public async Task Disconnecting_a_sign_in_made_with_Stream_Studios_own_Client_ID_leaves_her_ready_to_connect_again()
+    {
+        using var rig = new TwitchRig(connected: true, builtInClientId: BuiltIn);
+        rig.Start();
+        await rig.ExpectDueAsync(3600);
+
+        Assert.True(await rig.Account.DisconnectAsync());
+
+        Assert.Equal(ReadyWithBuiltIn, rig.Account.Status);
+        Assert.Equal(BuiltIn, Assert.Single(rig.Fake.Requests, static request => request.Endpoint == "revoke").Form!["client_id"]);
+        Assert.Equal(0, rig.Secrets.Count);
+        rig.AssertClean();
+    }
+
+    [Theory]
+    [InlineData("unknown client")]
+    [InlineData("secret")]
+    public async Task Twitch_refusing_Stream_Studios_own_Client_ID_says_so_and_it_isnt_saved(string answer)
+    {
+        const string Unknown = "unknownbuiltin0123456789abc";
+        using var rig = new TwitchRig(builtInClientId: answer == "unknown client" ? Unknown : BuiltIn);
+        rig.Start();
+        if (answer != "unknown client") rig.Fake.Script("device", Answer(answer));
+
+        rig.Account.StartConnect();
+        await rig.UntilAsync(() => rig.Account.Status.Connection != ChannelConnection.Connecting, "connecting to stop");
+
+        Assert.Equal(ReadyWithBuiltIn with { Problem = TwitchConnectProblem.BuiltInRefused }, rig.Account.Status);
+        Assert.Null(rig.Settings.Current.Twitch.ClientId);
+        Assert.Equal(1, rig.Fake.Count("device"));
+        Assert.Equal(0, rig.Fake.Count("token"));
+        Assert.Equal(0, rig.Time.Waiting);
+        rig.AssertClean(Unknown);
+    }
+
+    [Fact]
+    public async Task Twitch_asking_for_a_secret_while_she_approves_with_Stream_Studios_own_Client_ID_says_so()
+    {
+        using var rig = new TwitchRig(builtInClientId: BuiltIn);
+        rig.Start();
+        rig.Fake.Script("token", FakeReply.Pending, FakeReply.Secret);
+
+        rig.Account.StartConnect();
+        await StepAsync(rig, 5, 10);
+        await rig.UntilAsync(() => rig.Account.Status.Problem != TwitchConnectProblem.None, "connecting to stop");
+
+        Assert.Equal(ReadyWithBuiltIn with { Problem = TwitchConnectProblem.BuiltInRefused }, rig.Account.Status);
+        Assert.Empty(rig.Fake.Issued);
+        Assert.Equal(0, rig.Secrets.Count);
+        await rig.UntilAsync(() => rig.Time.Waiting == 0, "no more asking");
+        rig.AssertClean();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("Not A Client ID")]
+    public async Task Without_a_Client_ID_of_its_own_Stream_Studio_asks_her_to_register_an_app_first(string? builtIn)
+    {
+        using var rig = new TwitchRig(builtInClientId: builtIn);
+        rig.Start();
+
+        Assert.Equal(new TwitchAccountStatus(ChannelConnection.NotSetUp), rig.Account.Status);
+        rig.Account.StartConnect();
+        Assert.Equal(new TwitchAccountStatus(ChannelConnection.NotSetUp, Problem: TwitchConnectProblem.ClientIdFormat), rig.Account.Status);
+        await Checks.StaysAsync(() => rig.Fake.Requests.Count == 0, "nothing should be sent without a Client ID");
         rig.AssertClean();
     }
 

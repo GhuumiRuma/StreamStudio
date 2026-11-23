@@ -2,9 +2,19 @@ using System.Text.RegularExpressions;
 
 namespace StreamStudio.Core.Platforms.Twitch;
 
-/// <summary>The Client ID of her own app on Twitch's developer site. It's public, not a password.</summary>
+/// <summary>The Client ID of an app on Twitch's developer site: Stream Studio's own, or one she registered herself. It's public, not a password.</summary>
 public static partial class TwitchClientId
 {
+    /// <summary>
+    /// The Client ID of the "Stream Studio" app registered on Twitch's developer site (Client Type: Public). Everyone who
+    /// uses Stream Studio connects Twitch through this one app, so nobody has to register their own. It isn't a secret
+    /// (Twitch puts it in the address people approve a sign-in at), and there is no Client Secret anywhere in this code:
+    /// the sign-in is Twitch's Device Code Grant Flow, which a Public app needs none for.
+    /// A fork or differently named build of Stream Studio must replace this with the Client ID of its own Twitch app:
+    /// Twitch doesn't allow one Client ID to be shared between different apps. Blank means "register your own app".
+    /// </summary>
+    public static string BuiltIn { get; } = "nkwzj0ptwi9ptdjo9jlmnk53e0m2qv";
+
     /// <summary>The Client ID as Twitch writes it (lowercase letters and digits), or null when it can't be one.</summary>
     public static string? Normalize(string? text)
     {
@@ -28,6 +38,12 @@ public static class TwitchLinks
 
     /// <summary>The OAuth Redirect URL the form needs. This sign-in never uses it.</summary>
     public const string RedirectUrl = "http://localhost";
+
+    /// <summary>
+    /// Stream Studio's privacy notice (PRIVACY.md in its GitHub project, on the default branch). Twitch asks every app to keep
+    /// a public one. A fork points this at its own copy.
+    /// </summary>
+    public const string PrivacyNotice = "https://github.com/GhuumiRuma/StreamStudio/blob/HEAD/PRIVACY.md";
 
     /// <summary>
     /// The address where she approves the sign-in, only when it's an https address on twitch.tv or www.twitch.tv

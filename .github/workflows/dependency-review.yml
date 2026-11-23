@@ -1,0 +1,32 @@
+# On every pull request, checks the packages it adds or updates against GitHub's list of known vulnerabilities,
+# and fails if one of them is rated moderate or worse. The result is in the pull request's checks.
+#
+# It only runs once the repository is public (it needs GitHub's dependency graph, which is free for public
+# repositories). The action is pinned to a full commit SHA (the tag it came from is in the trailing comment).
+name: Dependency review
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: dependency-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review new dependencies
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: never
