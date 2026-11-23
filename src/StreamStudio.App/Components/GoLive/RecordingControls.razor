@@ -84,7 +84,7 @@
     }
     @if (Recording.Status.LastClipPath is not null && !Recording.Status.MakingClip)
     {
-        <span role="status">@(ClipDeleted ? "Clip deleted. You can bring it back with Undo." : "Clip saved in Videos / Stream Studio / Clips")</span>
+        <span role="status">@(ClipDeleted ? (Clips.CanBringBack(Recording.Status.LastClipPath) ? "Clip deleted. You can bring it back with Undo." : "This clip is no longer there.") : "Clip saved in Videos / Stream Studio / Clips")</span>
         @if (!ClipDeleted)
         {
             <FluentButton Appearance="Appearance.Stealth" data-testid="delete-clip" OnClick="DeleteClip">Delete this clip</FluentButton>

@@ -32,6 +32,12 @@ public sealed class ClipChanges(IUndoHistory history, ILogger<ClipChanges> logge
         return true;
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _trashedAs = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True while the history still holds the delete of the clip at this path, so Undo could bring it back.</summary>
+    public bool CanBringBack(string? path) =>
+        path is not null && _trashedAs.TryGetValue(path, out var id) && history.IsFileReferenced(FilePrefix + id);
+
     /// <summary>Moves the clip to the trash. Returns false when the file isn't there or can't be moved.</summary>
     public bool Delete(string path)
     {
@@ -52,6 +58,7 @@ public sealed class ClipChanges(IUndoHistory history, ILogger<ClipChanges> logge
             return false;
         }
 
+        _trashedAs[path] = trashId;
         history.Record(new DelegateEntry(HistoryWords.DeletedClip(Path.GetFileNameWithoutExtension(path)), Area,
             ct => PutBack(trashPath, path),
             ct => Trash(path, trashPath),

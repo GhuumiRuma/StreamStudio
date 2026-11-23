@@ -64,6 +64,9 @@ public sealed class AppPaths
     /// <summary>User videos stay outside the installer's disposable data. Portable/test roots stay self-contained.</summary>
     public string StreamRecordingsDir { get; }
 
+    /// <summary>Where saved stream clips go, inside the recordings folder.</summary>
+    public string StreamClipsDir => Path.Combine(StreamRecordingsDir, "Clips");
+
     public static AppPaths FromEnvironment()
     {
         var root = Environment.GetEnvironmentVariable(DataRootVariable);

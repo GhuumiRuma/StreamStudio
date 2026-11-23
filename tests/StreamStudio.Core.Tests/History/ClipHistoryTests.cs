@@ -1,7 +1,9 @@
 using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using StreamStudio.Core.History;
+using StreamStudio.Core.Undo;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Presentation.GoLive;
 using StreamStudio.Core.Presentation.Settings;
@@ -46,6 +48,40 @@ public sealed class ClipHistoryTests : IDisposable
         _ = new ClipChanges(_history, NullLogger<ClipChanges>.Instance, _root);
 
         Assert.False(Directory.Exists(trash));
+    }
+
+    [Fact]
+    public void The_registered_clips_service_empties_the_folder_the_clips_are_really_trashed_into()
+    {
+        var paths = StreamStudio.Core.Storage.AppPaths.ForRoot(Path.Combine(_root, "app"));
+        var trash = Path.Combine(paths.StreamClipsDir, ClipChanges.TrashFolderName);
+        Directory.CreateDirectory(trash);
+        File.WriteAllText(Path.Combine(trash, "old.mp4"), "left over");
+        using var provider = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
+            .AddLogging()
+            .AddSingleton(paths)
+            .AddStreamStudioUndo()
+            .BuildServiceProvider();
+
+        _ = provider.GetRequiredService<ClipChanges>();
+
+        Assert.False(File.Exists(Path.Combine(trash, "old.mp4")));
+    }
+
+    [Fact]
+    public void Undo_is_only_offered_for_a_clip_the_history_can_bring_back()
+    {
+        var path = MakeClip();
+        var goneInExplorer = MakeClip("clip-2.mp4");
+        File.Delete(goneInExplorer);
+        Assert.False(_clips.CanBringBack(path));
+
+        Assert.True(_clips.Delete(path));
+        Assert.True(_clips.CanBringBack(path));
+        Assert.False(_clips.CanBringBack(goneInExplorer));
+
+        _history.Clear();
+        Assert.False(_clips.CanBringBack(path));
     }
 
     [Fact]
