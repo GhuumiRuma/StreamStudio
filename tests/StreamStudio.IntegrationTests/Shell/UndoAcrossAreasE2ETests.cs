@@ -80,6 +80,71 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
     }
 
     [Fact(Timeout = 600000)]
+    public async Task OneEditUndoAndRedoInEveryConvertedArea()
+    {
+        await RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test undo in the real app.", () =>
+        {
+            WriteSettings(s => s.VideoEngine = VideoEngineKind.OwnObs);
+        }, async ct =>
+        {
+            async Task Click(string text) =>
+                await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(30), text, ct, new object?[] { null, text, false });
+
+            async Task ExpectTitle(string script, string contains, string what) =>
+                await WaitForAsync($"() => ({script})().includes({System.Text.Json.JsonSerializer.Serialize(contains)})", TimeSpan.FromSeconds(15), what, ct);
+
+            async Task Open(string path)
+            {
+                await NavigateAsync(path);
+                await WaitForAsync($"() => location.pathname === {System.Text.Json.JsonSerializer.Serialize(path)}", TimeSpan.FromSeconds(30), $"the {path} page", ct);
+            }
+
+            async Task Round(string description)
+            {
+                await ExpectTitle(UndoTitle, $"Undo: {description} (Ctrl+Z)", description);
+                await Page.Keyboard.PressAsync("Control+Z");
+                await ExpectTitle(RedoTitle, $"Redo: {description} (Ctrl+Y)", $"{description} ready to redo");
+                await Page.Keyboard.PressAsync("Control+Y");
+                await ExpectTitle(UndoTitle, $"Undo: {description} (Ctrl+Z)", $"{description} back");
+            }
+
+            async Task Count(string selector, int expected, string what) =>
+                await WaitForAsync($"() => document.querySelectorAll({System.Text.Json.JsonSerializer.Serialize(selector)}).length === {expected}", TimeSpan.FromSeconds(15), what, ct);
+
+            await Open("/timers");
+            await Click("Stopwatch");
+            await Count("article[data-item-id]", 1, "one timer");
+            await Round("Added a timer");
+
+            await Open("/screens");
+            await Click("Add custom screen");
+            await Round("Added a screen");
+
+            await Open("/text");
+            await Click("Follow me");
+            await Count("article[data-item-id]", 1, "one text");
+            await Round("Added a text");
+            await Page.Locator("input[aria-label='Name or address to add']").FillAsync("made_up_name");
+            await Click("Add account");
+            await Page.EvaluateAsync("() => document.activeElement?.blur()");
+            await Round("Added a social link");
+
+            await Open("/goals");
+            await Click("Add Follower goal");
+            await Count("article[data-item-id]", 1, "one goal");
+            await Round("Added a goal");
+
+            await Open("/alerts");
+            await Page.GetByLabel("Play alerts").SetCheckedAsync(!await Page.GetByLabel("Play alerts").IsCheckedAsync());
+            await Round("Changed alerts");
+
+            await Open("/chat");
+            await Page.GetByLabel("Turn on chat overlay").CheckAsync();
+            await Round("Changed the chat overlay");
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact(Timeout = 600000)]
     public async Task RecentChangesAndTheItemMenuWorkWithTheKeyboard()
     {
         await RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test undo in the real app.", () =>
