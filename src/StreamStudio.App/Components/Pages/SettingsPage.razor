@@ -4,6 +4,7 @@
 @using StreamStudio.Core.Logging
 @using StreamStudio.Core.Presentation.Settings
 @inject ISettingsService Settings
+@inject IStudioActivity Activity
 @inject ISecretStore Secrets
 @inject IStudioService Studio
 @inject IToolsManager Tools
@@ -208,7 +209,7 @@
     private int? ProgressPercent => _progress?.Fraction is double fraction ? (int)Math.Round(fraction * 100) : null;
 
     private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
-    private bool Live => Relay.Status.Phase == RelayPhase.Live || Obs.Status.Streaming;
+    private bool Live => Activity.IsBusy;
     private VideoEngineCardView Card => VideoEnginePresenter.Card(Settings.Current, Engine.Status, Obs.Status, Tools.Status, Import.LastReport is not null, Live);
     private string ToolsSummary => VideoEnginePresenter.ToolsSummary(Tools.Status, BuiltIn);
 
