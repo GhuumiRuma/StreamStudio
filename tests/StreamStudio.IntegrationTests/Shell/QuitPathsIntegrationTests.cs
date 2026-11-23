@@ -29,6 +29,8 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
 
     private const string ScenesReady = "() => document.querySelectorAll('li.scene-tile').length >= 2";
     private const string GoLiveButton = "fluent-button.go-live-button:not([disabled])";
+    // Going live asks first; this presses the question's own "Go live" button (inside the dialog, never the page's).
+    private const string PressConfirmScript = "() => { for (const d of document.querySelectorAll('fluent-dialog, [role=dialog], [role=alertdialog], dialog')) { for (const b of d.querySelectorAll('fluent-button, button')) { if ((b.textContent || '').trim() === 'Go live' && !b.hasAttribute('disabled')) { b.click(); return true; } } } return false; }";
     private const string StopStreamingShown = "() => [...document.querySelectorAll('fluent-button')].some(b => (b.textContent || '').includes('Stop streaming'))";
     private const string RememberTicked = "() => document.querySelector('.close-choice label.ss-check input[type=checkbox]')?.checked === true";
     private const string NoQuestion = "() => !document.querySelector('.close-choice')";
@@ -730,6 +732,7 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
         await app.WaitForAsync($"() => !!document.querySelector('{GoLiveButton}')", TimeSpan.FromSeconds(60), "Go live to be ready", ct);
         var watch = Stopwatch.StartNew();
         await app.ClickAsync(GoLiveButton);
+        await app.WaitForAsync(PressConfirmScript, TimeSpan.FromSeconds(30), "the Go live question", ct);
         while (!await SinkLiveAsync(ct))
         {
             if (app.HasExited) throw new InvalidOperationException($"Stream Studio exited while going live.\n{fixture.AppLogTail(25)}");

@@ -149,6 +149,9 @@ public sealed class TwitchE2ETests : StudioAppTestBase
         }
         """;
 
+    // Going live asks first; this presses the question's own "Go live" button (inside the dialog, never the page's).
+    private const string PressConfirmGoLiveScript = "() => { for (const d of document.querySelectorAll('fluent-dialog, [role=dialog], [role=alertdialog], dialog')) { for (const b of d.querySelectorAll('fluent-button, button')) { if ((b.textContent || '').trim() === 'Go live' && !b.hasAttribute('disabled')) { b.click(); return true; } } } return false; }";
+
     private const string StopStreamingShownScript = "() => [...document.querySelectorAll('fluent-button')].some(b => (b.textContent || '').includes('Stop streaming'))";
 
     private const string LiveQuestionShownScript = "() => !!document.querySelector('.close-choice[data-close-choice=\"live\"]')";
@@ -554,6 +557,7 @@ public sealed class TwitchE2ETests : StudioAppTestBase
         await WaitForAsync(GoLiveReadyScript, TimeSpan.FromSeconds(40), "Go live to be ready", ct);
         var watch = Stopwatch.StartNew();
         Assert.True(await Page.EvaluateAsync<bool>(PressGoLiveScript), "Couldn't press Go live.");
+        await WaitForAsync(PressConfirmGoLiveScript, TimeSpan.FromSeconds(30), "the Go live question", ct);
         await WaitForAsync(StopStreamingShownScript, TimeSpan.FromSeconds(30), "the Stop streaming button", ct);
         Log($"Live {watch.ElapsedMilliseconds} ms after pressing Go live.");
     }
