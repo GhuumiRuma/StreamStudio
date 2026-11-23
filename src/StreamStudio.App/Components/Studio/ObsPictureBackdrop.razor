@@ -4,9 +4,14 @@
 @implements IDisposable
 @inject IObsPreview Preview
 @inject IObsStudio ObsStudio
+@inject IEnginePreview EnginePreview
 @inject ISettingsService Settings
 
-@if (_image is not null)
+@if (_useCanvas)
+{
+    <LivePictureCanvas Backdrop="true" />
+}
+else if (_image is not null)
 {
     <img class="obs-picture-backdrop" src="@_image" alt="" aria-hidden="true" draggable="false" />
 }
@@ -14,35 +19,48 @@
 @code {
     private IObsPreviewFeed? _feed;
     private string? _image;
+    private bool _useCanvas;
 
     /// <summary>Pictures per second (1 to 5).</summary>
     [Parameter] public double Fps { get; set; } = 2;
 
     private bool Wanted => Settings.Current.Obs.ShowObsPictureInEditors && ObsStudio.State.Connected;
 
+    // The built-in engine's own smooth picture is shared by every canvas, so it costs nothing extra; snapshots are the fallback.
+    private bool CanvasWanted => Wanted && EnginePreview.Available && EnginePicture.Shows(ObsStudio.State, null);
+
     protected override void OnInitialized()
     {
         ObsStudio.StateChanged += OnChanged;
         Settings.Changed += OnChanged;
+        EnginePreview.Changed += OnChanged;
         Update();
     }
 
     private bool Update()
     {
-        if (Wanted)
+        var changed = false;
+        var canvas = CanvasWanted;
+        if (canvas != _useCanvas)
+        {
+            _useCanvas = canvas;
+            changed = true;
+        }
+
+        if (Wanted && !canvas)
         {
             if (_feed is null)
             {
                 _feed = Preview.OpenFeed(new ObsPreviewOptions(null, 960, Math.Clamp(Fps, 1, 5), 70));
                 _feed.Changed += OnFeedChanged;
                 _image = _feed.Image;
-                return true;
+                changed = true;
             }
 
-            return false;
+            return changed;
         }
 
-        if (_feed is null) return false;
+        if (_feed is null) return changed;
         CloseFeed();
         _image = null;
         return true;
@@ -78,6 +96,7 @@
     {
         ObsStudio.StateChanged -= OnChanged;
         Settings.Changed -= OnChanged;
+        EnginePreview.Changed -= OnChanged;
         CloseFeed();
     }
 }

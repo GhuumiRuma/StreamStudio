@@ -332,6 +332,7 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
             if (work.Feed is { } feed)
             {
                 feed.Succeeded(image, startedAt + ObsPreviewSchedule.NextDelay(feed.Options.Fps, latency));
+                ShareWithMatchingFeeds(feed, work, image, startedAt, latency);
                 if (feed.SourceName is null && image is not null) StoreThumbnail(work.SourceName, image, fromFeed: true);
             }
             else if (image is not null)
@@ -362,6 +363,27 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
 
             _logger.LogDebug(ex, "OBS didn't send a picture.");
         }
+    }
+
+    /// <summary>
+    /// Every other live picture of the same thing at the same size gets this picture too, so two places showing the
+    /// same scene cost OBS one screenshot, not two.
+    /// </summary>
+    private void ShareWithMatchingFeeds(Feed taken, Work work, string? image, DateTimeOffset startedAt, TimeSpan latency)
+    {
+        if (image is null) return;
+        List<Feed> matching;
+        lock (_gate)
+        {
+            var program = _studio.State.ProgramScene;
+            matching = _feeds.Where(f => !ReferenceEquals(f, taken)
+                && !f.Paused
+                && f.Options.Width == work.Width
+                && f.Options.Quality == work.Quality
+                && string.Equals(f.SourceName ?? program, work.SourceName, StringComparison.Ordinal)).ToList();
+        }
+
+        foreach (var feed in matching) feed.Succeeded(image, startedAt + ObsPreviewSchedule.NextDelay(feed.Options.Fps, latency));
     }
 
     private void StoreThumbnail(string sceneName, string image, bool fromFeed)
