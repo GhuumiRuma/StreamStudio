@@ -193,6 +193,7 @@
     private Task _comparison = Task.CompletedTask;
     private bool _disposed;
     private LatestValueSender<JsonObject>? _sender;
+    private IDisposable? _pendingFlush;
     private IObsPreviewFeed? _feed;
     private List<SavedEntry> _saved = [];
     private FaceLookPreset? _activePreset;
@@ -242,6 +243,8 @@
         _enabled = Enabled;
         _applied = FaceLookFilter.Settings(_look, _steadiness, _rate);
         _sender = new LatestValueSender<JsonObject>(SendAsync, OnSendFailed);
+        // Undo waits for the look still on its way to the engine, so it can never be put back over the undone one.
+        _pendingFlush = History.AddPendingFlush(_sender.FlushAsync);
         Library.Changed += OnLibraryChanged;
         Changes.LookReplayed += OnLookReplayed;
         RebuildSaved();
@@ -359,6 +362,7 @@
             _rate = FaceLookFilter.RateFrom(JsonSerializer.SerializeToElement(settings));
             _applied = (JsonObject)settings.DeepClone();
             _problem = null;
+            _feedback = null;
             SettingsChanged?.Invoke(settings);
             RefreshActive();
             StateHasChanged();
@@ -953,6 +957,7 @@
         _disposed = true;
         Library.Changed -= OnLibraryChanged;
         Changes.LookReplayed -= OnLookReplayed;
+        _pendingFlush?.Dispose();
         _feed?.Dispose();
         await RestoreAfterCompareAsync();
     }

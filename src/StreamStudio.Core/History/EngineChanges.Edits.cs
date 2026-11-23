@@ -55,7 +55,6 @@ public sealed partial class EngineChanges
         if (settings["url"] is not JsonValue value || !value.TryGetValue<string>(out var url)) return false;
         if (url.Length > 0 && !global::StreamStudio.Engine.Contracts.Secrets.WebAddressSecrets.IsPrivateUrl(url)) return false;
         settings.Remove("url");
-        settings.Remove("is_local_file");
         return true;
     }
 

@@ -104,6 +104,21 @@ public sealed class EngineEditTests : IDisposable
     }
 
     [Fact]
+    public async Task Undoing_a_private_link_change_still_puts_back_the_other_fields_such_as_is_local_file()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        rig.Cam.Settings["url"] = "";
+        rig.Cam.Settings["is_local_file"] = true;
+        const string link = "https://example.com/widget?token=abc123secret";
+        await rig.Changes.ChangeInputSettingsAsync("Cam", new JsonObject { ["url"] = link, ["is_local_file"] = false }, new JsonObject { ["url"] = "", ["is_local_file"] = true }, cancellationToken: ct);
+
+        Done(await rig.History.UndoAsync(ct));
+        Assert.True((bool?)rig.Cam.Settings["is_local_file"]);
+        Assert.Equal(link, (string?)rig.Cam.Settings["url"]);
+    }
+
+    [Fact]
     public async Task Typing_in_one_field_becomes_one_entry_that_undoes_to_the_first_value()
     {
         var ct = TestContext.Current.CancellationToken;
