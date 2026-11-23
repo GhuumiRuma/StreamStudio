@@ -12,7 +12,7 @@ public static class UndoFailures
         for (var e = exception; e is not null; e = e.InnerException)
         {
             if (e is ObsRequestException { Code: ObsRequestException.ResourceNotFound }) return true;
-            if (e is KeyNotFoundException) return true;
+            if (e is KeyNotFoundException or ObsGoneException) return true;
         }
 
         return false;

@@ -78,7 +78,7 @@ public sealed class ObsStudioServiceLayoutTests : IDisposable
         Assert.Equal(camera.Id, request.Payload.GetProperty("sceneItemId").GetInt32());
         Assert.Equal(20, (double?)Item(server, "Camera").Transform["positionX"]);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => studio.SetTransformsAsync("No such scene", [new ObsItemTransform(camera.Id, camera.Transform)], ct));
+        await Assert.ThrowsAsync<ObsGoneException>(() => studio.SetTransformsAsync("No such scene", [new ObsItemTransform(camera.Id, camera.Transform)], ct));
     }
 
     [Fact]

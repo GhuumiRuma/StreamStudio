@@ -64,7 +64,7 @@ internal sealed partial class ObsStudioService
     public async Task<string> DuplicateSceneAsync(string sceneName, string newName, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        var source = State.FindScene(sceneName) ?? throw new InvalidOperationException("That scene isn't in OBS any more.");
+        var source = State.FindScene(sceneName) ?? throw new ObsGoneException("That scene isn't in OBS any more.");
         var name = ValidateNewName(newName);
         await _obs.RequestAsync("CreateScene", new JsonObject { ["sceneName"] = name }, cancellationToken).ConfigureAwait(false);
 
@@ -100,7 +100,12 @@ internal sealed partial class ObsStudioService
     {
         RequireConnected();
         var state = State;
-        var scene = state.FindScene(sceneName) ?? throw new InvalidOperationException("That scene isn't in OBS any more.");
+        var scene = state.FindScene(sceneName) ?? throw new ObsGoneException("That scene isn't in OBS any more.");
+        if (state.Scenes.Any(s => !ReferenceEquals(s, scene) && s.Items.Any(i => string.Equals(i.SourceName, sceneName, StringComparison.Ordinal))))
+        {
+            throw new InvalidOperationException("Another scene shows this scene inside it. Take it out there first, then delete it.");
+        }
+
         if (state.Scenes.Count <= 1) throw new InvalidOperationException("You need at least one scene, so this one can't be deleted.");
         if (string.Equals(state.ProgramScene, sceneName, StringComparison.Ordinal))
         {
@@ -123,25 +128,42 @@ internal sealed partial class ObsStudioService
         return recipe;
     }
 
-    public async Task RestoreSceneAsync(ObsSceneRecipe recipe, CancellationToken cancellationToken = default)
+    public Task RestoreSceneAsync(ObsSceneRecipe recipe, CancellationToken cancellationToken = default) =>
+        RestoreSceneAsync(recipe, new ObsSceneRestore(recipe?.Items.Count ?? 0), cancellationToken);
+
+    public async Task<string> RestoreSceneAsync(ObsSceneRecipe recipe, ObsSceneRestore progress, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recipe);
+        ArgumentNullException.ThrowIfNull(progress);
         RequireConnected();
-        var name = AllNames(State).Contains(recipe.Name) ? ObsSources.UniqueName(recipe.Name, AllNames(State)) : recipe.Name;
-        await _obs.RequestAsync("CreateScene", new JsonObject { ["sceneName"] = name }, cancellationToken).ConfigureAwait(false);
-        foreach (var item in recipe.Items)
+        if (progress.Name is null || State.FindScene(progress.Name) is null)
         {
+            // A name a half-done earlier try made is reused; otherwise a taken name gets a free one.
+            var name = AllNames(State).Contains(recipe.Name) ? ObsSources.UniqueName(recipe.Name, AllNames(State)) : recipe.Name;
+            await _obs.RequestAsync("CreateScene", new JsonObject { ["sceneName"] = name }, cancellationToken).ConfigureAwait(false);
+            progress.Name = name;
+            Array.Clear(progress.ItemIds);
+        }
+
+        var used = progress.Name;
+        Exception? first = null;
+        for (var i = 0; i < recipe.Items.Count; i++)
+        {
+            if (progress.ItemIds[i] != 0) continue;
             try
             {
-                await RestoreItemCoreAsync(item with { SceneName = name }, setIndex: false, cancellationToken).ConfigureAwait(false);
+                progress.ItemIds[i] = await RestoreItemCoreAsync(recipe.Items[i] with { SceneName = used }, setIndex: false, cancellationToken).ConfigureAwait(false);
             }
-            catch (ObsRequestException ex)
+            catch (Exception ex) when (ex is ObsException or TimeoutException or InvalidOperationException)
             {
                 _logger.LogInformation("Couldn't put one source back into the restored scene: {Message}", ex.Message);
+                first ??= ex;
             }
         }
 
         await RefreshAfterChangeAsync(cancellationToken).ConfigureAwait(false);
+        if (first is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
+        return used;
     }
 
     private async Task<ObsSceneRecipe> CaptureSceneAsync(ObsStudioState state, ObsScene scene, CancellationToken cancellationToken)
@@ -166,7 +188,7 @@ internal sealed partial class ObsStudioService
 
             // Only the first copy recreates a deleted input; later copies reference it.
             var input = restored.Add(item.SourceName) ? inputs.GetValueOrDefault(item.SourceName) : null;
-            items.Add(new ObsItemRecipe(scene.Name, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, input));
+            items.Add(await CaptureItemSettingsAsync(new ObsItemRecipe(scene.Name, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, input), item.Id, cancellationToken).ConfigureAwait(false));
         }
 
         return new ObsSceneRecipe(scene.Name, items, skipped);
@@ -233,7 +255,7 @@ internal sealed partial class ObsStudioService
                 ["inputName"] = input.Name,
                 ["inputKind"] = input.Kind,
                 ["inputSettings"] = ToNode(input.Settings),
-                ["sceneItemEnabled"] = recipe.Enabled,
+                ["sceneItemEnabled"] = false,
             }, cancellationToken).ConfigureAwait(false);
             itemId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
 
@@ -255,7 +277,7 @@ internal sealed partial class ObsStudioService
             {
                 ["sceneName"] = recipe.SceneName,
                 ["sourceName"] = recipe.SourceName,
-                ["sceneItemEnabled"] = recipe.Enabled,
+                ["sceneItemEnabled"] = false,
             }, cancellationToken).ConfigureAwait(false);
             itemId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
         }
@@ -266,9 +288,25 @@ internal sealed partial class ObsStudioService
         };
         if (setIndex) follow.Add(new("SetSceneItemIndex", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemIndex"] = Math.Max(0, recipe.Index) }));
         if (recipe.Locked) follow.Add(new("SetSceneItemLocked", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemLocked"] = true }));
-        await _obs.RequestBatchAsync(follow, false, cancellationToken).ConfigureAwait(false);
+        await RequireAllAsync(follow, cancellationToken).ConfigureAwait(false);
         await ApplyItemSettingsAsync(recipe, itemId, cancellationToken).ConfigureAwait(false);
+        // Shown last, so viewers never see it half set up.
+        if (recipe.Enabled)
+        {
+            await _obs.RequestAsync("SetSceneItemEnabled", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false);
+        }
+
         return itemId;
+    }
+
+    /// <summary>Runs a batch and fails when any part of it failed, so a half-done change is never taken for a whole one.</summary>
+    private async Task RequireAllAsync(IReadOnlyList<ObsBatchRequest> requests, CancellationToken cancellationToken)
+    {
+        var results = await _obs.RequestBatchAsync(requests, false, cancellationToken).ConfigureAwait(false);
+        for (var i = 0; i < results.Count; i++)
+        {
+            if (!results[i].Success) throw new ObsRequestException(requests[i].RequestType, results[i].Code, results[i].Comment);
+        }
     }
 
     /// <summary>Adds what only some engines can read: blend mode, scale filter and the TikTok placement. Missing support just leaves them out.</summary>

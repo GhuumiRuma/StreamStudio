@@ -22,16 +22,16 @@ internal sealed partial class ObsStudioService
 
     public Task MoveItemAsync(string sceneName, int itemId, int steps, CancellationToken cancellationToken = default)
     {
-        var scene = State.FindScene(sceneName) ?? throw new InvalidOperationException("That scene isn't in OBS any more.");
-        var item = scene.Items.FirstOrDefault(i => i.Id == itemId) ?? throw new InvalidOperationException("That source isn't in this scene any more.");
+        var scene = State.FindScene(sceneName) ?? throw new ObsGoneException("That scene isn't in OBS any more.");
+        var item = scene.Items.FirstOrDefault(i => i.Id == itemId) ?? throw new ObsGoneException("That source isn't in this scene any more.");
         return SetItemIndexAsync(sceneName, itemId, item.Index + steps, cancellationToken);
     }
 
     public async Task SetItemIndexAsync(string sceneName, int itemId, int index, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        var scene = State.FindScene(sceneName) ?? throw new InvalidOperationException("That scene isn't in OBS any more.");
-        var item = scene.Items.FirstOrDefault(i => i.Id == itemId) ?? throw new InvalidOperationException("That source isn't in this scene any more.");
+        var scene = State.FindScene(sceneName) ?? throw new ObsGoneException("That scene isn't in OBS any more.");
+        var item = scene.Items.FirstOrDefault(i => i.Id == itemId) ?? throw new ObsGoneException("That source isn't in this scene any more.");
         var target = Math.Clamp(index, 0, Math.Max(0, scene.Items.Count - 1));
         if (target == item.Index) return;
         await _obs.RequestAsync("SetSceneItemIndex", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemIndex"] = target }, cancellationToken).ConfigureAwait(false);
@@ -114,7 +114,7 @@ internal sealed partial class ObsStudioService
             item = state.FindScene(sceneName)?.Items.FirstOrDefault(i => i.Id == itemId);
         }
 
-        if (item is null) throw new InvalidOperationException("That source isn't in this scene any more.");
+        if (item is null) throw new ObsGoneException("That source isn't in this scene any more.");
         ObsInputRecipe? input = null;
         if (WillDeleteInput(state, item.SourceName))
         {
@@ -145,6 +145,16 @@ internal sealed partial class ObsStudioService
         ArgumentNullException.ThrowIfNull(recipe);
         RequireConnected();
         var id = await RestoreItemCoreAsync(recipe, setIndex: true, cancellationToken).ConfigureAwait(false);
+        // Announced now, so the next step (another undo, a layout step) finds the item before any refresh lands.
+        Announce(s =>
+        {
+            var scene = s.FindScene(recipe.SceneName);
+            if (scene is null || scene.Items.Any(i => i.Id == id)) return s;
+            var input = s.FindInput(recipe.SourceName);
+            var added = new ObsSceneItem(id, recipe.SourceName, input?.Kind, input?.SourceKind ?? ObsSourceKind.Other, Math.Max(0, recipe.Index), recipe.Enabled, recipe.Locked, false, recipe.Transform);
+            var shifted = scene.Items.Select(i => i.Index >= added.Index ? i with { Index = i.Index + 1 } : i).Append(added).OrderByDescending(i => i.Index).ToArray();
+            return s with { Scenes = s.Scenes.Select(x => ReferenceEquals(x, scene) ? scene with { Items = shifted } : x).ToArray() };
+        });
         ScheduleRefresh();
         return id;
     }
@@ -209,7 +219,7 @@ internal sealed partial class ObsStudioService
     {
         ArgumentNullException.ThrowIfNull(transforms);
         RequireConnected();
-        var scene = State.FindScene(sceneName) ?? throw new InvalidOperationException("That scene isn't in OBS any more.");
+        var scene = State.FindScene(sceneName) ?? throw new ObsGoneException("That scene isn't in OBS any more.");
         var present = scene.Items.Select(i => i.Id).ToHashSet();
         var wanted = transforms
             .Where(t => t?.Transform is not null && present.Contains(t.Id))
@@ -263,7 +273,7 @@ internal sealed partial class ObsStudioService
     {
         ArgumentNullException.ThrowIfNull(bottomFirst);
         RequireConnected();
-        var scene = State.FindScene(sceneName) ?? throw new InvalidOperationException("That scene isn't in OBS any more.");
+        var scene = State.FindScene(sceneName) ?? throw new ObsGoneException("That scene isn't in OBS any more.");
         var current = scene.Items.OrderBy(i => i.Index).Select(i => i.Id).ToArray();
         var moves = ObsArrange.IndexMoves(current, bottomFirst);
         if (moves.Count == 0)
@@ -317,7 +327,7 @@ internal sealed partial class ObsStudioService
     public async Task<ObsTransform> ApplyLayoutAsync(string sceneName, int itemId, ObsLayoutPreset preset, CancellationToken cancellationToken = default)
     {
         var state = State;
-        var item = state.FindScene(sceneName)?.Items.FirstOrDefault(i => i.Id == itemId) ?? throw new InvalidOperationException("That source isn't in this scene any more.");
+        var item = state.FindScene(sceneName)?.Items.FirstOrDefault(i => i.Id == itemId) ?? throw new ObsGoneException("That source isn't in this scene any more.");
         var (width, height) = CanvasSize(state);
         var next = ObsLayoutMath.ApplyPreset(item.Transform, preset, width, height);
         await SetTransformAsync(sceneName, itemId, next, cancellationToken).ConfigureAwait(false);
@@ -712,11 +722,12 @@ internal sealed partial class ObsStudioService
         var exists = state.OverlayExists;
         var added = 0;
         var failed = new List<string>();
+        var placed = new List<(string SceneName, int ItemId)>();
         foreach (var scene in targets)
         {
             try
             {
-                await AddOverlayItemAsync(scene, exists, cancellationToken).ConfigureAwait(false);
+                placed.Add((scene, await AddOverlayItemAsync(scene, exists, cancellationToken).ConfigureAwait(false)));
                 exists = true;
                 added++;
             }
@@ -728,7 +739,7 @@ internal sealed partial class ObsStudioService
         }
 
         ScheduleRefresh();
-        return new ObsOverlayAddResult(added, failed);
+        return new ObsOverlayAddResult(added, failed) { Items = placed };
     }
 
     /// <summary>Adds the overlay on top of a scene and locks it (creating the Browser Source the first time).</summary>

@@ -63,6 +63,7 @@ internal sealed partial class ObsStudioService
         if (!duplicate.Involves(keep)) throw new ArgumentException("That source isn't one of the copies.", nameof(keepName));
 
         var removed = new List<ObsItemRecipe>();
+        var oldIds = new List<int>();
         var added = new List<(string SceneName, int ItemId)>();
         try
         {
@@ -96,6 +97,7 @@ internal sealed partial class ObsStudioService
 
                     await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = item.Id }, cancellationToken).ConfigureAwait(false);
                     removed.Add(recipe);
+                    oldIds.Add(item.Id);
                 }
             }
         }
@@ -115,7 +117,7 @@ internal sealed partial class ObsStudioService
         }
 
         await RefreshAsync(cancellationToken).ConfigureAwait(false);
-        return new ObsDeviceShare(keep, removed, added);
+        return new ObsDeviceShare(keep, removed, added) { OldIds = oldIds.ToArray() };
     }
 
     public async Task UnshareDeviceAsync(ObsDeviceShare share, CancellationToken cancellationToken = default)
@@ -123,10 +125,12 @@ internal sealed partial class ObsStudioService
         ArgumentNullException.ThrowIfNull(share);
         RequireConnected();
 
-        // The recipe that carries the input recreates it, so it goes first.
-        foreach (var recipe in share.Removed.Where(r => r.Input is not null))
+        // The copies go back first (the one that carries the input recreates it, so it goes first), and only then do the
+        // shared items come out, so there is never a gap.
+        var order = Enumerable.Range(0, share.Removed.Count).OrderBy(i => share.Removed[i].Input is null).ToArray();
+        foreach (var i in order)
         {
-            await RestoreItemAsync(recipe, cancellationToken).ConfigureAwait(false);
+            share.NewIds[i] = await RestoreItemAsync(share.Removed[i], cancellationToken).ConfigureAwait(false);
         }
 
         // Keep going after a failure so as much as possible is put back, then report the first one.
@@ -139,11 +143,6 @@ internal sealed partial class ObsStudioService
                 _logger.LogWarning("Couldn't take the shared source out of a scene: {Message}", ex.Message);
                 failure ??= ex;
             }
-        }
-
-        foreach (var recipe in share.Removed.Where(r => r.Input is null))
-        {
-            await RestoreItemAsync(recipe, cancellationToken).ConfigureAwait(false);
         }
 
         await RefreshAsync(cancellationToken).ConfigureAwait(false);

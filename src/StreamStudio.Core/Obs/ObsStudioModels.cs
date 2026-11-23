@@ -314,5 +314,12 @@ public sealed record ObsInputRecipe(
 
 public sealed record ObsFilterRecipe(string Name, string Kind, bool Enabled, JsonElement Settings);
 
+/// <summary>How far a scene restore got: the name it used and the new id of each item (0 = not put back yet). A retry carries on from here.</summary>
+public sealed class ObsSceneRestore(int itemCount)
+{
+    public string? Name { get; set; }
+    public int[] ItemIds { get; } = new int[itemCount];
+}
+
 /// <summary>A deleted scene: its name, position in the list and items (bottom first).</summary>
 public sealed record ObsSceneRecipe(string Name, IReadOnlyList<ObsItemRecipe> Items, IReadOnlyList<string> Skipped);

@@ -7,7 +7,11 @@ namespace StreamStudio.Core.Obs;
 public sealed record ObsSourceDraft(ObsNewSourceType Type, string InputName, string InputKind, string SceneName, int SceneItemId);
 
 /// <summary>What happened when the overlay was added to scenes.</summary>
-public sealed record ObsOverlayAddResult(int Added, IReadOnlyList<string> Failed);
+public sealed record ObsOverlayAddResult(int Added, IReadOnlyList<string> Failed)
+{
+    /// <summary>The scene and item id of each overlay item this call added, so undo takes out only those.</summary>
+    public IReadOnlyList<(string SceneName, int ItemId)> Items { get; init; } = [];
+}
 
 /// <summary>A game that blocks game capture, swapped for its window or the whole screen, with what's needed to put it back.</summary>
 public sealed record ObsGameFallback(string GameSourceName, string NewSourceName, ObsNewSourceType Type, IReadOnlyList<ObsGameFallbackPlace> Places);

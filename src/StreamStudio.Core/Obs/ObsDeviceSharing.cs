@@ -25,6 +25,12 @@ public sealed record ObsDeviceShare(
     IReadOnlyList<ObsItemRecipe> Removed,
     IReadOnlyList<(string SceneName, int ItemId)> Added)
 {
+    /// <summary>The ids the removed items had, in the same order as <see cref="Removed"/> (filled by sharing).</summary>
+    public int[] OldIds { get; init; } = [];
+
+    /// <summary>The ids the copies got when put back, in the same order as <see cref="Removed"/> (filled by unsharing; 0 until then).</summary>
+    public int[] NewIds { get; } = new int[Removed.Count];
+
     /// <summary>Set in an exception's Data when sharing failed and putting things back failed too, so something may be left half done.</summary>
     public const string LeftHalfDoneKey = "streamstudio.share-half-done";
 }

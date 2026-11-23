@@ -26,7 +26,7 @@ internal sealed partial class ObsStudioService
             .ToArray();
         if (games.Length == 0)
         {
-            throw new InvalidOperationException($"“{gameSourceName}” isn't in any scene any more.");
+            throw new ObsGoneException($"“{gameSourceName}” isn't in any scene any more.");
         }
 
         var gameSettings = await GetInputSettingsAsync(gameSourceName, cancellationToken).ConfigureAwait(false);
@@ -102,6 +102,10 @@ internal sealed partial class ObsStudioService
                         places.Add(new ObsGameFallbackPlace(others[i].Scene, others[i].Item.Id, others[i].Item.Enabled, id));
                     }
                 }
+
+                // A scene that didn't get its stand-in would keep showing the broken game, so that is a failure, not a success.
+                var failed = results.FirstOrDefault(r => !r.Success);
+                if (failed is not null || results.Count < others.Length) throw new ObsRequestException("CreateSceneItem", failed?.Code ?? 0, failed?.Comment);
             }
 
             // One place at a time, so a scene with the game in it twice still gets each stand-in right above its game.
@@ -118,7 +122,7 @@ internal sealed partial class ObsStudioService
             }).ToArray();
             if (swaps.Length > 0)
             {
-                await _obs.RequestBatchAsync(swaps, false, cancellationToken).ConfigureAwait(false);
+                await RequireAllAsync(swaps, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (Exception)
@@ -143,7 +147,7 @@ internal sealed partial class ObsStudioService
             .ToArray();
         if (show.Length > 0)
         {
-            await _obs.RequestBatchAsync(show, false, cancellationToken).ConfigureAwait(false);
+            await RequireAllAsync(show, cancellationToken).ConfigureAwait(false);
         }
 
         // By item, so it still works if the stand-in was renamed meanwhile. Taking out its last item deletes it.
@@ -152,7 +156,7 @@ internal sealed partial class ObsStudioService
             .ToArray();
         if (remove.Length > 0)
         {
-            await _obs.RequestBatchAsync(remove, false, cancellationToken).ConfigureAwait(false);
+            await RequireAllAsync(remove, cancellationToken).ConfigureAwait(false);
         }
 
         ScheduleRefresh();
