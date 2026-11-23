@@ -27,6 +27,7 @@ public sealed class ChangeFeedback : IDisposable
     private readonly HashSet<Guid> _seen = [];
     private ChangeNotice? _notice;
     private DateTimeOffset? _heldSince;
+    private int _running;
 
     public ChangeFeedback(IUndoHistory history, TimeProvider time, ILogger<ChangeFeedback>? log = null)
     {
@@ -46,7 +47,8 @@ public sealed class ChangeFeedback : IDisposable
         {
             lock (_gate)
             {
-                if (_notice is not null && ((_heldSince is null && _notice.ExpiresAt <= _time.GetUtcNow()) || !StillOffers(_notice))) CloseNotice();
+                // While a step runs, the note it was started from stays, so the bar element (and the pointer on it) is not replaced by nothing.
+                if (_notice is not null && ((_heldSince is null && _notice.ExpiresAt <= _time.GetUtcNow()) || (_running == 0 && !StillOffers(_notice)))) CloseNotice();
                 return _notice;
             }
         }
@@ -79,7 +81,11 @@ public sealed class ChangeFeedback : IDisposable
     /// </summary>
     public void ReleaseHold()
     {
-        lock (_gate) _heldSince = null;
+        lock (_gate)
+        {
+            // Between a step closing its note and showing the follow-up, the bar is still the one under her pointer.
+            if (_running == 0) _heldSince = null;
+        }
     }
 
     public void Dismiss()
@@ -106,6 +112,21 @@ public sealed class ChangeFeedback : IDisposable
         RunAsync(true, null, ct => _history.UndoUpToAsync(entryId, ct), cancellationToken, upTo: entryId);
 
     private async Task<bool> RunAsync(bool undo, Guid? entryId, Func<CancellationToken, Task<HistoryResult>> run, CancellationToken cancellationToken, Guid? upTo = null)
+    {
+        lock (_gate) _running++;
+        try
+        {
+            return await RunCoreAsync(undo, entryId, run, cancellationToken, upTo).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate) _running--;
+            // Whatever the step ended with, let the bar draw again: a note that is no longer offered goes now.
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private async Task<bool> RunCoreAsync(bool undo, Guid? entryId, Func<CancellationToken, Task<HistoryResult>> run, CancellationToken cancellationToken, Guid? upTo)
     {
         Retry? retry = upTo is { } up ? () => UndoUpToAsync(up) : entryId is { } id ? () => StepEntryAsync(id, undo) : () => StepAsync(undo);
         try
@@ -188,7 +209,7 @@ public sealed class ChangeFeedback : IDisposable
             if (_seen.Count > 1000) _seen.Clear();
             var fresh = items.Where(i => _seen.Add(i.Id)).ToList();
             foreach (var redo in _history.RedoItems) _seen.Add(redo.Id);
-            if (_notice is not null && !StillOffers(_notice))
+            if (_notice is not null && _running == 0 && !StillOffers(_notice))
             {
                 CloseNotice();
                 changed = true;

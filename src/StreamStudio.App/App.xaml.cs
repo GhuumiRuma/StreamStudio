@@ -877,6 +877,7 @@ public partial class App : Application
             return;
         }
 
+        _logger?.LogDebug("Another copy was started, so the window is being shown.");
         switch (MainWindow)
         {
             case IMainWindowController controller:
@@ -888,6 +889,7 @@ public partial class App : Application
                 break;
         }
 
+        _logger?.LogDebug("The window was shown for another copy.");
         TrySet(_signals.Shown);
     }
 

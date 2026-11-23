@@ -71,7 +71,7 @@ public static class ShellRegistration
         services.AddSingleton<IMagicMirrorWindow, MagicMirrorWindowHost>();
         services.AddSingleton<TrayIconService>();
         services.AddHostedService(sp => sp.GetRequiredService<TrayIconService>());
-        services.AddSingleton<CloseQuestions>();
+        services.AddSingleton(sp => new CloseQuestions(CloseMessageBox.Ask, sp.GetService<TimeProvider>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<CloseQuestions>>()));
         services.AddHostedService<StartupRunKeyService>();
         services.AddHostedService<HotkeyCoordinator>();
         // Registered after AddStreamStudioObs, so this replaces Core's always-visible default.

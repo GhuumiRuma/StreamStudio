@@ -367,6 +367,7 @@ public sealed partial class QuitPathsFixture : IAsyncLifetime
             s.Obs.ObsPath = null;
             s.Obs.BackgroundObsNoticeShown = true;
             s.CloseWindow = CloseWindowAction.Quit;
+            s.Problems.DetailedLog = true;
             s.CloseToTray = null;
             s.CloseToTrayHintShown = true;
             s.Window = null;

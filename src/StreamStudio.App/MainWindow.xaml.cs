@@ -149,7 +149,15 @@ public partial class MainWindow : Window, IMainWindowController
         e.Cancel = true;
         var live = _relay.Status.Phase == RelayPhase.Live;
         StreamStudio.Core.Logging.AppEvents.CloseButtonPressed(_logger, live, _closeQuestions.IsAsking);
-        if (_closeQuestions.IsAsking) return;
+        if (_closeQuestions.IsAsking)
+        {
+            // A question that is already open (or never reached the screen) is brought back, so the X is never dead.
+            await Task.Yield();
+            if (!_quitting) ShowAndActivate();
+            _closeQuestions.AskAgain();
+            return;
+        }
+
         var step = CloseButtonPolicy.Decide(_settings.Current.CloseWindow, live);
         StreamStudio.Core.Logging.AppEvents.CloseButtonChose(_logger, step.ToString(), step is CloseButtonStep.AskQuitOrTray or CloseButtonStep.AskLive ? (_closeQuestions.HasHost ? "question in the window" : "Windows message box") : "no question");
         switch (step)

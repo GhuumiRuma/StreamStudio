@@ -83,6 +83,25 @@ public sealed class ChangeFeedbackTests
     }
 
     [Fact]
+    public async Task A_render_in_the_gap_while_Undo_runs_does_not_release_the_hold()
+    {
+        using var history = CreateHistory();
+        using var feedback = new ChangeFeedback(history, _time);
+        // What UndoHost does on every render: no note means the bar is gone, so the hold is released.
+        feedback.Changed += (_, _) =>
+        {
+            if (feedback.Current is null) feedback.ReleaseHold();
+        };
+        history.Record(Entry("Changed a goal"));
+        feedback.Hold(true);
+
+        await feedback.Current!.Action!();
+        _time.Advance(TimeSpan.FromSeconds(20));
+
+        Assert.Equal("Undone: Changed a goal", feedback.Current?.Message);
+    }
+
+    [Fact]
     public void A_late_pointer_enter_with_no_note_does_not_hold_the_next_one()
     {
         using var history = CreateHistory();

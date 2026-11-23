@@ -5,6 +5,7 @@
 @inject CloseQuestions Questions
 @inject ISettingsService Settings
 @inject IJSRuntime JS
+@inject ILogger<CloseChoiceHost> Logger
 
 @if (_question is { } question)
 {
@@ -63,6 +64,7 @@
 
     private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {
+        Logger.LogDebug("The close question host was told the question changed.");
         Show(Questions.Current);
         StateHasChanged();
     });
@@ -80,7 +82,15 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_focusPending || _question is null)
+        if (_question is null)
+        {
+            return;
+        }
+
+        // The dialog is in the page now: tell CloseQuestions, or it asks with a Windows message instead.
+        Logger.LogDebug("The close question host rendered the question.");
+        Questions.MarkShown(_question);
+        if (!_focusPending)
         {
             return;
         }
