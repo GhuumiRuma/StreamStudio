@@ -100,7 +100,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         "StartStream", "StopStream", "GetStudioModeEnabled", "SetStudioModeEnabled", "SetCurrentProgramScene", "CreateScene", "SetSceneName",
         "RemoveScene", "DuplicateSceneItem", "SetSceneItemEnabled", "SetSceneItemLocked", "SetSceneItemIndex", "RemoveSceneItem",
         "SetInputName", "GetSceneItemTransform", "SetSceneItemTransform", "GetInputKindList", "GetInputDefaultSettings",
-        "GetInputPropertiesListPropertyItems", "RemoveInput", "GetSourceFilterList", "CreateSourceFilter", "SetSourceFilterEnabled",
+        "GetInputPropertiesListPropertyItems", "RemoveInput", "GetSourceFilterList", "CreateSourceFilter", "RemoveSourceFilter", "SetSourceFilterEnabled",
         "GetInputVolume", "SetInputVolume", "GetInputMute", "SetInputMute", "ToggleInputMute", "GetInputAudioMonitorType",
         "GetSourceScreenshot", "GetRecordStatus", "GetReplayBufferStatus", "GetVirtualCamStatus", "GetSpecialInputs", "OpenInputPropertiesDialog"
     ];
@@ -472,6 +472,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
                     input.Filters.Add(new FakeFilter(RequiredS(data, "filterName"), RequiredS(data, "filterKind"), data.TryGetProperty("filterSettings", out var fs) ? JsonNode.Parse(fs.GetRawText())!.AsObject() : new JsonObject()));
                     break;
                 }
+            case "RemoveSourceFilter": FindInput(RequiredS(data, "sourceName")).Filters.RemoveAll(f => f.Name == RequiredS(data, "filterName")); break;
             case "SetSourceFilterEnabled": FindInput(RequiredS(data, "sourceName")).Filters.First(f => f.Name == RequiredS(data, "filterName")).Enabled = B(data, "filterEnabled") ?? false; break;
             case "GetInputVolume": { var input = FindInput(RequiredS(data, "inputName")); response = new JsonObject { ["inputVolumeMul"] = input.VolumeMul, ["inputVolumeDb"] = input.VolumeDb }; break; }
             case "SetInputVolume": { var input = FindInput(RequiredS(data, "inputName")); input.VolumeMul = D(data, "inputVolumeMul") ?? input.VolumeMul; input.VolumeDb = D(data, "inputVolumeDb") ?? input.VolumeDb; break; }

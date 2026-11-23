@@ -49,8 +49,26 @@
         @foreach (var issue in _state.SourceIssues.Where(i => i.Kind == ObsSourceIssue.CameraBusy))
         {
             <div class="ss-problem" role="alert">
-                <span>@BusyMessage(issue)</span>
-                <FluentButton Appearance="Appearance.Outline" Class="studio-notice-button" OnClick="() => TrySourceAgainAsync(issue.SourceName)">Try again</FluentButton>
+                @{ var sameDevice = DuplicateFor(issue.SourceName); }
+                <span>@(sameDevice is null ? BusyMessage(issue) : StudioPresenter.DuplicateDeviceMessage(sameDevice))</span>
+                <span class="studio-notice-actions">
+                    @if (sameDevice is not null)
+                    {
+                        <FluentButton Appearance="Appearance.Accent" Id="share-device" Disabled="@_sharing" OnClick="() => ShareDeviceAsync(sameDevice)">@StudioPresenter.ShareDeviceLabel(sameDevice)</FluentButton>
+                    }
+                    <FluentButton Appearance="Appearance.Outline" Class="studio-notice-button" OnClick="() => TrySourceAgainAsync(issue.SourceName)">Try again</FluentButton>
+                </span>
+            </div>
+        }
+
+        @foreach (var device in QuietDuplicates)
+        {
+            <div class="ss-note" role="status" id="duplicate-device-note">
+                <span>@StudioPresenter.DuplicateDeviceMessage(device)</span>
+                <span class="studio-notice-actions">
+                    <FluentButton Appearance="Appearance.Accent" Id="share-device" Disabled="@_sharing" OnClick="() => ShareDeviceAsync(device)">@StudioPresenter.ShareDeviceLabel(device)</FluentButton>
+                    <FluentButton Appearance="Appearance.Stealth" OnClick="() => DismissDuplicate(device)">Not now</FluentButton>
+                </span>
             </div>
         }
 
@@ -242,6 +260,7 @@
         var before = EditingScene;
         _state = ObsStudio.State;
         SyncBlockedGames();
+        CheckDuplicatesIfNeeded();
         if (!CanArrange)
         {
             _arrange = false;
@@ -360,6 +379,81 @@
     private string BusyMessage(ObsSourceIssue issue)
     {
         return StudioPresenter.CameraBusyMessage(issue, StreamingApps.Detect());
+    }
+
+    /// <summary>Cameras or capture cards added as several sources. Found once the scenes load and again when a source turns up busy; never fixed without her click.</summary>
+    private IReadOnlyList<ObsDuplicateDevice> _duplicates = [];
+
+    private readonly HashSet<string> _dismissedDuplicates = new(StringComparer.Ordinal);
+    private bool _duplicatesChecked;
+    private bool _checkingDuplicates;
+    private bool _sharing;
+    private string _busySignature = string.Empty;
+
+    private ObsDuplicateDevice? DuplicateFor(string sourceName) => _duplicates.FirstOrDefault(d => d.Involves(sourceName));
+
+    private IEnumerable<ObsDuplicateDevice> QuietDuplicates => _duplicates.Where(d =>
+        !_dismissedDuplicates.Contains(d.KeepName) && !_state.SourceIssues.Any(i => i.Kind == ObsSourceIssue.CameraBusy && d.Involves(i.SourceName)));
+
+    private void DismissDuplicate(ObsDuplicateDevice device) => _dismissedDuplicates.Add(device.KeepName);
+
+    private void CheckDuplicatesIfNeeded()
+    {
+        var busy = string.Join('|', _state.SourceIssues.Where(i => i.Kind == ObsSourceIssue.CameraBusy).Select(i => i.SourceName).Order(StringComparer.Ordinal));
+        var first = !_duplicatesChecked && _state.Connected && _state.Scenes.Count > 0;
+        if (!first && (busy.Length == 0 || busy == _busySignature)) return;
+        _busySignature = busy;
+        _duplicatesChecked |= first;
+        _ = RefreshDuplicatesAsync();
+    }
+
+    private async Task RefreshDuplicatesAsync()
+    {
+        if (_checkingDuplicates || !_state.Connected) return;
+        _checkingDuplicates = true;
+        try
+        {
+            var found = await ObsStudio.FindDuplicateDevicesAsync();
+            await InvokeAsync(() =>
+            {
+                _duplicates = found;
+                StateHasChanged();
+            });
+        }
+        catch (Exception)
+        {
+            // The note just doesn't show; nothing is changed.
+        }
+        finally
+        {
+            _checkingDuplicates = false;
+        }
+    }
+
+    private async Task ShareDeviceAsync(ObsDuplicateDevice device)
+    {
+        if (_sharing) return;
+        _sharing = true;
+        _message = null;
+        try
+        {
+            var share = await ObsStudio.ShareDeviceAsync(device);
+            foreach (var scene in _state.Scenes) Preview.InvalidateThumbnail(scene.Name);
+            _duplicates = _duplicates.Where(d => d != device).ToArray();
+            StudioUi.OfferUndo(Undo, Toasts, StudioPresenter.ShareDeviceDone(device), async () =>
+            {
+                await ObsStudio.UnshareDeviceAsync(share);
+                await RefreshDuplicatesAsync();
+            });
+        }
+        catch (Exception ex)
+        {
+            ShowProblem("Couldn't share that camera. " + StudioUi.Describe(ex));
+        }
+        finally
+        {
+            _sharing = false;
+        }
     }
 
     private async Task TrySourceAgainAsync(string sourceName)

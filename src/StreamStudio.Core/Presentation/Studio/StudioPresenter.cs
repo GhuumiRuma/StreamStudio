@@ -365,6 +365,28 @@ public static class StudioPresenter
         return badges;
     }
 
+    /// <summary>The note for one camera or capture card added as several sources: plain about why only one can show it.</summary>
+    public static string DuplicateDeviceMessage(ObsDuplicateDevice duplicate)
+    {
+        ArgumentNullException.ThrowIfNull(duplicate);
+        var names = duplicate.DuplicateNames.Append(duplicate.KeepName).Select(n => $"“{n}”").ToArray();
+        var list = names.Length == 2 ? names[0] + " and " + names[1] : string.Join(", ", names[..^1]) + " and " + names[^1];
+        var thing = duplicate.LooksLikeCaptureCard ? "capture card" : "camera";
+        return $"{list} all use your {thing}. It works in only one source at a time.";
+    }
+
+    public static string ShareDeviceLabel(ObsDuplicateDevice duplicate)
+    {
+        ArgumentNullException.ThrowIfNull(duplicate);
+        return $"Share “{duplicate.KeepName}” in every scene";
+    }
+
+    public static string ShareDeviceDone(ObsDuplicateDevice duplicate)
+    {
+        ArgumentNullException.ThrowIfNull(duplicate);
+        return $"Your {(duplicate.LooksLikeCaptureCard ? "capture card" : "camera")} now shows from “{duplicate.KeepName}” in every scene";
+    }
+
     public static string CameraBusyMessage(ObsSourceIssue issue, StreamingAppStatus apps)
     {
         ArgumentNullException.ThrowIfNull(issue);

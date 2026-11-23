@@ -100,6 +100,14 @@ public interface IObsStudio
     /// <summary>Asks a source to open its device again, used after another app releases a camera or capture card.</summary>
     Task TryReopenInputAsync(string inputName, CancellationToken cancellationToken = default);
 
+    /// <summary>Cameras and capture cards that were added as more than one source (each copy opens the device).</summary>
+    Task<IReadOnlyList<ObsDuplicateDevice>> FindDuplicateDevicesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Points every scene item of the duplicates at the one source to keep, then removes the copies.</summary>
+    Task<ObsDeviceShare> ShareDeviceAsync(ObsDuplicateDevice duplicate, CancellationToken cancellationToken = default);
+
+    Task UnshareDeviceAsync(ObsDeviceShare share, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// For a game that blocks game capture: puts the game's window (<see cref="ObsNewSourceType.Window"/>, only when the
     /// game source is set to one window) or the main screen (<see cref="ObsNewSourceType.Screen"/>) in the game's spot in

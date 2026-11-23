@@ -422,11 +422,6 @@ internal static partial class SceneImportComparer
     {
         var kind = Unversioned(KindOf(source));
         var settings = source["settings"] as JsonObject;
-        return kind switch
-        {
-            "dshow_input" => NonEmpty(Text(settings?["video_device_id"])) is { } device ? "dshow_input|" + device : null,
-            "wasapi_input_capture" or "wasapi_output_capture" => kind + "|" + (NonEmpty(Text(settings?["device_id"])) ?? "default").ToLowerInvariant(),
-            _ => null,
-        };
+        return StreamStudio.Core.Obs.DeviceIdentity.Of(kind, NonEmpty(Text(settings?["video_device_id"])), NonEmpty(Text(settings?["device_id"])));
     }
 }
