@@ -200,7 +200,7 @@
         var triggerRefs = StickerTriggerReferences.ForSticker(before, id);
         Studio.Update(StudioAreas.All, s => { s.Stickers.RemoveAll(x => x.Id == id); foreach (var g in s.StickerGroups) g.StickerIds.RemoveAll(x => x == id); });
         Selected = null;
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.All, s => { s.Stickers.Insert(Math.Min(index, s.Stickers.Count), StudioJson.DeepClone(deleted)); foreach (var g in s.StickerGroups.Where(g => groupIds.Contains(g.Id))){ if (!g.StickerIds.Contains(id)) g.StickerIds.Add(id); } triggerRefs.Restore(s); }), commit: () => { if (!StageEditorMath.IsMediaReferenced(Studio.Current, deleted.MediaId)) Media.Delete(deleted.MediaId); });
+        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.All, s => { s.Stickers.Insert(Math.Min(index, s.Stickers.Count), StudioJson.DeepClone(deleted)); foreach (var g in s.StickerGroups.Where(g => groupIds.Contains(g.Id))){ if (!g.StickerIds.Contains(id)) g.StickerIds.Add(id); } triggerRefs.Restore(s); }), files: new[] { deleted.MediaId }.OfType<string>().ToArray());
     }
 
     private void AddGroup() => Studio.Update(StudioAreas.Stickers, s => s.StickerGroups.Add(new StickerGroup { Name = SelectedSticker is { } st ? st.Name + " group" : "New group", StickerIds = SelectedSticker is { } sticker ? [sticker.Id] : [] }));

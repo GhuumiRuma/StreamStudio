@@ -269,7 +269,7 @@
         var board = State.Soundboards.FirstOrDefault(b => b.Sounds.Any(s => s.Id == id)); var index = board?.Sounds.FindIndex(s => s.Id == id) ?? -1; if (board is null || index < 0) return;
         var boardId = board.Id; var deleted = StudioJson.DeepClone(board.Sounds[index]);
         Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.First(b => b.Id == boardId).Sounds.RemoveAll(x => x.Id == id)); _editingSoundId = null;
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.Soundboards, s => { var target = s.Soundboards.FirstOrDefault(b => b.Id == boardId); target?.Sounds.Insert(Math.Min(index, target.Sounds.Count), StudioJson.DeepClone(deleted)); }), commit: () => { if (!StageEditorMath.IsMediaReferenced(Studio.Current, deleted.MediaId)) Media.Delete(deleted.MediaId); });
+        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.Soundboards, s => { var target = s.Soundboards.FirstOrDefault(b => b.Id == boardId); target?.Sounds.Insert(Math.Min(index, target.Sounds.Count), StudioJson.DeepClone(deleted)); }), files: new[] { deleted.MediaId }.OfType<string>().ToArray());
     }
 
     private void DeleteBoard(string id)
@@ -277,7 +277,7 @@
         if (State.Soundboards.Count <= 1) return;
         var index = State.Soundboards.FindIndex(b => b.Id == id); if (index < 0) return; var deleted = StudioJson.DeepClone(State.Soundboards[index]);
         Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.RemoveAll(b => b.Id == id)); _selectedBoardId = State.Soundboards.FirstOrDefault()?.Id;
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.Insert(Math.Min(index, s.Soundboards.Count), StudioJson.DeepClone(deleted))), commit: () => { foreach (var sound in deleted.Sounds) if (!StageEditorMath.IsMediaReferenced(Studio.Current, sound.MediaId)) Media.Delete(sound.MediaId); });
+        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.Insert(Math.Min(index, s.Soundboards.Count), StudioJson.DeepClone(deleted))), files: deleted.Sounds.Select(s => s.MediaId).OfType<string>().ToArray());
     }
 
     public async ValueTask DisposeAsync()

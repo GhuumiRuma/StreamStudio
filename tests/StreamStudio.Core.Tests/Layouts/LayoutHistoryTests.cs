@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using StreamStudio.Core.History;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Tests.Obs;
@@ -449,6 +450,34 @@ public sealed class LayoutHistoryTests : IDisposable
         Assert.Null(history.PeekUndo("Scene"));
     }
 
+    [Fact]
+    public async Task Layout_steps_sit_in_the_global_history_between_changes_from_other_areas()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = await StudioAsync(controller);
+        using var global = new UndoHistory(_time, NullLogger<UndoHistory>.Instance, () => studio.SessionGeneration);
+        using var history = new LayoutHistory(studio, _time, NullLogger<LayoutHistory>.Instance, null, global);
+        var log = new List<string>();
+
+        await MoveAsync(studio, history, "Title", 300, ct);
+        global.Record(new DelegateEntry("Renamed a goal", "widgets", _ => { log.Add("goal"); return Task.CompletedTask; }));
+        await MoveAsync(studio, history, "Camera", 100, ct);
+
+        Assert.Equal(["Move Camera", "Renamed a goal", "Move Title"], global.UndoItems.Select(i => i.Description));
+
+        Assert.True((await global.UndoAsync(ct)).Done);
+        Assert.Equal(0, X(server, "Camera"));
+        Assert.Equal(300, X(server, "Title"));
+        Assert.True((await global.UndoAsync(ct)).Done);
+        Assert.Equal(["goal"], log);
+        Assert.True((await global.UndoAsync(ct)).Done);
+        Assert.Equal(0, X(server, "Title"));
+
+        Assert.True((await global.RedoAsync(ct)).Done);
+        Assert.Equal(300, X(server, "Title"));
+    }
     private LayoutHistory Create(IObsStudio studio) => new(studio, _time, NullLogger<LayoutHistory>.Instance);
 
     private static double? X(FakeObsServer server, string sourceName, string sceneName = "Scene") => (double?)Item(server, sourceName, sceneName).Transform["positionX"];

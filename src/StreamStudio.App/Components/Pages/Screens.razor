@@ -110,7 +110,7 @@
     {
         var index = State.Screens.FindIndex(s => s.Id == id); if (index < 0) return; var deleted = StudioJson.DeepClone(State.Screens[index]);
         Studio.Update(StudioAreas.Screens, s => { if (s.ActiveScreenId == id) s.ActiveScreenId = null; s.Screens.RemoveAll(x => x.Id == id); }); if (_editingScreenId == id) _editingScreenId = null;
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.Screens, s => s.Screens.Insert(Math.Min(index, s.Screens.Count), StudioJson.DeepClone(deleted))), commit: () => { if (!StageEditorMath.IsMediaReferenced(Studio.Current, deleted.Background.MediaId)) Media.Delete(deleted.Background.MediaId); if (!StageEditorMath.IsMediaReferenced(Studio.Current, deleted.MusicMediaId)) Media.Delete(deleted.MusicMediaId); });
+        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.Screens, s => s.Screens.Insert(Math.Min(index, s.Screens.Count), StudioJson.DeepClone(deleted))), files: new[] { deleted.Background.MediaId, deleted.MusicMediaId }.OfType<string>().ToArray());
     }
 
     private async Task ImportBackgroundAsync(IReadOnlyList<string> paths)

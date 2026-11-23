@@ -7,6 +7,7 @@
 @implements IDisposable
 @inject IObsStudio ObsStudio
 @inject ILayoutHistory History
+@inject IUndoHistory GlobalHistory
 @inject ILayoutLibrary Library
 @inject ITikTokLayout TikTok
 @inject ISettingsService Settings
@@ -235,8 +236,8 @@
     private ArrangeContext _context = new(1920, 1080);
     private TikTokLayoutView? _view;
     private string? _tiktokProblem;
-    private LayoutStepInfo? _undo;
-    private LayoutStepInfo? _redo;
+    private HistoryItem? _undo;
+    private HistoryItem? _redo;
     private bool _moreLayouts;
     private bool _moreSaved;
     private string? _error;
@@ -372,6 +373,7 @@
         ObsStudio.StateChanged += OnStudioChanged;
         TikTok.Changed += OnStudioChanged;
         History.Changed += OnHistoryChanged;
+        GlobalHistory.Changed += OnHistoryChanged;
         Library.Changed += OnLibraryChanged;
     }
 
@@ -463,9 +465,8 @@
 
     private bool Peek()
     {
-        var target = Target;
-        var undo = target is { } t ? History.PeekUndo(t) : null;
-        var redo = target is { } r ? History.PeekRedo(r) : null;
+        var undo = GlobalHistory.NextUndo;
+        var redo = GlobalHistory.NextRedo;
         var changed = undo != _undo || redo != _redo;
         _undo = undo;
         _redo = redo;
@@ -641,16 +642,15 @@
 
     private async Task UndoAsync()
     {
-        if (Target is not { } target) return;
         await _gate.WaitAsync();
         try
         {
             if (_disposed) return;
             ClearFeedback();
             FinishCrop();
-            var step = History.PeekUndo(target);
-            if (await History.UndoAsync(target)) Announce($"Undone: {step?.Description}.");
-            else Show("Nothing to undo.");
+            var result = await GlobalHistory.UndoAsync();
+            if (result.Done) Announce($"Undone: {result.Description}.");
+            else Show(result.Blocked ?? "Nothing to undo.");
         }
         catch (Exception ex)
         {
@@ -669,16 +669,15 @@
 
     private async Task RedoAsync()
     {
-        if (Target is not { } target) return;
         await _gate.WaitAsync();
         try
         {
             if (_disposed) return;
             ClearFeedback();
             FinishCrop();
-            var step = History.PeekRedo(target);
-            if (await History.RedoAsync(target)) Announce($"Redone: {step?.Description}.");
-            else Show("Nothing to redo.");
+            var result = await GlobalHistory.RedoAsync();
+            if (result.Done) Announce($"Redone: {result.Description}.");
+            else Show(result.Blocked ?? "Nothing to redo.");
         }
         catch (Exception ex)
         {
@@ -1379,6 +1378,7 @@
         ObsStudio.StateChanged -= OnStudioChanged;
         TikTok.Changed -= OnStudioChanged;
         History.Changed -= OnHistoryChanged;
+        GlobalHistory.Changed -= OnHistoryChanged;
         Library.Changed -= OnLibraryChanged;
         FinishCrop(); // Keep a crop that's still going undoable.
         _pendingFlush?.Dispose();

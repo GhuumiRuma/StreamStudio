@@ -1,8 +1,8 @@
-@* The undo bar (bottom centre). Rendered once, in MainLayout. Ctrl+Z undoes while it's showing, and also undoes layout
-   changes in the scene being edited (whichever happened last). Ctrl+Y or Ctrl+Shift+Z redoes layout changes. *@
+@* The undo bar (bottom centre). Rendered once, in MainLayout. Ctrl+Z undoes the newest change anywhere (the one global history);
+   Ctrl+Y or Ctrl+Shift+Z redoes it. *@
 @implements IAsyncDisposable
 @inject IUndoService Undo
-@inject ILayoutHistory History
+@inject IUndoHistory History
 @inject IToastService Toasts
 @inject TimeProvider Time
 @inject IJSRuntime JS
@@ -51,36 +51,22 @@
         }
     }
 
-    /// <summary>
-    /// Called from ui.js for Ctrl+Z outside text fields. Undoes whichever came last: the undo bar's offer or the newest
-    /// layout change in the scene (and picture) being edited. Returns true when something was undone.
-    /// </summary>
+    /// <summary>Called from ui.js for Ctrl+Z outside text fields. Undoes the newest change anywhere in the app. Returns true when something was undone.</summary>
     [JSInvokable]
-    public async Task<bool> UndoFromShortcut()
-    {
-        var offer = Undo.Current;
-        var target = ActiveTarget();
-        var step = target is { } t ? History.PeekUndo(t) : null;
-        if (offer is not null && (step is null || offer.OfferedAt >= step.At)) return Undo.UndoLatest();
-        if (target is not { } active || step is null) return false;
-        return await StepAsync(() => History.UndoAsync(active), "undo");
-    }
+    public Task<bool> UndoFromShortcut() => StepAsync(ct => History.UndoAsync(ct), "undo");
 
-    /// <summary>Called from ui.js for Ctrl+Y or Ctrl+Shift+Z outside text fields. Redoes a layout change.</summary>
+    /// <summary>Called from ui.js for Ctrl+Y or Ctrl+Shift+Z outside text fields. Redoes the change that was undone last.</summary>
     [JSInvokable]
-    public async Task<bool> RedoFromShortcut()
-    {
-        if (ActiveTarget() is not { } target || History.PeekRedo(target) is null) return false;
-        return await StepAsync(() => History.RedoAsync(target), "redo");
-    }
+    public Task<bool> RedoFromShortcut() => StepAsync(ct => History.RedoAsync(ct), "redo");
 
-    private LayoutTarget? ActiveTarget() => History.ActiveScene is { } scene ? new LayoutTarget(scene, History.ActivePicture) : null;
-
-    private async Task<bool> StepAsync(Func<Task<bool>> step, string what)
+    private async Task<bool> StepAsync(Func<CancellationToken, Task<HistoryResult>> step, string what)
     {
         try
         {
-            return await step();
+            var result = await step(default);
+            if (result.NoteText is { } note) Toasts.ShowInfo(note);
+            else if (!result.Done && result.Blocked is { } reason) Toasts.ShowInfo(reason);
+            return result.Done;
         }
         catch (Exception ex)
         {
@@ -88,7 +74,6 @@
             return false;
         }
     }
-
     private async Task TickAsync(PeriodicTimer timer)
     {
         try
