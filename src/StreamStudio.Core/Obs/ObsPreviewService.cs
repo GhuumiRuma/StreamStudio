@@ -272,7 +272,10 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
 
         if (dueFeed is not null)
         {
-            return (new Work((dueFeed.SourceName ?? program)!, dueFeed.Options.Width, dueFeed.Options.Quality, dueFeed, false), TimeSpan.Zero);
+            // One picture serves every feed of the same source: take it as large and as sharp as the most demanding one wants.
+            var source = (dueFeed.SourceName ?? program)!;
+            var sameSource = _feeds.Where(f => !f.Paused && string.Equals(f.SourceName ?? program, source, StringComparison.Ordinal)).ToList();
+            return (new Work(source, sameSource.Max(f => f.Options.Width), sameSource.Max(f => f.Options.Quality), dueFeed, false), TimeSpan.Zero);
         }
 
         if (_thumbnailWatchers > 0 && state.Scenes.Count > 0)
@@ -378,8 +381,8 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
             var program = _studio.State.ProgramScene;
             matching = _feeds.Where(f => !ReferenceEquals(f, taken)
                 && !f.Paused
-                && f.Options.Width == work.Width
-                && f.Options.Quality == work.Quality
+                && f.Options.Width <= work.Width
+                && f.Options.Quality <= work.Quality
                 && string.Equals(f.SourceName ?? program, work.SourceName, StringComparison.Ordinal)).ToList();
         }
 

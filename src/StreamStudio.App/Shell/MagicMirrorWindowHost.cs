@@ -55,6 +55,7 @@ internal sealed class MagicMirrorWindow : Window
     private readonly ISettingsService _settings;
     private readonly ILogger _logger;
     private readonly BlazorPageGuard _guard;
+    private readonly WpfAppVisibility? _visibility;
 
     public MagicMirrorWindow(IServiceProvider services, ILogger logger)
     {
@@ -78,6 +79,9 @@ internal sealed class MagicMirrorWindow : Window
         _view.BlazorWebViewInitialized += OnInitialized;
         SourceInitialized += (_, _) => ApplyTheme();
         _settings.Changed += OnSettingsChanged;
+        _visibility = services.GetService<WpfAppVisibility>();
+        IsVisibleChanged += (_, _) => UpdateVisibility();
+        StateChanged += (_, _) => UpdateVisibility();
         Closed += OnClosed;
     }
 
@@ -117,8 +121,14 @@ internal sealed class MagicMirrorWindow : Window
             core.Profile.PreferredColorScheme = dark ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
     }
 
+    // The preview stops while the mirror can't be seen, as it does for the main window.
+    private void UpdateVisibility() => _visibility?.Update(VisibilityKey, IsVisible && WindowState != WindowState.Minimized);
+
+    private const string VisibilityKey = "magic-mirror";
+
     private async void OnClosed(object? sender, EventArgs e)
     {
+        _visibility?.Update(VisibilityKey, false);
         _settings.Changed -= OnSettingsChanged;
         // Closing the page lets go of its camera pictures straight away.
         try { await _view.DisposeAsync(); }
