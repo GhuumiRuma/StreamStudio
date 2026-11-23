@@ -10,14 +10,14 @@ internal sealed partial class ObsStudioService
     {
         RequireConnected();
         await _obs.RequestAsync("SetSceneItemEnabled", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemEnabled"] = enabled }, cancellationToken).ConfigureAwait(false);
-        Update(s => ReplaceItem(s, sceneName, itemId, i => i with { Enabled = enabled }));
+        Announce(s => ReplaceItem(s, sceneName, itemId, i => i with { Enabled = enabled }));
     }
 
     public async Task SetItemLockedAsync(string sceneName, int itemId, bool locked, CancellationToken cancellationToken = default)
     {
         RequireConnected();
         await _obs.RequestAsync("SetSceneItemLocked", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemLocked"] = locked }, cancellationToken).ConfigureAwait(false);
-        Update(s => ReplaceItem(s, sceneName, itemId, i => i with { Locked = locked }));
+        Announce(s => ReplaceItem(s, sceneName, itemId, i => i with { Locked = locked }));
     }
 
     public Task MoveItemAsync(string sceneName, int itemId, int steps, CancellationToken cancellationToken = default)
@@ -35,7 +35,7 @@ internal sealed partial class ObsStudioService
         var target = Math.Clamp(index, 0, Math.Max(0, scene.Items.Count - 1));
         if (target == item.Index) return;
         await _obs.RequestAsync("SetSceneItemIndex", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemIndex"] = target }, cancellationToken).ConfigureAwait(false);
-        Update(s => Reorder(s, sceneName, itemId, target));
+        Announce(s => Reorder(s, sceneName, itemId, target));
         ScheduleRefresh();
     }
 

@@ -134,6 +134,22 @@ public sealed class EngineSourceUndoTests : IDisposable
     }
 
     [Fact]
+    public async Task A_scene_viewers_watch_is_never_deleted_even_when_the_local_picture_still_shows_another_scene()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (rig, cleanup) = await RigAsync();
+        await using var _ = cleanup;
+        using var __ = rig;
+        Assert.Equal("Scene", rig.Studio.State.ProgramScene);
+        rig.Server.ProgramScene = "Spare";
+
+        await Assert.ThrowsAnyAsync<Exception>(() => rig.Changes.RemoveSceneAsync("Spare", ct));
+
+        Assert.Contains(rig.Server.Scenes, s => s.Name == "Spare");
+        Assert.Equal("Spare", rig.Server.ProgramScene);
+    }
+
+    [Fact]
     public async Task A_source_the_engine_holds_for_a_moment_and_deletes_right_after_still_comes_back_with_its_settings()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -14,14 +14,38 @@ internal sealed partial class ObsStudioService
         RequireConnected();
         // In Studio Mode, obs-websocket transitions the program straight to this scene (the preview stays as it was).
         await _obs.RequestAsync("SetCurrentProgramScene", new JsonObject { ["sceneName"] = sceneName }, cancellationToken).ConfigureAwait(false);
-        Update(s => s with { ProgramScene = sceneName, SelectedScene = null, FollowProgram = true });
+        // Announced: a refresh already reading must not put the old live scene back.
+        Announce(s => s with { ProgramScene = sceneName, SelectedScene = null, FollowProgram = true });
+    }
+
+    /// <summary>
+    /// The scene viewers see right now, asked of the engine (never the local picture, which a refresh can leave behind).
+    /// Read from GetSceneList: GetCurrentProgramScene crashes OBS 29.
+    /// </summary>
+    private async Task<string?> LiveSceneAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var list = await _obs.RequestAsync("GetSceneList", cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (ObsSources.ReadString(list, "currentProgramSceneName") is { } live)
+            {
+                if (!string.Equals(live, State.ProgramScene, StringComparison.Ordinal)) Announce(s => s with { ProgramScene = live });
+                return live;
+            }
+        }
+        catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException)
+        {
+            _logger.LogInformation("Couldn't ask which scene viewers see: {Message}", ex.Message);
+        }
+
+        return State.ProgramScene;
     }
 
     public async Task SetStudioModeAsync(bool enabled, CancellationToken cancellationToken = default)
     {
         RequireConnected();
         await _obs.RequestAsync("SetStudioModeEnabled", new JsonObject { ["studioModeEnabled"] = enabled }, cancellationToken).ConfigureAwait(false);
-        Update(s => s with { StudioMode = enabled, PreviewScene = enabled ? s.PreviewScene : null });
+        Announce(s => s with { StudioMode = enabled, PreviewScene = enabled ? s.PreviewScene : null });
         ScheduleRefresh();
     }
 
@@ -117,7 +141,7 @@ internal sealed partial class ObsStudioService
         }
 
         if (state.Scenes.Count <= 1) throw new InvalidOperationException("You need at least one scene, so this one can't be deleted.");
-        if (string.Equals(state.ProgramScene, sceneName, StringComparison.Ordinal))
+        if (string.Equals(await LiveSceneAsync(cancellationToken).ConfigureAwait(false), sceneName, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(SceneOnStream);
         }

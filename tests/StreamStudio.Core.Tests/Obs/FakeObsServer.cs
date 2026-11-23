@@ -685,6 +685,8 @@ internal sealed class FakeObsServer : IAsyncDisposable
         Scenes.Remove(scene);
         Raise("SceneRemoved", new JsonObject { ["sceneName"] = name, ["isGroup"] = false }, ObsEventSubscriptions.Scenes);
         for (var i = 0; i < Scenes.Count; i++) Scenes[i].Index = i;
+        // Like OBS: deleting the scene viewers see switches them to another one.
+        if (_programScene == name && Scenes.Count > 0) _programScene = Scenes[0].Name;
         foreach (var input in scene.Items.Select(i => i.SourceName).Distinct().ToArray()) DropUnusedInput(input);
     }
 
