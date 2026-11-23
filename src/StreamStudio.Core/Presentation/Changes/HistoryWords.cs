@@ -141,6 +141,11 @@ public static class HistoryWords
     public const string ClipGone = "That clip isn't in the trash any more.";
     public const string ClipBusy = "The clip is being used by another program. Close it and try again.";
     public const string ChangedStreamRecording = "Changed how streams are recorded";
+    public const string ChangedRecordingOnOff = "Changed whether streams are recorded";
+    public const string ChangedRecordingCleanup = "Changed automatic clean-up of recordings";
+    public const string ChangedRecordingKeepDays = "Changed how many days recordings are kept";
+    public const string ChangedRecordingMaxStorage = "Changed how much space recordings can use";
+    public const string ChangedRecordingVoiceClips = "Changed voice clips";
     public const string StopTheStreamFirst = "Stop the stream first, then try again.";
     public const string NothingToPutBack = "There's nothing to put back for this one.";
     public static string LetViewersHear(string name) => $"Let viewers hear “{name}” too";

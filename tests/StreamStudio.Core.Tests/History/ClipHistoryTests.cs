@@ -36,6 +36,19 @@ public sealed class ClipHistoryTests : IDisposable
     }
 
     [Fact]
+    public void The_clips_trash_is_hidden_and_what_an_earlier_run_left_in_it_is_emptied_at_start()
+    {
+        Assert.True(_clips.Delete(MakeClip()));
+        var trash = Path.Combine(_root, ClipChanges.TrashFolderName);
+        Assert.True(new DirectoryInfo(trash).Attributes.HasFlag(FileAttributes.Hidden));
+        Assert.Single(Directory.GetFiles(trash));
+
+        _ = new ClipChanges(_history, NullLogger<ClipChanges>.Instance, _root);
+
+        Assert.False(Directory.Exists(trash));
+    }
+
+    [Fact]
     public async Task A_deleted_clip_comes_back_as_the_same_file_and_redo_deletes_it_again()
     {
         var path = MakeClip();

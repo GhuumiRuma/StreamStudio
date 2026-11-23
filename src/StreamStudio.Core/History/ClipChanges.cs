@@ -7,11 +7,30 @@ namespace StreamStudio.Core.History;
 /// Deleting a saved stream clip as one undoable change. The clip moves into a trash folder next to it, so undo gets the very
 /// same file back. It is deleted for good only once no undo or redo entry needs it.
 /// </summary>
-public sealed class ClipChanges(IUndoHistory history, ILogger<ClipChanges> logger)
+public sealed class ClipChanges(IUndoHistory history, ILogger<ClipChanges> logger, string? clipsFolder = null)
 {
     public const string Area = "clips";
     public const string FilePrefix = "clip:";
     public const string TrashFolderName = ".trash";
+
+    // What was deleted last time is gone for good now: undo history doesn't survive a restart.
+    private readonly bool _trashEmptied = EmptyTrash(clipsFolder, logger);
+
+    private static bool EmptyTrash(string? folder, ILogger logger)
+    {
+        if (folder is null) return false;
+        try
+        {
+            var trash = Path.Combine(folder, TrashFolderName);
+            if (Directory.Exists(trash)) Directory.Delete(trash, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "The clips trash couldn't be emptied.");
+        }
+
+        return true;
+    }
 
     /// <summary>Moves the clip to the trash. Returns false when the file isn't there or can't be moved.</summary>
     public bool Delete(string path)
@@ -23,7 +42,8 @@ public sealed class ClipChanges(IUndoHistory history, ILogger<ClipChanges> logge
         var trashPath = Path.Combine(trashFolder, trashId + Path.GetExtension(path));
         try
         {
-            Directory.CreateDirectory(trashFolder);
+            var created = Directory.CreateDirectory(trashFolder);
+            created.Attributes |= FileAttributes.Hidden;
             File.Move(path, trashPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
