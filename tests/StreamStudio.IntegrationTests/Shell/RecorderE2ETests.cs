@@ -155,6 +155,23 @@ public sealed class RecorderE2ETests : StudioAppTestBase
     }
 
     [Fact(Timeout = 600000)]
+    public async Task ClickingASoundButtonOnTheSoundboardPlaysItWithoutAnyProblem()
+    {
+        await RunAppAsync(SkipReason, () => Prepare(SeedEveryPlace), ClickTileAsync, TestContext.Current.CancellationToken);
+    }
+
+    private async Task ClickTileAsync(CancellationToken ct)
+    {
+        await NavigateAsync("/soundboard");
+        await WaitForAsync(TileShownScript, TimeSpan.FromSeconds(30), "the test sound's button", ct, SeededSoundName);
+        await Page.Locator("section.sound-grid button.sound-tile").First.ClickAsync();
+        await WaitForAsync("() => !!document.querySelector('section.sound-grid button.sound-tile.playing')", TimeSpan.FromSeconds(10), "the button showing that it is playing", ct);
+        Assert.False(await Page.EvaluateAsync<bool>(ErrorPageScript), "“Something went wrong on this page.” is showing after pressing a sound.\n" + AppLogTail(15));
+        Assert.Empty(PageErrors());
+        Log("Pressing a sound button on the Soundboard page played it, with no problem on the page.");
+    }
+
+    [Fact(Timeout = 600000)]
     public async Task QuitsWhileRecordingWithoutAskingAndLeavesNothingBehind()
     {
         await RunAppAsync(SkipReason, () => Prepare(), QuitWhileRecordingAsync, TestContext.Current.CancellationToken);

@@ -303,6 +303,8 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
 
                 var logs = fixture.ReadLogs();
                 Assert.Contains($"(process {a.Identity.ProcessId}) that an earlier Stream Studio left running", logs);
+                const string unclean = "The last run did not end cleanly.";
+                Assert.True(System.Text.RegularExpressions.Regex.Count(logs, unclean) > System.Text.RegularExpressions.Regex.Count(before, unclean), "After End task, the next start should log that the last run did not end cleanly.");
                 Assert.DoesNotContain($"(process {b.Identity.ProcessId}) that an earlier Stream Studio left running", logs);
                 Assert.False(b.Process.HasExited, "A program that only shares a process number with an old leftover must not be ended.");
                 fixture.AssertBystandersUntouched();

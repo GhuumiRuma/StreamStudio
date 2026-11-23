@@ -920,6 +920,11 @@ public partial class App : Application
                 services.GetRequiredService<ILogHistory>(),
                 () => new CrashReportOptions(settings.Current.Problems.KeepReports, settings.Current.Problems.KeepDaysOrDefault));
             services.GetService<PreviousRunNotice>()?.Set(_marker.PreviousRunEndedUnexpectedly);
+            if (_logger is not null)
+            {
+                AppEvents.AppStarted(_logger, System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "unknown");
+                if (_marker.PreviousRunEndedUnexpectedly) AppEvents.PreviousRunEndedUnexpectedly(_logger);
+            }
             var retention = services.GetService<ILogRetention>();
             retention?.Apply(settings.Current.Problems.KeepDaysOrDefault);
             var lastDays = settings.Current.Problems.KeepDaysOrDefault;
