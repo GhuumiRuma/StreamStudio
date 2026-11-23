@@ -102,6 +102,13 @@ public sealed record ImportOutcome(int Found, int Added, int AlreadyThere, int S
     /// <summary>The sounds this import added (so it can be undone). Never shown.</summary>
     public IReadOnlyList<SavedRecording> AddedRecordings { get; init; } = [];
 
+    /// <summary>Two outcomes are the same when their counts and problem are; the list of added sounds is only for undo.</summary>
+    public bool Equals(ImportOutcome? other) =>
+        other is not null && Found == other.Found && Added == other.Added && AlreadyThere == other.AlreadyThere
+        && Skipped == other.Skipped && Equals(Problem, other.Problem);
+
+    public override int GetHashCode() => HashCode.Combine(Found, Added, AlreadyThere, Skipped, Problem);
+
     public static ImportOutcome Failed(RecordingProblem problem) => new(0, 0, 0, 0, problem);
 }
 
