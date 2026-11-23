@@ -231,16 +231,24 @@
     private async Task ImportSoundsAsync(IReadOnlyList<string> paths)
     {
         _errors.Clear(); var boardId = SelectedBoardId; if (boardId is null) return;
+        var imported = new List<(string Path, string MediaId)>();
         foreach (var path in paths)
         {
             var result = await Media.ImportFileAsync(path, MediaKind.Audio);
             if (!result.Success) { _errors.Add(result.Error ?? "That sound could not be added."); continue; }
-            Studio.Update(StudioAreas.Soundboards, s =>
-            {
-                var board = s.Soundboards.FirstOrDefault(b => b.Id == boardId); if (board is null) return;
-                board.Sounds.Add(new SoundItem { Name = StageEditorMath.DisplayNameFromFile(path), MediaId = result.MediaId!, OriginalFileName = System.IO.Path.GetFileName(path), Emoji = Emojis[board.Sounds.Count % Emojis.Length], Color = Palette[board.Sounds.Count % Palette.Length], Volume = 0.8 });
-            }, "Added a sound");
+            imported.Add((path, result.MediaId!));
         }
+
+        if (imported.Count == 0) return;
+        // Dropping several files is one change, so one Undo takes them all back.
+        Studio.Update(StudioAreas.Soundboards, s =>
+        {
+            var board = s.Soundboards.FirstOrDefault(b => b.Id == boardId); if (board is null) return;
+            foreach (var (path, mediaId) in imported)
+            {
+                board.Sounds.Add(new SoundItem { Name = StageEditorMath.DisplayNameFromFile(path), MediaId = mediaId, OriginalFileName = System.IO.Path.GetFileName(path), Emoji = Emojis[board.Sounds.Count % Emojis.Length], Color = Palette[board.Sounds.Count % Palette.Length], Volume = 0.8 });
+            }
+        }, HistoryWords.AddedSounds(imported.Count));
     }
 
     private async Task ReplaceSoundAsync(IReadOnlyList<string> paths)

@@ -33,6 +33,10 @@ public static class HistoryWords
     /// <summary>The note shown after a change is made.</summary>
     public static string Changed(string description) => description;
 
+    public static string AddedSounds(int count) => count == 1 ? "Added a sound" : $"Added {count} sounds";
+
+    public static string AddedStickers(int count) => count == 1 ? "Added a sticker" : $"Added {count} stickers";
+
     /// <summary>The note after Undo or Redo worked, with a way to go back.</summary>
     public static string Stepped(bool undo, string description) => $"{(undo ? "Undone" : "Redone")}: {description}";
 

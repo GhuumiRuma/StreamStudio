@@ -130,12 +130,20 @@
     private async Task ImportStickersAsync(IReadOnlyList<string> paths)
     {
         _errors.Clear();
+        var imported = new List<(string Path, MediaImportResult Result)>();
         foreach (var path in paths)
         {
             var result = await Media.ImportFileAsync(path, MediaKind.Image);
             if (!result.Success) { _errors.Add(result.Error ?? "That sticker could not be added."); continue; }
-            Sticker? created = null;
-            Studio.Update(StudioAreas.Stickers, state =>
+            imported.Add((path, result));
+        }
+
+        if (imported.Count == 0) return;
+        // Dropping several files is one change, so one Undo takes them all back.
+        Sticker? created = null;
+        Studio.Update(StudioAreas.Stickers, state =>
+        {
+            foreach (var (path, result) in imported)
             {
                 var box = StageEditorMath.StickerBoxForNaturalSize(result.Width, result.Height, StageItems.NextZ(state));
                 var z = box.Z;
@@ -143,9 +151,9 @@
                 box.Z = z;
                 created = new Sticker { Name = StageEditorMath.DisplayNameFromFile(path), MediaId = result.MediaId!, Kind = result.Kind ?? MediaKind.Image, NaturalWidth = result.Width ?? 0, NaturalHeight = result.Height ?? 0, Visible = false, Box = box };
                 state.Stickers.Add(created);
-            }, "Added a sticker");
-            if (created is not null) Selected = new StageItemRef(StageItemKind.Sticker, created.Id);
-        }
+            }
+        }, HistoryWords.AddedStickers(imported.Count));
+        if (created is not null) Selected = new StageItemRef(StageItemKind.Sticker, created.Id);
     }
 
     private async Task ReplaceStickerFileAsync(string id, IReadOnlyList<string> paths)
