@@ -5,6 +5,8 @@ namespace StreamStudio.IntegrationTests.Shell;
 /// <summary>Edits across the soundboard, stickers and widgets, taken back and put back with the header buttons and Ctrl+Z / Ctrl+Y.</summary>
 public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
 {
+    private const string ChangeBarScript = "() => !!document.querySelector('[data-testid=change-bar]')";
+
     protected override string RootPrefix => "ss-undo-areas-e2e-";
 
     private const string UndoTitle = "() => document.querySelector('[data-testid=undo-button]')?.title ?? ''";
@@ -44,7 +46,8 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
             await Open("/stickers", "Stickers");
             await ClickOnce("New group", "Undo: Added a sticker group (Ctrl+Z)");
             await ExpectTitle(UndoTitle, "Undo: Added a sticker group (Ctrl+Z)", "the sticker change in the Undo button");
-            await ShootAsync("undo-header-and-change-bar", ct, settle: "[data-testid=change-bar]");
+            await WaitForAsync(ChangeBarScript, TimeSpan.FromSeconds(10), "the change bar", ct);
+            await ShootAsync("undo-header-and-change-bar", ct, settle: ChangeBarScript);
 
             await Open("/goals", "Goals");
             await ClickOnce("Add Follower goal", "Undo: Added a goal (Ctrl+Z)");
@@ -97,7 +100,8 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
             await ExpectTitle(UndoTitle, "Undo: Changed the colour theme (Ctrl+Z)", "the theme change");
             await Page.Locator("#close-window").SelectOptionAsync("Tray");
             await ExpectTitle(UndoTitle, "Undo: Changed what closing the window does (Ctrl+Z)", "the close change");
-            await ShootAsync("undo-settings-change-bar", ct, settle: "[data-testid=change-bar]");
+            await WaitForAsync(ChangeBarScript, TimeSpan.FromSeconds(10), "the change bar", ct);
+            await ShootAsync("undo-settings-change-bar", ct, settle: ChangeBarScript);
 
             Assert.True(await Page.EvaluateAsync<bool>("() => { document.querySelector('[data-testid=undo-button]').click(); return true; }"));
             await ExpectTitle(UndoTitle, "Undo: Changed the colour theme (Ctrl+Z)", "the theme change next");
@@ -224,7 +228,8 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
             await lines.Nth(2).ClickAsync();
             await ExpectTitle(UndoTitle, "nothing to undo", "everything taken back");
             await WaitForAsync($"() => ({Cards})() === 0", TimeSpan.FromSeconds(15), "no goals", ct);
-            await ShootAsync("undo-after-up-to-here", ct, settle: "[data-testid=change-bar]");
+            await WaitForAsync(ChangeBarScript, TimeSpan.FromSeconds(10), "the change bar", ct);
+            await ShootAsync("undo-after-up-to-here", ct, settle: ChangeBarScript);
         }, TestContext.Current.CancellationToken);
     }
 }
