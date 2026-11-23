@@ -432,6 +432,7 @@ public partial class App : Application
         CloseChatWindowForQuit();
         CloseSoundboardWindowForQuit();
         CloseCameraWindowForQuit();
+        CloseMagicMirrorForQuit();
         CloseRecorderForQuit();
         StopRecordingPlaybackForQuit();
         try
@@ -527,6 +528,19 @@ public partial class App : Application
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "Couldn't close the camera window");
+        }
+    }
+
+    /// <summary>The Magic Mirror closes with the main window, so it doesn't keep showing the camera while the engine stops.</summary>
+    private void CloseMagicMirrorForQuit()
+    {
+        try
+        {
+            _host?.Services.GetService<IMagicMirrorWindow>()?.Close();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Couldn't close the Magic Mirror");
         }
     }
 

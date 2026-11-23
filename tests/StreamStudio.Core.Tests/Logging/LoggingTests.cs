@@ -33,6 +33,36 @@ public sealed class LoggingTests
     }
 
     [Fact]
+    public async Task StartingKeepsEveryLogTheLongestChoiceKeepsAndApplyTrimsAppAndEngineLogsToTheChoice()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-keep-" + Guid.NewGuid().ToString("N"));
+        var paths = AppPaths.ForRoot(root);
+        paths.EnsureCreated();
+        string Make(string name, int daysOld)
+        {
+            var file = Path.Combine(paths.LogsDir, name);
+            File.WriteAllText(file, "x");
+            File.SetLastWriteTime(file, DateTime.Now.AddDays(-daysOld));
+            return file;
+        }
+
+        var app20 = Make("streamstudio-20200101.log", 20);
+        var engine20 = Make("engine-20200101.log", 20);
+        var app40 = Make("streamstudio-20190101.log", 40);
+        await using (var provider = BuildProvider(paths))
+        {
+            var retention = provider.GetRequiredService<ILogRetention>();
+            Assert.True(File.Exists(app20) && File.Exists(engine20));
+            Assert.False(File.Exists(app40));
+            retention.Apply(14);
+            Assert.False(File.Exists(app20));
+            Assert.False(File.Exists(engine20));
+        }
+
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
     public async Task RollsAtSizeLimit_CreatesDash1Dash2()
     {
         var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-roll-" + Guid.NewGuid().ToString("N"));
@@ -73,14 +103,14 @@ public sealed class LoggingTests
     }
 
     [Fact]
-    public async Task RetentionDeletesFilesOlderThan7Days()
+    public async Task RetentionDeletesFilesOlderThanTheLongestChoice()
     {
         var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-retention-" + Guid.NewGuid().ToString("N"));
         var paths = AppPaths.ForRoot(root);
         paths.EnsureCreated();
         var old = Path.Combine(paths.LogsDir, "streamstudio-20000101.log");
         await File.WriteAllTextAsync(old, "old", TestContext.Current.CancellationToken);
-        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-8));
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-31));
 
         await using var provider = BuildProvider(paths);
         _ = provider.GetRequiredService<ILogger<LoggingTests>>();

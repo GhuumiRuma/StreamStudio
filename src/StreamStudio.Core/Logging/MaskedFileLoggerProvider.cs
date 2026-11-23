@@ -34,7 +34,8 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
     private long _written;
     private IExternalScopeProvider _scopeProvider = new LoggerExternalScopeProvider();
     private readonly string _logsDir;
-    public const int DefaultKeepDays = 7;
+    /// <summary>The longest Settings choice: nothing younger is deleted at start, before the chosen number of days is known.</summary>
+    public const int DefaultKeepDays = 30;
 
     public MaskedFileLoggerProvider(ISecretMasker masker, AppPaths paths, ILogHistory history)
     {
@@ -54,7 +55,7 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
         _writer = Task.Run(() => WriteLoopAsync(paths.LogsDir, _stop.Token));
     }
 
-    /// <summary>Deletes log files older than <paramref name="keepDays"/> days (Settings → Problems and logs).</summary>
+    /// <summary>Deletes the app's and the engine's log files older than <paramref name="keepDays"/> days (Settings → Problems and logs).</summary>
     public void Apply(int keepDays) => DeleteOldLogs(_logsDir, Math.Max(1, keepDays));
 
     public ILogger CreateLogger(string categoryName) => new MaskedFileLogger(categoryName, this);
@@ -185,7 +186,7 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
     private static void DeleteOldLogs(string logDirectory, int keepDays)
     {
         var cutoff = DateTimeOffset.Now.AddDays(-keepDays);
-        foreach (var file in Directory.EnumerateFiles(logDirectory, "streamstudio-*.log"))
+        foreach (var file in Directory.EnumerateFiles(logDirectory, "*.log").Where(f => Path.GetFileName(f).StartsWith("streamstudio-", StringComparison.Ordinal) || Path.GetFileName(f).StartsWith("engine-", StringComparison.Ordinal)))
         {
             try
             {
