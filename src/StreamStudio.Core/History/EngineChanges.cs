@@ -205,7 +205,7 @@ public sealed partial class EngineChanges
         {
             var item = recipe.Items[i];
             var name = i < slot.Items.Length ? slot.Items[i].Source.Name : item.SourceName;
-            return item with { SceneName = slot.Ref.Name, SourceName = name, Input = item.Input is null ? null : item.Input with { Name = name } };
+            return item with { SceneName = slot.Ref.Name, SourceName = name, Input = item.Input is null ? null : item.Input with { Name = name }, Backup = item.Backup is null ? null : item.Backup with { Name = name } };
         }).ToArray(),
     };
 }

@@ -300,7 +300,14 @@ public sealed record ObsItemRecipe(
     ObsInputRecipe? Input,
     string? BlendMode = null,
     string? ScaleFilter = null,
-    JsonElement? TikTok = null);
+    JsonElement? TikTok = null)
+{
+    /// <summary>
+    /// The input as it was before the item went, always kept, even when it seemed to survive: OBS can hold a removed source for a
+    /// moment and delete it right after. At put-back it is reused if still there, and made again from this if not.
+    /// </summary>
+    public ObsInputRecipe? Backup { get; init; }
+}
 
 /// <summary>An input's kind, settings, filters and audio, captured before OBS deletes it.</summary>
 public sealed record ObsInputRecipe(

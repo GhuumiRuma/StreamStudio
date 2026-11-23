@@ -233,14 +233,23 @@ public sealed partial class EngineChanges
     {
         if (hold.Recipe is not { } recipe || item.Scene.Removed) throw new HistoryCannotApplyException(Gone);
         if (item.Id != 0) return;
-        if (recipe.Input is null && item.Source.Removed) throw new HistoryCannotApplyException(Gone);
+        if (recipe.Input is null && recipe.Backup is null && item.Source.Removed) throw new HistoryCannotApplyException(Gone);
         // A picture a refresh left behind must not refuse (or wrongly allow) the put-back, so it is refreshed first.
         if (recipe.Input is not null) await _studio.RefreshAsync(cancellationToken).ConfigureAwait(false);
         if (recipe.Input is not null && hold.Progress.Id == 0 && NameInUse(item.Source.Name)) throw new HistoryBlockedException(HistoryWords.NameTaken(item.Source.Name));
-        var now = await _studio.RestoreItemAsync(Current(item, recipe), hold.Progress, cancellationToken).ConfigureAwait(false);
+        int now;
+        try
+        {
+            now = await _studio.RestoreItemAsync(Current(item, recipe), hold.Progress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException) when (recipe.Backup is not null)
+        {
+            throw new HistoryBlockedException(HistoryWords.NameTaken(item.Source.Name));
+        }
+
         hold.Progress = new ObsItemRestore();
         _map.ItemRestored(item, now);
-        if (recipe.Input is not null) _map.SourceRestored(item.Source);
+        if (recipe.Input is not null || (recipe.Backup is not null && item.Source.Removed)) _map.SourceRestored(item.Source);
     }
 
     // The recipe names things as they were then; they may have been renamed since. A recipe that brings back its own input
@@ -250,6 +259,7 @@ public sealed partial class EngineChanges
         SceneName = item.Scene.Name,
         SourceName = item.Source.Name,
         Input = recipe.Input is null ? null : recipe.Input with { Name = item.Source.Name },
+        Backup = recipe.Backup is null ? null : recipe.Backup with { Name = item.Source.Name },
     };
 
     private void RecordAddedItems(string description, ItemRef[] added, bool everywhere)

@@ -91,7 +91,7 @@ internal sealed partial class ObsStudioService
                     // The last item of a copy takes the copy itself with it; OBS is asked, not the local picture.
                     var captured = (await CaptureInputsAsync([other], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(other);
                     await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = item.Id }, cancellationToken).ConfigureAwait(false);
-                    if (captured is not null && (await GoneInputsAsync([other], cancellationToken).ConfigureAwait(false)).Contains(other)) recipe = recipe with { Input = captured };
+                    recipe = recipe with { Backup = captured, Input = captured is not null && await IsGoneAsync(other, cancellationToken).ConfigureAwait(false) ? captured : null };
                     removed.Add(recipe);
                     oldIds.Add(item.Id);
                 }

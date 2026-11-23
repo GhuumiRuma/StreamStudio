@@ -99,6 +99,9 @@ internal sealed class FakeObsServer : IAsyncDisposable
     /// <summary>How many calls of <see cref="FailRequestTypeOnce"/> go through before the one that fails.</summary>
     public int FailRequestTypeOnceAfter { get; set; }
 
+    /// <summary>Like OBS, which holds a removed source for a moment (its mixer still has it) and deletes it right after.</summary>
+    public TimeSpan RemovedInputLingers { get; set; }
+
     /// <summary>Group sources and the names of the sources inside them.</summary>
     public Dictionary<string, List<string>> GroupMembers { get; } = new(StringComparer.Ordinal);
     public int ConnectionCount { get; private set; }
@@ -661,7 +664,19 @@ internal sealed class FakeObsServer : IAsyncDisposable
         scene.Items.Remove(item);
         Reindex(scene);
         Raise("SceneItemRemoved", new JsonObject { ["sceneName"] = sceneName, ["sourceName"] = item.SourceName, ["sceneItemId"] = id }, ObsEventSubscriptions.SceneItems);
-        if (Inputs.ContainsKey(item.SourceName) && Scenes.Sum(s => s.Items.Count(i => i.SourceName == item.SourceName)) == 0) Inputs.Remove(item.SourceName);
+        DropUnusedInput(item.SourceName);
+    }
+
+    private void DropUnusedInput(string name)
+    {
+        if (!Inputs.ContainsKey(name) || Scenes.Sum(s => s.Items.Count(i => i.SourceName == name)) != 0) return;
+        if (RemovedInputLingers <= TimeSpan.Zero)
+        {
+            Inputs.Remove(name);
+            return;
+        }
+
+        _ = Task.Delay(RemovedInputLingers).ContinueWith(_ => Inputs.Remove(name), TaskScheduler.Default);
     }
 
     private void RemoveSceneCore(string name)
@@ -670,8 +685,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         Scenes.Remove(scene);
         Raise("SceneRemoved", new JsonObject { ["sceneName"] = name, ["isGroup"] = false }, ObsEventSubscriptions.Scenes);
         for (var i = 0; i < Scenes.Count; i++) Scenes[i].Index = i;
-        foreach (var input in scene.Items.Select(i => i.SourceName).Distinct().ToArray())
-            if (Inputs.ContainsKey(input) && Scenes.Sum(s => s.Items.Count(i => i.SourceName == input)) == 0) Inputs.Remove(input);
+        foreach (var input in scene.Items.Select(i => i.SourceName).Distinct().ToArray()) DropUnusedInput(input);
     }
 
     private void RemoveInputCore(string name)

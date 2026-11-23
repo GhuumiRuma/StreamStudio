@@ -134,6 +134,27 @@ public sealed class EngineSourceUndoTests : IDisposable
     }
 
     [Fact]
+    public async Task A_source_the_engine_holds_for_a_moment_and_deletes_right_after_still_comes_back_with_its_settings()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (rig, cleanup) = await RigAsync();
+        await using var _ = cleanup;
+        using var __ = rig;
+        rig.Server.RemovedInputLingers = TimeSpan.FromMilliseconds(150);
+        var id = Find(rig.Studio, "Title").Id;
+        var settings = rig.Server.Inputs["Title"].Settings.ToJsonString();
+        await rig.Changes.RemoveItemAsync("Scene", id, ct);
+        Assert.Single(rig.History.UndoItems);
+        await Task.Delay(300, ct);
+        Assert.False(rig.Server.Inputs.ContainsKey("Title"));
+
+        Done(await rig.History.UndoAsync(ct));
+
+        Assert.Equal(settings, rig.Server.Inputs["Title"].Settings.ToJsonString());
+        Assert.Contains("Title", BottomUp(rig.Server));
+    }
+
+    [Fact]
     public async Task Removing_the_last_item_of_a_source_keeps_its_settings_even_when_the_local_picture_thinks_it_is_used_elsewhere()
     {
         var ct = TestContext.Current.CancellationToken;

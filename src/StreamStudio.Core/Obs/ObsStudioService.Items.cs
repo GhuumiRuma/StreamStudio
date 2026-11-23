@@ -120,8 +120,9 @@ internal sealed partial class ObsStudioService
         ObsInputRecipe? captured = item.IsGroup ? null : (await CaptureInputsAsync([item.SourceName], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(item.SourceName);
         var recipe = await CaptureItemSettingsAsync(new ObsItemRecipe(sceneName, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, null), itemId, cancellationToken).ConfigureAwait(false);
         await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId }, cancellationToken).ConfigureAwait(false);
-        var input = captured is not null && (await GoneInputsAsync([item.SourceName], cancellationToken).ConfigureAwait(false)).Contains(item.SourceName) ? captured : null;
-        recipe = recipe with { Input = input };
+        // Best effort: the item is already gone, so a failed check must not fail the removal.
+        var input = captured is not null && await IsGoneAsync(item.SourceName, cancellationToken).ConfigureAwait(false) ? captured : null;
+        recipe = recipe with { Input = input, Backup = captured };
         // Announced so a refresh that read before the removal can't bring the item back, and the source OBS deleted
         // with it is gone from here too: an undo straight after must create it again.
         Announce(s =>
@@ -133,6 +134,19 @@ internal sealed partial class ObsStudioService
         });
         ScheduleRefresh();
         return recipe;
+    }
+
+    private async Task<bool> IsGoneAsync(string name, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await GoneInputsAsync([name], cancellationToken).ConfigureAwait(false)).Contains(name);
+        }
+        catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException)
+        {
+            _logger.LogInformation("Couldn't ask whether a removed source is gone: {Message}", ex.Message);
+            return false;
+        }
     }
 
     /// <summary>Which of these inputs OBS no longer has (asked of OBS, not worked out from the local picture).</summary>

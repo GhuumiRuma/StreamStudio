@@ -125,8 +125,19 @@ internal sealed partial class ObsStudioService
         var recipe = await CaptureSceneAsync(state, scene, cancellationToken).ConfigureAwait(false);
         await _obs.RequestAsync("RemoveScene", new JsonObject { ["sceneName"] = sceneName }, cancellationToken).ConfigureAwait(false);
         // Every input was captured; only those OBS really deleted with the scene stay in the recipe.
-        var gone = await GoneInputsAsync(recipe.Items.Where(i => i.Input is not null).Select(i => i.SourceName).ToArray(), cancellationToken).ConfigureAwait(false);
-        recipe = recipe with { Items = recipe.Items.Select(i => i.Input is not null && !gone.Contains(i.SourceName) ? i with { Input = null } : i).ToArray() };
+        // The scene is already gone, so the check is best effort; every captured input stays in the recipe as a backup.
+        HashSet<string> gone;
+        try
+        {
+            gone = await GoneInputsAsync(recipe.Items.Where(i => i.Input is not null).Select(i => i.SourceName).ToArray(), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException)
+        {
+            _logger.LogInformation("Couldn't ask which sources went with the deleted scene: {Message}", ex.Message);
+            gone = [];
+        }
+
+        recipe = recipe with { Items = recipe.Items.Select(i => i.Input is null ? i : i with { Backup = i.Input, Input = gone.Contains(i.SourceName) ? i.Input : null }).ToArray() };
         // Kept for any refresh still reading: one that listed the scene before it went must not bring it back.
         // OBS deletes the inputs only this scene used, so a restore straight after must create them again.
         var deleted = recipe.Items.Where(i => i.Input is not null).Select(i => i.SourceName).ToHashSet(StringComparer.Ordinal);
@@ -331,7 +342,7 @@ internal sealed partial class ObsStudioService
             if (recipe.Input is { } resumed && !part.InputReady) await ApplyInputExtrasAsync(resumed, cancellationToken).ConfigureAwait(false);
             part.InputReady = true;
         }
-        else if (recipe.Input is { } input && State.FindInput(recipe.SourceName) is null)
+        else if ((recipe.Input ?? recipe.Backup) is { } input && await MustCreateInputAsync(input, recipe.Input is not null, cancellationToken).ConfigureAwait(false))
         {
             var created = await _obs.RequestAsync("CreateInput", new JsonObject
             {
@@ -373,6 +384,21 @@ internal sealed partial class ObsStudioService
         }
 
         return itemId;
+    }
+
+    /// <summary>True when the input has to be made again: it is missing (after a refresh). Something of another kind in its name refuses.</summary>
+    private async Task<bool> MustCreateInputAsync(ObsInputRecipe input, bool own, CancellationToken cancellationToken)
+    {
+        if (!own) await RefreshAsync(cancellationToken).ConfigureAwait(false);
+        var there = State.FindInput(input.Name);
+        if (there is null) return true;
+        if (own) return false;
+        if (!string.Equals(ObsSources.Unversioned(there.Kind ?? ""), ObsSources.Unversioned(input.Kind), StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Something else is called “{input.Name}”.");
+        }
+
+        return false;
     }
 
     private async Task ApplyInputExtrasAsync(ObsInputRecipe input, CancellationToken cancellationToken)
