@@ -15,6 +15,16 @@ public sealed class EngineHostFilesTests : IDisposable
         "StreamStudio.Engine.runtimeconfig.json",
     ];
 
+    // Not named after the engine, but a build that isn't one single file can't run without them.
+    private static readonly string[] Libraries =
+    [
+        "Microsoft.ML.OnnxRuntime.dll",
+        "System.Numerics.Tensors.dll",
+        "System.Security.Cryptography.ProtectedData.dll",
+        "onnxruntime.dll",
+        "onnxruntime_providers_shared.dll",
+    ];
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ss-engine-tests", "hostfiles-" + Guid.NewGuid().ToString("N"));
     private readonly string _source;
     private readonly string _runtime;
@@ -164,6 +174,62 @@ public sealed class EngineHostFilesTests : IDisposable
 
         AssertNoLeftovers();
         Assert.True(File.Exists(Path.Combine(_bin, "obs.dll.old-12345678")));
+    }
+
+    [Fact]
+    public void CopiesTheLibrariesATestBuildOfTheEngineKeepsBesideIt()
+    {
+        foreach (var name in Libraries)
+        {
+            WriteSource(name, "the " + name);
+        }
+
+        var files = Files();
+        files.Prepare(_runtime);
+
+        foreach (var name in Libraries)
+        {
+            Assert.Equal("the " + name, File.ReadAllText(Path.Combine(_bin, name)));
+        }
+
+        var manifest = Path.Combine(_bin, EngineHostFiles.ManifestName);
+        string[] expected = [.. EngineFiles, .. Libraries];
+        Assert.Equal(expected.Order(StringComparer.OrdinalIgnoreCase), File.ReadAllLines(manifest));
+
+        // Nothing changed, so the list isn't written out again.
+        var manifestTime = new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(manifest, manifestTime);
+        files.Prepare(_runtime);
+        Assert.Equal(manifestTime, File.GetLastWriteTimeUtc(manifest));
+    }
+
+    [Fact]
+    public void RemovesTheLibrariesAnOlderBuildCopiedOnceTheEngineHasThemInsideItButNeverLookAlikes()
+    {
+        File.WriteAllText(Path.Combine(_bin, "onnxruntime.dll"), "from a test build");
+        File.WriteAllText(Path.Combine(_bin, "onnxruntime_gpu.dll"), "not one of ours");
+        File.WriteAllLines(
+            Path.Combine(_bin, EngineHostFiles.ManifestName),
+            ["onnxruntime.dll", "onnxruntime_gpu.dll", "StreamStudio.Engine.exe"]);
+
+        Files().Prepare(_runtime);
+
+        Assert.False(File.Exists(Path.Combine(_bin, "onnxruntime.dll")));
+        Assert.True(File.Exists(Path.Combine(_bin, "onnxruntime_gpu.dll")));
+    }
+
+    [Fact]
+    public void CleansUpTheLeftoversOfTheLibrariesToo()
+    {
+        File.WriteAllText(Path.Combine(_bin, "onnxruntime.dll.old-abcdef12"), "renamed while running");
+        File.WriteAllText(Path.Combine(_bin, "Microsoft.ML.OnnxRuntime.dll.1234abcd.tmp"), "half copied");
+        File.WriteAllText(Path.Combine(_bin, "onnxruntime_gpu.dll.old-12345678"), "not one of ours");
+
+        Files().Prepare(_runtime);
+
+        Assert.Empty(Directory.GetFiles(_bin, "onnxruntime.dll.*"));
+        Assert.Empty(Directory.GetFiles(_bin, "Microsoft.ML.OnnxRuntime.dll.*"));
+        Assert.True(File.Exists(Path.Combine(_bin, "onnxruntime_gpu.dll.old-12345678")));
     }
 
     [Fact]

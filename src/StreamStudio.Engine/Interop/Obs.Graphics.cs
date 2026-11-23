@@ -110,4 +110,52 @@ internal static unsafe partial class Obs
 
     [LibraryImport(Library)]
     internal static partial uint gs_texture_get_height(nint texture);
+
+    // --- Effects and textures (graphics thread only) ---------------------------------------------------------
+
+    /// <summary>
+    /// Compiles an effect. Returns null on failure, with <paramref name="error_string"/> pointing at a message to
+    /// free with <see cref="bfree"/>.
+    /// </summary>
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint gs_effect_create(string effect_string, string? filename, nint* error_string);
+
+    [LibraryImport(Library)]
+    internal static partial void gs_effect_destroy(nint effect);
+
+    /// <summary>Borrowed from the effect; null if the effect has no such parameter.</summary>
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint gs_effect_get_param_by_name(nint effect, string name);
+
+    [LibraryImport(Library)]
+    internal static partial void gs_effect_set_float(nint param, float val);
+
+    [LibraryImport(Library)]
+    internal static partial void gs_effect_set_int(nint param, int val);
+
+    [LibraryImport(Library)]
+    internal static partial void gs_effect_set_vec2(nint param, float* val);
+
+    [LibraryImport(Library)]
+    internal static partial void gs_effect_set_vec3(nint param, float* val);
+
+    [LibraryImport(Library)]
+    internal static partial void gs_effect_set_vec4(nint param, float* val);
+
+    [LibraryImport(Library)]
+    internal static partial void gs_effect_set_texture(nint param, nint texture);
+
+    /// <summary>Copies <paramref name="size"/> bytes into the parameter, which may be an array.</summary>
+    [LibraryImport(Library)]
+    internal static partial void gs_effect_set_val(nint param, void* val, nuint size);
+
+    [LibraryImport(Library)]
+    internal static partial nint gs_texture_create(uint width, uint height, GsColorFormat format, uint levels, byte** data, uint flags);
+
+    [LibraryImport(Library)]
+    internal static partial void gs_texture_destroy(nint texture);
+
+    /// <summary>Copies a whole image into a texture that was created with <see cref="ObsConst.GsDynamic"/>.</summary>
+    [LibraryImport(Library)]
+    internal static partial void gs_texture_set_image(nint texture, byte* data, uint linesize, [MarshalAs(UnmanagedType.U1)] bool invert);
 }

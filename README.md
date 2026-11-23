@@ -2,7 +2,7 @@
 
 Stream Studio is a Windows app for streamers. You run your whole stream from it: switch scenes, add
 your camera, capture card, screen, a window or a game, move things around on a live picture of what
-viewers see, add effects like a green screen, set your sound and choose your stream quality. OBS's
+viewers see, add effects like a green screen or makeup and touch-up, set your sound and choose your stream quality. OBS's
 video engine is built in, so you don't need OBS or Streamlabs installed or open, and Stream Studio can
 copy your scenes and widgets from both. (If you'd rather keep using your own OBS, Stream Studio can
 drive that instead.) Stream Studio sends your stream to Twitch, TikTok, YouTube, Kick and up to two
@@ -519,6 +519,9 @@ If Streamlabs (or, with the built-in engine, OBS Studio) is open, Go Live says s
 camera and your graphics card's video encoder, which can make your stream stutter. Close it before you
 go live if you can. Stream Studio never closes other apps for you.
 
+With the built-in engine, the **Makeup and touch-up** card under the picture switches makeup on or
+off for the cameras in it: see [Makeup and touch-up](#makeup-and-touch-up).
+
 You can also go live and stop with a key or a Stream Deck button: see
 [Shortcuts and Stream Deck](#shortcuts-and-stream-deck).
 
@@ -539,6 +542,8 @@ sound, your scenes and a recording clock.
   editors can use the second track too.
 - Recordings use constant quality (the graphics card's encoder when available) with a picture change
   point every 2 seconds, which suits editing better than a stream's fixed bitrate.
+- **Makeup and touch-up:** the card under the picture switches makeup on or off for each camera in
+  it, and **Adjust…** opens every setting: see [Makeup and touch-up](#makeup-and-touch-up).
 - **Shortcuts and Stream Deck:** set **Start/stop recording**, **Pause/resume recording** and
   **Mark this moment** on the Shortcuts page to control recording from a game.
 
@@ -872,7 +877,7 @@ in the list are in front.
   engine, **More settings** at the bottom has every other setting, for every kind of source, so you
   never need OBS for them. With your own OBS, **Open in OBS** brings OBS to the front with that
   thing's settings open.
-- **Effects…** adds a green screen, crop, colour correction and more (see [Effects](#effects)).
+- **Effects…** adds a green screen, crop, colour correction, makeup and more (see [Effects](#effects)).
 
 ### Add a source
 
@@ -948,7 +953,8 @@ built-in engine, **Add a source** and **Settings** also have its sound and pictu
 scenes.
 
 - **Video effects:** **Green screen**, **Crop / pad**, **Colour correction**, **Scale / aspect ratio**,
-  **Sharpen**, **Luma key** and **Image mask / blend**.
+  **Sharpen**, **Luma key**, **Image mask / blend** and, with the built-in video engine,
+  **Makeup and touch-up** (see [Makeup and touch-up](#makeup-and-touch-up)).
 - **Sound effects:** **Remove background noise**, **Noise gate**, **Gain**, **Compressor**,
   **Limiter**, **Expander** and **3-band EQ**.
 - Click an **Add …** button (like **Add Green screen**) to add one. Each effect can be turned **On** or
@@ -957,6 +963,64 @@ scenes.
 - **Green screen** removes a green (or blue, magenta or any other) background behind you. Pick the
   **Key colour**, then adjust **Similarity** (how much of the background goes), **Smoothness** (softer
   edges) and **Key colour spill reduction** (removes the green glow around you).
+
+### Makeup and touch-up
+
+**Makeup and touch-up** smooths and evens out your skin, adds makeup and follows your face as you
+move. Your viewers see it, your recordings have it and so does the live picture in Studio. It needs
+Stream Studio's own video engine (with [your own OBS](#my-own-obs-advanced), the **Effects** window
+says so). It all happens on this PC and nothing is sent anywhere. It only finds where faces are: it
+never tries to work out who anyone is.
+
+- **Add it:** open **Effects…** on your camera and click **Add Makeup and touch-up**. It starts with a
+  light **Natural** look. A camera has one at most, because a second one would follow every face twice.
+- **From Go Live or Record:** while a camera is in the picture, the **Makeup and touch-up** card lists
+  your cameras, each with a **Makeup** switch and **Adjust…**. Switching it off keeps your look, so
+  it's ready next time. Switching it on for a camera that doesn't have it yet adds it with the
+  **Natural** look. **Adjust…** opens every setting.
+- **Show without** shows your picture without makeup so you can compare, and **Show makeup again**
+  brings it back. Your settings stay as they are. The picture beside the settings updates as you
+  change them.
+- **Ready-made looks:** **Natural**, **Soft glow**, **Fresh face**, **Everyday**, **Glam**,
+  **Bold lip**, **Night out**, **Matte & clean** and **Studio**. Each one replaces the whole look, and
+  **Undo** brings back what you had before.
+- **Strength of the whole look** (under **Overall**) turns everything up or down at once without
+  changing any single setting. At 0% nothing changes. It also turns the shine, lip liner, sparkle and
+  skin warmth up and down, but not how big or thick anything is.
+- **Who gets makeup** (also under **Overall**): **Everyone in the picture**, or **Just the main face**,
+  the biggest one. The main face only changes when someone else is clearly bigger for half a second,
+  so guests and people walking past stay as they are.
+- **Touch-up** (tick the ones you want): **Smooth skin** (**Smoothing**, **Keep skin texture**),
+  **Even out skin tone**, **Soft glow**, **Reduce shine**, **Under eyes** (**Brighten**, **Smooth**),
+  **Eyes** (**Brighten whites**, **Sharpen**), **Whiten teeth** and **Skin warmth** (**Cooler to
+  warmer**).
+- **Makeup** (tick the ones you want): **Foundation** (**Colour**, **Coverage**), **Blush**
+  (**Colour**, **Strength**, **Size**, **Height**), **Contour** and **Highlight** (**Colour**,
+  **Strength**), **Lipstick** (**Colour**, **Strength**, **Finish**: **Matte**, **Satin**, **Gloss** or
+  **Metallic**, then **Shine** and **Lip liner**), **Eyeshadow** (**Lid colour**, **Crease colour**,
+  **Strength**, **Sparkle**, **Reach**), **Eyeliner** (**Colour**, **Strength**, **Thickness**,
+  **Wing**), **Lashes** (**Colour**, **Strength**, **Length**) and **Eyebrows** (**Colour**,
+  **Strength**, **Thickness**).
+- **Following your face** (a part you open) has **Keep it steady** (higher stops the makeup wobbling
+  when you hold still, lower follows quick head movements more closely) and **How often it looks for
+  your face** (4 to 30 times a second, 20 to start with: lower goes easier on your PC, higher keeps
+  up better when you move around a lot).
+- **My looks:** **Save this look…** keeps your settings under a name (up to 100 looks). Click one to
+  use it, or use its menu to **Rename…** or **Delete** it. **Save this look to a file…** and **Open a
+  look from a file…** share a look as a small `.json` file.
+- At the bottom, **Start again with Natural** and **Switch everything off**. Like picking a look or
+  deleting one, they have an **Undo** that brings back what you had before.
+
+Good to know:
+
+- Nothing shows while your face can't be found, so keep it in view and well lit. It's made for faces
+  that are fairly close to the camera, like yours at your desk. A small, far-away face may not be
+  found.
+- It doesn't know what's in front of your face, so a cup, a hand or a microphone over your lips can
+  pick up lipstick colour.
+- It works on ordinary (SDR) pictures.
+- It uses some of your PC's power while a face is in view (very little when there isn't one). If your
+  stream or recording stutters, lower **How often it looks for your face**.
 
 ### When another app has your camera
 
@@ -1462,6 +1526,9 @@ working) and when your scenes were copied, with these buttons:
 
 If OBS is still open, the card reminds you to close it before you go live, so your camera is free for
 Stream Studio. You can't change the video engine while you're live.
+
+A few things only work with the built-in engine, like [Makeup and touch-up](#makeup-and-touch-up). With
+your own OBS, Stream Studio says so where you would add them.
 
 ### Switch from your own OBS
 
@@ -2161,7 +2228,7 @@ words; this section has the details.
 
 | Folder | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your tools), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key and your Twitch sign-in, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
+| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your tools), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key and your Twitch sign-in, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
 | `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |
@@ -2215,6 +2282,18 @@ words; this section has the details.
   engine comes with the editor, and captions only fetch the one version of each model Stream Studio was
   tested with: any other address is refused. **Pasting a link** to a YouTube, TikTok or Instagram video, or to
   a video file, contacts that link's site and the video servers it uses, as a browser would.
+- [Makeup and touch-up](#makeup-and-touch-up) finds faces on this PC, inside the video engine. Nothing
+  about your face or your picture is sent anywhere or saved: it only works out where a face is, and
+  never who it is. The files it uses to find faces come with Stream Studio, so nothing is
+  downloaded for them. The look on each camera is saved with your scenes, and the looks you save under
+  **My looks** in `face-looks.json`. The video engine's log only says when it started finding faces,
+  how long that took and when something went wrong, never anything your camera saw. The software that
+  finds faces is an open-source library from Microsoft that can report how it is used. Stream Studio
+  switches that off as early as it can and makes no internet connection for it. A few small start-up
+  notes about the library itself (no pictures, faces or positions) can still reach Windows' own
+  diagnostic events, and what Windows does with those follows your Windows privacy settings (Settings →
+  Privacy & security → Diagnostics & feedback). See
+  [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for what it is.
 - Stream Studio only reads OBS's and Streamlabs' scene files when you copy or bring over your scenes,
   and never changes them. It checks whether OBS or Streamlabs is open, to warn you before you go live,
   and never closes them.
@@ -2269,6 +2348,8 @@ words; this section has the details.
 | The camera window is black, in TikTok LIVE Studio or on screen | Open the **Camera window** page: it says why. If another app is using your camera (often TikTok LIVE Studio itself, when the camera is added there too), remove the camera from that app, then press **Try again**. The camera window needs the built-in video engine: check that the sidebar says **Video engine: Ready**. |
 | The camera looks blurry on TikTok | Make the camera window bigger: press **Large** on the **Camera window** page, or drag its edges. TikTok LIVE Studio shows it at the size it is on your screen. |
 | A game says **Game blocks capture** | The game (often its anti-cheat) doesn't let apps capture it this way. Click **Show the game's window instead** or **Show your whole screen instead**. |
+| Makeup and touch-up doesn't show | Nothing shows while your face can't be found, so keep it in view and well lit (a small, far-away face may not be found). Check that the effect is **On** in **Effects…**, that **Makeup** is on in the card on Go Live or Record, that **Strength of the whole look** isn't at 0% and that something is ticked, and that you're using the built-in video engine (see [Makeup and touch-up](#makeup-and-touch-up)). If Stream Studio says it **couldn't start looking for faces**, install Stream Studio again. If it says it **ran into a problem**, turn the effect off and on again in **Effects…**. |
+| The stream or recording stutters with makeup on | Lower **How often it looks for your face** under **Following your face** in the effect's settings (4 to 30 times a second, 20 to start with), or switch makeup off. |
 | A game shows up black | Check that it's on screen, and try **Any full-screen game** with the game in full screen. A few games that use Vulkan graphics show up black: add those with **A window or app** instead. |
 | Go Live says Streamlabs or OBS Studio is open | They can hold your camera and your graphics card's video encoder, which can make your stream stutter. Close them before you go live if you can. Stream Studio never closes them for you. |
 | Soundboard sounds aren't on stream | Check that the soundboard is set to **On stream**, that the scene has the **Stream Studio overlay**, and that the overlay isn't muted under **Sound** in Studio. With your own OBS, also check that the overlay browser source has **Control audio via OBS** ticked. |
@@ -2309,10 +2390,10 @@ serves the overlay on `127.0.0.1` and shares one set of services with the UI.
 
 | Project | What it does |
 |---|---|
-| `src/StreamStudio.App` | The WPF shell, Blazor pages, tray icon, hotkeys and app host, plus the chat window over a game (`GameChatWindow`, a plain WPF window with no web view, and `Shell/ChatWindowNative`), the pop-out soundboard (`GameSoundboardWindow`, which shares `Shell/ChatWindowNative`) and the camera window (`Shell/CameraPopOutWindow`, a plain Win32 window with a fixed window class so TikTok LIVE Studio's window capture finds it again, painted with GDI from the engine's frames on its own thread by `Shell/CameraWindowHost`). |
-| `src/StreamStudio.Core` | Settings, secrets (DPAPI), media library, studio model, tools download, relay engine (MediaMTX + one FFmpeg per platform), read-only chat (`Chat/`: `IChatFeed` merges every platform's chat into one list, each message tagged with its platform, with one connection per platform shared by the chat panel, the chat window over a game (`ChatWindow`, with its emote pictures in `EmoteImages`), the Chat overlay page and the overlay; Twitch, read anonymously in `TwitchChat/`, is its only source for now) and OBS: the WebSocket client, the Studio service (scenes, sources, layout, audio and live picture through `IObsStudio`, `IObsAudio` and `IObsPreview`), stream quality (`IObsQuality`), OBS's profile files (`IObsProfile`) and starting/closing OBS (`IObsProcess`). `Engine/` starts and watches the built-in video engine (`IEngineSupervisor`), reads its preview, asks it for the camera window's frames (`IEngineFrameFeed`) and keeps chat from other sites off TikTok's picture (`TikTokChatGuard`). `Camera/` decides what the camera window shows and remembers it (`ICameraWindow`). Pages only talk to these interfaces and the presenters in `Presentation/`. |
-| `src/StreamStudio.Engine` | The built-in video engine: a windowless x64 process that runs libobs 32.2.2 (the engine inside OBS Studio) through P/Invoke, answers the app over a named pipe the way obs-websocket 5 would, streams to the relay's ingest and writes the live preview into shared memory, and the camera window's frames into another piece of shared memory (`Runtime/FrameFeedRenderer`). |
-| `src/StreamStudio.Engine.Contracts` | What the app and the engine share: the pipe protocol, the preview's shared-memory layout and the engine's exit codes. |
+| `src/StreamStudio.App` | The WPF shell, Blazor pages, tray icon, hotkeys and app host, plus the chat window over a game (`GameChatWindow`, a plain WPF window with no web view, and `Shell/ChatWindowNative`), the pop-out soundboard (`GameSoundboardWindow`, which shares `Shell/ChatWindowNative`) and the camera window (`Shell/CameraPopOutWindow`, a plain Win32 window with a fixed window class so TikTok LIVE Studio's window capture finds it again, painted with GDI from the engine's frames on its own thread by `Shell/CameraWindowHost`). `Components/Studio/FaceLookEditor` is the Makeup and touch-up editor and `QuickMakeupCard` the switch on Go Live and Record. |
+| `src/StreamStudio.Core` | Settings, secrets (DPAPI), media library, studio model, tools download, relay engine (MediaMTX + one FFmpeg per platform), read-only chat (`Chat/`: `IChatFeed` merges every platform's chat into one list, each message tagged with its platform, with one connection per platform shared by the chat panel, the chat window over a game (`ChatWindow`, with its emote pictures in `EmoteImages`), the Chat overlay page and the overlay; Twitch, read anonymously in `TwitchChat/`, is its only source for now) and OBS: the WebSocket client, the Studio service (scenes, sources, layout, audio and live picture through `IObsStudio`, `IObsAudio` and `IObsPreview`), stream quality (`IObsQuality`), OBS's profile files (`IObsProfile`) and starting/closing OBS (`IObsProcess`). `Engine/` starts and watches the built-in video engine (`IEngineSupervisor`), reads its preview, asks it for the camera window's frames (`IEngineFrameFeed`) and keeps chat from other sites off TikTok's picture (`TikTokChatGuard`). `FaceLooks/` keeps the saved makeup looks (`FaceLookLibrary`, `FaceLookFiles`) and adds, removes and switches the makeup effect on the cameras in the picture (`FaceLookFilter`, `QuickMakeup`); every word the editor shows is in `Presentation/FaceLooks/FaceLookWords`. `Camera/` decides what the camera window shows and remembers it (`ICameraWindow`). Pages only talk to these interfaces and the presenters in `Presentation/`. |
+| `src/StreamStudio.Engine` | The built-in video engine: a windowless x64 process that runs libobs 32.2.2 (the engine inside OBS Studio) through P/Invoke, answers the app over a named pipe the way obs-websocket 5 would, streams to the relay's ingest and writes the live preview into shared memory, and the camera window's frames into another piece of shared memory (`Runtime/FrameFeedRenderer`). `Makeup/` is the Makeup and touch-up video filter (`streamstudio_makeup`): a worker of its own finds the faces with two models (run through ONNX Runtime on the CPU), and the filter draws the look with its own shader. |
+| `src/StreamStudio.Engine.Contracts` | What the app and the engine share: the pipe protocol, the preview's shared-memory layout, the engine's exit codes and the makeup look (`FaceLooks/`, where `FaceLookSchema` lists every setting once). |
 | `src/StreamStudio.Overlay` | The overlay server (HTTP + WebSocket) and renderer, shown on stream as a browser source (in the video engine or OBS) and in the in-app preview. |
 | `tests/*` | Unit tests (`StreamStudio.Engine.Tests` checks the libobs bindings' struct layouts against the 32.2.2 headers, the pipe protocol and the request handlers), plus opt-in integration tests (real MediaMTX/FFmpeg, the real engine, Playwright with Microsoft Edge, and every way of quitting the built app). `StreamStudio.TestGame` is a tiny Direct3D 11 "game" for the game capture test, and `StreamStudio.VelopackUpdateTestApp` is a stand-in app for the update test. |
 
@@ -3038,6 +3119,25 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
 - `Core.Tests/BuiltInObsWordingGuardTests` fails if text shown with the built-in engine says "OBS",
   except on an allowlist: copying from OBS, bringing changes over from OBS, **My own OBS (advanced)** and
   the Go Live warning that names OBS Studio when it's open.
+- The Makeup and touch-up tests that need a real face are opt-in, because the portraits aren't kept in the
+  repository. `Engine.Tests` runs the face models over public-domain portraits stored as raw pixels (see
+  `FacePortraits`) when `STREAMSTUDIO_TEST_FACES` names the folder that holds them, and draws what it finds into
+  `STREAMSTUDIO_TEST_FACES_OUT` when that names a folder too. `IntegrationTests/Engine/MakeupFilterIntegrationTests`
+  runs the filter in the real engine: it needs `STREAMSTUDIO_INTEGRATION=1` and `STREAMSTUDIO_TEST_OBS_ZIP` like the
+  other engine tests, `STREAMSTUDIO_TEST_FACE_IMAGE` (a photo of one face) for the face tests and
+  `STREAMSTUDIO_TEST_FFMPEG_ZIP` for the recording test. `Shell/FaceLookEditorE2ETests` tries the editor and the
+  **Makeup** switch in the real app.
+- A makeup look file follows the same rules as the look files of the owner's ReelForge editor, so one works in
+  both: strict JSON, the same limits and rounding, the same nine ready-made looks, **Strength of the whole look**
+  scaling the shine, lip liner, sparkle and skin warmth as well as the colour, and **Who gets makeup** meaning the
+  largest face, which only changes after another is 1.25 times bigger for half a second. `Core.Tests/FaceLooks`
+  checks the file rules, and `Engine.Tests` the scaling (`MakeupUniformsTests`) and the main face
+  (`FaceTrackerTests`). Change one side and the other has to change with it.
+- The face models run on Microsoft's ONNX Runtime, which reports how it is used unless told not to.
+  `Core.Tests/Repo/FaceModelPrivacyTests` keeps that off: models are opened in one place (`FaceModels`) and
+  `OrtPrivacy` tells the runtime to stop reporting before the first one opens. The Engine test
+  `Loading_the_models_tells_the_runtime_to_stop_reporting_usage` checks that it took effect.
+  `Core.Tests/FaceLooks/FaceLookWordsTests` fails if a word in the editor sounds technical.
 
 ### Your own Twitch app
 
@@ -3114,7 +3214,9 @@ match the shared framework the app runs on, so take extra care with a bump there
 
 ### Licences
 
-Third-party components and their licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Third-party components and their licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md),
+including the two face-finding models and the library that runs them, which come with the installer for
+[Makeup and touch-up](#makeup-and-touch-up).
 FFmpeg, MediaMTX and the video engine (OBS Studio 32.2.2, including game capture's helper files) aren't
 included in the installer: the app downloads them on first run, and Settings → About shows their
 versions, licences and source links.

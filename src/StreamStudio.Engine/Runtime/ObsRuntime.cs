@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using StreamStudio.Engine.Contracts;
 using StreamStudio.Engine.Interop;
+using StreamStudio.Engine.Makeup;
 
 namespace StreamStudio.Engine.Runtime;
 
@@ -236,6 +237,7 @@ internal sealed unsafe class ObsRuntime
         Obs.obs_log_loaded_modules();
         Time("post_load", Obs.obs_post_load_modules);
         RelayService.Register();
+        MakeupFilter.Register();
         Obs.obs_hotkey_enable_background_press(false);
 
         CollectTypes();

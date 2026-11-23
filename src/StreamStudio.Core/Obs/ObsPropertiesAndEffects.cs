@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StreamStudio.Core.FaceLooks;
 
 namespace StreamStudio.Core.Obs;
 
@@ -116,6 +117,7 @@ public static class ObsEffects
         new("sharpness_filter_v2", "Sharpen", ObsEffectChannel.Video),
         new("luma_key_filter_v2", "Luma key", ObsEffectChannel.Video),
         new("mask_filter_v2", "Image mask / blend", ObsEffectChannel.Video),
+        new(FaceLookFilter.Kind, FaceLookFilter.DefaultName, ObsEffectChannel.Video),
         new("noise_suppress_filter_v2", "Remove background noise", ObsEffectChannel.Sound),
         new("noise_gate_filter", "Noise gate", ObsEffectChannel.Sound),
         new("gain_filter", "Gain", ObsEffectChannel.Sound),

@@ -1,0 +1,163 @@
+using StreamStudio.Engine.Runtime;
+
+namespace StreamStudio.Engine.Makeup;
+
+/// <summary>
+/// The thread that finds the faces for one filter, so the graphics thread never waits for it. The graphics thread
+/// writes a small picture into <see cref="Input"/> when <see cref="Busy"/> is false and then calls
+/// <see cref="Submit"/>; the answer turns up in <see cref="Handoff"/>.
+/// </summary>
+/// <remarks>
+/// The models are loaded on this thread the first time it has something to do, because that takes a moment. If they
+/// can't be loaded the worker gives up, says so in the log once and reports <see cref="Failed"/>, and the filter then
+/// steps aside and leaves the picture as it is.
+/// </remarks>
+internal sealed class MakeupWorker : IDisposable
+{
+    /// <summary>The most pixels along the longer side of the small picture the faces are found in.</summary>
+    public const int TapLimit = 960;
+
+    private const string Category = "makeup";
+    private const int JoinMilliseconds = 2000;
+
+    private readonly Func<FaceAnalyser?> _createAnalyser;
+    private readonly SemaphoreSlim _signal = new(0);
+    private readonly object _gate = new();
+    private Thread? _thread;
+    private TapImage? _input;
+    private MakeupSettings _settings = MakeupSettings.Neutral;
+    private double _capturedAt;
+    private int _sourceWidth;
+    private int _sourceHeight;
+    private int _busy;
+    private volatile bool _stop;
+    private volatile bool _failed;
+
+    public MakeupWorker(Func<FaceAnalyser?>? createAnalyser = null)
+    {
+        _createAnalyser = createAnalyser ?? CreateShared;
+    }
+
+    /// <summary>Where the finished looks turn up.</summary>
+    public FaceHandoff Handoff { get; } = new();
+
+    /// <summary>True while a picture is being looked at, or waiting to be: don't write a new one then.</summary>
+    public bool Busy => Volatile.Read(ref _busy) != 0;
+
+    /// <summary>True when the faces can't be found at all (the models didn't load), so nothing more will come.</summary>
+    public bool Failed => _failed;
+
+    /// <summary>The picture to write the next one into. Only write it while <see cref="Busy"/> is false.</summary>
+    public TapImage Input => _input ??= new TapImage(TapLimit, TapLimit);
+
+    /// <summary>Asks for the picture in <see cref="Input"/> to be looked at. Call it from one thread only.</summary>
+    public void Submit(MakeupSettings settings, double capturedAt, int sourceWidth, int sourceHeight)
+    {
+        _settings = settings;
+        _capturedAt = capturedAt;
+        _sourceWidth = sourceWidth;
+        _sourceHeight = sourceHeight;
+        Volatile.Write(ref _busy, 1);
+
+        lock (_gate)
+        {
+            if (_stop)
+            {
+                Volatile.Write(ref _busy, 0);
+                return;
+            }
+
+            if (_thread is null)
+            {
+                _thread = new Thread(Run)
+                {
+                    Name = "StreamStudio makeup",
+                    IsBackground = true,
+                    Priority = ThreadPriority.BelowNormal,
+                };
+                _thread.Start();
+            }
+        }
+
+        _signal.Release();
+    }
+
+    public void Dispose()
+    {
+        Thread? thread;
+        lock (_gate)
+        {
+            if (_stop)
+            {
+                return;
+            }
+
+            _stop = true;
+            thread = _thread;
+        }
+
+        _signal.Release();
+        if (thread is not null && !thread.Join(JoinMilliseconds))
+        {
+            EngineLog.Current.Warn(Category, "The face thread didn't stop in time; it is left to finish by itself.");
+        }
+    }
+
+    private static FaceAnalyser? CreateShared()
+    {
+        var models = FaceModels.GetShared(out _);
+        return models is null
+            ? null
+            : new FaceAnalyser(new OrtFaceDetector(models.Detector), new OrtFaceLandmarker(models.Landmarker));
+    }
+
+    private void Run()
+    {
+        try
+        {
+            var analyser = _createAnalyser();
+            if (analyser is null)
+            {
+                _failed = true;
+                EngineLog.Current.Warn(Category, "The makeup filter can't find faces because its models didn't load, so it leaves the picture alone.");
+                return;
+            }
+
+            var writing = new MaskAtlas();
+            var failures = 0;
+            while (true)
+            {
+                _signal.Wait();
+                if (_stop)
+                {
+                    break;
+                }
+
+                try
+                {
+                    var frame = analyser.Analyse(Input, _capturedAt, _sourceWidth, _sourceHeight, _settings, writing);
+                    writing = Handoff.Publish(frame, writing);
+                }
+                catch (Exception ex)
+                {
+                    // One bad picture shouldn't stop the filter: say so now and then, and start the tracking again.
+                    if (failures++ % 100 == 0)
+                    {
+                        EngineLog.Current.Error(Category, "Looking for faces failed once; the tracking starts again.", ex);
+                    }
+
+                    analyser.Reset();
+                }
+                finally
+                {
+                    Volatile.Write(ref _busy, 0);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _failed = true;
+            EngineLog.Current.Error(Category, "The face thread stopped.", ex);
+        }
+    }
+}

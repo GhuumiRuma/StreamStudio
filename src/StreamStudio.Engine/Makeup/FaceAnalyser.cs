@@ -1,0 +1,251 @@
+using System.Numerics;
+
+namespace StreamStudio.Engine.Makeup;
+
+/// <summary>
+/// Looks at one small picture and works out what the video effect needs to draw a look on the faces in it: it follows the
+/// faces, draws their masks into the shared pictures, and keeps a little of what it has learnt about each face from one
+/// look to the next (the colour of the skin, and how fast the face moves).
+/// </summary>
+/// <remarks>Use it from one thread only. It never touches the graphics, so it can run anywhere.</remarks>
+internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landmarker)
+{
+    // How long the skin colour takes to settle on a new reading, so a passing shadow doesn't flicker the tone.
+    private const double SkinSettleTime = 0.4;
+
+    // The mask pictures only get smaller after fewer faces have been about for this long, so a second face that
+    // comes and goes doesn't have them reallocated every time.
+    private const double ShrinkAfter = 3;
+
+    // A face that hasn't been seen for longer than this starts again with no idea how fast it moves.
+    private const double LongestGap = 0.5;
+
+    // Two looks closer together than this say nothing about speed.
+    private const double ShortestGap = 0.005;
+
+    // No face moves faster than this many of its own widths a second.
+    private const float FastestFaceWidths = 3;
+
+    private const float Faintest = 0.001f;
+
+    // What the video effect is given for a skin colour when the look doesn't read it.
+    private static readonly Vector3 s_unusedSkin = new(0.8f, 0.6f, 0.5f);
+
+    private readonly FaceTracker _tracker = new(detector, landmarker);
+    private readonly FaceMasks _masks = new();
+    private readonly Dictionary<int, Memory> _memory = [];
+    private readonly List<int> _forget = [];
+    private readonly FaceEntry[] _entries = new FaceEntry[FaceTracker.Limit];
+    private int _cycle;
+    private int _columns = 1;
+    private double _fewerSince = double.NaN;
+    private int _tapWidth;
+    private int _tapHeight;
+
+    /// <summary>
+    /// Finds the faces in a picture and draws the masks the look needs into <paramref name="atlas"/>, which is emptied
+    /// first. The picture has to be taken from a source that is <paramref name="sourceWidth"/> by
+    /// <paramref name="sourceHeight"/>, and <paramref name="capturedAt"/> says when, in seconds.
+    /// </summary>
+    public FaceFrame Analyse(TapImage tap, double capturedAt, int sourceWidth, int sourceHeight, MakeupSettings settings, MaskAtlas atlas)
+    {
+        if (settings.Needs == MaskPlanes.None)
+        {
+            Reset();
+            return FaceFrame.Empty;
+        }
+
+        if (tap.Width != _tapWidth || tap.Height != _tapHeight)
+        {
+            Reset();
+            _tapWidth = tap.Width;
+            _tapHeight = tap.Height;
+        }
+
+        _tracker.MainOnly = settings.MainOnly;
+        _tracker.Steadiness = settings.Steadiness;
+        var faces = _tracker.Update(tap, capturedAt);
+
+        ChooseColumns(faces.Count, capturedAt);
+        if (!atlas.Resize(_columns))
+        {
+            atlas.Clear();
+        }
+
+        _cycle++;
+        var needsSkinColour = MaskNeeds.NeedsSkinColour(settings.Needs);
+        var kept = 0;
+        foreach (var face in faces)
+        {
+            // Whatever is known about a face is kept while the tracking still holds it, even for the looks it is too
+            // faint to draw on, so it doesn't start again from nothing when it comes back.
+            var memory = Remember(face.Id);
+            if (face.Visible <= Faintest)
+            {
+                continue;
+            }
+
+            var cell = FaceCell.Around(face.Points);
+            if (!cell.IsUsable || !_masks.Build(face.Points, cell, settings.Needs, settings.Shape))
+            {
+                continue;
+            }
+
+            var skin = s_unusedSkin;
+            var luma = 0.6f;
+            if (needsSkinColour)
+            {
+                if (SkinColour.Estimate(_masks, tap, out var reading, out var light))
+                {
+                    SettleSkin(memory, reading, light, capturedAt);
+                }
+                else if (!memory.HasSkin)
+                {
+                    continue;
+                }
+
+                skin = memory.Skin;
+                luma = memory.Luma;
+            }
+
+            var velocity = Follow(memory, cell, capturedAt);
+            atlas.Write(kept, _masks, settings.Needs);
+            _entries[kept] = new FaceEntry(face.Id, kept, cell, face.Visible, skin, luma, velocity);
+            kept++;
+        }
+
+        Forget();
+        var entries = kept == 0 ? [] : _entries.AsSpan(0, kept).ToArray();
+        return new FaceFrame(capturedAt, sourceWidth, sourceHeight, tap.Width, tap.Height, atlas.Columns, settings.Needs, entries);
+    }
+
+    /// <summary>Starts again: the next look finds the faces from scratch and nothing is remembered about them.</summary>
+    public void Reset()
+    {
+        _tracker.Reset();
+        _memory.Clear();
+        _fewerSince = double.NaN;
+    }
+
+    // Grows at once, and shrinks only after the smaller number has held for a while.
+    private void ChooseColumns(int faces, double now)
+    {
+        var want = MaskAtlas.ColumnsFor(faces);
+        if (want > _columns)
+        {
+            _columns = want;
+            _fewerSince = double.NaN;
+        }
+        else if (want < _columns)
+        {
+            if (double.IsNaN(_fewerSince))
+            {
+                _fewerSince = now;
+            }
+            else if (now - _fewerSince >= ShrinkAfter)
+            {
+                _columns = want;
+                _fewerSince = double.NaN;
+            }
+        }
+        else
+        {
+            _fewerSince = double.NaN;
+        }
+    }
+
+    private Memory Remember(int id)
+    {
+        if (!_memory.TryGetValue(id, out var memory))
+        {
+            memory = new Memory();
+            _memory.Add(id, memory);
+        }
+
+        memory.Cycle = _cycle;
+        return memory;
+    }
+
+    private static void SettleSkin(Memory memory, Vector3 reading, float light, double now)
+    {
+        if (!memory.HasSkin)
+        {
+            memory.HasSkin = true;
+            memory.Skin = reading;
+            memory.Luma = light;
+        }
+        else
+        {
+            var share = (float)(1 - Math.Exp(-Math.Max(0, now - memory.SkinAt) / SkinSettleTime));
+            memory.Skin = Vector3.Lerp(memory.Skin, reading, share);
+            memory.Luma += (light - memory.Luma) * share;
+        }
+
+        memory.SkinAt = now;
+    }
+
+    // How fast the middle of the face is moving, in pixels of the small picture a second, a little smoothed.
+    private static Vector2 Follow(Memory memory, FaceCell cell, double now)
+    {
+        var centre = new Vector2(cell.CentreX, cell.CentreY);
+        if (!memory.HasCentre || now - memory.CentreAt > LongestGap)
+        {
+            memory.HasCentre = true;
+            memory.Velocity = Vector2.Zero;
+            memory.Centre = centre;
+            memory.CentreAt = now;
+            return Vector2.Zero;
+        }
+
+        var gap = now - memory.CentreAt;
+        if (gap >= ShortestGap)
+        {
+            var seen = (centre - memory.Centre) / (float)gap;
+            var velocity = memory.Velocity * 0.6f + seen * 0.4f;
+            var most = FastestFaceWidths * cell.FaceWidth;
+            var speed = velocity.Length();
+            if (speed > most)
+            {
+                velocity *= most / speed;
+            }
+
+            memory.Velocity = velocity;
+            memory.Centre = centre;
+            memory.CentreAt = now;
+        }
+
+        return memory.Velocity;
+    }
+
+    // Lets go of what was remembered about the faces the tracking no longer holds.
+    private void Forget()
+    {
+        foreach (var (id, memory) in _memory)
+        {
+            if (memory.Cycle != _cycle)
+            {
+                _forget.Add(id);
+            }
+        }
+
+        foreach (var id in _forget)
+        {
+            _memory.Remove(id);
+        }
+
+        _forget.Clear();
+    }
+
+    private sealed class Memory
+    {
+        public int Cycle;
+        public bool HasSkin;
+        public Vector3 Skin;
+        public float Luma;
+        public double SkinAt;
+        public bool HasCentre;
+        public Vector2 Centre;
+        public double CentreAt;
+        public Vector2 Velocity;
+    }
+}

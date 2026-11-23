@@ -1,0 +1,161 @@
+@* The makeup switch on Go Live and Record: one small row for each camera in the picture right now, so makeup and touch-up can
+   be switched on or off without leaving the page. "Adjust…" opens every setting. It shows nothing while no camera is in the
+   picture, or when OBS is the engine (OBS has no makeup of its own). *@
+@implements IDisposable
+@inject IObsStudio ObsStudio
+
+@if (_cameras.Count > 0)
+{
+    <section class="ss-card quick-makeup" aria-labelledby="@_headingId">
+        <div class="quick-makeup-head">
+            <h2 class="quick-makeup-title" id="@_headingId">@FaceLookWords.Title</h2>
+            <HelpTip Topic="makeup and touch-up">@FaceLookWords.QuickHelp</HelpTip>
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="ss-problem quick-makeup-error" role="alert">
+                <span>@StudioUi.Say(_error)</span>
+                <button type="button" class="quick-makeup-dismiss" aria-label="Dismiss" @onclick="() => _error = null">×</button>
+            </div>
+        }
+
+        <ul class="quick-makeup-list" role="list">
+            @foreach (var camera in _cameras)
+            {
+                var name = camera;
+                var known = _states.TryGetValue(name, out var state);
+                var busy = !known || _busy.Contains(name);
+                <li class="quick-makeup-row" @key="name">
+                    <span class="quick-makeup-icon" aria-hidden="true">
+                        <FluentIcon Value="@StudioUi.KindIcon(ObsSourceKind.Camera)" Color="Color.Custom" CustomColor="currentColor" />
+                    </span>
+                    <span class="quick-makeup-name">@name</span>
+                    <FluentSwitch Value="@state.On" ValueChanged="@(on => SwitchAsync(name, on))" Disabled="@busy">
+                        @FaceLookWords.QuickSwitch<span class="ss-visually-hidden"> (@name)</span>
+                    </FluentSwitch>
+                    @if (state.Exists)
+                    {
+                        <button type="button" class="quick-makeup-adjust" disabled="@busy" @onclick="() => _adjusting = name">
+                            @FaceLookWords.QuickAdjust<span class="ss-visually-hidden"> (@name)</span>
+                        </button>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@* Outside the card so it stays open if the picture changes while she is adjusting. *@
+<EffectsDialog Open="@(_adjusting is not null)" SourceName="@_adjusting" Kind="@ObsSourceKind.Camera" PreferMakeup="true" OnClose="CloseAdjustAsync" />
+
+@code {
+    private readonly string _headingId = "makeup-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly HashSet<string> _busy = new(StringComparer.Ordinal);
+    private IReadOnlyList<string> _cameras = [];
+    private IReadOnlyList<string> _wanted = [];
+    private Dictionary<string, QuickMakeupState> _states = new(StringComparer.Ordinal);
+    private bool? _supported;
+    private string? _error;
+    private string? _adjusting;
+    private int _run;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ObsStudio.StateChanged += OnStateChanged;
+        await RefreshAsync(reread: true);
+    }
+
+    private void OnStateChanged(object? sender, EventArgs e) => _ = InvokeAsync(() => RefreshAsync(reread: false));
+
+    // Reads which cameras are in the picture and whether each has makeup switched on. Only a change of cameras (or reread: true,
+    // after something here changed a camera's makeup) asks the engine again.
+    private async Task RefreshAsync(bool reread)
+    {
+        var studio = ObsStudio.State;
+        if (!studio.Connected)
+        {
+            _supported = null;
+        }
+
+        var cameras = studio.Connected ? QuickMakeup.CamerasOnAir(studio) : [];
+        if (!reread && cameras.SequenceEqual(_wanted, StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        _wanted = cameras;
+        var run = ++_run;
+        var states = new Dictionary<string, QuickMakeupState>(StringComparer.Ordinal);
+        try
+        {
+            if (cameras.Count > 0)
+            {
+                _supported ??= (await ObsStudio.GetSourceFilterKindsAsync()).Contains(FaceLookFilter.Kind, StringComparer.Ordinal);
+                if (_supported is not true)
+                {
+                    cameras = [];
+                }
+            }
+
+            foreach (var camera in cameras)
+            {
+                states[camera] = !reread && _states.TryGetValue(camera, out var known) ? known : await QuickMakeup.ReadAsync(ObsStudio, camera);
+            }
+        }
+        catch (Exception)
+        {
+            // Nobody asked for this read, so a failure (the engine just went away, say) shows nothing rather than an error.
+            // Forgetting what was wanted lets the next change of the picture try again.
+            _wanted = [];
+            cameras = [];
+            states.Clear();
+        }
+
+        if (run == _run)
+        {
+            Show(cameras, states);
+        }
+    }
+
+    private void Show(IReadOnlyList<string> cameras, Dictionary<string, QuickMakeupState> states)
+    {
+        var same = cameras.SequenceEqual(_cameras, StringComparer.Ordinal)
+            && states.Count == _states.Count
+            && states.All(pair => _states.TryGetValue(pair.Key, out var shown) && shown == pair.Value);
+        _cameras = cameras;
+        _states = states;
+        if (!same)
+        {
+            StateHasChanged();
+        }
+    }
+
+    private async Task SwitchAsync(string camera, bool on)
+    {
+        if (!_busy.Add(camera)) return;
+        _error = null;
+        try
+        {
+            await QuickMakeup.SetAsync(ObsStudio, camera, on);
+        }
+        catch (Exception ex)
+        {
+            _error = FaceLookWords.QuickCantChange + " " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _busy.Remove(camera);
+        }
+
+        await RefreshAsync(reread: true);
+    }
+
+    private async Task CloseAdjustAsync()
+    {
+        _adjusting = null;
+        await RefreshAsync(reread: true);
+    }
+
+    public void Dispose() => ObsStudio.StateChanged -= OnStateChanged;
+}

@@ -122,6 +122,7 @@ public sealed partial class BuiltInObsWordingGuardTests
         if (relative.EndsWith(@"Core\Presentation\Engine\VideoEnginePresenter.cs", StringComparison.Ordinal) && line.Contains("OwnObs", StringComparison.Ordinal)) return true;
         if (relative.EndsWith(@"Core\Presentation\Engine\VideoEnginePresenter.cs", StringComparison.Ordinal) && line.Contains("SetupIntro", StringComparison.Ordinal)) return true;
         if (relative.EndsWith(@"Core\Presentation\Chat\ChatOnStreamPresenter.cs", StringComparison.Ordinal) && line.Contains("OwnObs", StringComparison.Ordinal)) return true;
+        if (relative.EndsWith(@"Core\Presentation\FaceLooks\FaceLookWords.cs", StringComparison.Ordinal) && line.Contains("your own OBS", StringComparison.Ordinal)) return true; // shown only when the person isn't on the built-in engine
         if (relative.EndsWith(@"Core\Presentation\Studio\StudioPresenter.cs", StringComparison.Ordinal)) return true;
         if (relative.EndsWith(@"Core\Presentation\GoLive\GoLivePresenter.cs", StringComparison.Ordinal)) return true;
         return AllowedVisiblePhrases.Any(phrase => line.Contains(phrase, StringComparison.Ordinal));

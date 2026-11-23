@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using StreamStudio.Core.FaceLooks;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Security;
@@ -10,7 +11,7 @@ namespace StreamStudio.Core.Storage;
 
 public static class StorageRegistration
 {
-    /// <summary>Registers settings, studio, saved layouts, secret store, media library and "My recordings" services.</summary>
+    /// <summary>Registers settings, studio, saved layouts, saved looks, secret store, media library and "My recordings" services.</summary>
     public static IServiceCollection AddStreamStudioStorage(this IServiceCollection services)
     {
         services.AddSingleton<SettingsService>();
@@ -23,6 +24,9 @@ public static class StorageRegistration
 
         services.AddSingleton<LayoutLibrary>();
         services.AddSingleton<ILayoutLibrary>(sp => sp.GetRequiredService<LayoutLibrary>());
+
+        services.AddSingleton<FaceLookLibrary>();
+        services.AddSingleton<IFaceLookLibrary>(sp => sp.GetRequiredService<FaceLookLibrary>());
 
         services.AddSingleton<SecretStore>();
         services.AddSingleton<ISecretStore>(sp => sp.GetRequiredService<SecretStore>());

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StreamStudio.Core.FaceLooks;
 using StreamStudio.Core.Obs;
 
 namespace StreamStudio.Core.Tests.Obs;
@@ -16,6 +17,17 @@ public sealed class ObsEffectsTests
         var item = Assert.Single(available);
         Assert.Equal("chroma_key_filter_v2", item.Id);
         Assert.Equal("Green screen", item.FriendlyName);
+    }
+
+    [Fact]
+    public void MakeupAndTouchUpIsAVideoEffectOnlyWhenTheEngineHasIt()
+    {
+        Assert.DoesNotContain(ObsEffects.Available(["chroma_key_filter_v2", "gain_filter"], ObsEffectChannel.Video), item => FaceLookFilter.IsMakeup(item.Id));
+
+        var item = Assert.Single(ObsEffects.Available([FaceLookFilter.Kind, "gain_filter"], ObsEffectChannel.Video));
+        Assert.Equal(FaceLookFilter.Kind, item.Id);
+        Assert.Equal("Makeup and touch-up", item.FriendlyName);
+        Assert.DoesNotContain(ObsEffects.Available([FaceLookFilter.Kind], ObsEffectChannel.Sound), sound => FaceLookFilter.IsMakeup(sound.Id));
     }
 
     [Theory]
