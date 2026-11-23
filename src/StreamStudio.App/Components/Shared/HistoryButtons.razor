@@ -5,11 +5,11 @@
 @inject ChangeFeedback Feedback
 
 <div class="ss-history-buttons" role="toolbar" aria-label="Undo and redo">
-    <button type="button" class="ss-history-button" data-testid="undo-button" title="@UndoTip" aria-label="@UndoTip" disabled="@(!CanUndo)" @onclick="() => Feedback.StepAsync(true)">
+    <button type="button" class="ss-history-button" data-testid="undo-button" title="@UndoTip" aria-label="@HistoryWords.UndoLabel" disabled="@(!CanUndo)" @onclick="() => Feedback.StepAsync(true)">
         <FluentIcon Value="@(new Icons.Regular.Size20.ArrowUndo())" Color="Color.Custom" CustomColor="currentColor" />
         <span>@HistoryWords.UndoLabel</span>
     </button>
-    <button type="button" class="ss-history-button" data-testid="redo-button" title="@RedoTip" aria-label="@RedoTip" disabled="@(!CanRedo)" @onclick="() => Feedback.StepAsync(false)">
+    <button type="button" class="ss-history-button" data-testid="redo-button" title="@RedoTip" aria-label="@HistoryWords.RedoLabel" disabled="@(!CanRedo)" @onclick="() => Feedback.StepAsync(false)">
         <FluentIcon Value="@(new Icons.Regular.Size20.ArrowRedo())" Color="Color.Custom" CustomColor="currentColor" />
         <span>@HistoryWords.RedoLabel</span>
     </button>

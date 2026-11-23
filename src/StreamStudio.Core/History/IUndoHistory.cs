@@ -110,6 +110,12 @@ public interface IUndoHistory
     /// <summary>True while any entry (undo or redo) refers to the file.</summary>
     bool IsFileReferenced(string mediaId);
 
+    /// <summary>True while a change is being recorded: the clean-up waits, so it never sees a file that the state dropped but no entry names yet.</summary>
+    bool FilesHeld => false;
+
+    /// <summary>Holds the file clean-up until the returned handle is disposed (used around "publish the new state, then record it").</summary>
+    IDisposable HoldFiles() => NoHold.Instance;
+
     /// <summary>Hands files to the clean-up: each is deleted once nothing (saved state or history entry) refers to it, after the state is saved.</summary>
     void ReleaseFiles(IReadOnlyCollection<string> mediaIds);
 
@@ -121,4 +127,13 @@ public interface IUndoHistory
 
     /// <summary>Empties both lists.</summary>
     void Clear();
+}
+
+internal sealed class NoHold : IDisposable
+{
+    public static readonly NoHold Instance = new();
+
+    public void Dispose()
+    {
+    }
 }

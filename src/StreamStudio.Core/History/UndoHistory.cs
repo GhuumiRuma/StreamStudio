@@ -199,6 +199,26 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
         return new FlushRegistration(this, flush);
     }
 
+    public bool FilesHeld => Volatile.Read(ref _fileHolds) > 0;
+
+    public IDisposable HoldFiles()
+    {
+        Interlocked.Increment(ref _fileHolds);
+        return new FileHold(this);
+    }
+
+    private int _fileHolds;
+
+    private sealed class FileHold(UndoHistory owner) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0) Interlocked.Decrement(ref owner._fileHolds);
+        }
+    }
+
     public bool IsFileReferenced(string mediaId)
     {
         lock (_lock) return _undo.Concat(_redo).Any(e => e.Files.Contains(mediaId, StringComparer.Ordinal));
@@ -459,6 +479,8 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
             foreach (var file in entry.Files) files.Add(file);
         }
 
+        // A merge or a trimmed entry may leave files the history still needs: nothing to clean up for those.
+        files.RemoveWhere(IsFileReferenced);
         if (files.Count == 0) return;
         try
         {

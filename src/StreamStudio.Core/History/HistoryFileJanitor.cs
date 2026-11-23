@@ -19,7 +19,8 @@ internal sealed class HistoryFileJanitor : IHostedService
     private readonly ILogger<HistoryFileJanitor> _logger;
     private readonly object _lock = new();
     private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
-    private int _running;
+    private bool _running;
+    private bool _again;
 
     public HistoryFileJanitor(IUndoHistory history, IStudioService studio, IMediaLibrary media, ILogger<HistoryFileJanitor> logger)
     {
@@ -50,6 +51,9 @@ internal sealed class HistoryFileJanitor : IHostedService
             if (ids.Length == 0) return 0;
             if (!await _studio.FlushAndConfirmAsync().ConfigureAwait(false)) return 0;
 
+            // A change is between "state published" and "recorded in the history": wait for it.
+            for (var waited = 0; _history.FilesHeld && waited < 400; waited++) await Task.Delay(5, ct).ConfigureAwait(false);
+
             var inUse = MediaReferences.ReferencedIds(_studio.Current).ToHashSet(StringComparer.Ordinal);
             foreach (var id in ids)
             {
@@ -73,21 +77,43 @@ internal sealed class HistoryFileJanitor : IHostedService
         lock (_lock)
         {
             foreach (var id in e.Files) _pending.Add(id);
+
+            // One pass at a time: releases that arrive meanwhile are picked up by another pass right after.
+            if (_running)
+            {
+                _again = true;
+                return;
+            }
+
+            _running = true;
         }
 
-        if (Interlocked.Exchange(ref _running, 1) == 1) return;
         // The sweep is its own work: it must not inherit this step's place in the queue or its action group.
         using var _ = ExecutionContext.SuppressFlow();
         Task.Run(async () =>
         {
-            try
+            while (true)
             {
-                await SweepAsync().ConfigureAwait(false);
+                try
+                {
+                    await SweepAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "File clean-up did not finish. It will be tried again at the next start.");
+                }
+
+                lock (_lock)
+                {
+                    if (!_again)
+                    {
+                        _running = false;
+                        return;
+                    }
+
+                    _again = false;
+                }
             }
-            finally
-            {
-                Volatile.Write(ref _running, 0);
-            }
-        }).FireAndLog(_logger, "file clean-up");
+        });
     }
 }

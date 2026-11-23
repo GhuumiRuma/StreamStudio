@@ -60,6 +60,8 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
     private StudioState Commit(string area, Func<StudioState, StudioState> transform, string? description, string? mergeKey, out StudioState previous)
     {
         StudioState next;
+        // Between publishing the new state and recording it, a file the change dropped belongs to neither: keep the clean-up away.
+        using var hold = _history?.HoldFiles();
         lock (_gate)
         {
             ThrowIfDisposed();
