@@ -25,7 +25,7 @@
             {
                 var network = SocialNetworks.Get(link.Network);
                 var label = SocialLinks.Display(link);
-                <li class="social-row" @key="link.Id">
+                <li class="social-row" @key="link.Id" data-item-id="@link.Id" tabindex="0">
                     <label class="ss-check"><input type="checkbox" checked="@link.Enabled" @onchange="e => Update(link.Id, l => l.Enabled = Checked(e))" /> Show</label>
                     <select class="ss-input social-network" aria-label="Network for @(label.Length == 0 ? network.Name : label)" value="@link.Network" @onchange="e => Update(link.Id, l => l.Network = Value(e, l.Network))">
                         @foreach (var option in SocialNetworks.All)
@@ -39,6 +39,7 @@
                         @(label.Length == 0 ? "Nothing to show yet" : label)
                     </span>
                     <FluentButton Appearance="Appearance.Outline" OnClick="@(() => Remove(link.Id))">Remove</FluentButton>
+                    <ItemMenu Name="@(label.Length == 0 ? network.Name : label)" CanRename="false" CanDuplicate="false" CanMoveUp="@ListMoves.CanMove(Links, l => l.Id == link.Id, -1)" CanMoveDown="@ListMoves.CanMove(Links, l => l.Id == link.Id, 1)" OnCommand="@(c => ItemCommand(link.Id, c))" />
                 </li>
             }
         </ul>
@@ -106,6 +107,24 @@
         if (SocialLinks.Remember(Studio.Current, id) is not { } removed) return;
         var name = SocialLinks.Display(removed.Account) is { Length: > 0 } shown ? shown : SocialNetworks.Get(removed.Account.Network).Name;
         Studio.Update(StudioAreas.Socials, state => state.Socials.RemoveAll(l => l.Id == id), $"Removed {name}");
+    }
+
+    private void ItemCommand(string id, string command)
+    {
+        switch (command)
+        {
+            case "delete": Remove(id); break;
+            case "moveUp": Move(id, -1); break;
+            case "moveDown": Move(id, 1); break;
+        }
+    }
+
+    private void Move(string id, int delta)
+    {
+        var link = Links.FirstOrDefault(l => l.Id == id);
+        if (link is null) return;
+        var name = SocialLinks.Display(link) is { Length: > 0 } shown ? shown : SocialNetworks.Get(link.Network).Name;
+        Studio.Update(StudioAreas.Socials, state => ListMoves.Move(state.Socials, l => l.Id == id, delta), StreamStudio.Core.Presentation.Changes.HistoryWords.Moved(name, delta < 0));
     }
 
     private static string Value(ChangeEventArgs e, string fallback) => e.Value?.ToString() ?? fallback;
