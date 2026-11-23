@@ -130,6 +130,7 @@ internal sealed partial class ObsStudioService
         var order = Enumerable.Range(0, share.Removed.Count).OrderBy(i => share.Removed[i].Input is null).ToArray();
         foreach (var i in order)
         {
+            if (share.NewIds[i] > 0) continue;
             share.NewIds[i] = await RestoreItemAsync(share.Removed[i], cancellationToken).ConfigureAwait(false);
         }
 

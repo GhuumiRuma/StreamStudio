@@ -240,6 +240,34 @@ public sealed class EngineIdentityTests : IDisposable
     }
 
     [Fact]
+    public async Task An_unshare_that_failed_halfway_puts_back_each_copy_once_when_tried_again()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(s =>
+        {
+            s.AddInput("Capture card", "dshow_input", new JsonObject { ["video_device_id"] = Device }, "Scene");
+            s.AddInput("Capture card 2", "dshow_input", new JsonObject { ["video_device_id"] = Device }, "Spare");
+            s.AddInput("Capture card 3", "dshow_input", new JsonObject { ["video_device_id"] = Device }, "Spare");
+        });
+        var found = Assert.Single(await rig.Studio.FindDuplicateDevicesAsync(ct));
+        var before = BottomUp(rig.Server, "Spare");
+        await rig.Changes.ShareDeviceAsync(found, found.KeepName, "Shared the capture card", ct);
+
+        rig.Server.FailRequestTypeOnce = "CreateInput";
+        rig.Server.FailRequestTypeOnceAfter = 1;
+        Assert.False((await rig.History.UndoAsync(ct)).Done);
+        Assert.True(rig.History.UndoItems.First().Available);
+        Done(await rig.History.UndoAsync(ct));
+
+        Assert.Equal(before, BottomUp(rig.Server, "Spare"));
+        Assert.Single(BottomUp(rig.Server), n => n == "Capture card");
+        Done(await rig.History.RedoAsync(ct));
+        Assert.DoesNotContain("Capture card 2", rig.Server.Inputs.Keys);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(before, BottomUp(rig.Server, "Spare"));
+    }
+
+    [Fact]
     public async Task Showing_the_game_another_way_can_be_undone_after_a_scene_it_touched_was_deleted_and_restored()
     {
         var ct = TestContext.Current.CancellationToken;

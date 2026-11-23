@@ -189,7 +189,11 @@ public sealed partial class EngineChanges
 
     private sealed record ShareCopy(ObsItemRecipe Recipe, ItemRef? Item, SourceRef Source);
 
-    private sealed record ShareState(SourceRef Keep, SourceRef[] Folded, List<ShareCopy> Copies, List<ItemRef> Added, ObsDuplicateDevice Device);
+    private sealed record ShareState(SourceRef Keep, SourceRef[] Folded, List<ShareCopy> Copies, List<ItemRef> Added, ObsDuplicateDevice Device)
+    {
+        /// <summary>The unshare in progress, kept across tries so copies already put back aren't put back twice.</summary>
+        public ObsDeviceShare? Pending { get; set; }
+    }
 
     /// <summary>
     /// Finds where an item is now. Before anything acts on an item the engine must still show the source this change expects at
@@ -347,28 +351,43 @@ public sealed partial class EngineChanges
     private async Task UnshareAsync(ShareState state, CancellationToken cancellationToken)
     {
         if (state.Keep.Removed) throw new HistoryCannotApplyException(Gone);
-        var added = new List<(string SceneName, int ItemId)>();
-        foreach (var item in state.Added)
+        if (state.Pending is null)
         {
-            var (scene, id) = await ResolveAsync(item, cancellationToken).ConfigureAwait(false);
-            added.Add((scene, id));
+            var added = new List<(string SceneName, int ItemId)>();
+            foreach (var item in state.Added)
+            {
+                var (scene, id) = await ResolveAsync(item, cancellationToken).ConfigureAwait(false);
+                added.Add((scene, id));
+            }
+
+            var removed = state.Copies.Select(c => c.Recipe with
+            {
+                SceneName = c.Item?.Scene.Name ?? c.Recipe.SceneName,
+                SourceName = c.Source.Name,
+                Input = c.Recipe.Input is null ? null : c.Recipe.Input with { Name = c.Source.Name },
+            }).ToArray();
+            state.Pending = new ObsDeviceShare(state.Keep.Name, removed, added);
         }
 
-        var removed = state.Copies.Select(c => c.Recipe with
+        var share = state.Pending;
+        try
         {
-            SceneName = c.Item?.Scene.Name ?? c.Recipe.SceneName,
-            SourceName = c.Source.Name,
-            Input = c.Recipe.Input is null ? null : c.Recipe.Input with { Name = c.Source.Name },
-        }).ToArray();
-        var share = new ObsDeviceShare(state.Keep.Name, removed, added);
-        await _studio.UnshareDeviceAsync(share, cancellationToken).ConfigureAwait(false);
-        foreach (var item in state.Added) _map.ItemRemoved(item);
-        for (var i = 0; i < state.Copies.Count; i++)
-        {
-            var copy = state.Copies[i];
-            if (copy.Item is not null && share.NewIds[i] > 0) _map.ItemRestored(copy.Item, share.NewIds[i]);
-            if (copy.Recipe.Input is not null) _map.SourceRestored(copy.Source);
+            await _studio.UnshareDeviceAsync(share, cancellationToken).ConfigureAwait(false);
         }
+        finally
+        {
+            // What was put back stays recorded even when a later part failed.
+            for (var i = 0; i < state.Copies.Count; i++)
+            {
+                var copy = state.Copies[i];
+                if (share.NewIds[i] <= 0) continue;
+                if (copy.Item is not null) _map.ItemRestored(copy.Item, share.NewIds[i]);
+                if (copy.Recipe.Input is not null) _map.SourceRestored(copy.Source);
+            }
+        }
+
+        foreach (var item in state.Added) _map.ItemRemoved(item);
+        state.Pending = null;
     }
 
     private async Task ShareAgainAsync(ShareState state, CancellationToken cancellationToken)
