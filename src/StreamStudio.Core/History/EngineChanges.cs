@@ -11,9 +11,10 @@ namespace StreamStudio.Core.History;
 /// scene after a later rename, and its item after an earlier entry put it back under a new id. Switching the scene viewers
 /// see and selecting a scene are live controls and never come through here.
 /// </summary>
-public sealed class EngineChanges
+public sealed partial class EngineChanges
 {
     public const string ScenesArea = "scenes";
+    public const string SourcesArea = "sources";
 
     private readonly IObsStudio _studio;
     private readonly IUndoHistory _history;

@@ -6,7 +6,7 @@
 @inject IMediaLibrary Media
 @inject AppPaths Paths
 @inject IFilePickerService FilePicker
-@inject IUndoService Undo
+@inject EngineChanges Changes
 @inject IToastService Toasts
 @inject IEngineSupervisor Supervisor
 @inject IToolsManager Tools
@@ -977,10 +977,9 @@
                 CameraResolution: type == ObsNewSourceType.Camera ? _cameraResolution : null,
                 DShow: CameraDShowForAdd(type));
 
-            var itemId = await ObsStudio.AddSourceAsync(sceneName, source, _draft);
+            var itemId = await Changes.AddSourceAsync(sceneName, source, _draft);
             _draft = null;
             _loadVersion++;
-            OfferUndo(type, sceneName, itemId, name);
             _saving = false;
             await OnAdded.InvokeAsync(itemId);
         }
@@ -991,34 +990,6 @@
         finally
         {
             _saving = false;
-        }
-    }
-
-    private void OfferUndo(ObsNewSourceType type, string sceneName, int itemId, string sourceName)
-    {
-        if (type == ObsNewSourceType.Overlay)
-        {
-            StudioUi.OfferUndo(Undo, Toasts, $"Added the overlay to “{sceneName}”", () => ObsStudio.RemoveItemAsync(sceneName, itemId));
-            return;
-        }
-
-        StudioUi.OfferUndo(Undo, Toasts, $"Added “{sourceName}”", () => RemoveEverywhereAsync(ObsStudio, sourceName, sceneName, itemId));
-    }
-
-    /// <summary>Undo for a new source: takes it out of every scene it was put in (OBS then deletes it).</summary>
-    private static async Task RemoveEverywhereAsync(IObsStudio studio, string sourceName, string sceneName, int itemId)
-    {
-        var items = studio.State.Scenes
-            .SelectMany(s => s.Items.Where(i => string.Equals(i.SourceName, sourceName, StringComparison.Ordinal)).Select(i => (Scene: s.Name, i.Id)))
-            .ToList();
-        if (items.Count == 0)
-        {
-            items.Add((sceneName, itemId));
-        }
-
-        foreach (var (scene, id) in items)
-        {
-            await studio.RemoveItemAsync(scene, id);
         }
     }
 
@@ -1042,11 +1013,7 @@
                 await CancelQuietlyAsync(draft);
             }
 
-            var itemId = await ObsStudio.AddExistingSourceAsync(sceneName, sourceName);
-            if (itemId > 0)
-            {
-                StudioUi.OfferUndo(Undo, Toasts, $"Added “{sourceName}”", () => ObsStudio.RemoveItemAsync(sceneName, itemId));
-            }
+            var itemId = await Changes.AddExistingSourceAsync(sceneName, sourceName);
 
             _saving = false;
             await OnAdded.InvokeAsync(itemId);

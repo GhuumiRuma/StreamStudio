@@ -92,7 +92,7 @@ internal sealed partial class ObsStudioService
 
         await _obs.RequestAsync("SetInputName", new JsonObject { ["inputName"] = sourceName, ["newInputName"] = name }, cancellationToken).ConfigureAwait(false);
         lock (_gate) _checkedCameras.Remove(sourceName);
-        Update(s => s with
+        Announce(s => s with
         {
             Scenes = s.Scenes.Select(sc => sc with { Items = sc.Items.Select(i => i.SourceName == sourceName ? i with { SourceName = name } : i).ToArray() }).ToArray(),
             Inputs = s.Inputs.Select(i => i.Name == sourceName ? i with { Name = name } : i).ToArray(),
@@ -105,7 +105,16 @@ internal sealed partial class ObsStudioService
     {
         RequireConnected();
         var state = State;
-        var item = state.FindScene(sceneName)?.Items.FirstOrDefault(i => i.Id == itemId) ?? throw new InvalidOperationException("That source isn't in this scene any more.");
+        var item = state.FindScene(sceneName)?.Items.FirstOrDefault(i => i.Id == itemId);
+        if (item is null)
+        {
+            // An item put in a moment ago may not have reached this picture yet.
+            await RefreshAsync(cancellationToken).ConfigureAwait(false);
+            state = State;
+            item = state.FindScene(sceneName)?.Items.FirstOrDefault(i => i.Id == itemId);
+        }
+
+        if (item is null) throw new InvalidOperationException("That source isn't in this scene any more.");
         ObsInputRecipe? input = null;
         if (WillDeleteInput(state, item.SourceName))
         {
@@ -114,10 +123,14 @@ internal sealed partial class ObsStudioService
 
         var recipe = await CaptureItemSettingsAsync(new ObsItemRecipe(sceneName, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, input), itemId, cancellationToken).ConfigureAwait(false);
         await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId }, cancellationToken).ConfigureAwait(false);
-        Update(s =>
+        // Announced so a refresh that read before the removal can't bring the item back, and the source OBS deleted
+        // with it is gone from here too: an undo straight after must create it again.
+        Announce(s =>
         {
             var scene = s.FindScene(sceneName);
-            return scene is null ? s : s with { Scenes = s.Scenes.Select(x => ReferenceEquals(x, scene) ? scene with { Items = scene.Items.Where(i => i.Id != itemId).ToArray() } : x).ToArray() };
+            if (scene is null) return s;
+            var next = s with { Scenes = s.Scenes.Select(x => ReferenceEquals(x, scene) ? scene with { Items = scene.Items.Where(i => i.Id != itemId).ToArray() } : x).ToArray() };
+            return input is null ? next : next with { Inputs = next.Inputs.Where(x => !string.Equals(x.Name, item.SourceName, StringComparison.Ordinal)).ToArray() };
         });
         ScheduleRefresh();
         return recipe;

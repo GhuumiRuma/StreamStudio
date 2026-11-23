@@ -9,7 +9,7 @@
 @inject ISettingsService Settings
 @inject IStreamingAppDetector StreamingApps
 @inject IToastService Toasts
-@inject IUndoService Undo
+@inject EngineChanges Changes
 @inject ILayoutHistory History
 @inject ITikTokLayout TikTok
 
@@ -471,14 +471,10 @@
         _message = null;
         try
         {
-            var share = await ObsStudio.ShareDeviceAsync(device, keepName);
+            var share = await Changes.ShareDeviceAsync(device, keepName, StudioPresenter.ShareDeviceDone(device, keepName));
             foreach (var scene in _state.Scenes) Preview.InvalidateThumbnail(scene.Name);
             _duplicates = _duplicates.Where(d => d != device).ToArray();
-            StudioUi.OfferUndo(Undo, Toasts, StudioPresenter.ShareDeviceDone(device, keepName), async () =>
-            {
-                await ObsStudio.UnshareDeviceAsync(share);
-                await RefreshDuplicatesAsync();
-            });
+            await RefreshDuplicatesAsync();
         }
         catch (Exception ex)
         {
@@ -561,16 +557,15 @@
         _message = null;
         try
         {
-            var fallback = await ObsStudio.ShowGameAnotherWayAsync(game, instead);
+            var done = instead == ObsNewSourceType.Window
+                ? $"Showing the game's window instead of “{game}”"
+                : $"Showing your whole screen instead of “{game}”";
+            var fallback = await Changes.ShowGameAnotherWayAsync(game, instead, done);
             foreach (var scene in fallback.Places.Select(p => p.SceneName).Distinct(StringComparer.Ordinal))
             {
                 Preview.InvalidateThumbnail(scene);
             }
 
-            var done = instead == ObsNewSourceType.Window
-                ? $"Showing the game's window instead of “{game}”"
-                : $"Showing your whole screen instead of “{game}”";
-            StudioUi.OfferUndo(Undo, Toasts, done, () => ObsStudio.PutGameBackAsync(fallback));
         }
         catch (Exception ex)
         {
@@ -608,7 +603,7 @@
         _message = null;
         try
         {
-            var result = await ObsStudio.AddOverlayToScenesAsync(offer.Scenes);
+            var result = await Changes.AddOverlayAsync(offer.Scenes);
             foreach (var scene in offer.Scenes.Where(s => !result.Failed.Contains(s)))
             {
                 Preview.InvalidateThumbnail(scene);

@@ -84,6 +84,22 @@ public static class HistoryWords
 
     public static string DeletedScene(string name) => $"Deleted the scene “{name}”";
 
+    public static string HidItem(string name) => $"Hid “{name}”";
+
+    public static string ShowedItem(string name) => $"Showed “{name}”";
+
+    public static string LockedItem(string name) => $"Locked “{name}”";
+
+    public static string UnlockedItem(string name) => $"Unlocked “{name}”";
+
+    public static string RemovedItem(string name) => $"Removed “{name}”";
+
+    public static string AddedSource(string name) => $"Added “{name}”";
+
+    public static string AddedOverlay(IReadOnlyList<string> scenes) => scenes.Count == 1 ? $"Added the overlay to “{scenes[0]}”" : $"Added the overlay to {scenes.Count} scenes";
+
+    public static string RenamedSource(string from, string to) => $"Renamed “{from}” to “{to}”";
+
     /// <summary>Marks a change to something viewers are watching right now.</summary>
     public static string OnStream(string description) => $"{description} (on stream)";
 

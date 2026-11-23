@@ -4,8 +4,7 @@
 @inject IObsStudio ObsStudio
 @inject IObsAudio Audio
 @inject IDialogService Dialogs
-@inject IUndoService Undo
-@inject IToastService Toasts
+@inject EngineChanges Changes
 @inject ILayoutHistory History
 
 @if (_state.Connected && _state.Selected is { } scene)
@@ -296,10 +295,10 @@
     }
 
     private Task ToggleEnabledAsync(string sceneName, ObsSceneItem item) =>
-        RunAsync(item.Enabled ? "Couldn't hide it." : "Couldn't show it.", () => ObsStudio.SetItemEnabledAsync(sceneName, item.Id, !item.Enabled));
+        RunAsync(item.Enabled ? "Couldn't hide it." : "Couldn't show it.", () => Changes.SetItemEnabledAsync(sceneName, item.Id, !item.Enabled));
 
     private Task ToggleLockedAsync(string sceneName, ObsSceneItem item) =>
-        RunAsync(item.Locked ? "Couldn't unlock it." : "Couldn't lock it.", () => ObsStudio.SetItemLockedAsync(sceneName, item.Id, !item.Locked));
+        RunAsync(item.Locked ? "Couldn't unlock it." : "Couldn't lock it.", () => Changes.SetItemLockedAsync(sceneName, item.Id, !item.Locked));
 
     // Through the layout history, so Undo (Ctrl+Z) puts it back. Locked things can still change places front to back.
     private Task MoveAsync(string sceneName, ObsSceneItem item, int steps) =>
@@ -330,8 +329,7 @@
 
         try
         {
-            await ObsStudio.RenameSourceAsync(oldName, newName);
-            StudioUi.OfferUndo(Undo, Toasts, $"Renamed “{oldName}” to “{newName}”", () => ObsStudio.RenameSourceAsync(newName, oldName));
+            await Changes.RenameSourceAsync(oldName, newName);
             return null;
         }
         catch (Exception ex)
@@ -350,9 +348,8 @@
 
         await RunAsync("Couldn't remove it.", async () =>
         {
-            var recipe = await ObsStudio.RemoveItemAsync(sceneName, item.Id);
+            await Changes.RemoveItemAsync(sceneName, item.Id);
             await SelectionChanged.InvokeAsync(Current.Without(item.Id));
-            StudioUi.OfferUndo(Undo, Toasts, $"Removed “{item.SourceName}”", () => ObsStudio.RestoreItemAsync(recipe));
         });
     }
 
@@ -365,12 +362,11 @@
     {
         await RunAsync("Couldn't add it.", async () =>
         {
-            var id = await ObsStudio.AddExistingSourceAsync(sceneName, sourceName);
+            var id = await Changes.AddExistingSourceAsync(sceneName, sourceName);
             _existingOpen = false;
             if (id > 0)
             {
                 await SelectionChanged.InvokeAsync(LayoutSelection.One(id));
-                StudioUi.OfferUndo(Undo, Toasts, $"Added “{sourceName}”", () => ObsStudio.RemoveItemAsync(sceneName, id));
             }
         });
     }
