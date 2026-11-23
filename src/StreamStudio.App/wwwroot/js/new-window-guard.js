@@ -1,5 +1,10 @@
-// The browser control opens every new-window request in Windows without looking at the address. So a link meant for a
-// new window, and window.open, are sent to this window instead, where the app checks the address first.
+// Turns the page's own new-window requests (a link that asks for a new window, and window.open) into a visit to the
+// address in this window, where the app checks it against the link policy. The page is served with a sandbox that makes
+// the browser refuse new windows, so without this such a link would do nothing.
+//
+// This script is not what keeps a bad address from Windows, and no script could be: it never sees a form that asks for a
+// new window, a link or window.open inside a frame, or another window's open(). The sandbox and the window taking
+// BlazorWebView's own new-window handler off do that (MainWindow.xaml.cs, Shell/WebViewNewWindowTakeover.cs).
 (() => {
     const thisWindow = new Set(["", "_self", "_parent", "_top"]);
 

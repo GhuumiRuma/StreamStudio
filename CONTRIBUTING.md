@@ -56,6 +56,7 @@ There is no `.editorconfig` and no extra analyzer package, so the simple rule is
 - Words on screen are plain, friendly and in the second person ("you"): say what happened and what to do next (see [PRODUCT.md](PRODUCT.md)). Text shown with the built-in video engine must not say "OBS"; `BuiltInObsWordingGuardTests` checks that.
 - Tests use **xUnit v3** (`[Fact]`, and `[Theory]` with `[InlineData]`). A test class is named `SomethingTests` and sits in a folder that matches the code it tests. A test name reads like a sentence about what should happen, for example `RoundTripsEncryptedSecretsAndRaisesChanged`.
 - Tests stay on your own PC: use a temp folder (`AppPaths.ForRoot(...)`, cleaned up afterwards), `FakeTimeProvider` instead of the real clock, and the fakes that already exist (such as `FakeObsServer`) instead of the internet or a real Twitch account.
+- The app's page is served with a browser sandbox (`PageSandbox`) that doesn't allow new windows, popups, `alert`, `confirm`, `prompt`, printing or downloads, so none of those work on a page. A link that leaves the app has to go through `IShellService.OpenExternal`, which checks it first. If a change really needs one of them, say so in your pull request instead of just adding it to the sandbox.
 
 ## Making a change
 

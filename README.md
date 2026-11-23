@@ -2433,6 +2433,15 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
     copy opened while Stream Studio is open must close without touching the tools, and a copy opened
     while it's closing must wait until it has finished closing before it checks them. It takes about
     20 seconds and needs the three zips and a Release build of the app.
+  - `Shell/NewWindowGuardE2ETests` opens the built app on a hidden desktop and tries every way a page
+    can open a window to a link the app refuses: a form that targets a new window, a link or
+    `window.open` inside a frame, another window's `open()`, and Ctrl-click or middle-click on a link in
+    a frame. It makes up a link type (`ssprobe-...`, for the current user only, removed at the end)
+    whose handler writes each address it is given to a file, first checks that Windows really runs it,
+    and fails if any try reaches it. It also checks that the page and every frame in it come with the
+    sandbox (`PageSandbox`), that Enter in a form still sends it, and that the app's log shows
+    BlazorWebView's own new-window handler was taken off. It takes about 30 seconds and needs the three
+    zips and the app built in the same configuration as the tests (or `STREAMSTUDIO_TEST_APP_DIR`).
   - `Engine/ObsReimportDryRunTests` and the Streamlabs dry run only run when `STREAMSTUDIO_DRYRUN_OBS_DIR`
     or `STREAMSTUDIO_DRYRUN_SLOBS_DIR` points at a copy of real OBS or Streamlabs settings. They print
     only counts and source types.

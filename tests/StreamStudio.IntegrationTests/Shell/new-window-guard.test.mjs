@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-// The page's guard against links that ask for a new window, loaded the way the app's page loads the script.
-// The browser control hands those to Windows without looking at the address; the guard opens them in this window,
-// where the app checks the address first.
+// The page's script for links that ask for a new window, loaded the way the app's page loads it. The page is sandboxed so
+// the browser refuses new windows; this script opens such a link in this window instead, where the app checks the address.
+// It only covers the page's own links and window.open. Forms, frames and other windows' open() are stopped by the sandbox
+// and by the window itself (the opt-in NewWindowGuardE2ETests try each of them in the real app).
 const source = readFileSync(new URL('../../../src/StreamStudio.App/wwwroot/js/new-window-guard.js', import.meta.url), 'utf8');
 
 class FakeElement {
