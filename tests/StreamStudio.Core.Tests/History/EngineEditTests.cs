@@ -97,7 +97,7 @@ public sealed class EngineEditTests : IDisposable
             await rig.Changes.ChangeFormSettingsAsync("Cam", null, new JsonObject { ["label"] = text }, "label", ct);
         }
 
-        Assert.Equal(1, rig.History.UndoItems.Count);
+        Assert.Single(rig.History.UndoItems);
         Done(await rig.History.UndoAsync(ct));
         Assert.Equal("a", (string?)rig.Cam.Settings["label"]);
         Done(await rig.History.RedoAsync(ct));
@@ -175,7 +175,7 @@ public sealed class EngineEditTests : IDisposable
 
         var result = await rig.History.UndoAsync(ct);
         Assert.False(result.Done);
-        Assert.Equal(1, rig.History.UndoItems.Count);
+        Assert.Single(rig.History.UndoItems);
         rig.Cam.Filters.RemoveAt(rig.Cam.Filters.Count - 1);
         Done(await rig.History.UndoAsync(ct));
         Assert.Equal("chroma_key_filter_v2", rig.Cam.Filters.Single(f => f.Name == "Key").Kind);
@@ -190,7 +190,7 @@ public sealed class EngineEditTests : IDisposable
         await UntilAsync(() => rig.Audio.State.Find("Mic") is { VolumeDb: -10 });
 
         foreach (var db in new[] { -9.0, -8.0, -6.0 }) await rig.Changes.SetVolumeAsync("Mic", db, ct);
-        Assert.Equal(1, rig.History.UndoItems.Count);
+        Assert.Single(rig.History.UndoItems);
         Assert.Equal(-6, mic.VolumeDb, 1);
 
         Done(await rig.History.UndoAsync(ct));
@@ -220,7 +220,7 @@ public sealed class EngineEditTests : IDisposable
     }
 
     [Fact]
-    public void Saved_layouts_undo_and_redo_save_rename_and_delete()
+    public async Task Saved_layouts_undo_and_redo_save_rename_and_delete()
     {
         var ct = TestContext.Current.CancellationToken;
         var root = Path.Combine(Path.GetTempPath(), "ss-layouts-" + Guid.NewGuid().ToString("N"));
@@ -235,13 +235,13 @@ public sealed class EngineEditTests : IDisposable
         Assert.True(changes.Delete(library.Layouts.Single()));
         Assert.Empty(library.Layouts);
 
-        Done(history.UndoAsync(ct).GetAwaiter().GetResult());
+        Done(await history.UndoAsync(ct));
         Assert.Equal("Chat corner", library.Layouts.Single().Name);
-        Done(history.UndoAsync(ct).GetAwaiter().GetResult());
+        Done(await history.UndoAsync(ct));
         Assert.Equal("Chat spot", library.Layouts.Single().Name);
-        Done(history.UndoAsync(ct).GetAwaiter().GetResult());
+        Done(await history.UndoAsync(ct));
         Assert.Empty(library.Layouts);
-        Done(history.RedoAsync(ct).GetAwaiter().GetResult());
+        Done(await history.RedoAsync(ct));
         Assert.Equal("Chat spot", library.Layouts.Single().Name);
         history.Dispose();
         Directory.Delete(root, true);
