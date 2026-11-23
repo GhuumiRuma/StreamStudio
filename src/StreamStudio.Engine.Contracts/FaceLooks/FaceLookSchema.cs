@@ -201,6 +201,11 @@ public static class FaceLookSchema
                 Colour("color", "Colour", "The colour of the highlight.", "#FFF0D9"),
                 Strength("opacity", "Strength", "How strong the highlight is.", 0.25),
             ]),
+            ("browSides", "Brow sides", "Tints the skin at the sides of your eyebrows, where face tints often go.", FaceLookGroup.Makeup,
+            [
+                Colour("color", "Colour", "The colour of the tint.", "#D99C8A"),
+                Strength("opacity", "Strength", "How strong the tint is.", 0.25),
+            ]),
             ("lips", "Lipstick", "Colour on the lips.", FaceLookGroup.Makeup,
             [
                 Colour("color", "Colour", "The colour of the lipstick.", "#C4475D"),
@@ -209,6 +214,8 @@ public static class FaceLookSchema
                     ["matte", "satin", "gloss", "metallic"], ["Matte", "Satin", "Gloss", "Metallic"]),
                 Strength("gloss", "Shine", "How glossy the lips are.", 0.3),
                 Strength("liner", "Lip liner", "How defined the edge of the lips is.", 0),
+                Colour("linerColor", "Lip liner colour", "The colour of the line around the lips.", "#9E3347"),
+                Strength("fullness", "Fuller lips", "Colours just past the edge of your lips so they look fuller.", 0),
             ]),
             ("eyeshadow", "Eyeshadow", "Colour on the eyelids.", FaceLookGroup.Makeup,
             [
@@ -217,6 +224,10 @@ public static class FaceLookSchema
                 Strength("opacity", "Strength", "How strong the eyeshadow is.", 0.4),
                 Strength("shimmer", "Sparkle", "How much it shimmers.", 0.3),
                 Amount("spread", "Reach", "How far it reaches over the eye.", 0.5),
+                Colour("innerColor", "Inner corner colour", "The colour in the inner corner of the eye, next to your nose.", "#F1E3D3"),
+                Strength("innerAmount", "Inner corner", "How strong the colour in the inner corner is.", 0),
+                Colour("cornerColor", "Outer corner colour", "The colour in the outer corner of the eye.", "#5A3F4A"),
+                Strength("cornerAmount", "Outer corner", "How strong the colour in the outer corner is.", 0),
             ]),
             ("eyeliner", "Eyeliner", "A line along the lashes.", FaceLookGroup.Makeup,
             [

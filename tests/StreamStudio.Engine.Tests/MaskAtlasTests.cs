@@ -16,6 +16,7 @@ public sealed class MaskAtlasTests
         (MaskPlanes.Blush, 1, 0), (MaskPlanes.Contour, 1, 1), (MaskPlanes.Highlight, 1, 2), (MaskPlanes.UnderEye, 1, 3),
         (MaskPlanes.Lid, 2, 0), (MaskPlanes.Crease, 2, 1), (MaskPlanes.Liner, 2, 2), (MaskPlanes.Lashes, 2, 3),
         (MaskPlanes.Brows, 3, 0), (MaskPlanes.LipLiner, 3, 1), (MaskPlanes.EyeZone, 3, 2), (MaskPlanes.LipGloss, 3, 3),
+        (MaskPlanes.BrowSide, 4, 0), (MaskPlanes.InnerCorner, 4, 1), (MaskPlanes.OuterCorner, 4, 2), (MaskPlanes.LipFull, 4, 3),
     ];
 
     // Masks drawn for the average face, of the size the atlas has cells for.

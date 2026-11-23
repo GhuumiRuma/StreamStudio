@@ -7,7 +7,7 @@ namespace StreamStudio.Engine.Makeup;
 /// bit number is its channel number: the first four are the red, green, blue and alpha of the first picture, and so on.
 /// </summary>
 [Flags]
-internal enum MaskPlanes : ushort
+internal enum MaskPlanes : uint
 {
     None = 0,
     Skin = 1 << 0,
@@ -26,13 +26,17 @@ internal enum MaskPlanes : ushort
     LipLiner = 1 << 13,
     EyeZone = 1 << 14,
     LipGloss = 1 << 15,
-    All = ushort.MaxValue,
+    BrowSide = 1 << 16,
+    InnerCorner = 1 << 17,
+    OuterCorner = 1 << 18,
+    LipFull = 1 << 19,
+    All = (1 << 20) - 1,
 }
 
 internal static class MaskNeeds
 {
     /// <summary>How many planes there are, and so how many channels the four mask pictures hold.</summary>
-    public const int Count = 16;
+    public const int Count = 20;
 
     /// <summary>Which parts of the face a look needs, so only those are worked out.</summary>
     public static MaskPlanes For(FaceLook look)
@@ -64,8 +68,9 @@ internal static class MaskNeeds
         "blush" => MaskPlanes.Blush,
         "contour" => MaskPlanes.Contour,
         "highlight" => MaskPlanes.Highlight,
-        "lips" => MaskPlanes.Lips | MaskPlanes.LipLiner | MaskPlanes.LipGloss,
-        "eyeshadow" => MaskPlanes.Lid | MaskPlanes.Crease,
+        "lips" => MaskPlanes.Lips | MaskPlanes.LipLiner | MaskPlanes.LipGloss | MaskPlanes.LipFull,
+        "eyeshadow" => MaskPlanes.Lid | MaskPlanes.Crease | MaskPlanes.InnerCorner | MaskPlanes.OuterCorner,
+        "browSides" => MaskPlanes.BrowSide,
         "eyeliner" => MaskPlanes.Liner,
         "lashes" => MaskPlanes.Lashes,
         "brows" => MaskPlanes.Brows,
@@ -74,7 +79,7 @@ internal static class MaskNeeds
 
     /// <summary>Whether a plane is one that is cut to the skin, so the skin has to be worked out first.</summary>
     public static bool NeedsSkin(MaskPlanes planes) =>
-        (planes & (MaskPlanes.Blush | MaskPlanes.Contour | MaskPlanes.Highlight | MaskPlanes.UnderEye)) != 0;
+        (planes & (MaskPlanes.Blush | MaskPlanes.Contour | MaskPlanes.Highlight | MaskPlanes.UnderEye | MaskPlanes.BrowSide)) != 0;
 
     /// <summary>
     /// Whether the colour of the skin has to be read from the picture. It does for the skin itself and for every plane
