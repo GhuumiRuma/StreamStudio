@@ -30,7 +30,7 @@ public sealed class ItemMoveTests : IDisposable
     }
 
     [Fact]
-    public void MovingAGoal_IsOneEntry_AndUndoPutsTheOrderBack()
+    public async Task MovingAGoal_IsOneEntry_AndUndoPutsTheOrderBack()
     {
         var time = new FakeTimeProvider();
         var history = new UndoHistory(time, NullLogger<UndoHistory>.Instance, null);
@@ -42,7 +42,7 @@ public sealed class ItemMoveTests : IDisposable
         Assert.Equal(["g2", "g1"], studio.Current.Goals.Select(g => g.Id));
         Assert.Equal("Moved “One” down", history.NextUndo?.Description);
         Assert.Single(history.UndoItems);
-        history.UndoAsync().GetAwaiter().GetResult();
+        await history.UndoAsync();
         Assert.Equal(["g1", "g2"], studio.Current.Goals.Select(g => g.Id));
     }
 }
