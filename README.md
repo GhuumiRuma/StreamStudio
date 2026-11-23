@@ -2955,16 +2955,35 @@ pwsh build/package.ps1
 ```
 
 This publishes a self-contained win-x64 build and packs it with [Velopack](https://velopack.io)
-(`vpk`, pinned in `.config/dotnet-tools.json`). The installer, portable zip and SHA-256 hashes
-end up in `artifacts/releases`. Pass `-SignParams` to code-sign with signtool. `LICENSE` and
-`THIRD-PARTY-NOTICES.md` are copied next to the app, so every installer carries them.
+(`vpk`, pinned in `.config/dotnet-tools.json`). The installer, portable zip and update packages
+end up in `artifacts/releases`, and the script prints a SHA-256 hash for each file. Pass `-SignParams`
+to code-sign with signtool. `LICENSE` and `THIRD-PARTY-NOTICES.md` are copied next to the app, so every
+installer carries them.
 
-To publish a release, build it as above, then attach what's in `artifacts/releases` (the installer, the
-portable zip and the update packages) to a draft release on GitHub. Check the draft, then press **Publish**:
+A build made this way is for testing. If you upload it to a release by hand, it isn't an official release:
+it has no build attestation (GitHub's signed record that this repository built the file), so it fails the
+check in [Verify your download](SECURITY.md#verify-your-download).
 
-```powershell
-gh release create v0.13.0 artifacts/releases/* --draft --title "Stream Studio 0.13.0" --generate-notes
-```
+Official releases come from the **Release** workflow (`.github/workflows/release.yml`). It runs only from
+`main`, only after **Build and test** has passed on that exact commit, and only after the owner approves it.
+GitHub builds the installer, writes `SHA256SUMS.txt` (the files' SHA-256 hashes), adds the build attestation
+and makes a **draft** release. Nothing is public until the owner presses **Publish release**. To release:
+
+1. Make sure `<Version>` in `Directory.Build.props` is the version you want, for example `0.14.0` (change it
+   in a pull request if not), and that **Build and test** is green on the latest commit on `main`.
+2. On GitHub, open **Actions**, choose **Release**, click **Run workflow**, keep the branch on `main`, type
+   the version exactly as it is in `Directory.Build.props`, and click **Run workflow**.
+3. GitHub waits for approval before it builds anything. Open the run, click **Review deployments**, tick
+   **release** and click **Approve and deploy**.
+4. When the run is green, open the draft under **Releases** and look it over. It holds the installer, the
+   portable zip, the update packages and `SHA256SUMS.txt`.
+5. Click **Publish release**.
+
+The run stops before it builds anything if the version doesn't match `Directory.Build.props`, if **Build and
+test** hasn't passed on that commit, or if the version's tag (like `v0.14.0`) already exists.
+
+A fork can use the same workflow: run `pwsh build/github-security.ps1 -Repo your-name/your-fork -Apply` once
+to set up its **release** approval (it also switches on the repository's other GitHub protections).
 
 The installer puts the app in `%LOCALAPPDATA%\StreamStudio\current`, and the app keeps its downloaded
 tools, logs and browser data in `%LOCALAPPDATA%\StreamStudioData`, which updates leave alone. Next to
