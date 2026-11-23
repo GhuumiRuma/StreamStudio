@@ -1,4 +1,6 @@
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Storage;
+using StreamStudio.Core.Studio;
 
 namespace StreamStudio.IntegrationTests.Shell;
 
@@ -80,6 +82,65 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
             Assert.Contains("Undo: Added a goal (Ctrl+Z)", await Page.EvaluateAsync<string>(UndoTitle));
             Assert.Equal("", await Page.EvaluateAsync<string>("() => document.getElementById('e2e-typing').value"));
         }, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>A deleted sound that has a file: the change bar closes by itself, Undo in the header brings the sound and its file back, and it plays.</summary>
+    [Fact(Timeout = 600000)]
+    public async Task ADeletedSoundComesBackWithItsFileAndPlaysAfterUndoInTheHeader()
+    {
+        string mediaId = "";
+        await RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test undo in the real app.", () =>
+        {
+            WriteSettings(s => s.VideoEngine = VideoEngineKind.OwnObs);
+            Directory.CreateDirectory(Paths.MediaDir);
+            mediaId = MediaIds.New(".wav");
+            File.WriteAllBytes(Path.Combine(Paths.MediaDir, mediaId), SilentWav());
+            var state = StudioState.CreateDefault();
+            state.SoundsOnStream = false;
+            state.MasterVolume = 0;
+            state.Soundboards[0].Sounds.Add(new SoundItem { Name = "Quiet bell", MediaId = mediaId, Volume = 0 });
+            JsonFile.Save(Paths.StudioFile, state);
+        }, async ct =>
+        {
+            const string tileShown = "() => [...document.querySelectorAll('section.sound-grid button.sound-tile strong')].some(el => el.textContent.trim() === 'Quiet bell')";
+            const string clickTile = "() => { for (const t of document.querySelectorAll('section.sound-grid button.sound-tile')) { if ((t.querySelector('strong')?.textContent || '').trim() === 'Quiet bell') { t.click(); return true; } } return false; }";
+            var file = Path.Combine(Paths.MediaDir, mediaId);
+
+            await NavigateAsync("/soundboard");
+            await WaitForAsync(tileShown, TimeSpan.FromSeconds(30), "the sound", ct);
+            Assert.True(await Page.EvaluateAsync<bool>("() => { document.querySelector('button[aria-label=\"Edit Quiet bell\"]').click(); return true; }"));
+            await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(30), "Delete", ct, new object?[] { "#sound-editor", "Delete", false });
+            await WaitForAsync($"() => !({tileShown})()", TimeSpan.FromSeconds(15), "the sound to be gone", ct);
+            await WaitForAsync(ChangeBarScript, TimeSpan.FromSeconds(10), "the change bar", ct);
+
+            // Left alone, the bar closes itself; the sound stays undoable and its file stays on disk.
+            await WaitForAsync($"() => !({ChangeBarScript})()", TimeSpan.FromSeconds(20), "the change bar to close by itself", ct);
+            Assert.True(File.Exists(file), "The sound's file should stay while Undo could bring it back.");
+
+            Assert.True(await Page.EvaluateAsync<bool>("() => { document.querySelector('[data-testid=undo-button]').click(); return true; }"));
+            await WaitForAsync(tileShown, TimeSpan.FromSeconds(15), "the sound to be back", ct);
+            Assert.True(File.Exists(file), "The sound's file should be there after Undo.");
+
+            // The page's player is stood in for, so nothing is heard; the sound must still be asked to play.
+            Assert.True(await Page.EvaluateAsync<bool>("() => { window.__ssPlays = []; HTMLMediaElement.prototype.play = function () { window.__ssPlays.push(this.currentSrc || this.src); return Promise.resolve(); }; return true; }"));
+            Assert.True(await Page.EvaluateAsync<bool>(clickTile));
+            await WaitForAsync("() => (window.__ssPlays || []).length >= 1", TimeSpan.FromSeconds(10), "the restored sound to play", ct);
+        }, TestContext.Current.CancellationToken);
+    }
+
+    private static byte[] SilentWav()
+    {
+        const int rate = 48000, samples = rate / 2;
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, System.Text.Encoding.ASCII, leaveOpen: true))
+        {
+            writer.Write("RIFF"u8); writer.Write(36 + samples * 2); writer.Write("WAVE"u8);
+            writer.Write("fmt "u8); writer.Write(16); writer.Write((short)1); writer.Write((short)1);
+            writer.Write(rate); writer.Write(rate * 2); writer.Write((short)2); writer.Write((short)16);
+            writer.Write("data"u8); writer.Write(samples * 2); writer.Write(new byte[samples * 2]);
+        }
+
+        return stream.ToArray();
     }
 
     [Fact(Timeout = 600000)]
