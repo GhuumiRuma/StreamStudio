@@ -125,6 +125,10 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
             Assert.True(await Page.EvaluateAsync<bool>("() => { window.__ssPlays = []; HTMLMediaElement.prototype.play = function () { window.__ssPlays.push(this.currentSrc || this.src); return Promise.resolve(); }; return true; }"));
             Assert.True(await Page.EvaluateAsync<bool>(clickTile));
             await WaitForAsync("() => (window.__ssPlays || []).length >= 1", TimeSpan.FromSeconds(10), "the restored sound to play", ct);
+
+            // The file the sound was asked to play from must really be served, with all its bytes.
+            var served = await Page.EvaluateAsync<long[]>("async () => { const r = await fetch(window.__ssPlays[0]); const b = await r.arrayBuffer(); return [r.status, b.byteLength]; }");
+            Assert.Equal([200L, new FileInfo(file).Length], served);
         }, TestContext.Current.CancellationToken);
     }
 
