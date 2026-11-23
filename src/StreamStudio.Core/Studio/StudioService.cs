@@ -17,6 +17,8 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
     private ITimer? _timer;
     private StudioState _current;
     private bool _dirty;
+    // Saves that took the change (so it is no longer dirty) but haven't finished writing it.
+    private int _savesInFlight;
     private bool _disposed;
 
     private readonly IUndoHistory? _history;
@@ -96,28 +98,30 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
 
     public async Task FlushAsync()
     {
-        StudioState snapshot;
+        StudioState? snapshot = null;
         lock (_gate)
         {
             _timer?.Dispose();
             _timer = null;
-            if (!_dirty)
-            {
-                snapshot = null!;
-            }
-            else
+            if (_dirty)
             {
                 snapshot = _current;
                 _dirty = false;
+                _savesInFlight++;
             }
         }
 
         if (snapshot is null)
         {
-            // A timer save may have taken the change and still be writing; wait for it so quitting cannot finish first.
-            await _saveGate.WaitAsync().ConfigureAwait(false);
-            _saveGate.Release();
-            return;
+            // A save may have taken the change and still be writing (or about to); wait for every one so quitting cannot finish first.
+            do
+            {
+                await _saveGate.WaitAsync().ConfigureAwait(false);
+                _saveGate.Release();
+                lock (_gate) if (_savesInFlight == 0) return;
+                await Task.Delay(1).ConfigureAwait(false);
+            }
+            while (true);
         }
 
         await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
@@ -132,6 +136,7 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
             _timer = null;
             snapshot = _current;
             _dirty = false;
+            _savesInFlight++;
         }
 
         return await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
@@ -354,6 +359,7 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
             if (!_dirty) return;
             snapshot = _current;
             _dirty = false;
+            _savesInFlight++;
             _timer?.Dispose();
             _timer = null;
         }
@@ -384,6 +390,7 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
         }
         finally
         {
+            lock (_gate) _savesInFlight--;
             _saveGate.Release();
         }
     }

@@ -94,6 +94,39 @@ public sealed class RewardHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_lost_create_answer_leaves_a_reward_that_the_retry_adopts_and_saves_its_sound_for()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _changes.RecordDeleted(Deleted());
+        _twitch.LoseTheCreateAnswer = true;
+
+        Assert.False((await _history.UndoAsync(token)).Done);
+        Assert.Empty(_twitch.Rewards);
+
+        Assert.True((await _history.UndoAsync(token)).Done);
+        Assert.Equal(1, _twitch.Created);
+        var made = Assert.Single(_twitch.Rewards);
+        Assert.Equal(("sound-1", 0.8), (made.SoundMediaId, made.Volume));
+    }
+
+    [Fact]
+    public async Task A_reward_she_made_on_the_Rewards_page_after_a_lost_create_is_never_adopted_or_deleted()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _changes.RecordDeleted(Deleted());
+        _twitch.LoseTheCreateAnswer = true;
+        _twitch.NothingWasReallyMade = true;
+        Assert.False((await _history.UndoAsync(token)).Done);
+        _twitch.Add("hers", "Airhorn");
+
+        Assert.False((await _history.UndoAsync(token)).Done);
+        Assert.False((await _history.RedoAsync(token)).Done);
+
+        Assert.Equal("hers", Assert.Single(_twitch.Rewards).Id);
+        Assert.Equal(1, _twitch.CreateCalls);
+    }
+
+    [Fact]
     public async Task An_adopted_reward_that_came_back_off_is_switched_on_like_the_deleted_one()
     {
         var token = TestContext.Current.CancellationToken;
@@ -127,6 +160,19 @@ public sealed class RewardHistoryTests : IDisposable
         public bool RefuseCreate { get; set; }
         public bool CreateLeavesItOffAndSaysSo { get; set; }
         public bool LoseTheAnswerToTheLookupOnce { get; set; }
+        public bool LoseTheCreateAnswer { get; set; }
+        public bool NothingWasReallyMade { get; set; }
+        private readonly List<SoundRewardView> _unmapped = [];
+
+        public Task<SoundRewardResult> AdoptUnmappedAsync(string? rewardId, string title, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default)
+        {
+            var found = _unmapped.FirstOrDefault(r => rewardId is null ? r.Name == title : r.Id == rewardId);
+            if (found is null) return Task.FromResult(SoundRewardResult.Ok);
+            _unmapped.Remove(found);
+            _all.Add(found with { SoundMediaId = soundMediaId, SoundName = soundName, Volume = volume });
+            _visible = [.. _all];
+            return Task.FromResult(SoundRewardResult.Ok with { RewardId = found.Id });
+        }
 
         public void AddHidden(string id, string name) => _hidden.Add(name);
 
@@ -157,11 +203,24 @@ public sealed class RewardHistoryTests : IDisposable
             CreateCalls++;
             if (RefuseCreate) return Task.FromResult(SoundRewardResult.Failed("Twitch said no."));
             if (_all.Any(r => r.Name == name)) return Task.FromResult(SoundRewardResult.Failed("Twitch already has that."));
+            if (LoseTheCreateAnswer)
+            {
+                LoseTheCreateAnswer = false;
+                if (!NothingWasReallyMade)
+                {
+                    Created++;
+                    _unmapped.Add(new SoundRewardView("new-" + ++_next, name, cost, cooldownSeconds, true, false, null, null, 1, false, false));
+                }
+
+                return Task.FromResult(new SoundRewardResult(false, "Twitch didn't answer.", MayHaveBeenMade: true));
+            }
+
             Created++;
             var off = CreateLeavesItOffAndSaysSo;
             CreateLeavesItOffAndSaysSo = false;
             _all.Add(new SoundRewardView("new-" + ++_next, name, cost, cooldownSeconds, !off, off, soundMediaId, soundName, volume, false, false));
-            return Task.FromResult(off ? SoundRewardResult.MadeButFailed("Twitch didn't confirm.") : SoundRewardResult.Ok);
+            var id = _all[^1].Id;
+            return Task.FromResult((off ? SoundRewardResult.MadeButFailed("Twitch didn't confirm.") : SoundRewardResult.Ok) with { RewardId = id });
         }
 
         public Task<SoundRewardResult> UpdateAsync(string id, string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default) =>

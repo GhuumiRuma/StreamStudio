@@ -219,6 +219,7 @@
         Settings.Changed += OnChanged;
         Tools.Changed += OnChanged;
         Relay.StatusChanged += OnChanged;
+        Activity.Changed += OnChanged;
         Obs.StatusChanged += OnChanged;
         Engine.StatusChanged += OnChanged;
         ObsProcess.StatusChanged += OnObsProcessChanged;
@@ -396,6 +397,7 @@
         Settings.Changed -= OnChanged;
         Tools.Changed -= OnChanged;
         Relay.StatusChanged -= OnChanged;
+        Activity.Changed -= OnChanged;
         Obs.StatusChanged -= OnChanged;
         Engine.StatusChanged -= OnChanged;
         ObsProcess.StatusChanged -= OnObsProcessChanged;

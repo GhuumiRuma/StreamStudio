@@ -59,6 +59,23 @@ public sealed class StudioServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Flush_also_waits_for_a_save_that_took_the_change_but_has_not_reached_the_write_yet()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        var inFlight = typeof(StudioService).GetField("_savesInFlight", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(inFlight);
+        inFlight.SetValue(service, 1);
+
+        var flush = service.FlushAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(flush.IsCompleted);
+
+        inFlight.SetValue(service, 0);
+        await flush.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task Stale_confirmed_save_cannot_overwrite_a_newer_snapshot()
     {
         var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();

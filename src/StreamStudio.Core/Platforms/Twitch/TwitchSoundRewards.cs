@@ -11,7 +11,8 @@ public sealed record SoundRewardView(string Id, string Name, int Cost, int? Cool
     string? SoundMediaId, string? SoundName, double Volume, bool MissingOnTwitch, bool SkipsRequestQueue);
 
 /// <param name="MayHaveBeenMade">For a failed create: Twitch may really have made the reward, so a retry must look before making another.</param>
-public sealed record SoundRewardResult(bool Success, string? Error = null, string? Warning = null, bool MayHaveBeenMade = false)
+/// <param name="RewardId">The new reward's id, whenever Twitch answered with it (a success or any failure after it was made). For an adopt: the reward adopted, or null when there was none.</param>
+public sealed record SoundRewardResult(bool Success, string? Error = null, string? Warning = null, bool MayHaveBeenMade = false, string? RewardId = null)
 {
     public static SoundRewardResult Ok { get; } = new(true);
     public static SoundRewardResult Failed(string error) => new(false, error);
@@ -25,6 +26,12 @@ public interface ITwitchSoundRewards
 
     /// <summary>Whether a reward Stream Studio doesn't manage (one she made on Twitch herself) already has this title. Null: Twitch couldn't say.</summary>
     Task<bool?> TitleTakenByOtherAsync(string title, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Takes over a reward Stream Studio made that has no sound saved for it yet (a create whose answer was lost):
+    /// the one with this id, or with this title when the id is unknown. Success with no RewardId: there was none.
+    /// </summary>
+    Task<SoundRewardResult> AdoptUnmappedAsync(string? rewardId, string title, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default);
     Task<SoundRewardResult> CreateAsync(string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default);
     Task<SoundRewardResult> UpdateAsync(string id, string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default);
     Task<SoundRewardResult> PauseAsync(string id, bool paused, CancellationToken cancellationToken = default);
@@ -97,7 +104,31 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
         var reply = await account.CallAsync(api.GetAllRewardsAsync, cancellationToken).ConfigureAwait(false);
         if (!reply.Ok || !SameAccount(session)) return null;
         var ours = Mappings(session).Select(static m => m.RewardId).ToHashSet(StringComparer.Ordinal);
-        return reply.Value!.Items.Any(r => !ours.Contains(r.Id) && string.Equals(r.Title, title.Trim(), StringComparison.OrdinalIgnoreCase));
+        return reply.Value!.Items.Any(r => !ours.Contains(r.Id) && SameTitle(r.Title, title));
+    }
+
+    internal static bool SameTitle(string? left, string? right) => string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    public async Task<SoundRewardResult> AdoptUnmappedAsync(string? rewardId, string title, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default)
+    {
+        await _change.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var session = account.Session;
+            if (session is null) return SoundRewardResult.Failed("Connect Twitch first.");
+            var reply = await account.CallAsync(api.GetManageableRewardsAsync, cancellationToken).ConfigureAwait(false);
+            if (!SameAccount(session)) return SoundRewardResult.Failed("The Twitch connection changed. Refresh and try again.");
+            if (!reply.Ok) return Problem(reply.Kind);
+            var mapped = Mappings(session).Select(static m => m.RewardId).ToHashSet(StringComparer.Ordinal);
+            var orphan = reply.Value!.Items.FirstOrDefault(r => !mapped.Contains(r.Id) && (rewardId is null ? SameTitle(r.Title, title) : r.Id == rewardId));
+            if (orphan is null) return SoundRewardResult.Ok;
+            SaveMapping(session, orphan.Id, soundMediaId, soundName, volume);
+            if (!await studio.FlushAndConfirmAsync().ConfigureAwait(false))
+                return SoundRewardResult.Failed("The sound couldn't be saved. Fix the storage problem and try again.");
+            await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
+            return SoundRewardResult.Ok with { RewardId = orphan.Id };
+        }
+        finally { _change.Release(); }
     }
 
     public async Task<SoundRewardResult> CreateAsync(string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default)
@@ -115,23 +146,24 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
             if (!reply.Ok)
             {
                 var failure = Problem(reply.Kind);
-                var refused = reply.Kind is TwitchReplyKind.BadRequest or TwitchReplyKind.Unauthorized or TwitchReplyKind.Forbidden or TwitchReplyKind.NotFound or TwitchReplyKind.RateLimited or TwitchReplyKind.NotConnected;
+                var refused = reply.Kind is TwitchReplyKind.BadRequest or TwitchReplyKind.Unauthorized or TwitchReplyKind.Forbidden or TwitchReplyKind.NotFound or TwitchReplyKind.RateLimited or TwitchReplyKind.NotConnected or TwitchReplyKind.SignInLost;
                 return refused
                     ? failure
                     : new SoundRewardResult(false, failure.Error + " Twitch may have created a disabled reward; check Twitch before trying again.", MayHaveBeenMade: true);
             }
             var remote = reply.Value!;
-            if (!SameAccount(session)) return SoundRewardResult.MadeButFailed("The Twitch connection changed. The new reward is disabled on Twitch; remove it there before trying again.");
+            SoundRewardResult Made(SoundRewardResult result) => result with { RewardId = remote.Id };
+            if (!SameAccount(session)) return Made(SoundRewardResult.MadeButFailed("The Twitch connection changed. The new reward is disabled on Twitch; remove it there before trying again."));
             SaveMapping(session, remote.Id, soundMediaId, soundName, volume);
             if (!await studio.FlushAndConfirmAsync().ConfigureAwait(false))
-                return SoundRewardResult.MadeButFailed("The sound couldn't be saved. The reward was left disabled on Twitch; if it disappears after restarting, remove it on Twitch before trying again.");
+                return Made(SoundRewardResult.MadeButFailed("The sound couldn't be saved. The reward was left disabled on Twitch; if it disappears after restarting, remove it on Twitch before trying again."));
             if (media.GetPath(soundMediaId) is null)
-                return SoundRewardResult.MadeButFailed("The sound file is missing. The reward was left disabled on Twitch; choose another sound before resuming it.");
+                return Made(SoundRewardResult.MadeButFailed("The sound file is missing. The reward was left disabled on Twitch; choose another sound before resuming it."));
             var enabled = await account.CallAsync((s, ct) => SameAccount(session, s)
                 ? api.SetRewardAvailabilityAsync(s, remote.Id, true, false, ct)
                 : Task.FromResult(TwitchReply<TwitchReward>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
             var refreshed = await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
-            return enabled.Ok ? WithRefreshWarning(refreshed) : SoundRewardResult.MadeButFailed("The sound was saved, but Twitch didn't confirm the reward was enabled. Refresh and check its status.");
+            return Made(enabled.Ok ? WithRefreshWarning(refreshed) : SoundRewardResult.MadeButFailed("The sound was saved, but Twitch didn't confirm the reward was enabled. Refresh and check its status."));
         }
         finally { _change.Release(); }
     }
