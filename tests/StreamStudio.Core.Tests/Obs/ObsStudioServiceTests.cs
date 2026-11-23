@@ -912,22 +912,46 @@ public sealed class ObsStudioServiceTests : IDisposable
         await studio.RefreshAsync(TestContext.Current.CancellationToken);
 
         var added = await studio.AddSceneAsync("New", includeOverlay: false, TestContext.Current.CancellationToken);
-        await EventuallyAsync(() => studio.State.Scenes.Any(s => s.Name == added));
         studio.SelectScene(added);
         Assert.Equal("New", studio.State.SelectedScene);
         Assert.False(studio.State.FollowProgram);
 
         var duplicated = await studio.DuplicateSceneAsync("Spare", "Copy", TestContext.Current.CancellationToken);
-        await EventuallyAsync(() => studio.State.Scenes.Any(s => s.Name == duplicated));
         studio.SelectScene(duplicated);
-        await EventuallyAsync(() => studio.State.SelectedScene == "Copy");
+        Assert.Equal("Copy", studio.State.SelectedScene);
 
         var recipe = await studio.RemoveSceneAsync("Copy", TestContext.Current.CancellationToken);
-        await EventuallyAsync(() => studio.State.SelectedScene is null);
+        Assert.Null(studio.State.SelectedScene);
         await studio.RestoreSceneAsync(recipe, TestContext.Current.CancellationToken);
-        await EventuallyAsync(() => studio.State.Scenes.Any(s => s.Name == "Copy"));
         studio.SelectScene("Copy");
-        await EventuallyAsync(() => studio.State.SelectedScene == "Copy");
+        Assert.Equal("Copy", studio.State.SelectedScene);
+    }
+
+    [Fact]
+    public async Task ARefreshThatReadBeforeASceneWasDeletedNeverBringsItBack()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        ObsStudioService.RefreshDebounce = TimeSpan.FromMinutes(1);
+        await using var server = await FakeObsServer.StartAsync(configure: s => { s.AddScene("Spare"); s.AddScene("Copy"); });
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(ct);
+
+        Task refresh;
+        ObsSceneRecipe recipe;
+        using (var hold = server.HoldNextBatch("GetSceneItemList", answerOthersMeanwhile: true))
+        {
+            refresh = studio.RefreshAsync(ct);
+            await hold.Held.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            recipe = await studio.RemoveSceneAsync("Copy", ct);
+        }
+
+        await refresh.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.DoesNotContain(studio.State.Scenes, s => s.Name == "Copy");
+
+        await studio.RestoreSceneAsync(recipe, ct);
+        Assert.Contains(studio.State.Scenes, s => s.Name == "Copy");
+        Assert.DoesNotContain(studio.State.Scenes, s => s.Name == "Copy 2");
     }
 
     [Fact]

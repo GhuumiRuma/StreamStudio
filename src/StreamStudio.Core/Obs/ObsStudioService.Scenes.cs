@@ -101,7 +101,8 @@ internal sealed partial class ObsStudioService
 
         var recipe = await CaptureSceneAsync(state, scene, cancellationToken).ConfigureAwait(false);
         await _obs.RequestAsync("RemoveScene", new JsonObject { ["sceneName"] = sceneName }, cancellationToken).ConfigureAwait(false);
-        Update(s => s with
+        // Kept for any refresh still reading: one that listed the scene before it went must not bring it back.
+        Announce(s => s with
         {
             Scenes = s.Scenes.Where(x => !string.Equals(x.Name, sceneName, StringComparison.Ordinal)).ToArray(),
             SelectedScene = string.Equals(s.SelectedScene, sceneName, StringComparison.Ordinal) ? null : s.SelectedScene,
