@@ -51,19 +51,27 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
 
     public HistoryItem? NextRedo => RedoItems.FirstOrDefault(i => i.Available);
 
-    public bool WouldRecord(bool hasDescription) => !_replaying.Value && (_group.Value is not null || hasDescription);
+    public bool WouldRecord(bool hasDescription) => !_replaying.Value && (_group.Value is { IsDone: false } || hasDescription);
 
     public void Record(HistoryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (_replaying.Value) return;
-        if (_group.Value is { } group)
+        if (_group.Value is { IsDone: false } group)
         {
             group.Entries.Add(entry);
             return;
         }
 
         Push(entry);
+    }
+
+    public IDisposable SuppressGroup()
+    {
+        var saved = _group.Value;
+        if (saved is null) return NoScope.Instance;
+        _group.Value = null;
+        return new GroupRestore(this, saved);
     }
 
     public IActionGroup BeginGroup(string area, string description, string? mergeKey = null)
@@ -129,6 +137,12 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
             string? last = null;
             while (ContainsUndo(entryId))
             {
+                if (LockedReason(entryId) is { } why)
+                {
+                    blocked = why;
+                    break;
+                }
+
                 var result = await StepAsync(undo: true, null, ct).ConfigureAwait(false);
                 if (!result.Done)
                 {
@@ -143,6 +157,22 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
 
             return new HistoryResult(count > 0, last, notes, blocked);
         }, cancellationToken);
+
+    /// <summary>Why the target can't be undone, once everything newer than it that can be undone has been.</summary>
+    private string? LockedReason(Guid entryId)
+    {
+        lock (_lock)
+        {
+            var at = _undo.FindIndex(e => e.Id == entryId);
+            if (at < 0) return null;
+            for (var i = _undo.Count - 1; i > at; i--)
+            {
+                if (ReasonLocked(_undo[i], undo: true) is null) return null;
+            }
+
+            return ReasonLocked(_undo[at], undo: true);
+        }
+    }
 
     public HistoryEntry? FindUndo(Func<HistoryEntry, bool> match)
     {
@@ -169,6 +199,20 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
     public bool IsFileReferenced(string mediaId)
     {
         lock (_lock) return _undo.Concat(_redo).Any(e => e.Files.Contains(mediaId, StringComparer.Ordinal));
+    }
+
+    public void ReleaseFiles(IReadOnlyCollection<string> mediaIds)
+    {
+        ArgumentNullException.ThrowIfNull(mediaIds);
+        if (mediaIds.Count == 0) return;
+        try
+        {
+            FilesReleased?.Invoke(this, new FilesReleasedEventArgs(mediaIds));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "File clean-up after a change could not start.");
+        }
     }
 
     public void RemoveWhere(Func<HistoryEntry, bool> match)
@@ -295,7 +339,21 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
 
                     if (entry is null) return new HistoryResult(false, null, notes, blocked);
 
-                    var step = await (undo ? entry.UndoAsync(ct) : entry.RedoAsync(ct)).ConfigureAwait(false);
+                    HistoryStep step;
+                    try
+                    {
+                        step = await (undo ? entry.UndoAsync(ct) : entry.RedoAsync(ct)).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "A step in the history failed.");
+                        step = HistoryStep.Cannot(ex is HistoryCannotApplyException ? ex.Message : "That change could not be put back.");
+                    }
+
                     if (step.Outcome == HistoryOutcome.CannotApply)
                     {
                         lock (_lock) entry.Stuck = step.Note ?? "What this changed isn't there any more.";
@@ -308,7 +366,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                     var leftForGood = false;
                     lock (_lock)
                     {
-                        (undo ? _undo : _redo).Remove(entry);
+                        var stillThere = (undo ? _undo : _redo).Remove(entry);
                         entry.Stuck = null;
 
                         // A step that's been undone or redone never swallows the next nudge.
@@ -316,12 +374,16 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                         if (_undo.Count > 0) _undo[^1].MergeKey = null;
                         if (undo)
                         {
-                            if (entry.CanRedo && _version == version) _redo.Add(entry);
+                            if (entry.CanRedo && _version == version && stillThere) _redo.Add(entry);
                             else leftForGood = true;
+                        }
+                        else if (stillThere)
+                        {
+                            _undo.Add(entry);
                         }
                         else
                         {
-                            _undo.Add(entry);
+                            leftForGood = true;
                         }
                     }
 
@@ -329,7 +391,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                     RaiseChanged();
                     if (step.Outcome == HistoryOutcome.AlreadyDone && !once) continue;
                     if (step.Note is not null) notes.Add(step.Note);
-                    return new HistoryResult(step.Outcome == HistoryOutcome.Applied, entry.Description, notes, null);
+                    return new HistoryResult(step.Outcome == HistoryOutcome.Applied, entry.Description, notes, blocked);
                 }
             }
             finally
@@ -429,6 +491,8 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
     {
         private bool _done;
 
+        public bool IsDone => _done;
+
         public string Area { get; } = area;
 
         public string Description { get; set; } = description;
@@ -442,6 +506,20 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
             if (_done) return;
             _done = true;
             owner.Complete(this);
+        }
+    }
+
+    private sealed class GroupRestore(UndoHistory owner, Group saved) : IDisposable
+    {
+        public void Dispose() => owner._group.Value = saved;
+    }
+
+    private sealed class NoScope : IDisposable
+    {
+        public static readonly NoScope Instance = new();
+
+        public void Dispose()
+        {
         }
     }
 

@@ -76,6 +76,8 @@ internal sealed class HistoryFileJanitor : IHostedService
         }
 
         if (Interlocked.Exchange(ref _running, 1) == 1) return;
+        // The sweep is its own work: it must not inherit this step's place in the queue or its action group.
+        using var _ = ExecutionContext.SuppressFlow();
         Task.Run(async () =>
         {
             try

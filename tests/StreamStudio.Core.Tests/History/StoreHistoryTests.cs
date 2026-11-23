@@ -201,7 +201,7 @@ public sealed class StoreHistoryTests : IDisposable
     }
 
     [Fact]
-    public async Task The_facade_offers_an_undo_that_stays_in_the_history_when_the_countdown_ends()
+    public async Task The_facade_offers_an_undo_that_leaves_the_history_when_the_countdown_ends()
     {
         var undo = new UndoService(_time, NullLogger<UndoService>.Instance, _history);
         var undone = false;
@@ -212,8 +212,10 @@ public sealed class StoreHistoryTests : IDisposable
         Assert.True(_history.IsFileReferenced(FileA));
 
         _time.Advance(TimeSpan.FromMinutes(5));
-        Assert.Single(_history.UndoItems);
+        Assert.Empty(_history.UndoItems);
+        Assert.False(undone);
 
+        undo.Offer("Deleted “Pop”", () => undone = true, files: [FileA]);
         var result = await _history.UndoAsync(TestContext.Current.CancellationToken);
         Assert.True(result.Done);
         Assert.True(undone);

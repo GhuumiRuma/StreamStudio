@@ -70,11 +70,16 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
             ScheduleSaveLocked();
         }
 
-        Changed?.Invoke(this, new StudioChangedEventArgs(area));
         if (_history is { } history && history.WouldRecord(description is not null))
         {
             var changes = PropertyChanges.Diff(previous, next);
             if (changes.Count > 0) history.Record(new PropertyEntry(this, area, description ?? "", changes) { MergeKey = mergeKey });
+        }
+
+        // Listeners run outside the action group: what they start, and the changes they make, are not part of it.
+        using (_history?.SuppressGroup())
+        {
+            Changed?.Invoke(this, new StudioChangedEventArgs(area));
         }
 
         return next;

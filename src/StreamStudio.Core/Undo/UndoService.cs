@@ -38,6 +38,13 @@ public interface IUndoService
     /// </summary>
     void Offer(string message, Action undo, IReadOnlyCollection<string> files, TimeSpan? window = null) => Offer(message, undo, (Action?)null, window);
 
+    /// <summary>
+    /// Same, for a change made in the video engine or OBS: <paramref name="undo"/> is awaited as one step of the history, and
+    /// the offer stops applying once the engine restarts, another scene collection loads, or something is imported.
+    /// </summary>
+    void OfferAsync(string message, Func<Task> undo, bool usesEngine = true, TimeSpan? window = null) =>
+        Offer(message, () => undo().GetAwaiter().GetResult(), window: window);
+
     /// <summary>Undoes the newest pending offer. Returns false when there is nothing to undo.</summary>
     bool UndoLatest();
 
@@ -80,11 +87,23 @@ internal sealed class UndoService : IUndoService, IDisposable
         }
     }
 
-    public void Offer(string message, Action undo, IReadOnlyCollection<string> files, TimeSpan? window = null) => OfferCore(message, undo, null, files, window);
+    public void Offer(string message, Action undo, IReadOnlyCollection<string> files, TimeSpan? window = null) => OfferCore(message, Sync(undo), null, files, false, window);
 
-    public void Offer(string message, Action undo, Action? commit = null, TimeSpan? window = null) => OfferCore(message, undo, commit, null, window);
+    public void Offer(string message, Action undo, Action? commit = null, TimeSpan? window = null) => OfferCore(message, Sync(undo), commit, null, false, window);
 
-    private void OfferCore(string message, Action undo, Action? commit, IReadOnlyCollection<string>? files, TimeSpan? window)
+    public void OfferAsync(string message, Func<Task> undo, bool usesEngine = true, TimeSpan? window = null) => OfferCore(message, undo, null, null, usesEngine, window);
+
+    private static Func<Task> Sync(Action undo)
+    {
+        ArgumentNullException.ThrowIfNull(undo);
+        return () =>
+        {
+            undo();
+            return Task.CompletedTask;
+        };
+    }
+
+    private void OfferCore(string message, Func<Task> undo, Action? commit, IReadOnlyCollection<string>? files, bool usesEngine, TimeSpan? window)
     {
         ArgumentNullException.ThrowIfNull(undo);
         var duration = window is { } w && w > TimeSpan.Zero ? w : DefaultWindow;
@@ -92,7 +111,7 @@ internal sealed class UndoService : IUndoService, IDisposable
         var entry = new Entry(Guid.NewGuid(), message, undo, commit, now + duration) { OfferedAt = now };
         if (_history is not null)
         {
-            var recorded = new DelegateEntry(message, "undo", _ => { undo(); return Task.CompletedTask; }, files: files);
+            var recorded = new DelegateEntry(message, "undo", _ => undo(), files: files) { UsesEngine = usesEngine };
             entry.HistoryId = recorded.Id;
             _history.Record(recorded);
         }
@@ -124,7 +143,16 @@ internal sealed class UndoService : IUndoService, IDisposable
         }
         else
         {
-            Run(entry.Undo, "undo");
+            try
+            {
+                var running = entry.Undo();
+                if (!running.IsCompleted) running.FireAndLog(logger, "undo");
+                else if (running.IsFaulted) logger.LogWarning(running.Exception?.GetBaseException(), "An undo failed.");
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "An undo failed.");
+            }
         }
 
         RaiseChanged();
@@ -148,8 +176,9 @@ internal sealed class UndoService : IUndoService, IDisposable
 
     private void Commit(Entry entry)
     {
-        if (entry.Commit is null) return;
-        Run(entry.Commit, "commit");
+        if (entry.Commit is not null) Run(entry.Commit, "commit");
+
+        // Until each area records its changes itself, an offer is only good while its bar is showing.
         if (_history is not null && entry.HistoryId is { } id) _history.RemoveWhere(e => e.Id == id);
     }
 
@@ -219,11 +248,11 @@ internal sealed class UndoService : IUndoService, IDisposable
         }
     }
 
-    private sealed class Entry(Guid id, string message, Action undo, Action? commit, DateTimeOffset expiresAt)
+    private sealed class Entry(Guid id, string message, Func<Task> undo, Action? commit, DateTimeOffset expiresAt)
     {
         public Guid Id { get; } = id;
         public string Message { get; } = message;
-        public Action Undo { get; } = undo;
+        public Func<Task> Undo { get; } = undo;
         public Action? Commit { get; } = commit;
         public DateTimeOffset ExpiresAt { get; } = expiresAt;
         public DateTimeOffset OfferedAt { get; init; }

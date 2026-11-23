@@ -6,7 +6,7 @@
 @inject IStudioEvents Events
 @inject IOverlayInfo Overlay
 @inject IMediaLibrary Media
-@inject IUndoService Undo
+@inject IUndoHistory History
 @inject TimeProvider TimeProvider
 
 <PageTitle>Stickers</PageTitle>
@@ -81,12 +81,12 @@
     {
         <section class="ss-card editor-card" aria-label="Edit selected sticker">
             <h2 class="ss-card-title">Edit sticker</h2>
-            <label>Name <input class="ss-input" value="@selected.Name" @onchange="e => UpdateSticker(selected.Id, s => s.Name = e.Value?.ToString() ?? string.Empty)" /></label>
-            <label>Animation <select class="ss-input" value="@selected.Animation" @onchange="e => UpdateSticker(selected.Id, s => s.Animation = Enum.Parse<ShowAnimation>(e.Value?.ToString() ?? nameof(ShowAnimation.Pop)))">@foreach (var animation in Enum.GetValues<ShowAnimation>()) { <option value="@animation">@animation</option> }</select></label>
+            <label>Name <input class="ss-input" value="@selected.Name" @onchange='e => UpdateSticker(selected.Id, s => s.Name = e.Value?.ToString() ?? string.Empty, "Renamed a sticker", "name")' /></label>
+            <label>Animation <select class="ss-input" value="@selected.Animation" @onchange='e => UpdateSticker(selected.Id, s => s.Animation = Enum.Parse<ShowAnimation>(e.Value?.ToString() ?? nameof(ShowAnimation.Pop)), "Changed a sticker’s animation")'>@foreach (var animation in Enum.GetValues<ShowAnimation>()) { <option value="@animation">@animation</option> }</select></label>
             <div class="ss-row"><FluentButton OnClick="() => PreviewSticker(selected.Id)">Preview</FluentButton><label>Auto-hide <select class="ss-input" value="@(selected.AutoHideSeconds?.ToString() ?? "")" @onchange="e => SetAutoHide(selected.Id, e.Value?.ToString())"><option value="">Off</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option></select></label></div>
-            <label>Opacity <input type="range" min="0.1" max="1" step="0.05" value="@selected.Opacity" @oninput="e => UpdateSticker(selected.Id, s => s.Opacity = ReadDouble(e.Value, s.Opacity))" /> @Math.Round(selected.Opacity * 100)%</label>
-            <FluentSwitch Value="@selected.LockAspect" ValueChanged="v => UpdateSticker(selected.Id, s => s.LockAspect = v)">Lock shape while resizing</FluentSwitch>
-            <HotkeyRecorder Label="Sticker shortcut" BindingId="@($"sticker:{selected.Id}")" Value="@selected.Hotkey" ValueChanged="v => UpdateSticker(selected.Id, s => s.Hotkey = v)" />
+            <label>Opacity <input type="range" min="0.1" max="1" step="0.05" value="@selected.Opacity" @oninput='e => UpdateSticker(selected.Id, s => s.Opacity = ReadDouble(e.Value, s.Opacity), "Changed a sticker’s see-through level", "opacity")' /> @Math.Round(selected.Opacity * 100)%</label>
+            <FluentSwitch Value="@selected.LockAspect" ValueChanged='v => UpdateSticker(selected.Id, s => s.LockAspect = v, "Changed whether a sticker keeps its shape")'>Lock shape while resizing</FluentSwitch>
+            <HotkeyRecorder Label="Sticker shortcut" BindingId="@($"sticker:{selected.Id}")" Value="@selected.Hotkey" ValueChanged='v => UpdateSticker(selected.Id, s => s.Hotkey = v, "Changed a sticker’s shortcut")' />
             @{ var shownBy = StickerTriggerSummary.For(State, selected.Id); }
             <div class="sticker-triggers">
                 <div class="ss-field-label">Also shown by</div>
@@ -143,7 +143,7 @@
                 box.Z = z;
                 created = new Sticker { Name = StageEditorMath.DisplayNameFromFile(path), MediaId = result.MediaId!, Kind = result.Kind ?? MediaKind.Image, NaturalWidth = result.Width ?? 0, NaturalHeight = result.Height ?? 0, Visible = false, Box = box };
                 state.Stickers.Add(created);
-            });
+            }, "Added a sticker");
             if (created is not null) Selected = new StageItemRef(StageItemKind.Sticker, created.Id);
         }
     }
@@ -166,8 +166,8 @@
             sticker.NaturalWidth = result.Width ?? sticker.NaturalWidth;
             sticker.NaturalHeight = result.Height ?? sticker.NaturalHeight;
             if (string.IsNullOrWhiteSpace(sticker.Name)) sticker.Name = StageEditorMath.DisplayNameFromFile(path);
-        });
-        if (oldMedia is not null && !StageEditorMath.IsMediaReferenced(Studio.Current, oldMedia)) Media.Delete(oldMedia);
+        }, "Changed a sticker's file");
+        if (oldMedia is not null) History.ReleaseFiles([oldMedia]);
     }
 
     private void SelectSticker(string id) => Selected = new StageItemRef(StageItemKind.Sticker, id);
@@ -175,10 +175,10 @@
     private void HideAll() => Studio.Update(StudioAreas.Stickers, StudioActions.HideAllStickers);
     private async Task DeleteFromStage(StageItemRef item) { if (item.Kind == StageItemKind.Sticker) DeleteSticker(item.Id); await Task.CompletedTask; }
     private void PreviewSticker(string id) { Studio.Update(StudioAreas.Stickers, s => StudioActions.HideSticker(s, id)); Studio.Update(StudioAreas.Stickers, s => StudioActions.ShowSticker(s, id, TimeProvider.GetUtcNow())); }
-    private void SetAutoHide(string id, string? value) => UpdateSticker(id, s => s.AutoHideSeconds = int.TryParse(value, out var seconds) ? seconds : null);
+    private void SetAutoHide(string id, string? value) => UpdateSticker(id, s => s.AutoHideSeconds = int.TryParse(value, out var seconds) ? seconds : null, "Changed when a sticker hides itself");
     private static double ReadDouble(object? value, double fallback) => double.TryParse(value?.ToString(), out var result) ? result : fallback;
 
-    private void UpdateSticker(string id, Action<Sticker> mutate) => Studio.Update(StudioAreas.Stickers, s => { var sticker = s.Stickers.FirstOrDefault(x => x.Id == id); if (sticker is not null) mutate(sticker); });
+    private void UpdateSticker(string id, Action<Sticker> mutate, string description, string? field = null) => Studio.Update(StudioAreas.Stickers, s => { var sticker = s.Stickers.FirstOrDefault(x => x.Id == id); if (sticker is not null) mutate(sticker); }, description, field is null ? null : $"sticker:{id}:{field}");
 
     private void DuplicateSticker(string id)
     {
@@ -187,7 +187,7 @@
         {
             var original = s.Stickers.FirstOrDefault(x => x.Id == id); if (original is null) return;
             copy = StudioJson.DeepClone(original); copy.Id = StudioIds.New(); copy.Name += " copy"; copy.Visible = false; var z = StageItems.NextZ(s); copy.Box = LayoutBox.FreeSpotInSafeZone(copy.Box.Width, copy.Box.Height, copy.Box.Y, s.OccupiedBoxes()); copy.Box.Rotation = original.Box.Rotation; copy.Box.Z = z; s.Stickers.Add(copy);
-        });
+        }, "Copied a sticker");
         if (copy is not null) Selected = new StageItemRef(StageItemKind.Sticker, copy.Id);
     }
 
@@ -195,26 +195,22 @@
     {
         var before = State;
         var index = before.Stickers.FindIndex(s => s.Id == id); if (index < 0) return;
-        var deleted = StudioJson.DeepClone(before.Stickers[index]);
-        var groupIds = before.StickerGroups.Where(g => g.StickerIds.Contains(id)).Select(g => g.Id).ToList();
-        var triggerRefs = StickerTriggerReferences.ForSticker(before, id);
-        Studio.Update(StudioAreas.All, s => { s.Stickers.RemoveAll(x => x.Id == id); foreach (var g in s.StickerGroups) g.StickerIds.RemoveAll(x => x == id); });
+        var name = before.Stickers[index].Name;
+        Studio.Update(StudioAreas.All, s => { s.Stickers.RemoveAll(x => x.Id == id); foreach (var g in s.StickerGroups) g.StickerIds.RemoveAll(x => x == id); }, $"Deleted “{name}”");
         Selected = null;
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.All, s => { s.Stickers.Insert(Math.Min(index, s.Stickers.Count), StudioJson.DeepClone(deleted)); foreach (var g in s.StickerGroups.Where(g => groupIds.Contains(g.Id))){ if (!g.StickerIds.Contains(id)) g.StickerIds.Add(id); } triggerRefs.Restore(s); }), files: new[] { deleted.MediaId }.OfType<string>().ToArray());
     }
 
-    private void AddGroup() => Studio.Update(StudioAreas.Stickers, s => s.StickerGroups.Add(new StickerGroup { Name = SelectedSticker is { } st ? st.Name + " group" : "New group", StickerIds = SelectedSticker is { } sticker ? [sticker.Id] : [] }));
-    private void UpdateGroup(string id, Action<StickerGroup> mutate) => Studio.Update(StudioAreas.Stickers, s => { var group = s.StickerGroups.FirstOrDefault(g => g.Id == id); if (group is not null) mutate(group); });
-    private void ToggleGroupSticker(string groupId, string stickerId, bool include) => UpdateGroup(groupId, g => { if (include && !g.StickerIds.Contains(stickerId)) g.StickerIds.Add(stickerId); if (!include) g.StickerIds.RemoveAll(x => x == stickerId); });
+    private void AddGroup() => Studio.Update(StudioAreas.Stickers, s => s.StickerGroups.Add(new StickerGroup { Name = SelectedSticker is { } st ? st.Name + " group" : "New group", StickerIds = SelectedSticker is { } sticker ? [sticker.Id] : [] }), "Added a sticker group");
+    private void UpdateGroup(string id, Action<StickerGroup> mutate, string description = "Changed a sticker group", string? field = null) => Studio.Update(StudioAreas.Stickers, s => { var group = s.StickerGroups.FirstOrDefault(g => g.Id == id); if (group is not null) mutate(group); }, description, field is null ? null : $"sticker-group:{id}:{field}");
+    private void ToggleGroupSticker(string groupId, string stickerId, bool include) => UpdateGroup(groupId, g => { if (include && !g.StickerIds.Contains(stickerId)) g.StickerIds.Add(stickerId); if (!include) g.StickerIds.RemoveAll(x => x == stickerId); }, include ? "Added a sticker to a group" : "Took a sticker out of a group");
     private void ShowGroup(string id) => Studio.Update(StudioAreas.Stickers, s => StudioActions.ShowStickerGroup(s, id, TimeProvider.GetUtcNow()));
     private void HideGroup(string id) => Studio.Update(StudioAreas.Stickers, s => StudioActions.HideStickerGroup(s, id));
     private void ToggleGroup(string id) => Studio.Update(StudioAreas.Stickers, s => StudioActions.ToggleStickerGroup(s, id, TimeProvider.GetUtcNow()));
     private void DeleteGroup(string id)
     {
-        var index = State.StickerGroups.FindIndex(g => g.Id == id); if (index < 0) return; var deleted = StudioJson.DeepClone(State.StickerGroups[index]);
-        var triggerRefs = StickerTriggerReferences.ForGroup(State, id);
-        Studio.Update(StudioAreas.All, s => s.StickerGroups.RemoveAll(g => g.Id == id));
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.All, s => { s.StickerGroups.Insert(Math.Min(index, s.StickerGroups.Count), StudioJson.DeepClone(deleted)); triggerRefs.Restore(s); }));
+        var group = State.StickerGroups.FirstOrDefault(g => g.Id == id); if (group is null) return;
+        var name = group.Name;
+        Studio.Update(StudioAreas.All, s => s.StickerGroups.RemoveAll(g => g.Id == id), $"Deleted “{name}”");
     }
 
     public void Dispose() { Studio.Changed -= OnChanged; Overlay.Changed -= OnChanged; }

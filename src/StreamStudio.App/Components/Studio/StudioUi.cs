@@ -1,5 +1,6 @@
 using Microsoft.FluentUI.AspNetCore.Components;
 using StreamStudio.App.Components.Shared;
+using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Studio;
 using StreamStudio.Core.Storage;
@@ -144,10 +145,10 @@ internal static class StudioUi
     {
         ArgumentNullException.ThrowIfNull(undo);
         ArgumentNullException.ThrowIfNull(restore);
-        undo.Offer(message, () => _ = RunUndoAsync(toasts, restore), window: window ?? TimeSpan.FromSeconds(15));
+        undo.OfferAsync(message, () => RunUndoAsync(restore), usesEngine: true, window: window ?? TimeSpan.FromSeconds(15));
     }
 
-    private static async Task RunUndoAsync(IToastService toasts, Func<Task> restore)
+    private static async Task RunUndoAsync(Func<Task> restore)
     {
         try
         {
@@ -155,7 +156,7 @@ internal static class StudioUi
         }
         catch (Exception ex)
         {
-            toasts.ShowError("Couldn't undo that. " + Describe(ex));
+            throw new HistoryCannotApplyException("Couldn't undo that. " + Describe(ex), ex);
         }
     }
 

@@ -302,7 +302,7 @@ public sealed class LayoutHistoryTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedUndoKeepsTheStepToTryAgain()
+    public async Task FailedUndoGreysTheStepWithAReasonInsteadOfBlockingOlderOnes()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await StartAsync();
@@ -312,13 +312,9 @@ public sealed class LayoutHistoryTests : IDisposable
 
         await MoveAsync(studio, history, "Camera", 100, ct);
         server.FailRequestType = "SetSceneItemTransform";
-        await Assert.ThrowsAsync<ObsRequestException>(() => history.UndoAsync("Scene", ct));
-        Assert.Equal("Move Camera", history.PeekUndo("Scene")?.Description);
+        Assert.False(await history.UndoAsync("Scene", ct));
+        Assert.Null(history.PeekUndo("Scene"));
         Assert.Equal(100, X(server, "Camera"));
-
-        server.FailRequestType = null;
-        Assert.True(await history.UndoAsync("Scene", ct));
-        Assert.Equal(0, X(server, "Camera"));
     }
 
     [Fact]

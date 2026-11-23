@@ -8,7 +8,7 @@
 @inject IStudioEvents Events
 @inject IOverlayInfo Overlay
 @inject IMediaLibrary Media
-@inject IUndoService Undo
+@inject IUndoHistory History
 @inject ISettingsService Settings
 @inject ISoundboardWindow PopOut
 @inject ISoundKeys SoundKeyService
@@ -113,14 +113,14 @@
     {
         <section class="ss-card editor-card" id="sound-editor" aria-label="Edit sound">
             <div class="ss-row"><h2 class="ss-card-title">Edit @(string.IsNullOrWhiteSpace(editing.Name) ? "sound" : editing.Name)</h2><FluentButton Appearance="Appearance.Outline" OnClick="() => _editingSoundId = null">Close</FluentButton></div>
-            <label>Name <input class="ss-input" value="@editing.Name" @onchange="e => UpdateSound(editing.Id, s => s.Name = e.Value?.ToString() ?? string.Empty)" /></label>
-            <label>Emoji <select class="ss-input" value="@editing.Emoji" @onchange="e => UpdateSound(editing.Id, s => s.Emoji = e.Value?.ToString())">@foreach (var emoji in Emojis) { <option value="@emoji">@emoji</option> }</select></label>
-            <label>Group <select class="ss-input" value="@(editing.GroupId ?? "")" @onchange="e => UpdateSound(editing.Id, s => s.GroupId = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value.ToString())"><option value="">Unassigned</option>@foreach (var group in State.Soundboards.First(b => b.Sounds.Any(s => s.Id == editing.Id)).Groups) { <option value="@group.Id">@group.Name</option> }</select></label>
-            @if (editing.GroupId is null) { <label>Colour <input type="color" value="@SoundboardWindowPresenter.Color(editing.Color)" @onchange="e => UpdateSound(editing.Id, s => s.Color = e.Value?.ToString() ?? s.Color)" /></label> }
+            <label>Name <input class="ss-input" value="@editing.Name" @onchange='e => UpdateSound(editing.Id, s => s.Name = e.Value?.ToString() ?? string.Empty, "Renamed a sound", "name")' /></label>
+            <label>Emoji <select class="ss-input" value="@editing.Emoji" @onchange='e => UpdateSound(editing.Id, s => s.Emoji = e.Value?.ToString(), "Changed a sound’s emoji", "emoji")'>@foreach (var emoji in Emojis) { <option value="@emoji">@emoji</option> }</select></label>
+            <label>Group <select class="ss-input" value="@(editing.GroupId ?? "")" @onchange='e => UpdateSound(editing.Id, s => s.GroupId = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value.ToString(), "Moved a sound to another group")'><option value="">Unassigned</option>@foreach (var group in State.Soundboards.First(b => b.Sounds.Any(s => s.Id == editing.Id)).Groups) { <option value="@group.Id">@group.Name</option> }</select></label>
+            @if (editing.GroupId is null) { <label>Colour <input type="color" value="@SoundboardWindowPresenter.Color(editing.Color)" @onchange='e => UpdateSound(editing.Id, s => s.Color = e.Value?.ToString() ?? s.Color, "Changed a sound’s colour", "color")' /></label> }
             else { <span class="ss-muted">This sound uses its group's colour.</span> }
-            <label>Volume <input type="range" min="0" max="1" step="0.05" value="@editing.Volume" @oninput="e => UpdateSound(editing.Id, s => s.Volume = ReadDouble(e.Value, s.Volume))" /> @Math.Round(editing.Volume * 100)%</label>
-            <HotkeyRecorder Label="Sound shortcut" BindingId="@HotkeyBindingMapper.SoundBindingId(editing.Id)" Value="@editing.Hotkey" ValueChanged="v => UpdateSound(editing.Id, s => s.Hotkey = v)" SoundKey="true" />
-            <StickerTriggerPicker Label="Show stickers when this sound plays on stream" Value="@editing.Stickers" ValueChanged="v => UpdateSound(editing.Id, s => s.Stickers = v)" />
+            <label>Volume <input type="range" min="0" max="1" step="0.05" value="@editing.Volume" @oninput='e => UpdateSound(editing.Id, s => s.Volume = ReadDouble(e.Value, s.Volume), "Changed a sound’s volume", "volume")' /> @Math.Round(editing.Volume * 100)%</label>
+            <HotkeyRecorder Label="Sound shortcut" BindingId="@HotkeyBindingMapper.SoundBindingId(editing.Id)" Value="@editing.Hotkey" ValueChanged='v => UpdateSound(editing.Id, s => s.Hotkey = v, "Changed a sound’s shortcut")' SoundKey="true" />
+            <StickerTriggerPicker Label="Show stickers when this sound plays on stream" Value="@editing.Stickers" ValueChanged='v => UpdateSound(editing.Id, s => s.Stickers = v, "Changed the stickers a sound shows")' />
             <div class="ss-row"><FluentButton OnClick="() => Preview(editing.Id)">Preview in my headphones</FluentButton><DropZone ZoneId="@($"replace:{editing.Id}")" Compact="true" Title="Replace file" BrowseText="Replace file" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Recordable="true" OnFiles="ReplaceSoundAsync" /><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteSound(editing.Id)">Delete</FluentButton></div>
             <label>Move to board <select class="ss-input" @onchange="e => MoveSoundToBoard(editing.Id, e.Value?.ToString())"><option value="">Choose…</option>@foreach (var b in State.Soundboards) { <option value="@b.Id">@b.Name</option> }</select></label>
         </section>
@@ -182,26 +182,23 @@
 
     private void TogglePopOut() => PopOut.Toggle();
     private void ToggleTest() { if (SoundKeyService.State.Testing) SoundKeyService.StopTest(); else SoundKeyService.StartTest(); }
-    private void EnsureBoard() { if (State.Soundboards.Count == 0) Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.Add(new SoundboardModel { Name = "My sounds" })); }
+    private void EnsureBoard() { if (State.Soundboards.Count == 0) Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.Add(new SoundboardModel { Name = "My sounds" }), "Added a soundboard"); }
     private void SelectBoard(string id) => _selectedBoardId = id;
-    private void AddBoard() => Studio.Update(StudioAreas.Soundboards, s => { var b = new SoundboardModel { Name = "New board" }; s.Soundboards.Add(b); _selectedBoardId = b.Id; });
-    private void RenameBoard(string id, string? name) => Studio.Update(StudioAreas.Soundboards, s => { var b = s.Soundboards.FirstOrDefault(x => x.Id == id); if (b is not null) b.Name = string.IsNullOrWhiteSpace(name) ? "Soundboard" : name.Trim(); });
-    private void AddGroup(string boardId) => Studio.Update(StudioAreas.Soundboards, s => { var board = s.Soundboards.FirstOrDefault(b => b.Id == boardId); if (board is null) return; var group = new SoundGroup { Color = Palette[board.Groups.Count % Palette.Length] }; board.Groups.Add(group); EditGroup(group.Id); });
+    private void AddBoard() => Studio.Update(StudioAreas.Soundboards, s => { var b = new SoundboardModel { Name = "New board" }; s.Soundboards.Add(b); _selectedBoardId = b.Id; }, "Added a soundboard");
+    private void RenameBoard(string id, string? name) => Studio.Update(StudioAreas.Soundboards, s => { var b = s.Soundboards.FirstOrDefault(x => x.Id == id); if (b is not null) b.Name = string.IsNullOrWhiteSpace(name) ? "Soundboard" : name.Trim(); }, "Renamed a soundboard", $"board-name:{id}");
+    private void AddGroup(string boardId) => Studio.Update(StudioAreas.Soundboards, s => { var board = s.Soundboards.FirstOrDefault(b => b.Id == boardId); if (board is null) return; var group = new SoundGroup { Color = Palette[board.Groups.Count % Palette.Length] }; board.Groups.Add(group); EditGroup(group.Id); }, "Added a group");
     private void EditGroup(string id) { _editingGroupId = id; _revealGroupEditor = true; }
-    private void UpdateGroup(string boardId, string groupId, Action<SoundGroup> mutate) => Studio.Update(StudioAreas.Soundboards, s => { var group = s.Soundboards.FirstOrDefault(b => b.Id == boardId)?.Groups.FirstOrDefault(g => g.Id == groupId); if (group is not null) mutate(group); });
-    private void RenameGroup(string boardId, string groupId, string? name) => UpdateGroup(boardId, groupId, g => g.Name = string.IsNullOrWhiteSpace(name) ? "Group" : name.Trim());
+    private void UpdateGroup(string boardId, string groupId, Action<SoundGroup> mutate, string description = "Changed a group", string? field = null) => Studio.Update(StudioAreas.Soundboards, s => { var group = s.Soundboards.FirstOrDefault(b => b.Id == boardId)?.Groups.FirstOrDefault(g => g.Id == groupId); if (group is not null) mutate(group); }, description, field is null ? null : $"group:{groupId}:{field}");
+    private void RenameGroup(string boardId, string groupId, string? name) => UpdateGroup(boardId, groupId, g => g.Name = string.IsNullOrWhiteSpace(name) ? "Group" : name.Trim(), "Renamed a group", "name");
     private void DeleteGroup(string boardId, string groupId)
     {
         var group = State.Soundboards.FirstOrDefault(b => b.Id == boardId)?.Groups.FirstOrDefault(g => g.Id == groupId);
         if (group is null) return;
-        Action<StudioState>? restore = null;
-        Studio.Update(StudioAreas.Soundboards, s => restore = StudioActions.DeleteSoundGroup(s, boardId, groupId));
-        if (restore is null) return;
+        Studio.Update(StudioAreas.Soundboards, s => StudioActions.DeleteSoundGroup(s, boardId, groupId), $"Deleted group “{group.Name}”");
         _editingGroupId = null;
-        Undo.Offer($"Deleted group “{group.Name}”", undo: () => Studio.Update(StudioAreas.Soundboards, restore));
     }
-    private void SetSoundsOnStream(bool value) => Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = value);
-    private void SetMasterVolume(object? value) => Studio.Update(StudioAreas.Soundboards, s => s.MasterVolume = Math.Clamp(ReadDouble(value, s.MasterVolume), 0, 1));
+    private void SetSoundsOnStream(bool value) => Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = value, value ? "Turned sounds on stream on" : "Turned sounds on stream off");
+    private void SetMasterVolume(object? value) => Studio.Update(StudioAreas.Soundboards, s => s.MasterVolume = Math.Clamp(ReadDouble(value, s.MasterVolume), 0, 1), "Changed the main volume", "master-volume");
     private void StopAll() => Events.StopAllSounds();
     private void Play(string id) { _playing = id; Events.PlaySound(id); _ = Task.Delay(350).ContinueWith(_ => InvokeAsync(() => { if (_playing == id) _playing = null; StateHasChanged(); })); }
     private void Preview(string id) => Events.PreviewSound(id);
@@ -242,7 +239,7 @@
             {
                 var board = s.Soundboards.FirstOrDefault(b => b.Id == boardId); if (board is null) return;
                 board.Sounds.Add(new SoundItem { Name = StageEditorMath.DisplayNameFromFile(path), MediaId = result.MediaId!, OriginalFileName = System.IO.Path.GetFileName(path), Emoji = Emojis[board.Sounds.Count % Emojis.Length], Color = Palette[board.Sounds.Count % Palette.Length], Volume = 0.8 });
-            });
+            }, "Added a sound");
         }
     }
 
@@ -252,32 +249,30 @@
         var oldMedia = EditingSound.MediaId;
         var result = await Media.ImportFileAsync(paths[0], MediaKind.Audio);
         if (!result.Success) { _errors.Add(result.Error ?? "That sound could not be added."); return; }
-        UpdateSound(EditingSound.Id, s => { s.MediaId = result.MediaId!; s.OriginalFileName = System.IO.Path.GetFileName(paths[0]); });
-        if (!StageEditorMath.IsMediaReferenced(Studio.Current, oldMedia)) Media.Delete(oldMedia);
+        UpdateSound(EditingSound.Id, s => { s.MediaId = result.MediaId!; s.OriginalFileName = System.IO.Path.GetFileName(paths[0]); }, "Changed a sound's file");
+        History.ReleaseFiles([oldMedia]);
     }
 
-    private void UpdateSound(string id, Action<SoundItem> mutate) => Studio.Update(StudioAreas.Soundboards, s => { var sound = s.Soundboards.SelectMany(b => b.Sounds).FirstOrDefault(x => x.Id == id); if (sound is not null) mutate(sound); });
-    private void MoveBoard(string id, int delta) => Studio.Update(StudioAreas.Soundboards, s => { var i = s.Soundboards.FindIndex(b => b.Id == id); var j = Math.Clamp(i + delta, 0, s.Soundboards.Count - 1); if (i >= 0 && i != j) { var b = s.Soundboards[i]; s.Soundboards.RemoveAt(i); s.Soundboards.Insert(j, b); } });
+    private void UpdateSound(string id, Action<SoundItem> mutate, string description, string? field = null) => Studio.Update(StudioAreas.Soundboards, s => { var sound = s.Soundboards.SelectMany(b => b.Sounds).FirstOrDefault(x => x.Id == id); if (sound is not null) mutate(sound); }, description, field is null ? null : $"sound:{id}:{field}");
+    private void MoveBoard(string id, int delta) => Studio.Update(StudioAreas.Soundboards, s => { var i = s.Soundboards.FindIndex(b => b.Id == id); var j = Math.Clamp(i + delta, 0, s.Soundboards.Count - 1); if (i >= 0 && i != j) { var b = s.Soundboards[i]; s.Soundboards.RemoveAt(i); s.Soundboards.Insert(j, b); } }, "Moved a soundboard");
     private void MoveSoundToBoard(string soundId, string? boardId)
     {
         if (string.IsNullOrWhiteSpace(boardId)) return;
-        Studio.Update(StudioAreas.Soundboards, s => { var from = s.Soundboards.FirstOrDefault(b => b.Sounds.Any(x => x.Id == soundId)); var to = s.Soundboards.FirstOrDefault(b => b.Id == boardId); var sound = from?.Sounds.FirstOrDefault(x => x.Id == soundId); if (from is not null && to is not null && sound is not null && from != to) { from.Sounds.Remove(sound); sound.GroupId = null; to.Sounds.Add(sound); } });
+        Studio.Update(StudioAreas.Soundboards, s => { var from = s.Soundboards.FirstOrDefault(b => b.Sounds.Any(x => x.Id == soundId)); var to = s.Soundboards.FirstOrDefault(b => b.Id == boardId); var sound = from?.Sounds.FirstOrDefault(x => x.Id == soundId); if (from is not null && to is not null && sound is not null && from != to) { from.Sounds.Remove(sound); sound.GroupId = null; to.Sounds.Add(sound); } }, "Moved a sound to another soundboard");
     }
 
     private void DeleteSound(string id)
     {
         var board = State.Soundboards.FirstOrDefault(b => b.Sounds.Any(s => s.Id == id)); var index = board?.Sounds.FindIndex(s => s.Id == id) ?? -1; if (board is null || index < 0) return;
-        var boardId = board.Id; var deleted = StudioJson.DeepClone(board.Sounds[index]);
-        Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.First(b => b.Id == boardId).Sounds.RemoveAll(x => x.Id == id)); _editingSoundId = null;
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.Soundboards, s => { var target = s.Soundboards.FirstOrDefault(b => b.Id == boardId); target?.Sounds.Insert(Math.Min(index, target.Sounds.Count), StudioJson.DeepClone(deleted)); }), files: new[] { deleted.MediaId }.OfType<string>().ToArray());
+        var boardId = board.Id; var deleted = board.Sounds[index];
+        Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.First(b => b.Id == boardId).Sounds.RemoveAll(x => x.Id == id), $"Deleted “{deleted.Name}”"); _editingSoundId = null;
     }
 
     private void DeleteBoard(string id)
     {
         if (State.Soundboards.Count <= 1) return;
-        var index = State.Soundboards.FindIndex(b => b.Id == id); if (index < 0) return; var deleted = StudioJson.DeepClone(State.Soundboards[index]);
-        Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.RemoveAll(b => b.Id == id)); _selectedBoardId = State.Soundboards.FirstOrDefault()?.Id;
-        Undo.Offer($"Deleted “{deleted.Name}”", undo: () => Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.Insert(Math.Min(index, s.Soundboards.Count), StudioJson.DeepClone(deleted))), files: deleted.Sounds.Select(s => s.MediaId).OfType<string>().ToArray());
+        var index = State.Soundboards.FindIndex(b => b.Id == id); if (index < 0) return; var deleted = State.Soundboards[index];
+        Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.RemoveAll(b => b.Id == id), $"Deleted “{deleted.Name}”"); _selectedBoardId = State.Soundboards.FirstOrDefault()?.Id;
     }
 
     public async ValueTask DisposeAsync()

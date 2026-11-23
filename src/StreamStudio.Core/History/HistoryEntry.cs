@@ -96,6 +96,11 @@ public abstract class HistoryEntry
     }
 }
 
+/// <summary>Thrown by an undo or redo step that can't be done, with the plain words to show why. The entry is greyed, not lost.</summary>
+public sealed class HistoryCannotApplyException(string plainReason, Exception? inner = null) : Exception(plainReason, inner)
+{
+}
+
 /// <summary>An entry made of plain delegates, for areas that have not moved to property-level history yet.</summary>
 public sealed class DelegateEntry : HistoryEntry
 {

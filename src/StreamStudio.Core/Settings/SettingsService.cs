@@ -72,11 +72,16 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
             }
         }
 
-        Changed?.Invoke(this, EventArgs.Empty);
         if (_history is { } history && history.WouldRecord(description is not null))
         {
             var changes = PropertyChanges.Diff(previous, next, IsRecorded);
             if (changes.Count > 0) history.Record(new PropertyEntry(this, "settings", description ?? "", changes) { MergeKey = mergeKey });
+        }
+
+        // Listeners run outside the action group: what they start, and the changes they make, are not part of it.
+        using (_history?.SuppressGroup())
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
         }
 
         return next;

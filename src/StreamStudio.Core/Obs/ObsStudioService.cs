@@ -45,7 +45,10 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
     private bool _collectionChanging;
     private int _generation;
 
-    public long SessionGeneration => Volatile.Read(ref _generation);
+    private long _sessionStamp;
+
+    /// <summary>Changes when the engine connects, disconnects or another scene collection is loaded: what undo entries refer to is gone.</summary>
+    public long SessionGeneration => Interlocked.Read(ref _sessionStamp);
     private IReadOnlyCollection<string>? _inputKinds;
     private bool _disposed;
 
@@ -110,6 +113,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
 
     private void OnConnected(object? sender, EventArgs e)
     {
+        Interlocked.Increment(ref _sessionStamp);
         lock (_gate)
         {
             _generation++;
@@ -125,6 +129,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
 
     private void OnDisconnected(object? sender, EventArgs e)
     {
+        Interlocked.Increment(ref _sessionStamp);
         lock (_gate)
         {
             _generation++;
@@ -220,6 +225,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
             case "CurrentSceneCollectionChanged":
             case "CurrentProfileChanged":
                 var collectionSwitched = e.EventType == "CurrentSceneCollectionChanged";
+                Interlocked.Increment(ref _sessionStamp);
                 lock (_gate)
                 {
                     _collectionChanging = false;

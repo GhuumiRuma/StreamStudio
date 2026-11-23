@@ -228,7 +228,7 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedTikTokUndoKeepsTheStepToTryAgain()
+    public async Task FailedTikTokUndoGreysTheStepInsteadOfBlockingOlderOnes()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await StartAsync();
@@ -240,12 +240,10 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
         Assert.True(await history.ChangeAsync(new LayoutChange("Scene", "Move Camera") { Picture = LayoutPicture.TikTok, Transforms = [new(camera.Id, camera.Transform with { PositionX = 50 })] }, ct));
 
         tiktok.FailNextApply(new InvalidOperationException("The video engine didn't answer. Try again in a moment."));
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => history.UndoAsync(TikTokScene, ct));
+        Assert.False(await history.UndoAsync(TikTokScene, ct));
 
-        Assert.Equal("The video engine didn't answer. Try again in a moment.", failure.Message);
-        Assert.Equal("Move Camera", history.PeekUndo(TikTokScene)?.Description);
-        Assert.True(await history.UndoAsync(TikTokScene, ct));
-        Assert.Null(tiktok.PlaceOf("Scene", camera.Id));
+        Assert.Null(history.PeekUndo(TikTokScene));
+        Assert.NotNull(tiktok.PlaceOf("Scene", camera.Id));
     }
 
     [Fact]

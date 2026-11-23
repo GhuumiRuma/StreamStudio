@@ -56,12 +56,40 @@ internal static class PropertyChanges
     {
         var root = JsonSerializer.SerializeToNode(current, StudioJson.Wire) ?? new JsonObject();
         leftAlone = 0;
-        foreach (var change in undo ? changes.Reverse() : changes)
+        foreach (var change in undo ? UndoSequence(changes) : changes)
         {
             if (!ApplyOne(root, change, undo)) leftAlone++;
         }
 
         return root.Deserialize<T>(StudioJson.Wire)!;
+    }
+
+    // Newest first, except that items taken out of a list go back oldest position first, so each lands where it was.
+    private static List<PropertyChange> UndoSequence(IReadOnlyList<PropertyChange> changes)
+    {
+        var result = new List<PropertyChange>();
+        var run = new List<PropertyChange>();
+        foreach (var change in changes.Reverse())
+        {
+            if (change.Kind == PropertyChangeKind.ItemRemoved)
+            {
+                run.Add(change);
+                continue;
+            }
+
+            Flush();
+            result.Add(change);
+        }
+
+        Flush();
+        return result;
+
+        void Flush()
+        {
+            run.Reverse();
+            result.AddRange(run);
+            run.Clear();
+        }
     }
 
     public static IEnumerable<string> StringValues(IEnumerable<PropertyChange> changes)
@@ -200,7 +228,10 @@ internal static class PropertyChanges
             {
                 if (Navigate(root, change.Path) is not JsonArray list) return false;
                 var order = undo ? change.OrderBefore : change.OrderAfter;
-                var items = list.OfType<JsonObject>().ToList();
+                var expected = undo ? change.OrderAfter : change.OrderBefore;
+                var present = list.OfType<JsonObject>().Select(o => o["id"]?.GetValue<string>()).Where(id => id is not null).ToList();
+                var now = present.Where(id => expected.Contains(id!)).ToList();
+                if (!now.SequenceEqual(expected.Where(id => present.Contains(id)))) return false;
                 var slots = new List<int>();
                 for (var i = 0; i < list.Count; i++)
                 {

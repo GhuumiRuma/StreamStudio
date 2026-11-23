@@ -1,6 +1,7 @@
 @page "/engine-setup"
 @implements IDisposable
 @inject IObsImport Import
+@inject IUndoHistory History
 @inject IToolsManager Tools
 @inject ISettingsService Settings
 @inject IRelayEngine Relay
@@ -264,6 +265,7 @@
             if (action == EngineSetupAction.CopyAndSwitch)
             {
                 var report = await Import.ImportAsync(new Progress<ObsImportProgress>(p => ShowProgress(p.Step, p.Fraction)), cts.Token);
+                History.InvalidateEngineEntries();
                 if (_disposed)
                 {
                     Toasts.ShowSuccess(VideoEnginePresenter.FinishedElsewhere(action, _engineHadScenes));

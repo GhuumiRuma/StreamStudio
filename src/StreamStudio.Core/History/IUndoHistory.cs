@@ -70,6 +70,9 @@ public interface IUndoHistory
     /// <summary>True when a store change made now would be recorded: inside an action group, or when it has its own description.</summary>
     bool WouldRecord(bool hasDescription);
 
+    /// <summary>Hides the current action group from the code that runs inside the scope (and from anything it starts). Dispose to restore.</summary>
+    IDisposable SuppressGroup();
+
     /// <summary>Starts a group for the code that runs from here on in this flow. Dispose to finish.</summary>
     IActionGroup BeginGroup(string area, string description, string? mergeKey = null);
 
@@ -106,6 +109,9 @@ public interface IUndoHistory
 
     /// <summary>True while any entry (undo or redo) refers to the file.</summary>
     bool IsFileReferenced(string mediaId);
+
+    /// <summary>Hands files to the clean-up: each is deleted once nothing (saved state or history entry) refers to it, after the state is saved.</summary>
+    void ReleaseFiles(IReadOnlyCollection<string> mediaIds);
 
     /// <summary>Takes entries out without undoing them (their change stays).</summary>
     void RemoveWhere(Func<HistoryEntry, bool> match);
