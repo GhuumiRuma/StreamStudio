@@ -756,8 +756,19 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
         }
     }
 
-    private static Task WaitForQuestionAsync(AppUnderTest app, string kind, CancellationToken ct) =>
-        app.WaitForAsync(QuestionShown, TimeSpan.FromSeconds(15), $"the \"{kind}\" close question", ct, kind);
+    private static async Task WaitForQuestionAsync(AppUnderTest app, string kind, CancellationToken ct)
+    {
+        try
+        {
+            await app.WaitForAsync(QuestionShown, TimeSpan.FromSeconds(15), $"the \"{kind}\" close question", ct, kind);
+        }
+        catch (TimeoutException)
+        {
+            // What the window looked like when the question never came.
+            try { await app.ScreenshotAsync($"no-{kind}-question.png", ct); } catch (Exception) { }
+            throw;
+        }
+    }
 
     private static Task WaitForFocusAsync(AppUnderTest app, string id, CancellationToken ct) =>
         app.WaitForAsync(HasFocus, TimeSpan.FromSeconds(5), $"#{id} to have the focus", ct, id);

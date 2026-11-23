@@ -25,6 +25,9 @@ internal sealed class CloseQuestions
 
     public bool IsAsking => _pending is not null;
 
+    /// <summary>The window's own question is on the page; without it, a Windows message box asks.</summary>
+    public bool HasHost => Volatile.Read(ref _hosts) > 0;
+
     public event EventHandler? Changed;
 
     /// <summary>The window's question is ready to show; dispose when it goes.</summary>

@@ -103,6 +103,16 @@ public partial class MainWindow : Window, IMainWindowController
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         ApplyTheme(_settings.Current.Theme);
+        if (PresentationSource.FromVisual(this) is HwndSource hwnd)
+        {
+            hwnd.AddHook((nint _, int msg, nint wParam, nint _, ref bool _) =>
+            {
+                const int wmClose = 0x0010, wmSysCommand = 0x0112, scClose = 0xF060;
+                if (msg == wmClose || (msg == wmSysCommand && (wParam.ToInt64() & 0xFFF0) == scClose))
+                    _logger.LogInformation("The window was asked to close ({Message}); visible: {Visible}, enabled: {Enabled}.", msg == wmClose ? "close" : "system menu", IsVisible, IsEnabled);
+                return 0;
+            });
+        }
     }
 
     private void OnSettingsChanged(object? sender, EventArgs e)
@@ -137,9 +147,11 @@ public partial class MainWindow : Window, IMainWindowController
         PersistPlacement();
         if (_quitting) return;
         e.Cancel = true;
-        if (_closeQuestions.IsAsking) return;
         var live = _relay.Status.Phase == RelayPhase.Live;
+        StreamStudio.Core.Logging.AppEvents.CloseButtonPressed(_logger, live, _closeQuestions.IsAsking);
+        if (_closeQuestions.IsAsking) return;
         var step = CloseButtonPolicy.Decide(_settings.Current.CloseWindow, live);
+        StreamStudio.Core.Logging.AppEvents.CloseButtonChose(_logger, step.ToString(), step is CloseButtonStep.AskQuitOrTray or CloseButtonStep.AskLive ? (_closeQuestions.HasHost ? "question in the window" : "Windows message box") : "no question");
         switch (step)
         {
             case CloseButtonStep.HideToTray:
@@ -156,6 +168,7 @@ public partial class MainWindow : Window, IMainWindowController
         await Task.Yield();
         if (!_quitting && !question.IsCompleted) ShowAndActivate();
         var (answer, remember) = await question;
+        StreamStudio.Core.Logging.AppEvents.CloseQuestionAnswered(_logger, answer.ToString());
         if (_quitting) return;
         if (CloseButtonPolicy.ToRemember(step, answer, remember) is { } choice)
         {

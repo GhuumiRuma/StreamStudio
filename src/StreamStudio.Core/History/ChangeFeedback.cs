@@ -62,7 +62,8 @@ public sealed class ChangeFeedback : IDisposable
         {
             if (held)
             {
-                _heldSince ??= _time.GetUtcNow();
+                // A late "pointer entered" for a bar that has just gone must not hold the next one.
+                if (_notice is not null) _heldSince ??= _time.GetUtcNow();
                 return;
             }
 
@@ -70,6 +71,15 @@ public sealed class ChangeFeedback : IDisposable
             _heldSince = null;
             if (_notice is not null) _notice = _notice with { ExpiresAt = _notice.ExpiresAt + (_time.GetUtcNow() - since) };
         }
+    }
+
+    /// <summary>
+    /// The bar is no longer on the page, so no "pointer left" will ever come for it. A note that replaces another in
+    /// place keeps the hold, because the pointer or focus is still on the same bar.
+    /// </summary>
+    public void ReleaseHold()
+    {
+        lock (_gate) _heldSince = null;
     }
 
     public void Dismiss()
@@ -195,12 +205,7 @@ public sealed class ChangeFeedback : IDisposable
         else if (changed) Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    // A bar that goes away never sends "pointer left", so the hold would stay on for the next one.
-    private void CloseNotice()
-    {
-        _notice = null;
-        _heldSince = null;
-    }
+    private void CloseNotice() => _notice = null;
 
     private void Show(ChangeNotice notice)
     {

@@ -60,8 +60,36 @@ public sealed class ChangeFeedbackTests
         history.Record(Entry("Changed a goal"));
         feedback.Hold(true);
         feedback.Dismiss();
+        feedback.ReleaseHold();
 
         history.Record(Entry("Changed a timer"));
+        _time.Advance(TimeSpan.FromSeconds(9));
+
+        Assert.Null(feedback.Current);
+    }
+
+    [Fact]
+    public async Task Pressing_Undo_on_the_bar_keeps_the_hold_so_the_follow_up_note_does_not_close_under_her()
+    {
+        using var history = CreateHistory();
+        using var feedback = new ChangeFeedback(history, _time);
+        history.Record(Entry("Changed a goal"));
+        feedback.Hold(true);
+
+        await feedback.Current!.Action!();
+        _time.Advance(TimeSpan.FromSeconds(20));
+
+        Assert.Equal("Undone: Changed a goal", feedback.Current?.Message);
+    }
+
+    [Fact]
+    public void A_late_pointer_enter_with_no_note_does_not_hold_the_next_one()
+    {
+        using var history = CreateHistory();
+        using var feedback = new ChangeFeedback(history, _time);
+
+        feedback.Hold(true);
+        history.Record(Entry("Changed a goal"));
         _time.Advance(TimeSpan.FromSeconds(9));
 
         Assert.Null(feedback.Current);

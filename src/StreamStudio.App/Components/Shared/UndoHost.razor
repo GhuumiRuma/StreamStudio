@@ -32,6 +32,11 @@ else if (Feedback.Current is { } notice)
         <button type="button" class="ss-undo-close" aria-label="@HistoryWords.Dismiss" @onclick="Feedback.Dismiss">×</button>
     </div>
 }
+else
+{
+    // No "pointer left" arrives for a bar that was removed while she pointed at it.
+    Feedback.ReleaseHold();
+}
 
 @code {
     private UndoOffer? _offer;

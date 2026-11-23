@@ -16,6 +16,9 @@ public static partial class AppEvents
     public const int RedoId = 6003;
     public const int ChangeRecordedId = 6004;
     public const int ChangeRefusedId = 6005;
+    public const int CloseButtonPressedId = 1010;
+    public const int CloseButtonChoseId = 1011;
+    public const int CloseQuestionAnsweredId = 1012;
     public const int CrashReportSavedId = 9000;
     public const int CrashReportFailedId = 9001;
     public const int PageScriptProblemId = 9002;
@@ -29,6 +32,15 @@ public static partial class AppEvents
 
     [LoggerMessage(EventId = PreviousRunEndedUnexpectedlyId, Level = LogLevel.Warning, Message = "The last run did not end cleanly.")]
     public static partial void PreviousRunEndedUnexpectedly(ILogger logger);
+
+    [LoggerMessage(EventId = CloseButtonPressedId, Level = LogLevel.Information, Message = "The window's close button was pressed (live: {Live}, asking already: {AlreadyAsking}).")]
+    public static partial void CloseButtonPressed(ILogger logger, bool live, bool alreadyAsking);
+
+    [LoggerMessage(EventId = CloseButtonChoseId, Level = LogLevel.Information, Message = "The close button will {Step} ({Where}).")]
+    public static partial void CloseButtonChose(ILogger logger, string step, string where);
+
+    [LoggerMessage(EventId = CloseQuestionAnsweredId, Level = LogLevel.Information, Message = "The close question was answered: {Answer}.")]
+    public static partial void CloseQuestionAnswered(ILogger logger, string answer);
 
     [LoggerMessage(EventId = UndoId, Level = LogLevel.Information, Message = "Undid a change in {Area}.")]
     public static partial void Undone(ILogger logger, string area);
