@@ -25,6 +25,9 @@ public interface IObsStudio
 {
     ObsStudioState State { get; }
 
+    /// <summary>Goes up each time the connection to the video engine starts or ends. Undo entries made in an older session can't be replayed.</summary>
+    long SessionGeneration => 0;
+
     /// <summary>Raised on a background thread whenever <see cref="State"/> changes.</summary>
     event EventHandler? StateChanged;
 

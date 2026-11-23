@@ -141,19 +141,18 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
         Assert.True(await history.ChangeAsync(new LayoutChange("Scene", "Move Camera on Twitch") { Transforms = [new(camera.Id, camera.Transform with { PositionX = 100 })] }, ct));
         Assert.Equal(100, X(server, "Camera"));
 
-        // A change in one picture never empties the other's Redo.
+        // The two pictures keep their own steps, but a new change in either one empties Redo for both (one global order).
         Assert.True(await history.UndoAsync("Scene", ct));
         Assert.Equal(0, X(server, "Camera"));
         Assert.Equal(place, tiktok.PlaceOf("Scene", camera.Id));
         Assert.True(await history.ChangeAsync(new LayoutChange("Scene", "Move Camera on TikTok again") { Picture = LayoutPicture.TikTok, Transforms = [new(camera.Id, place with { PositionY = 1600 })] }, ct));
-        Assert.Equal("Move Camera on Twitch", history.PeekRedo("Scene")?.Description);
+        Assert.Null(history.PeekRedo("Scene"));
 
         Assert.True(await history.UndoAsync(TikTokScene, ct));
         Assert.True(await history.UndoAsync(TikTokScene, ct));
         Assert.Null(tiktok.PlaceOf("Scene", camera.Id));
         Assert.Equal(0, X(server, "Camera"));
-        Assert.True(await history.RedoAsync("Scene", ct));
-        Assert.Equal(100, X(server, "Camera"));
+        Assert.False(await history.RedoAsync("Scene", ct));
         Assert.Null(tiktok.PlaceOf("Scene", camera.Id));
     }
 

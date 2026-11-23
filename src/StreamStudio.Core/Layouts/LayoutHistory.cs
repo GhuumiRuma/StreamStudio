@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 
 namespace StreamStudio.Core.Layouts;
@@ -144,31 +145,41 @@ public interface ILayoutHistory
 
 internal sealed class LayoutHistory : ILayoutHistory, IDisposable
 {
-    public const int MaxSteps = 100;
-    public static readonly TimeSpan MergeWindow = TimeSpan.FromSeconds(1.5);
+    public const int MaxSteps = UndoHistory.MaxEntries;
+    public static readonly TimeSpan MergeWindow = UndoHistory.MergeWindow;
 
     private readonly object _gate = new();
-    private readonly SemaphoreSlim _apply = new(1, 1);
-    private readonly Dictionary<LayoutTarget, Stacks> _scenes = [];
-    private readonly List<Func<Task>> _flushes = [];
+    private readonly Dictionary<LayoutTarget, Dictionary<int, string>?> _names = [];
+    private readonly HashSet<LayoutEntry> _live = [];
+    private readonly IUndoHistory _history;
+    private readonly UndoHistory? _ownHistory;
     private readonly IObsStudio _studio;
-    private readonly TimeProvider _time;
     private readonly ILogger<LayoutHistory> _logger;
     private readonly ITikTokLayout? _tiktok;
     private HashSet<string> _sourceNames = new(StringComparer.Ordinal);
 
     // The scenes renames were last followed in; null to check every scene again at the next studio change.
     private IReadOnlyList<ObsScene>? _namesSeenIn;
-    private long _version;
     private volatile string? _activeScene;
     private volatile LayoutPicture _activePicture;
 
-    public LayoutHistory(IObsStudio studio, TimeProvider time, ILogger<LayoutHistory> logger, ITikTokLayout? tiktok = null)
+    /// <summary>
+    /// Layout steps are entries in the one global <paramref name="history"/>, which owns their order, merging and limit.
+    /// Without one, the layout keeps a private history (so it works on its own).
+    /// </summary>
+    public LayoutHistory(IObsStudio studio, TimeProvider time, ILogger<LayoutHistory> logger, ITikTokLayout? tiktok = null, IUndoHistory? history = null)
     {
         _studio = studio;
-        _time = time;
         _logger = logger;
         _tiktok = tiktok;
+        if (history is null)
+        {
+            _ownHistory = new UndoHistory(time, Microsoft.Extensions.Logging.Abstractions.NullLogger<UndoHistory>.Instance, () => studio.SessionGeneration);
+            history = _ownHistory;
+        }
+
+        _history = history;
+        _history.Changed += OnHistoryChanged;
         _sourceNames = SourceNames(studio.State);
         _studio.StateChanged += OnStudioChanged;
     }
@@ -195,16 +206,14 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
 
     public LayoutStepInfo? PeekRedo(LayoutTarget target) => Peek(target, undo: false);
 
-    public async Task<bool> ChangeAsync(LayoutChange change, CancellationToken cancellationToken = default)
+    public Task<bool> ChangeAsync(LayoutChange change, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(change);
-        await _apply.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        return _history.RunAsync(async ct =>
         {
-            await FlushPendingAsync().ConfigureAwait(false);
             if (change.Picture == LayoutPicture.TikTok)
             {
-                return await ChangeTikTokAsync(change, cancellationToken).ConfigureAwait(false);
+                return await ChangeTikTokAsync(change, ct).ConfigureAwait(false);
             }
 
             var scene = _studio.State.FindScene(change.SceneName) ?? throw new InvalidOperationException("That scene isn't in OBS any more.");
@@ -233,23 +242,19 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
             Record(LayoutStep.Moved(change.SceneName, change.Description, moves.Select(m => items[m.Id]), moves) with { OrderBefore = orderBefore, OrderAfter = orderAfter }, change.MergeKey);
             if (moves.Length > 0)
             {
-                await _studio.SetTransformsAsync(change.SceneName, moves, cancellationToken).ConfigureAwait(false);
+                await _studio.SetTransformsAsync(change.SceneName, moves, ct).ConfigureAwait(false);
             }
 
             if (orderAfter is not null)
             {
-                await _studio.SetItemOrderAsync(change.SceneName, orderAfter, cancellationToken).ConfigureAwait(false);
+                await _studio.SetItemOrderAsync(change.SceneName, orderAfter, ct).ConfigureAwait(false);
             }
 
             return true;
-        }
-        finally
-        {
-            _apply.Release();
-        }
+        }, cancellationToken);
     }
 
-    /// <summary>A change to a scene's TikTok picture. Call it holding <see cref="_apply"/>.</summary>
+    /// <summary>A change to a scene's TikTok picture. Call it inside the history's one-at-a-time queue.</summary>
     private async Task<bool> ChangeTikTokAsync(LayoutChange change, CancellationToken cancellationToken)
     {
         var tiktok = TikTok;
@@ -289,41 +294,25 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
     public void Record(LayoutStep step, string? mergeKey = null)
     {
         ArgumentNullException.ThrowIfNull(step);
-        if (string.IsNullOrEmpty(step.SceneName)) return;
+        if (string.IsNullOrEmpty(step.SceneName) || _history.IsReplaying) return;
         var clean = Clean(step);
-        var now = _time.GetUtcNow();
+        if (clean is null) return;
+
+        var entry = new LayoutEntry(this, clean) { MergeKey = mergeKey is null ? null : $"layout:{step.SceneName}:{step.Picture}:{mergeKey}" };
         lock (_gate)
         {
-            var stacks = StacksFor(step.Target);
-            if (mergeKey is not null && stacks.Undo.Count > 0 && stacks.Undo[^1] is { } top
-                && string.Equals(top.MergeKey, mergeKey, StringComparison.Ordinal) && now - top.At <= MergeWindow)
+            if (!_names.ContainsKey(step.Target))
             {
-                var merged = Clean(Merge(top.Step, step));
-                if (merged is null)
-                {
-                    stacks.Undo.RemoveAt(stacks.Undo.Count - 1);
-                }
-                else
-                {
-                    top.Step = merged;
-                    top.At = now;
-                }
-            }
-            else if (clean is not null)
-            {
-                stacks.Undo.Add(new Entry(clean, mergeKey, now));
-                if (stacks.Undo.Count > MaxSteps) stacks.Undo.RemoveAt(0);
-            }
-            else
-            {
-                return;
+                _names[step.Target] = NamesIn(_studio.State.FindScene(step.SceneName));
+
+                // The next studio change checks every scene again, as it would for a scene that has gone.
+                _namesSeenIn = null;
             }
 
-            stacks.Redo.Clear();
-            _version++;
+            _live.Add(entry);
         }
 
-        RaiseChanged();
+        _history.Record(entry);
     }
 
     public Task<bool> UndoAsync(string sceneName, CancellationToken cancellationToken = default) => StepAsync(new LayoutTarget(sceneName), undo: true, cancellationToken);
@@ -334,29 +323,23 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
 
     public Task<bool> RedoAsync(LayoutTarget target, CancellationToken cancellationToken = default) => StepAsync(target, undo: false, cancellationToken);
 
-    public IDisposable AddPendingFlush(Func<Task> flush)
-    {
-        ArgumentNullException.ThrowIfNull(flush);
-        lock (_gate) _flushes.Add(flush);
-        return new Registration(this, flush);
-    }
+    public IDisposable AddPendingFlush(Func<Task> flush) => _history.AddPendingFlush(flush);
 
     public void Clear()
     {
         lock (_gate)
         {
-            if (_scenes.Count == 0) return;
-            _scenes.Clear();
-            _version++;
+            _names.Clear();
         }
 
-        RaiseChanged();
+        _history.RemoveWhere(e => e is LayoutEntry le && ReferenceEquals(le.Owner, this));
     }
 
     public void Dispose()
     {
         _studio.StateChanged -= OnStudioChanged;
-        _apply.Dispose();
+        _history.Changed -= OnHistoryChanged;
+        _ownHistory?.Dispose();
     }
 
     /// <summary>
@@ -380,75 +363,52 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
     private static HashSet<string> SourceNames(ObsStudioState state) =>
         state.Scenes.SelectMany(s => s.Items).Select(i => i.SourceName).ToHashSet(StringComparer.Ordinal);
 
+    private static Dictionary<int, string>? NamesIn(ObsScene? scene)
+    {
+        if (scene is null) return null;
+        var names = new Dictionary<int, string>();
+        foreach (var item in scene.Items) names[item.Id] = item.SourceName;
+        return names;
+    }
+
+    private static bool Matches(HistoryEntry entry, LayoutTarget target) => entry is LayoutEntry le && le.Step.Target == target;
+
     private async Task<bool> StepAsync(LayoutTarget target, bool undo, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target.SceneName);
-        await _apply.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        var result = await (undo ? _history.UndoWhereAsync(e => Matches(e, target), cancellationToken) : _history.RedoWhereAsync(e => Matches(e, target), cancellationToken)).ConfigureAwait(false);
+        return result.Done;
+    }
+
+    /// <summary>Puts a step's items back (<paramref name="undo"/>) or makes the change again. Runs inside the history's queue.</summary>
+    private async Task<HistoryStep> ReplayAsync(LayoutEntry entry, bool undo, CancellationToken cancellationToken)
+    {
+        var step = entry.Step;
+        var target = step.Target;
+        var plan = target.Picture == LayoutPicture.TikTok
+            ? await PlanTikTokAsync(target.SceneName, undo ? step.Before : step.After, cancellationToken).ConfigureAwait(false)
+            : Plan(target.SceneName, undo ? step.Before : step.After, undo ? step.OrderBefore : step.OrderAfter);
+        if (plan.NothingApplies) return HistoryStep.Cannot("Those things aren't in the scene any more.");
+
+        // Something else already put them there: step over it, so every press of Undo changes something she can see.
+        if (plan.AlreadyThere) return HistoryStep.Already;
+
+        if (plan.TikTok.Count > 0)
         {
-            await FlushPendingAsync().ConfigureAwait(false);
-            while (true)
-            {
-                Entry entry;
-                long version;
-                lock (_gate)
-                {
-                    if (!_scenes.TryGetValue(target, out var stacks)) return false;
-                    var from = undo ? stacks.Undo : stacks.Redo;
-                    if (from.Count == 0) return false;
-                    entry = from[^1];
-                    version = _version;
-                }
-
-                var step = entry.Step;
-                var plan = target.Picture == LayoutPicture.TikTok
-                    ? await PlanTikTokAsync(target.SceneName, undo ? step.Before : step.After, cancellationToken).ConfigureAwait(false)
-                    : Plan(target.SceneName, undo ? step.Before : step.After, undo ? step.OrderBefore : step.OrderAfter);
-                if (plan.NothingApplies || plan.AlreadyThere)
-                {
-                    // Its items are gone, or something else already put them there: step over it, so every press of
-                    // Undo changes something she can see.
-                    lock (_gate)
-                    {
-                        if (_scenes.TryGetValue(target, out var stacks)) MoveLocked(stacks, entry, undo, keep: plan.AlreadyThere);
-                    }
-
-                    RaiseChanged();
-                    continue;
-                }
-
-                if (plan.TikTok.Count > 0)
-                {
-                    await TikTok.ApplyAsync(target.SceneName, plan.TikTok, cancellationToken).ConfigureAwait(false);
-                }
-
-                if (plan.Transforms.Count > 0)
-                {
-                    await _studio.SetTransformsAsync(target.SceneName, plan.Transforms, cancellationToken).ConfigureAwait(false);
-                }
-
-                if (plan.Order is not null)
-                {
-                    await _studio.SetItemOrderAsync(target.SceneName, plan.Order, cancellationToken).ConfigureAwait(false);
-                }
-
-                lock (_gate)
-                {
-                    if (_scenes.TryGetValue(target, out var stacks))
-                    {
-                        // When a new change was recorded meanwhile (which empties Redo), this step can't be redone after it.
-                        MoveLocked(stacks, entry, undo, keep: _version == version);
-                    }
-                }
-
-                RaiseChanged();
-                return true;
-            }
+            await TikTok.ApplyAsync(target.SceneName, plan.TikTok, cancellationToken).ConfigureAwait(false);
         }
-        finally
+
+        if (plan.Transforms.Count > 0)
         {
-            _apply.Release();
+            await _studio.SetTransformsAsync(target.SceneName, plan.Transforms, cancellationToken).ConfigureAwait(false);
         }
+
+        if (plan.Order is not null)
+        {
+            await _studio.SetItemOrderAsync(target.SceneName, plan.Order, cancellationToken).ConfigureAwait(false);
+        }
+
+        return HistoryStep.Done;
     }
 
     private StepPlan Plan(string sceneName, IReadOnlyList<LayoutItemState> targets, IReadOnlyList<int>? order)
@@ -495,62 +455,27 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
         return new StepPlan([], null, changes, false, changes.Count == 0);
     }
 
-    /// <summary>Takes the step off its stack and, when <paramref name="keep"/>, puts it on the other one. Call inside the lock.</summary>
-    private static void MoveLocked(Stacks stacks, Entry entry, bool undo, bool keep)
-    {
-        var from = undo ? stacks.Undo : stacks.Redo;
-        var to = undo ? stacks.Redo : stacks.Undo;
-        if (!from.Remove(entry)) return;
-
-        // A step that's been undone or redone never swallows the next nudge.
-        entry.MergeKey = null;
-        if (stacks.Undo.Count > 0) stacks.Undo[^1].MergeKey = null;
-        if (keep)
-        {
-            to.Add(entry);
-            if (to.Count > MaxSteps) to.RemoveAt(0);
-        }
-    }
-
     private LayoutStepInfo? Peek(LayoutTarget target, bool undo)
     {
         if (target.SceneName is null) return null;
-        lock (_gate)
-        {
-            if (!_scenes.TryGetValue(target, out var stacks)) return null;
-            var list = undo ? stacks.Undo : stacks.Redo;
-            return list.Count == 0 ? null : new LayoutStepInfo(list[^1].Step.Description, list[^1].At);
-        }
+        var entry = undo ? _history.FindUndo(e => Matches(e, target) && e.Stuck is null) : _history.FindRedo(e => Matches(e, target) && e.Stuck is null);
+        return entry is LayoutEntry le ? new LayoutStepInfo(le.Step.Description, le.At) : null;
     }
 
-    private async Task FlushPendingAsync()
-    {
-        Func<Task>[] flushes;
-        lock (_gate) flushes = [.. _flushes];
-        foreach (var flush in flushes)
-        {
-            try
-            {
-                await flush().ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "A layout change that was still being sent failed.");
-            }
-        }
-    }
+    private void OnHistoryChanged(object? sender, EventArgs e) => RaiseChanged();
 
     private void OnStudioChanged(object? sender, EventArgs e)
     {
         var state = _studio.State;
-        var changed = false;
+        var gone = new List<LayoutTarget>();
+        var clear = false;
         lock (_gate)
         {
             if (!state.Connected)
             {
                 // A new connection (or the other video engine) numbers items afresh, so old steps mean nothing.
-                changed = _scenes.Count > 0;
-                _scenes.Clear();
+                clear = _names.Count > 0 || _live.Count > 0;
+                _names.Clear();
                 _sourceNames = new HashSet<string>(StringComparer.Ordinal);
                 _namesSeenIn = null;
             }
@@ -560,43 +485,55 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
                 if (_namesSeenIn is null || !SameNames(_namesSeenIn, state.Scenes))
                 {
                     var sourceNames = SourceNames(state);
-                    foreach (var (target, stacks) in _scenes.ToArray())
+                    foreach (var target in _names.Keys.ToArray())
                     {
                         if (state.FindScene(target.SceneName) is { } scene)
                         {
                             // TikTok's picture has the same items as the normal one.
-                            stacks.FollowRenames(scene, _sourceNames, sourceNames);
+                            FollowRenames(target, scene, _sourceNames, sourceNames);
                             continue;
                         }
 
-                        _scenes.Remove(target);
-                        changed = true;
+                        _names.Remove(target);
+                        gone.Add(target);
                     }
 
                     _sourceNames = sourceNames;
                     _namesSeenIn = state.Scenes;
                 }
             }
-
-            if (changed) _version++;
         }
 
-        if (changed) RaiseChanged();
+        if (clear) _history.RemoveWhere(x => x is LayoutEntry le && ReferenceEquals(le.Owner, this));
+        else if (gone.Count > 0) _history.RemoveWhere(x => x is LayoutEntry le && ReferenceEquals(le.Owner, this) && gone.Contains(le.Step.Target));
     }
 
-    private Stacks StacksFor(LayoutTarget target)
+    /// <summary>
+    /// Keeps the steps pointing at a source she renamed. It only counts as a rename when the old name is gone
+    /// everywhere and the new one is new, so a scene that was emptied and filled again (reusing item numbers) doesn't
+    /// get undone onto the wrong things. Call inside the lock.
+    /// </summary>
+    private void FollowRenames(LayoutTarget target, ObsScene scene, IReadOnlySet<string> namesBefore, IReadOnlySet<string> namesNow)
     {
-        if (!_scenes.TryGetValue(target, out var stacks))
+        var now = NamesIn(scene)!;
+        if (_names.TryGetValue(target, out var before) && before is not null)
         {
-            stacks = new Stacks { Names = Stacks.NamesIn(_studio.State.FindScene(target.SceneName)) };
-            _scenes[target] = stacks;
-
-            // The next studio change checks every scene again, as it would for a scene that has gone.
-            _namesSeenIn = null;
+            foreach (var (id, oldName) in before)
+            {
+                if (!now.TryGetValue(id, out var newName) || string.Equals(oldName, newName, StringComparison.Ordinal)) continue;
+                if (namesNow.Contains(oldName) || namesBefore.Contains(newName)) continue;
+                foreach (var entry in _live.Where(l => l.Step.Target == target))
+                {
+                    entry.Step = entry.Step with { Before = Renamed(entry.Step.Before, id, oldName, newName), After = Renamed(entry.Step.After, id, oldName, newName) };
+                }
+            }
         }
 
-        return stacks;
+        _names[target] = now;
     }
+
+    private static IReadOnlyList<LayoutItemState> Renamed(IReadOnlyList<LayoutItemState> items, int id, string oldName, string newName) =>
+        items.Select(i => i.Id == id && string.Equals(i.SourceName, oldName, StringComparison.Ordinal) ? i with { SourceName = newName } : i).ToArray();
 
     /// <summary>True when both scene lists have the same scenes with the same items (ids and names), in the same order.</summary>
     private static bool SameNames(IReadOnlyList<ObsScene> before, IReadOnlyList<ObsScene> now)
@@ -680,49 +617,9 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
         }
     }
 
-    private sealed class Stacks
+    private void Forget(LayoutEntry entry)
     {
-        public List<Entry> Undo { get; } = [];
-
-        public List<Entry> Redo { get; } = [];
-
-        /// <summary>The scene's items (id to source name) the last time it was seen.</summary>
-        public Dictionary<int, string>? Names { get; set; }
-
-        public static Dictionary<int, string>? NamesIn(ObsScene? scene)
-        {
-            if (scene is null) return null;
-            var names = new Dictionary<int, string>();
-            foreach (var item in scene.Items) names[item.Id] = item.SourceName;
-            return names;
-        }
-
-        /// <summary>
-        /// Keeps the steps pointing at a source she renamed. It only counts as a rename when the old name is gone
-        /// everywhere and the new one is new, so a scene that was emptied and filled again (reusing item numbers) doesn't
-        /// get undone onto the wrong things.
-        /// </summary>
-        public void FollowRenames(ObsScene scene, IReadOnlySet<string> namesBefore, IReadOnlySet<string> namesNow)
-        {
-            var now = NamesIn(scene)!;
-            if (Names is { } before)
-            {
-                foreach (var (id, oldName) in before)
-                {
-                    if (!now.TryGetValue(id, out var newName) || string.Equals(oldName, newName, StringComparison.Ordinal)) continue;
-                    if (namesNow.Contains(oldName) || namesBefore.Contains(newName)) continue;
-                    foreach (var entry in Undo.Concat(Redo))
-                    {
-                        entry.Step = entry.Step with { Before = Renamed(entry.Step.Before, id, oldName, newName), After = Renamed(entry.Step.After, id, oldName, newName) };
-                    }
-                }
-            }
-
-            Names = now;
-        }
-
-        private static IReadOnlyList<LayoutItemState> Renamed(IReadOnlyList<LayoutItemState> items, int id, string oldName, string newName) =>
-            items.Select(i => i.Id == id && string.Equals(i.SourceName, oldName, StringComparison.Ordinal) ? i with { SourceName = newName } : i).ToArray();
+        lock (_gate) _live.Remove(entry);
     }
 
     private sealed record StepPlan(IReadOnlyList<ObsItemTransform> Transforms, IReadOnlyList<int>? Order, IReadOnlyList<TikTokItemChange> TikTok, bool NothingApplies, bool AlreadyThere)
@@ -730,23 +627,38 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
         public static StepPlan Nothing { get; } = new([], null, [], true, false);
     }
 
-    private sealed class Entry(LayoutStep step, string? mergeKey, DateTimeOffset at)
+    /// <summary>One layout step as an entry in the global history. The history decides its place, merging and limit.</summary>
+    private sealed class LayoutEntry : HistoryEntry
     {
-        public LayoutStep Step { get; set; } = step;
+        private readonly LayoutHistory _owner;
 
-        public string? MergeKey { get; set; } = mergeKey;
-
-        public DateTimeOffset At { get; set; } = at;
-    }
-
-    private sealed class Registration(LayoutHistory owner, Func<Task> flush) : IDisposable
-    {
-        private int _disposed;
-
-        public void Dispose()
+        public LayoutEntry(LayoutHistory owner, LayoutStep step)
+            : base(step.Description, "layout")
         {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            lock (owner._gate) owner._flushes.Remove(flush);
+            _owner = owner;
+            Step = step;
         }
+
+        public LayoutHistory Owner => _owner;
+
+        public LayoutStep Step { get; set; }
+
+        public override bool UsesEngine => true;
+
+        public override Task<HistoryStep> UndoAsync(CancellationToken cancellationToken) => _owner.ReplayAsync(this, undo: true, cancellationToken);
+
+        public override Task<HistoryStep> RedoAsync(CancellationToken cancellationToken) => _owner.ReplayAsync(this, undo: false, cancellationToken);
+
+        public override EntryMerge TryMerge(HistoryEntry newer)
+        {
+            if (newer is not LayoutEntry other || !ReferenceEquals(other._owner, _owner) || other.Step.Target != Step.Target) return EntryMerge.No;
+            var merged = Clean(Merge(Step, other.Step));
+            if (merged is null) return EntryMerge.Cancelled;
+            Step = merged;
+            Rename(merged.Description);
+            return EntryMerge.Merged;
+        }
+
+        public override void Left(bool undone) => _owner.Forget(this);
     }
 }

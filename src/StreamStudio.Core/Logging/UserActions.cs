@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.History;
 
 namespace StreamStudio.Core.Logging;
 
@@ -19,12 +20,34 @@ public interface IUserActionRunner
     /// <param name="run">The work.</param>
     /// <param name="problem">The plain words to show if it fails. A default is used when null.</param>
     Task<UserActionResult> RunAsync(string area, string action, Func<CancellationToken, Task> run, string? problem = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Same, as one undoable change: everything it changes in the saved studio, settings or video engine becomes ONE entry
+    /// in the undo history named <paramref name="description"/> (plain words, e.g. "Rename sound"). Runs one at a time with
+    /// undo, redo and clean-up. Don't use it for live controls.
+    /// </summary>
+    Task<UserActionResult> RunAsync(string area, string action, string description, Func<CancellationToken, Task> run, string? problem = null, CancellationToken cancellationToken = default) =>
+        RunAsync(area, action, run, problem, cancellationToken);
 }
 
-internal sealed class UserActionRunner(ILogger<UserActionRunner> logger, TimeProvider? time = null) : IUserActionRunner
+internal sealed class UserActionRunner(ILogger<UserActionRunner> logger, TimeProvider? time = null, IUndoHistory? history = null) : IUserActionRunner
 {
     public const string DefaultProblem = "That didn't work. Please try again.";
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    public Task<UserActionResult> RunAsync(string area, string action, string description, Func<CancellationToken, Task> run, string? problem = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        if (history is null) return RunAsync(area, action, run, problem, cancellationToken);
+        return RunAsync(area, action, async ct =>
+        {
+            await history.RunActionAsync<bool>(area, description, async inner =>
+            {
+                await run(inner).ConfigureAwait(false);
+                return true;
+            }, ct).ConfigureAwait(false);
+        }, problem, cancellationToken);
+    }
 
     public async Task<UserActionResult> RunAsync(string area, string action, Func<CancellationToken, Task> run, string? problem = null, CancellationToken cancellationToken = default)
     {

@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.History;
+using StreamStudio.Core.Logging;
 
 namespace StreamStudio.Core.Undo;
 
@@ -30,6 +32,12 @@ public interface IUndoService
     /// <param name="window">How long Undo is offered (default 10 seconds).</param>
     void Offer(string message, Action undo, Action? commit = null, TimeSpan? window = null);
 
+    /// <summary>
+    /// Same, for something that deleted files (<paramref name="files"/> are media ids). The change stays in the undo history after the bar
+    /// goes away; the files are deleted only once nothing (state or history) refers to them, after the change is saved.
+    /// </summary>
+    void Offer(string message, Action undo, IReadOnlyCollection<string> files, TimeSpan? window = null) => Offer(message, undo, (Action?)null, window);
+
     /// <summary>Undoes the newest pending offer. Returns false when there is nothing to undo.</summary>
     bool UndoLatest();
 
@@ -37,8 +45,20 @@ public interface IUndoService
     void Dismiss();
 }
 
-internal sealed class UndoService(TimeProvider timeProvider, ILogger<UndoService> logger) : IUndoService, IDisposable
+internal sealed class UndoService : IUndoService, IDisposable
 {
+    private readonly TimeProvider timeProvider;
+    private readonly ILogger<UndoService> logger;
+    private readonly IUndoHistory? _history;
+
+    public UndoService(TimeProvider timeProvider, ILogger<UndoService> logger, IUndoHistory? history = null)
+    {
+        this.timeProvider = timeProvider;
+        this.logger = logger;
+        _history = history;
+        if (history is not null) history.Changed += OnHistoryChanged;
+    }
+
     public static readonly TimeSpan DefaultWindow = TimeSpan.FromSeconds(10);
 
     private readonly object _gate = new();
@@ -60,12 +80,23 @@ internal sealed class UndoService(TimeProvider timeProvider, ILogger<UndoService
         }
     }
 
-    public void Offer(string message, Action undo, Action? commit = null, TimeSpan? window = null)
+    public void Offer(string message, Action undo, IReadOnlyCollection<string> files, TimeSpan? window = null) => OfferCore(message, undo, null, files, window);
+
+    public void Offer(string message, Action undo, Action? commit = null, TimeSpan? window = null) => OfferCore(message, undo, commit, null, window);
+
+    private void OfferCore(string message, Action undo, Action? commit, IReadOnlyCollection<string>? files, TimeSpan? window)
     {
         ArgumentNullException.ThrowIfNull(undo);
         var duration = window is { } w && w > TimeSpan.Zero ? w : DefaultWindow;
         var now = timeProvider.GetUtcNow();
         var entry = new Entry(Guid.NewGuid(), message, undo, commit, now + duration) { OfferedAt = now };
+        if (_history is not null)
+        {
+            var recorded = new DelegateEntry(message, "undo", _ => { undo(); return Task.CompletedTask; }, files: files);
+            entry.HistoryId = recorded.Id;
+            _history.Record(recorded);
+        }
+
         lock (_gate)
         {
             if (_disposed) return;
@@ -87,7 +118,15 @@ internal sealed class UndoService(TimeProvider timeProvider, ILogger<UndoService
             entry.Timer?.Dispose();
         }
 
-        Run(entry.Undo, "undo");
+        if (_history is not null && entry.HistoryId is { } id)
+        {
+            _history.UndoEntryAsync(id).FireAndLog(logger, "undo");
+        }
+        else
+        {
+            Run(entry.Undo, "undo");
+        }
+
         RaiseChanged();
         return true;
     }
@@ -103,8 +142,15 @@ internal sealed class UndoService(TimeProvider timeProvider, ILogger<UndoService
             entry.Timer?.Dispose();
         }
 
-        if (entry.Commit is not null) Run(entry.Commit, "commit");
+        Commit(entry);
         RaiseChanged();
+    }
+
+    private void Commit(Entry entry)
+    {
+        if (entry.Commit is null) return;
+        Run(entry.Commit, "commit");
+        if (_history is not null && entry.HistoryId is { } id) _history.RemoveWhere(e => e.Id == id);
     }
 
     private void Expire(Entry entry)
@@ -115,8 +161,27 @@ internal sealed class UndoService(TimeProvider timeProvider, ILogger<UndoService
             entry.Timer?.Dispose();
         }
 
-        if (entry.Commit is not null) Run(entry.Commit, "commit");
+        Commit(entry);
         RaiseChanged();
+    }
+
+    private void OnHistoryChanged(object? sender, EventArgs e)
+    {
+        var removed = false;
+        lock (_gate)
+        {
+            foreach (var entry in _entries.ToArray())
+            {
+                if (entry.HistoryId is { } id && _history is not null && !_history.ContainsUndo(id))
+                {
+                    _entries.Remove(entry);
+                    entry.Timer?.Dispose();
+                    removed = true;
+                }
+            }
+        }
+
+        if (removed) RaiseChanged();
     }
 
     private void Run(Action action, string what)
@@ -145,6 +210,7 @@ internal sealed class UndoService(TimeProvider timeProvider, ILogger<UndoService
 
     public void Dispose()
     {
+        if (_history is not null) _history.Changed -= OnHistoryChanged;
         lock (_gate)
         {
             _disposed = true;
@@ -162,5 +228,6 @@ internal sealed class UndoService(TimeProvider timeProvider, ILogger<UndoService
         public DateTimeOffset ExpiresAt { get; } = expiresAt;
         public DateTimeOffset OfferedAt { get; init; }
         public ITimer? Timer { get; set; }
+        public Guid? HistoryId { get; set; }
     }
 }

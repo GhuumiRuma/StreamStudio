@@ -1,11 +1,12 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Alerts;
+using StreamStudio.Core.History;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Studio;
 
-internal sealed class StudioService : IStudioService, IDisposable
+internal sealed class StudioService : IStudioService, IPropertyStore, IDisposable
 {
     private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(500);
     private readonly object _gate = new();
@@ -18,8 +19,11 @@ internal sealed class StudioService : IStudioService, IDisposable
     private bool _dirty;
     private bool _disposed;
 
-    public StudioService(AppPaths paths, TimeProvider timeProvider, ILogger<StudioService> logger)
+    private readonly IUndoHistory? _history;
+
+    public StudioService(AppPaths paths, TimeProvider timeProvider, ILogger<StudioService> logger, IUndoHistory? history = null)
     {
+        _history = history;
         _paths = paths;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -34,22 +38,45 @@ internal sealed class StudioService : IStudioService, IDisposable
 
     public event EventHandler<StudioChangedEventArgs>? Changed;
 
-    public StudioState Update(string area, Action<StudioState> mutate)
+    public StudioState Update(string area, Action<StudioState> mutate) => Update(area, mutate, null);
+
+    public StudioState Update(string area, Action<StudioState> mutate, string? description, string? mergeKey = null)
     {
         ArgumentNullException.ThrowIfNull(mutate);
+        return Commit(area, state =>
+        {
+            mutate(state);
+            return state;
+        }, description, mergeKey, out _);
+    }
+
+    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone)
+    {
+        var skipped = 0;
+        Commit(area, state => PropertyChanges.Apply(state, changes, undo, out skipped), null, null, out _);
+        leftAlone = skipped;
+    }
+
+    private StudioState Commit(string area, Func<StudioState, StudioState> transform, string? description, string? mergeKey, out StudioState previous)
+    {
         StudioState next;
         lock (_gate)
         {
             ThrowIfDisposed();
-            next = StudioJson.DeepClone(_current);
-            mutate(next);
-            next = Normalize(next);
+            previous = _current;
+            next = Normalize(transform(StudioJson.DeepClone(_current)));
             _current = next;
             _dirty = true;
             ScheduleSaveLocked();
         }
 
         Changed?.Invoke(this, new StudioChangedEventArgs(area));
+        if (_history is { } history && history.WouldRecord(description is not null))
+        {
+            var changes = PropertyChanges.Diff(previous, next);
+            if (changes.Count > 0) history.Record(new PropertyEntry(this, area, description ?? "", changes) { MergeKey = mergeKey });
+        }
+
         return next;
     }
 

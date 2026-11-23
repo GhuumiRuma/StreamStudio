@@ -44,6 +44,8 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
     private bool _refreshRunning;
     private bool _collectionChanging;
     private int _generation;
+
+    public long SessionGeneration => Volatile.Read(ref _generation);
     private IReadOnlyCollection<string>? _inputKinds;
     private bool _disposed;
 

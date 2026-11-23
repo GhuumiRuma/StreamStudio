@@ -1,18 +1,23 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Hotkeys;
+using StreamStudio.Core.History;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Settings;
 
-internal sealed class SettingsService : ISettingsService
+internal sealed class SettingsService : ISettingsService, IPropertyStore
 {
     private readonly object _gate = new();
     private readonly AppPaths _paths;
     private readonly ILogger<SettingsService> _logger;
     private AppSettings _current;
 
-    public SettingsService(AppPaths paths, ILogger<SettingsService> logger)
+    private static readonly HashSet<string> Recorded = new(StringComparer.Ordinal) { "theme", "closeWindow", "closeToTray", "startWithWindows", "hotkeys", "editor", "sceneGroups", "streamRecording", "chatPanel" };
+    private readonly IUndoHistory? _history;
+
+    public SettingsService(AppPaths paths, ILogger<SettingsService> logger, IUndoHistory? history = null)
     {
+        _history = history;
         _paths = paths;
         _logger = logger;
         var result = JsonFile.Load(paths.SettingsFile, CreateDefaultSettings, AppSettings.CurrentSchemaVersion, "settings", logger);
@@ -26,15 +31,36 @@ internal sealed class SettingsService : ISettingsService
 
     public event EventHandler? Changed;
 
-    public AppSettings Update(Action<AppSettings> mutate)
+    public AppSettings Update(Action<AppSettings> mutate) => Update(mutate, null);
+
+    public AppSettings Update(Action<AppSettings> mutate, string? description, string? mergeKey = null)
     {
         ArgumentNullException.ThrowIfNull(mutate);
-        AppSettings next;
+        return Commit(settings =>
+        {
+            mutate(settings);
+            return settings;
+        }, description, mergeKey);
+    }
+
+    /// <summary>Only settings the user picked on purpose are recorded: never window spots, dismissed notes or account details.</summary>
+    internal static bool IsRecorded(IReadOnlyList<string> path) =>
+        path.Count > 0 && Recorded.Contains(path[0]) && !path.Any(s => s.StartsWith("dismissed", StringComparison.OrdinalIgnoreCase) || s.StartsWith("placement", StringComparison.OrdinalIgnoreCase));
+
+    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone)
+    {
+        var skipped = 0;
+        Commit(settings => PropertyChanges.Apply(settings, changes, undo, out skipped), null, null);
+        leftAlone = skipped;
+    }
+
+    private AppSettings Commit(Func<AppSettings, AppSettings> transform, string? description, string? mergeKey)
+    {
+        AppSettings previous, next;
         lock (_gate)
         {
-            next = StudioJson.DeepClone(_current);
-            mutate(next);
-            next = Normalize(next);
+            previous = _current;
+            next = Normalize(transform(StudioJson.DeepClone(_current)));
             _current = next;
             try
             {
@@ -47,6 +73,12 @@ internal sealed class SettingsService : ISettingsService
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
+        if (_history is { } history && history.WouldRecord(description is not null))
+        {
+            var changes = PropertyChanges.Diff(previous, next, IsRecorded);
+            if (changes.Count > 0) history.Record(new PropertyEntry(this, "settings", description ?? "", changes) { MergeKey = mergeKey });
+        }
+
         return next;
     }
 
