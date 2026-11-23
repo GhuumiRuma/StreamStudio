@@ -65,6 +65,49 @@ public sealed class RewardHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_reward_she_made_on_the_Twitch_website_is_found_before_creating_and_greys_the_entry()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _twitch.AddHidden("web", "Airhorn");
+        _changes.RecordDeleted(Deleted());
+
+        var result = await _history.UndoAsync(token);
+
+        Assert.False(result.Done);
+        Assert.Equal(0, _twitch.CreateCalls);
+        Assert.False(Assert.Single(_history.UndoItems).Available);
+    }
+
+    [Fact]
+    public async Task A_definite_refusal_is_not_counted_as_an_attempt_so_a_later_reward_of_that_title_is_not_ours()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _changes.RecordDeleted(Deleted());
+        _twitch.RefuseCreate = true;
+
+        Assert.False((await _history.UndoAsync(token)).Done);
+        _twitch.RefuseCreate = false;
+        _twitch.Add("hers", "Airhorn");
+
+        Assert.False((await _history.UndoAsync(token)).Done);
+        Assert.Equal(0, _twitch.Created);
+    }
+
+    [Fact]
+    public async Task An_adopted_reward_that_came_back_off_is_switched_on_like_the_deleted_one()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _changes.RecordDeleted(Deleted());
+        _twitch.CreateLeavesItOffAndSaysSo = true;
+
+        Assert.False((await _history.UndoAsync(token)).Done);
+        Assert.True((await _history.UndoAsync(token)).Done);
+
+        var made = Assert.Single(_twitch.Rewards);
+        Assert.True(made.Enabled && !made.Paused);
+    }
+
+    [Fact]
     public void The_entry_keeps_its_sound_alive()
     {
         _changes.RecordDeleted(Deleted());
@@ -79,7 +122,16 @@ public sealed class RewardHistoryTests : IDisposable
         private int _next;
 
         public int Created { get; private set; }
+        private readonly List<string> _hidden = [];
+        public int CreateCalls { get; private set; }
+        public bool RefuseCreate { get; set; }
+        public bool CreateLeavesItOffAndSaysSo { get; set; }
         public bool LoseTheAnswerToTheLookupOnce { get; set; }
+
+        public void AddHidden(string id, string name) => _hidden.Add(name);
+
+        public Task<bool?> TitleTakenByOtherAsync(string title, CancellationToken cancellationToken = default) =>
+            Task.FromResult<bool?>(_hidden.Contains(title) || _all.Any(r => r.Name == title && r.Id == "hers"));
         public IReadOnlyList<SoundRewardView> Rewards => _visible;
 
         public void Add(string id, string name)
@@ -102,10 +154,14 @@ public sealed class RewardHistoryTests : IDisposable
 
         public Task<SoundRewardResult> CreateAsync(string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default)
         {
+            CreateCalls++;
+            if (RefuseCreate) return Task.FromResult(SoundRewardResult.Failed("Twitch said no."));
             if (_all.Any(r => r.Name == name)) return Task.FromResult(SoundRewardResult.Failed("Twitch already has that."));
             Created++;
-            _all.Add(new SoundRewardView("new-" + ++_next, name, cost, cooldownSeconds, true, false, soundMediaId, soundName, volume, false, false));
-            return Task.FromResult(SoundRewardResult.Ok);
+            var off = CreateLeavesItOffAndSaysSo;
+            CreateLeavesItOffAndSaysSo = false;
+            _all.Add(new SoundRewardView("new-" + ++_next, name, cost, cooldownSeconds, !off, off, soundMediaId, soundName, volume, false, false));
+            return Task.FromResult(off ? SoundRewardResult.MadeButFailed("Twitch didn't confirm.") : SoundRewardResult.Ok);
         }
 
         public Task<SoundRewardResult> UpdateAsync(string id, string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default) =>
@@ -114,7 +170,7 @@ public sealed class RewardHistoryTests : IDisposable
         public Task<SoundRewardResult> PauseAsync(string id, bool paused, CancellationToken cancellationToken = default)
         {
             var i = _all.FindIndex(r => r.Id == id);
-            _all[i] = _all[i] with { Paused = paused };
+            _all[i] = _all[i] with { Enabled = true, Paused = paused };
             _visible = [.. _all];
             return Task.FromResult(SoundRewardResult.Ok);
         }

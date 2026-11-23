@@ -26,8 +26,12 @@ public sealed class RewardChanges(IUndoHistory history, ITwitchSoundRewards rewa
                 if (existing is not null && !attempted) throw new HistoryCannotApplyException(HistoryWords.RewardTitleTaken);
                 if (existing is null)
                 {
-                    attempted = true;
+                    // Her own rewards from the Twitch website aren't in that list, yet Twitch still refuses a second with the same title.
+                    var taken = await rewards.TitleTakenByOtherAsync(deleted.Name, ct).ConfigureAwait(false);
+                    if (taken is null) throw new HistoryBlockedException(HistoryWords.RewardNotMade);
+                    if (taken is true) throw new HistoryCannotApplyException(HistoryWords.RewardTitleTaken);
                     var result = await rewards.CreateAsync(deleted.Name, deleted.Cost, deleted.CooldownSeconds, deleted.SoundMediaId ?? "", deleted.SoundName, deleted.Volume, ct).ConfigureAwait(false);
+                    if (result.MayHaveBeenMade || result.Success) attempted = true;
                     if (!result.Success) throw new HistoryBlockedException(result.Error ?? HistoryWords.RewardNotMade);
                     await rewards.RefreshAsync(ct).ConfigureAwait(false);
                     existing = rewards.Rewards.FirstOrDefault(r => r.Name == deleted.Name) ?? throw new HistoryBlockedException(HistoryWords.RewardNotMade);
@@ -35,7 +39,14 @@ public sealed class RewardChanges(IUndoHistory history, ITwitchSoundRewards rewa
 
                 currentId = existing.Id;
                 if (made is not null) await made(currentId).ConfigureAwait(false);
-                if (!deleted.Enabled || deleted.Paused) await rewards.PauseAsync(currentId, true, ct).ConfigureAwait(false);
+                // A reward whose enable step failed comes back off, so make it on or off like the one that was deleted.
+                var wantOn = deleted.Enabled && !deleted.Paused;
+                var isOn = existing.Enabled && !existing.Paused;
+                if (wantOn != isOn)
+                {
+                    var set = await rewards.PauseAsync(currentId, !wantOn, ct).ConfigureAwait(false);
+                    if (!set.Success) throw new HistoryBlockedException(set.Error ?? HistoryWords.RewardNotMade);
+                }
                 if (changed is not null) await changed().ConfigureAwait(false);
             },
             async ct =>
