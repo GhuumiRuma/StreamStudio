@@ -31,7 +31,10 @@ internal sealed class FakeObsServer : IAsyncDisposable
     private string _serviceType;
     private string _serverUrl;
     private string _streamKey;
-    private int _nextItemId = 100;
+    private readonly Queue<(string Type, JsonObject Data, int Intent)> _outbox = new();
+
+    /// <summary>Sends the scene and item events a real engine sends when scenes and items are made or removed (off by default).</summary>
+    public bool EmitStructureEvents { get; set; }
     private bool _studioMode;
     private string? _programScene = "Scene";
     private string? _previewScene;
@@ -338,6 +341,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
                     if (!ok && halt) break;
                 }
 
+                await FlushEventsAsync(socket);
                 BatchHold? hold = null;
                 lock (_gate)
                 {
@@ -369,9 +373,34 @@ internal sealed class FakeObsServer : IAsyncDisposable
         }
     }
 
+    private void Raise(string type, JsonObject data, int intent)
+    {
+        if (!EmitStructureEvents) return;
+        lock (_outbox) _outbox.Enqueue((type, data, intent));
+    }
+
+    // Events come before the answer to the request that caused them, as they do from a real engine.
+    private async Task FlushEventsAsync(WebSocket socket)
+    {
+        while (true)
+        {
+            (string Type, JsonObject Data, int Intent) next;
+            lock (_outbox)
+            {
+                if (_outbox.Count == 0) return;
+                next = _outbox.Dequeue();
+            }
+
+            bool wanted;
+            lock (_gate) wanted = (_subscriptions & next.Intent) != 0;
+            if (wanted && socket.State == WebSocketState.Open) await SendAsync(socket, EventMessage(next.Type, next.Data, next.Intent));
+        }
+    }
+
     private async Task RespondAsync(WebSocket socket, string type, string id, JsonElement data)
     {
         var (ok, code, comment, response) = HandleRequest(type, data);
+        await FlushEventsAsync(socket);
         var d = new JsonObject { ["requestType"] = type, ["requestId"] = id, ["requestStatus"] = Status(ok, code, comment) };
         if (response is not null) d["responseData"] = response;
         await SendAsync(socket, new JsonObject { ["op"] = 7, ["d"] = d });
@@ -540,6 +569,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         if (Scenes.Any(s => s.Name == name)) throw new ObsRequestException("CreateScene", 601, "exists");
         var scene = new FakeScene(name, Scenes.Count);
         Scenes.Add(scene);
+        Raise("SceneCreated", new JsonObject { ["sceneName"] = name, ["isGroup"] = false }, ObsEventSubscriptions.Scenes);
         return scene;
     }
 
@@ -557,8 +587,10 @@ internal sealed class FakeObsServer : IAsyncDisposable
     {
         if (!Inputs.ContainsKey(sourceName) && Scenes.All(s => s.Name != sourceName)) throw new ObsRequestException("CreateSceneItem", 600, "source not found");
         var scene = FindScene(sceneName);
-        var item = new FakeSceneItem(_nextItemId++, sourceName, scene.Items.Count, enabled) { Transform = DefaultTransform(sourceName) };
+        // Both real engines number a scene's items from 1, and never reuse a number in that scene.
+        var item = new FakeSceneItem(++scene.LastItemId, sourceName, scene.Items.Count, enabled) { Transform = DefaultTransform(sourceName) };
         scene.Items.Add(item);
+        Raise("SceneItemCreated", new JsonObject { ["sceneName"] = sceneName, ["sourceName"] = sourceName, ["sceneItemId"] = item.Id, ["sceneItemIndex"] = item.Index }, ObsEventSubscriptions.SceneItems);
         return item;
     }
 
@@ -585,6 +617,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         var item = scene.Items.FirstOrDefault(i => i.Id == id) ?? throw new ObsRequestException("RemoveSceneItem", 600, "not found");
         scene.Items.Remove(item);
         Reindex(scene);
+        Raise("SceneItemRemoved", new JsonObject { ["sceneName"] = sceneName, ["sourceName"] = item.SourceName, ["sceneItemId"] = id }, ObsEventSubscriptions.SceneItems);
         if (Inputs.ContainsKey(item.SourceName) && Scenes.Sum(s => s.Items.Count(i => i.SourceName == item.SourceName)) == 0) Inputs.Remove(item.SourceName);
     }
 
@@ -592,6 +625,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
     {
         var scene = FindScene(name);
         Scenes.Remove(scene);
+        Raise("SceneRemoved", new JsonObject { ["sceneName"] = name, ["isGroup"] = false }, ObsEventSubscriptions.Scenes);
         for (var i = 0; i < Scenes.Count; i++) Scenes[i].Index = i;
         foreach (var input in scene.Items.Select(i => i.SourceName).Distinct().ToArray())
             if (Inputs.ContainsKey(input) && Scenes.Sum(s => s.Items.Count(i => i.SourceName == input)) == 0) Inputs.Remove(input);
@@ -717,6 +751,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         public string Name { get; set; } = name;
         public int Index { get; set; } = index;
         public List<FakeSceneItem> Items { get; } = [];
+        public int LastItemId { get; set; }
     }
 
     internal sealed class FakeSceneItem(int id, string sourceName, int index, bool enabled)
