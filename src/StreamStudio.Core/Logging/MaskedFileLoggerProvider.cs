@@ -17,6 +17,9 @@ public interface ILogFlushService
 public interface ILogRetention
 {
     void Apply(int keepDays);
+
+    /// <summary>Whether debug lines are written too (the Settings switch Write extra detail); information and above always are.</summary>
+    bool Detailed { get; set; }
 }
 
 internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExternalScope, ILogFlushService, ILogRetention
@@ -30,6 +33,7 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _writer;
     private readonly object _enqueueGate = new();
+    private volatile bool _detailed;
     private long _enqueued;
     private long _written;
     private IExternalScopeProvider _scopeProvider = new LoggerExternalScopeProvider();
@@ -56,6 +60,12 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
     }
 
     /// <summary>Deletes the app's and the engine's log files older than <paramref name="keepDays"/> days (Settings → Problems and logs).</summary>
+    public bool Detailed
+    {
+        get => _detailed;
+        set => _detailed = value;
+    }
+
     public void Apply(int keepDays) => DeleteOldLogs(_logsDir, Math.Max(1, keepDays));
 
     public ILogger CreateLogger(string categoryName) => new MaskedFileLogger(categoryName, this);
@@ -274,7 +284,7 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => provider._scopeProvider.Push(state);
 
-        public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
+        public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None && (logLevel >= LogLevel.Information || provider.Detailed);
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {

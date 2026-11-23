@@ -941,9 +941,11 @@ public partial class App : Application
             }
             var retention = services.GetService<ILogRetention>();
             retention?.Apply(settings.Current.Problems.KeepDaysOrDefault);
+            if (retention is not null) retention.Detailed = settings.Current.Problems.DetailedLog;
             var lastDays = settings.Current.Problems.KeepDaysOrDefault;
             settings.Changed += (_, _) =>
             {
+                if (retention is not null) retention.Detailed = settings.Current.Problems.DetailedLog;
                 var days = settings.Current.Problems.KeepDaysOrDefault;
                 if (days == lastDays) return;
                 lastDays = days;
@@ -951,6 +953,8 @@ public partial class App : Application
                 _crashes.Prune();
             };
             _crashes.SetContext("Video engine", settings.Current.UsesBuiltInEngine() ? "built in" : "own OBS");
+            var crashes = _crashes;
+            _ = Task.Run(() => { var cards = GraphicsCards.Read(); if (cards.Count > 0) crashes.SetContext("Graphics", string.Join("; ", cards)); });
             try { _crashes.SetContext("WebView2", Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString()); }
             catch (Exception ex) { _logger?.LogDebug(ex, "Could not read the WebView2 version"); }
         }

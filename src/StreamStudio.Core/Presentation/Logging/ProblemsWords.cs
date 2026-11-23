@@ -14,6 +14,8 @@ public static class ProblemsWords
 
     public const string KeepDaysLabel = "Keep notes and logs for";
 
+    public const string DetailedLabel = "Write extra detail in the logs";
+    public const string DetailedHint = "Helps when someone is working out a problem with you. Logs get bigger and the video engine picks it up the next time it starts.";
     public const string NoReports = "No notes saved. That's good news.";
 
     public const string OpenReportsFolder = "Open notes folder";

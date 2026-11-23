@@ -183,6 +183,8 @@
                 }
             </select>
         </label>
+        <label class="switch-line"><input id="detailed-log" type="checkbox" checked="@Settings.Current.Problems.DetailedLog" @onchange="e => SetBool(s => s.Problems.DetailedLog = ToBool(e.Value))" /> @ProblemsWords.DetailedLabel</label>
+        <p class="ss-muted">@ProblemsWords.DetailedHint</p>
         <p class="ss-muted" role="status">@ProblemsWords.ReportCount(Crashes.List().Count)</p>
         <div class="ss-row">
             <FluentButton Appearance="Appearance.Accent" OnClick="CopyDiagnosticsAsync">@ProblemsWords.CopyDiagnostics</FluentButton>

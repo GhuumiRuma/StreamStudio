@@ -10,6 +10,7 @@ public static class LoggingRegistration
     public static ILoggingBuilder AddStreamStudioLogging(this ILoggingBuilder logging, AppPaths paths)
     {
         paths.EnsureCreated();
+        logging.SetMinimumLevel(LogLevel.Debug);
         logging.Services.AddSingleton(paths);
         logging.Services.AddSingleton<ILogHistory>(new LogHistory(paths.LogsDir));
         logging.Services.AddSingleton<MaskedFileLoggerProvider>();

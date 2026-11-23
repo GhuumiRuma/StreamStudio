@@ -628,7 +628,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
                 "--ss-data=" + _paths.EngineCacheDir,
                 "--ss-logs=" + _paths.LogsDir,
             ];
-            if (_options.Verbose)
+            if (_options.Verbose || _settings.Current.Problems.DetailedLog)
             {
                 arguments.Add("--ss-verbose");
             }

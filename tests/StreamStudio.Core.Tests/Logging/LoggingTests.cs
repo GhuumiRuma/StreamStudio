@@ -63,6 +63,24 @@ public sealed class LoggingTests
     }
 
     [Fact]
+    public async Task DebugLinesAreWrittenOnlyWhileExtraDetailIsOn()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-detail-" + Guid.NewGuid().ToString("N"));
+        var paths = AppPaths.ForRoot(root);
+        await using (var provider = BuildProvider(paths))
+        {
+            var log = provider.GetRequiredService<ILogger<LoggingTests>>();
+            log.LogDebug("quiet-line");
+            provider.GetRequiredService<ILogRetention>().Detailed = true;
+            log.LogDebug("detail-line");
+        }
+
+        var text = string.Concat(Directory.GetFiles(paths.LogsDir, "streamstudio-*.log").Select(File.ReadAllText));
+        Assert.DoesNotContain("quiet-line", text, StringComparison.Ordinal);
+        Assert.Contains("detail-line", text, StringComparison.Ordinal);
+        Directory.Delete(root, recursive: true);
+    }
+    [Fact]
     public async Task RollsAtSizeLimit_CreatesDash1Dash2()
     {
         var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-roll-" + Guid.NewGuid().ToString("N"));
