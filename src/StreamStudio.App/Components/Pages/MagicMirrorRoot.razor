@@ -7,6 +7,7 @@
 <FluentDesignTheme Mode="@ThemeMode" OfficeColor="OfficeColor.Default" CustomColor="#8B5CF6" />
 <div class="app-shell mirror-shell @ThemeClass">
     <main class="mirror-body" id="main-content">
+        <HistoryButtons />
         <header class="mirror-head">
             <div>
                 <h1 class="mirror-title">@MagicMirrorWords.Title</h1>
@@ -68,6 +69,7 @@
         }
     </main>
 </div>
+<UndoHost />
 <FluentToastProvider />
 <FluentDialogProvider />
 <FluentTooltipProvider />

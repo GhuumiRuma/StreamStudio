@@ -476,7 +476,28 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         await mirror.WaitForFunctionAsync("() => !!document.querySelector('.mirror-editor.is-mirrored')", null, new PageWaitForFunctionOptions { Timeout = 10000 });
         await mirror.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(ShotsDirectory, "mirror-02-mirrored-1280x820.png") });
         Log("The Magic Mirror window opens, shows the full editor on one feed, and mirrors only itself.");
+
+        // Undo and Redo: a change made in the mirror is undone there with Ctrl+Z, then redone from the main window's header.
+        const string chipOn = "name => [...document.querySelectorAll('.look-chip')].some(c => (c.textContent || '').trim() === name && c.getAttribute('aria-pressed') === 'true')";
+        var wait = new PageWaitForFunctionOptions { Timeout = 20000 };
+        await mirror.WaitForFunctionAsync(chipOn, "Natural", wait);
+        await mirror.EvaluateAsync("name => [...document.querySelectorAll('.look-chip')].find(c => (c.textContent || '').trim() === name)?.click()", "Glam");
+        await mirror.WaitForFunctionAsync(chipOn, "Glam", wait);
+        await mirror.WaitForFunctionAsync("() => { const b = document.querySelector('[data-testid=undo-button]'); return !!b && !b.disabled; }", null, wait);
+        await mirror.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(ShotsDirectory, "mirror-03-undo-redo-1280x820.png") });
+        Assert.False(await mirror.EvaluateAsync<bool>("() => document.body.innerText.includes('OBS')"));
+
+        await mirror.Keyboard.PressAsync("Control+z");
+        await mirror.WaitForFunctionAsync(chipOn, "Natural", wait);
+        await mirror.WaitForFunctionAsync("() => { const b = document.querySelector('[data-testid=redo-button]'); return !!b && !b.disabled; }", null, wait);
+        await mirror.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(ShotsDirectory, "mirror-04-undone-1280x820.png") });
+
+        await WaitForAsync("() => { const b = document.querySelector('[data-testid=redo-button]'); return !!b && !b.disabled; }", TimeSpan.FromSeconds(20), "Redo in the main window", ct);
+        Assert.True(await Page.EvaluateAsync<bool>("() => { document.querySelector('[data-testid=redo-button]').click(); return true; }"));
+        await mirror.WaitForFunctionAsync(chipOn, "Glam", wait);
+        Log("Ctrl+Z in the Magic Mirror undid the look, and Redo in the main window brought it back.");
     }
+
     [Fact(Timeout = 600000)]
     public Task TheSwitchOnGoLiveAndRecordWorksInTheRealApp() => RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to try the Makeup switch on Go Live and Record in the real app.", () =>
     {
