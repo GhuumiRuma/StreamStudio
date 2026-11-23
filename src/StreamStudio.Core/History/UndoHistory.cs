@@ -189,15 +189,29 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
         return new FlushRegistration(this, flush);
     }
 
-    public bool FilesHeld => Volatile.Read(ref _fileHolds) > 0;
+    // Exclusive on purpose: a save's "publish, then record" and the clean-up's check-then-delete must never overlap.
+    private readonly object _fileLock = new();
+    private int _fileHolds;
 
     public IDisposable HoldFiles()
     {
-        Interlocked.Increment(ref _fileHolds);
+        lock (_fileLock) _fileHolds++;
         return new FileHold(this);
     }
 
-    private int _fileHolds;
+    public async Task<T> WithFilesSettledAsync<T>(Func<T> work, CancellationToken cancellationToken = default)
+    {
+        while (true)
+        {
+            // Never carries on while a change is between published and recorded, however long that takes.
+            lock (_fileLock)
+            {
+                if (_fileHolds == 0) return work();
+            }
+
+            await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     private sealed class FileHold(UndoHistory owner) : IDisposable
     {
@@ -205,10 +219,12 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
 
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _released, 1) == 0) Interlocked.Decrement(ref owner._fileHolds);
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                lock (owner._fileLock) owner._fileHolds--;
+            }
         }
     }
-
     public bool IsFileReferenced(string mediaId)
     {
         lock (_lock) return _undo.Concat(_redo).Any(e => e.Files.Contains(mediaId, StringComparer.Ordinal));

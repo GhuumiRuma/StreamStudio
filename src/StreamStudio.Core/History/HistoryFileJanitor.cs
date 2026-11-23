@@ -51,25 +51,26 @@ internal sealed class HistoryFileJanitor : IHostedService
             if (ids.Length == 0) return 0;
             if (!await _studio.FlushAndConfirmAsync().ConfigureAwait(false)) return 0;
 
-            // A change is between "state published" and "recorded in the history": wait for it.
-            for (var waited = 0; _history.FilesHeld && waited < 400; waited++) await Task.Delay(5, ct).ConfigureAwait(false);
-
-            var inUse = MediaReferences.ReferencedIds(_studio.Current).ToHashSet(StringComparer.Ordinal);
-            foreach (var id in ids)
+            // The check and the deletes never overlap a change that is between "state published" and "recorded in the history".
+            return await _history.WithFilesSettledAsync(() =>
             {
-                if (inUse.Contains(id) || _history.IsFileReferenced(id)) continue;
-                try
+                var inUse = MediaReferences.ReferencedIds(_studio.Current).ToHashSet(StringComparer.Ordinal);
+                foreach (var id in ids)
                 {
-                    _media.Delete(id);
-                    lock (_lock) _pending.Remove(id);
+                    if (inUse.Contains(id) || _history.IsFileReferenced(id)) continue;
+                    try
+                    {
+                        _media.Delete(id);
+                        lock (_lock) _pending.Remove(id);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "A file nothing uses any more could not be removed yet. It will be removed the next time Stream Studio starts.");
+                    }
                 }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "A file nothing uses any more could not be removed yet. It will be removed the next time Stream Studio starts.");
-                }
-            }
 
-            return ids.Length;
+                return ids.Length;
+            }, ct).ConfigureAwait(false);
         }, cancellationToken);
 
     private void OnReleased(object? sender, FilesReleasedEventArgs e)

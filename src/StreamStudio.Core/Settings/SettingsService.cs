@@ -57,25 +57,33 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
     private AppSettings Commit(Func<AppSettings, AppSettings> transform, string? description, string? mergeKey)
     {
         AppSettings previous, next;
-        lock (_gate)
+        var hold = _history?.HoldFiles();
+        try
         {
-            previous = _current;
-            next = Normalize(transform(StudioJson.DeepClone(_current)));
-            _current = next;
-            try
+            lock (_gate)
             {
-                JsonFile.Save(_paths.SettingsFile, next);
+                previous = _current;
+                next = Normalize(transform(StudioJson.DeepClone(_current)));
+                _current = next;
+                try
+                {
+                    JsonFile.Save(_paths.SettingsFile, next);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Could not save settings.json. Stream Studio will try again after the next settings change.");
+                }
             }
-            catch (Exception ex)
+
+            if (_history is { } history && history.WouldRecord(description is not null))
             {
-                _logger.LogError(ex, "Could not save settings.json. Stream Studio will try again after the next settings change.");
+                var changes = PropertyChanges.Diff(previous, next, IsRecorded);
+                if (changes.Count > 0) history.Record(new PropertyEntry(this, "settings", description ?? "", changes) { MergeKey = mergeKey });
             }
         }
-
-        if (_history is { } history && history.WouldRecord(description is not null))
+        finally
         {
-            var changes = PropertyChanges.Diff(previous, next, IsRecorded);
-            if (changes.Count > 0) history.Record(new PropertyEntry(this, "settings", description ?? "", changes) { MergeKey = mergeKey });
+            hold?.Dispose();
         }
 
         // Listeners run outside the action group: what they start, and the changes they make, are not part of it.

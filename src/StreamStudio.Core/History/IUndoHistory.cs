@@ -111,11 +111,11 @@ public interface IUndoHistory
     /// <summary>True while any entry (undo or redo) refers to the file.</summary>
     bool IsFileReferenced(string mediaId);
 
-    /// <summary>True while a change is being recorded: the clean-up waits, so it never sees a file that the state dropped but no entry names yet.</summary>
-    bool FilesHeld => false;
-
-    /// <summary>Holds the file clean-up until the returned handle is disposed (used around "publish the new state, then record it").</summary>
+    /// <summary>Holds the file clean-up away until the returned handle is disposed (used around "publish the new state, then record it").</summary>
     IDisposable HoldFiles() => NoHold.Instance;
+
+    /// <summary>Runs the clean-up's "is anything still using this file?" check and its deletes while no change is between published and recorded.</summary>
+    Task<T> WithFilesSettledAsync<T>(Func<T> work, CancellationToken cancellationToken = default) => Task.FromResult(work());
 
     /// <summary>Hands files to the clean-up: each is deleted once nothing (saved state or history entry) refers to it, after the state is saved.</summary>
     void ReleaseFiles(IReadOnlyCollection<string> mediaIds);

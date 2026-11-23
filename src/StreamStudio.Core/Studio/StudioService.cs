@@ -61,21 +61,28 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
     {
         StudioState next;
         // Between publishing the new state and recording it, a file the change dropped belongs to neither: keep the clean-up away.
-        using var hold = _history?.HoldFiles();
-        lock (_gate)
+        var hold = _history?.HoldFiles();
+        try
         {
-            ThrowIfDisposed();
-            previous = _current;
-            next = Normalize(transform(StudioJson.DeepClone(_current)));
-            _current = next;
-            _dirty = true;
-            ScheduleSaveLocked();
-        }
+            lock (_gate)
+            {
+                ThrowIfDisposed();
+                previous = _current;
+                next = Normalize(transform(StudioJson.DeepClone(_current)));
+                _current = next;
+                _dirty = true;
+                ScheduleSaveLocked();
+            }
 
-        if (_history is { } history && history.WouldRecord(description is not null))
+            if (_history is { } history && history.WouldRecord(description is not null))
+            {
+                var changes = PropertyChanges.Diff(previous, next);
+                if (changes.Count > 0) history.Record(new PropertyEntry(this, area, description ?? "", changes) { MergeKey = mergeKey });
+            }
+        }
+        finally
         {
-            var changes = PropertyChanges.Diff(previous, next);
-            if (changes.Count > 0) history.Record(new PropertyEntry(this, area, description ?? "", changes) { MergeKey = mergeKey });
+            hold?.Dispose();
         }
 
         // Listeners run outside the action group: what they start, and the changes they make, are not part of it.

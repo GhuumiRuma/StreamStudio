@@ -120,6 +120,33 @@ public sealed class ReviewFixesBatch32Tests : IDisposable
     }
 
     [Fact]
+    public async Task The_clean_up_never_deletes_while_a_change_is_still_between_published_and_recorded_however_long_it_takes()
+    {
+        var media = new RecordingMedia();
+        var janitor = new HistoryFileJanitor(_history, _studio, media, NullLogger<HistoryFileJanitor>.Instance);
+        await janitor.StartAsync(default);
+        try
+        {
+            _studio.Update(StudioAreas.Soundboards, s => s.Soundboards[0].Sounds.Add(new SoundItem { Id = "s", Name = "Pop", MediaId = FileA }));
+            _studio.Update(StudioAreas.Soundboards, s => s.Soundboards[0].Sounds.Clear());
+
+            using (_history.HoldFiles())
+            {
+                _history.ReleaseFiles([FileA]);
+                await Task.Delay(3000, TestContext.Current.CancellationToken);
+                Assert.Empty(media.Deleted);
+            }
+
+            for (var i = 0; i < 200 && media.Deleted.Count == 0; i++) await Task.Delay(50, TestContext.Current.CancellationToken);
+            Assert.Equal([FileA], media.Deleted);
+        }
+        finally
+        {
+            await janitor.StopAsync(default);
+        }
+    }
+
+    [Fact]
     public async Task Deleting_a_scene_group_is_a_settings_change_that_undoes_and_survives_an_engine_restart()
     {
         _settings.Update(s => s.SceneGroups.Add(new SceneGroup { Id = "g", Name = "Games", Scenes = ["Main"] }));
