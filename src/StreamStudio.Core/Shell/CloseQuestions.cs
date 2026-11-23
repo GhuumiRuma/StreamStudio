@@ -173,12 +173,16 @@ public sealed class CloseQuestions
             }
 
             question = Current;
+            Current = null;
         }
 
         if (question is null)
         {
             return;
         }
+
+        // The page's question goes away first, so a late one can't sit under the message box.
+        Changed?.Invoke(this, EventArgs.Empty);
 
         _logger?.LogWarning("The close question did not reach the screen in time, so it is asked with a Windows message.");
         Complete(_messageBox(question.Step, question.LiveText));

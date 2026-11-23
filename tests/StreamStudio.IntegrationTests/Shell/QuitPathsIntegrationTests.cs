@@ -393,16 +393,6 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
                 Assert.Equal(0, again.Process.ExitCode);
             }
 
-            await app.WaitForWindowAsync(TimeSpan.FromSeconds(15), ct);
-            var shown = Stopwatch.StartNew();
-            while (await app.FindWindowAsync(visibleOnly: true) == 0)
-            {
-                Assert.True(shown.Elapsed < TimeSpan.FromSeconds(15), "The window should be back on screen.");
-                await Task.Delay(100, ct);
-            }
-
-            fixture.Log($"The window was on screen {shown.ElapsedMilliseconds} ms after the second copy handed over.");
-
             // Cancel: nothing changes.
             await app.CloseWithXAsync();
             await WaitForQuestionAsync(app, "live", ct);

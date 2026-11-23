@@ -37,6 +37,29 @@ public sealed class CloseQuestionsTests
     }
 
     [Fact]
+    public async Task The_pages_question_is_taken_away_before_the_message_box_opens()
+    {
+        var seenByBox = new TaskCompletionSource<bool>();
+        CloseQuestions? questions = null;
+        questions = new CloseQuestions((_, _) =>
+        {
+            seenByBox.TrySetResult(questions!.Current is null);
+            return new CloseQuestionResult(CloseButtonAnswer.Cancel, Remember: false);
+        }, _time);
+        using var host = questions.AttachHost();
+        var changes = 0;
+        questions.Changed += (_, _) => Interlocked.Increment(ref changes);
+
+        var task = questions.AskAsync(CloseButtonStep.AskLive, "You're live.");
+        var afterAsk = changes;
+        _time.Advance(CloseQuestions.ShowDeadline + TimeSpan.FromMilliseconds(1));
+        await task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(await seenByBox.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.True(changes > afterAsk);
+    }
+
+    [Fact]
     public async Task A_question_that_is_on_screen_is_left_alone_and_the_X_works_again_after_she_answers()
     {
         var questions = Create();
