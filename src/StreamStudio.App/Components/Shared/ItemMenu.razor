@@ -1,0 +1,99 @@
+@* The menu every list item shares: Rename, Duplicate, Delete, Move up and Move down, each only where it makes sense.
+   It sits inside the item (a card or a row marked data-item-id), and the same commands work from the keyboard while
+   that item has focus, but never while she is typing in a field. Each command makes one change she can undo. *@
+@using StreamStudio.Core.Presentation.Changes
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<button type="button" @ref="_button" class="ss-item-menu-button" data-testid="item-menu-button" aria-haspopup="menu"
+        aria-label="@ItemMenuWords.ButtonLabel(Name)" title="@ItemMenuWords.ButtonLabel(Name)" @onclick="Open" @onclick:stopPropagation="true">⋯</button>
+<PopoverMenu @ref="_menu" Label="@ItemMenuWords.ButtonLabel(Name)" OnPick="PickAsync" />
+
+@code {
+    private ElementReference _button;
+    private PopoverMenu? _menu;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<ItemMenu>? _self;
+
+    /// <summary>The item's name, so a screen reader says which item the menu is for.</summary>
+    [Parameter] public string? Name { get; set; }
+
+    /// <summary>Rename is offered when the item has a name field marked data-item-rename.</summary>
+    [Parameter] public bool CanRename { get; set; } = true;
+
+    [Parameter] public bool CanDuplicate { get; set; } = true;
+    [Parameter] public bool CanDelete { get; set; } = true;
+    [Parameter] public bool CanMoveUp { get; set; }
+    [Parameter] public bool CanMoveDown { get; set; }
+
+    /// <summary>Gets "duplicate", "delete", "moveUp" or "moveDown". Rename is handled here.</summary>
+    [Parameter] public EventCallback<string> OnCommand { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/item-shortcuts.js");
+            _self = DotNetObjectReference.Create(this);
+            await _module.InvokeVoidAsync("attach", _button, _self);
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+    }
+
+    private void Open()
+    {
+        var choices = new List<MenuChoice>();
+        if (CanRename) choices.Add(new("rename", ItemMenuWords.Rename, ItemMenuWords.RenameKey));
+        if (CanDuplicate) choices.Add(new("duplicate", ItemMenuWords.Duplicate, ItemMenuWords.DuplicateKey));
+        if (CanMoveUp) choices.Add(new("moveUp", ItemMenuWords.MoveUp, ItemMenuWords.MoveUpKey));
+        if (CanMoveDown) choices.Add(new("moveDown", ItemMenuWords.MoveDown, ItemMenuWords.MoveDownKey));
+        var destructive = new List<MenuChoice>();
+        if (CanDelete) destructive.Add(new("delete", ItemMenuWords.Delete, ItemMenuWords.DeleteKey));
+        _menu?.OpenUnder([choices, destructive], _button, keyboard: true);
+    }
+
+    private async Task PickAsync(string key)
+    {
+        if (key == "rename")
+        {
+            if (_module is not null) await _module.InvokeVoidAsync("renameFrom", _button);
+            return;
+        }
+
+        await RunAsync(key);
+    }
+
+    [JSInvokable]
+    public async Task RunFromKey(string command)
+    {
+        var allowed = command switch
+        {
+            "duplicate" => CanDuplicate,
+            "delete" => CanDelete,
+            "moveUp" => CanMoveUp,
+            "moveDown" => CanMoveDown,
+            _ => false,
+        };
+        if (allowed) await RunAsync(command);
+    }
+
+    private Task RunAsync(string command) => OnCommand.InvokeAsync(command);
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_module is not null)
+            {
+                await _module.InvokeVoidAsync("detach", _button);
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+
+        _self?.Dispose();
+    }
+}

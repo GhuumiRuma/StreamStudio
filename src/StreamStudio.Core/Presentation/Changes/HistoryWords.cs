@@ -59,6 +59,8 @@ public static class HistoryWords
     /// <summary>The note shown after a change is made.</summary>
     public static string Changed(string description) => description;
 
+    public static string Moved(string name, bool up) => $"Moved “{name}” {(up ? "up" : "down")}";
+
     public static string AddedSounds(int count) => count == 1 ? "Added a sound" : $"Added {count} sounds";
 
     public static string AddedStickers(int count) => count == 1 ? "Added a sticker" : $"Added {count} stickers";

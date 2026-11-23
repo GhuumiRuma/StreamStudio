@@ -84,11 +84,12 @@
                     var onStream = StreamChip(SceneVisibility.OnStream(text, Socials, _drawn.Scene, _drawn.Since, _drawn.At));
                     var isSocials = text.Kind == TextKind.Socials;
                     var scrollsAcross = text.Kind == TextKind.Ticker || (isSocials && text.SocialLayout == SocialLayout.Scroll);
-                    <article @key="text.Id" class="ss-card widget-card @(isSelected ? "is-selected" : null)" @onclick="@(() => SelectText(text.Id))">
+                    <article @key="text.Id" class="ss-card widget-card @(isSelected ? "is-selected" : null)" data-item-id="@text.Id" tabindex="0" @onclick="@(() => SelectText(text.Id))">
                         <div class="ss-row">
-                            <input class="ss-input title-input" value="@text.Name" aria-label="Text item name" @onchange="e => UpdateText(text.Id, t => t.Name = Value(e, t.Name))" />
+                            <input class="ss-input title-input" data-item-rename value="@text.Name" aria-label="Text item name" @onchange="e => UpdateText(text.Id, t => t.Name = Value(e, t.Name))" />
                             <StatusChip Kind="@onStream.Kind" Text="@onStream.Text" Title="@onStream.Title" />
                             <StatusChip Kind="@(text.Kind == TextKind.Ticker ? ChipKind.Busy : ChipKind.Neutral)" Text="@KindName(text.Kind)" />
+                            <ItemMenu Name="@text.Name" CanMoveUp="@ListMoves.CanMove(Studio.Current.Texts, t => t.Id == text.Id, -1)" CanMoveDown="@ListMoves.CanMove(Studio.Current.Texts, t => t.Id == text.Id, 1)" OnCommand="@(c => ItemCommand(text.Id, c))" />
                         </div>
 
                         <div class="shows-in" role="group" aria-label="@($"Scenes for {text.Name}")">
@@ -398,6 +399,23 @@
             state.Texts.Add(copy);
             _selected = new StageItemRef(StageItemKind.Text, copy.Id);
         }, "Copied a text");
+    }
+
+    private void ItemCommand(string id, string command)
+    {
+        switch (command)
+        {
+            case "duplicate": DuplicateText(id); break;
+            case "delete": DeleteText(id); break;
+            case "moveUp": MoveText(id, -1); break;
+            case "moveDown": MoveText(id, 1); break;
+        }
+    }
+
+    private void MoveText(string id, int delta)
+    {
+        var name = Studio.Current.Texts.FirstOrDefault(t => t.Id == id)?.Name ?? "text";
+        Studio.Update(StudioAreas.Texts, state => ListMoves.Move(state.Texts, t => t.Id == id, delta), HistoryWords.Moved(name, delta < 0));
     }
 
     private void DeleteText(string id)

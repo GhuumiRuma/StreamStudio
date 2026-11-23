@@ -48,9 +48,9 @@
         <section class="ss-grid screen-grid" aria-label="Screens">
             @foreach (var screen in State.Screens)
             {
-                <article class="ss-card screen-card @(screen.Id == _editingScreenId ? "is-selected" : null)">
+                <article class="ss-card screen-card @(screen.Id == _editingScreenId ? "is-selected" : null)" data-item-id="@screen.Id" tabindex="0">
                     <div class="screen-thumb" style="@BackgroundStyle(screen)"><strong style="color:@screen.TitleStyle.Color">@screen.Title</strong><span>@screen.Subtitle</span></div>
-                    <h2 class="ss-card-title">@screen.Name</h2>
+                    <div class="ss-row"><h2 class="ss-card-title">@screen.Name</h2><ItemMenu Name="@screen.Name" CanRename="false" CanMoveUp="@ListMoves.CanMove(State.Screens, s => s.Id == screen.Id, -1)" CanMoveDown="@ListMoves.CanMove(State.Screens, s => s.Id == screen.Id, 1)" OnCommand="@(c => ItemCommand(screen.Id, c))" /></div>
                     <div class="ss-row"><FluentButton Appearance="@(State.ActiveScreenId == screen.Id ? Appearance.Outline : Appearance.Accent)" OnClick="() => ToggleScreen(screen.Id)">@(State.ActiveScreenId == screen.Id ? "Hide" : "Show on stream")</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => Edit(screen.Id)">Edit</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => Duplicate(screen.Id)">Duplicate</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => Delete(screen.Id)">Delete</FluentButton></div>
                     <HotkeyRecorder Label="Screen shortcut" BindingId="@($"screen:{screen.Id}")" Value="@screen.Hotkey" ValueChanged="v => UpdateScreen(screen.Id, s => s.Hotkey = v)" />
                 </article>
@@ -106,6 +106,23 @@
     private void AddCustomScreen() => Studio.Update(StudioAreas.Screens, s => { var screen = new Screen { Name = "Custom screen", Kind = ScreenKind.Custom, Title = "Back soon", Subtitle = "Thanks for hanging out" }; s.Screens.Add(screen); _editingScreenId = screen.Id; }, "Added a screen");
     private void RestoreDefaults() => Studio.Update(StudioAreas.Screens, s => { if (!s.Screens.Any(x => x.Kind == ScreenKind.StartingSoon)) s.Screens.Add(new Screen { Name = "Starting soon", Kind = ScreenKind.StartingSoon, Title = "Starting soon", Subtitle = "Grab a drink, we'll be live in a moment" }); if (!s.Screens.Any(x => x.Kind == ScreenKind.BeRightBack)) s.Screens.Add(new Screen { Name = "Be right back", Kind = ScreenKind.BeRightBack, Title = "Be right back", Subtitle = "Don't go anywhere!" }); if (!s.Screens.Any(x => x.Kind == ScreenKind.Ending)) s.Screens.Add(new Screen { Name = "Ending", Kind = ScreenKind.Ending, Title = "Thanks for watching!", Subtitle = "See you next stream" }); }, "Brought back the standard screens");
     private void Duplicate(string id) { Screen? copy = null; Studio.Update(StudioAreas.Screens, s => { var original = s.Screens.FirstOrDefault(x => x.Id == id); if (original is null) return; copy = StudioJson.DeepClone(original); copy.Id = StudioIds.New(); copy.Name += " copy"; s.Screens.Add(copy); }, "Copied a screen"); if (copy is not null) _editingScreenId = copy.Id; }
+    private void ItemCommand(string id, string command)
+    {
+        switch (command)
+        {
+            case "duplicate": Duplicate(id); break;
+            case "delete": Delete(id); break;
+            case "moveUp": MoveScreen(id, -1); break;
+            case "moveDown": MoveScreen(id, 1); break;
+        }
+    }
+
+    private void MoveScreen(string id, int delta)
+    {
+        var name = State.Screens.FirstOrDefault(s => s.Id == id)?.Name ?? "screen";
+        Studio.Update(StudioAreas.Screens, s => ListMoves.Move(s.Screens, x => x.Id == id, delta), HistoryWords.Moved(name, delta < 0));
+    }
+
     private void Delete(string id)
     {
         var index = State.Screens.FindIndex(s => s.Id == id); if (index < 0) return; var name = State.Screens[index].Name;

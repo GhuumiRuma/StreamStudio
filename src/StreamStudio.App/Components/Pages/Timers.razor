@@ -45,11 +45,12 @@
                     var now = _now;
                     var isSelected = _selected?.Kind == StageItemKind.Timer && _selected.Value.Id == timer.Id;
                     var usedBy = TimerPresentation.ScreenNamesUsingTimer(Studio.Current, timer.Id);
-                    <article class="ss-card widget-card @(isSelected ? "is-selected" : null)" @onclick="@(() => SelectTimer(timer.Id))">
+                    <article class="ss-card widget-card @(isSelected ? "is-selected" : null)" data-item-id="@timer.Id" tabindex="0" @onclick="@(() => SelectTimer(timer.Id))">
                         <div class="ss-row">
-                            <input class="ss-input title-input" value="@timer.Name" aria-label="Timer name" @onchange="e => UpdateTimer(timer.Id, t => t.Name = Value(e, t.Name))" />
+                            <input class="ss-input title-input" data-item-rename value="@timer.Name" aria-label="Timer name" @onchange="e => UpdateTimer(timer.Id, t => t.Name = Value(e, t.Name))" />
                             <StatusChip Kind="@TimerChip(timer, now)" Text="@TimerPresentation.StateText(timer, now)" />
                             <StatusChip Kind="@(timer.Visible ? ChipKind.Ok : ChipKind.Neutral)" Text="@(timer.Visible ? "On stream" : "Hidden")" />
+                            <ItemMenu Name="@timer.Name" CanMoveUp="@ListMoves.CanMove(Studio.Current.Timers, t => t.Id == timer.Id, -1)" CanMoveDown="@ListMoves.CanMove(Studio.Current.Timers, t => t.Id == timer.Id, 1)" OnCommand="@(c => ItemCommand(timer.Id, c))" />
                         </div>
                         <div class="timer-display" aria-live="polite">@TimerPresentation.Display(timer, now, Relay.Status.LiveSince)</div>
                         <div class="ss-muted">@KindDescription(timer)</div>
@@ -206,6 +207,23 @@
         var timer = state.Timers.FirstOrDefault(t => t.Id == id); if (timer is null) return;
         var copy = StudioJson.DeepClone(timer); copy.Id = StudioIds.New(); copy.Name = timer.Name + " copy"; copy.State = TimerRunState.Stopped; copy.RunningSince = null; copy.ElapsedMsBeforeRun = 0; copy.Box = LayoutBox.FreeSpotInSafeZone(timer.Box.Width, timer.Box.Height, timer.Box.Y, state.OccupiedBoxes()); copy.Box.Z = StageItems.NextZ(state); state.Timers.Add(copy); _selected = new StageItemRef(StageItemKind.Timer, copy.Id);
     }, "Copied a timer");
+
+    private void ItemCommand(string id, string command)
+    {
+        switch (command)
+        {
+            case "duplicate": DuplicateTimer(id); break;
+            case "delete": DeleteTimer(id); break;
+            case "moveUp": MoveTimer(id, -1); break;
+            case "moveDown": MoveTimer(id, 1); break;
+        }
+    }
+
+    private void MoveTimer(string id, int delta)
+    {
+        var name = Studio.Current.Timers.FirstOrDefault(t => t.Id == id)?.Name ?? "timer";
+        Studio.Update(StudioAreas.Timers, state => ListMoves.Move(state.Timers, t => t.Id == id, delta), HistoryWords.Moved(name, delta < 0));
+    }
 
     private void DeleteTimer(string id)
     {

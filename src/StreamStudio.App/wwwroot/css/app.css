@@ -397,3 +397,7 @@ input[type="color"] {
 @media (prefers-color-scheme: light) {
     .theme-system { --app-error-text: #b8232a; --app-warn-text: #8f4a00; --app-ok-text: #0f6b41; --app-busy-text: #6538cf; }
 }
+
+.ss-item-menu-button { background: transparent; border: 1px solid transparent; border-radius: 6px; color: inherit; cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 8px; }
+.ss-item-menu-button:hover, .ss-item-menu-button:focus-visible { border-color: var(--app-border); background: color-mix(in srgb, currentColor 10%, transparent); }
+[data-item-id]:focus-visible { outline: 2px solid var(--accent-fill-rest, #7c5cff); outline-offset: 2px; }

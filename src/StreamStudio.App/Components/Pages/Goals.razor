@@ -43,14 +43,15 @@
                 @foreach (var goal in GoalItems)
                 {
                     var isSelected = _selected?.Kind == StageItemKind.Goal && _selected.Value.Id == goal.Id;
-                    <article class="ss-card widget-card @(isSelected ? "is-selected" : null)" @onclick="@(() => SelectGoal(goal.Id))">
+                    <article class="ss-card widget-card @(isSelected ? "is-selected" : null)" data-item-id="@goal.Id" tabindex="0" @onclick="@(() => SelectGoal(goal.Id))">
                         <div class="ss-row">
-                            <input class="ss-input title-input" aria-label="Goal title" value="@goal.Title" @onchange="e => UpdateGoal(goal.Id, g => g.Title = Value(e, g.Title))" />
+                            <input class="ss-input title-input" data-item-rename aria-label="Goal title" value="@goal.Title" @onchange="e => UpdateGoal(goal.Id, g => g.Title = Value(e, g.Title))" />
                             @if (goal.Current >= goal.Target)
                             {
                                 <StatusChip Kind="ChipKind.Live" Text="Reached! 🎉" />
                             }
                             <StatusChip Kind="@(goal.Visible ? ChipKind.Ok : ChipKind.Neutral)" Text="@(goal.Visible ? "On stream" : "Hidden")" />
+                            <ItemMenu Name="@goal.Title" CanMoveUp="@ListMoves.CanMove(State.Goals, g => g.Id == goal.Id, -1)" CanMoveDown="@ListMoves.CanMove(State.Goals, g => g.Id == goal.Id, 1)" OnCommand="@(c => ItemCommand(goal.Id, c))" />
                         </div>
 
                         <div class="goal-preview @goal.Style.ToString().ToLowerInvariant()" style="--goal-color:@goal.Color; --goal-progress:@GoalPresentation.Percent(goal).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)%">
@@ -198,6 +199,25 @@
         state.Goals.Add(copy);
         _selected = new StageItemRef(StageItemKind.Goal, copy.Id);
     }, "Copied a goal");
+
+    private StudioState State => Studio.Current;
+
+    private void ItemCommand(string id, string command)
+    {
+        switch (command)
+        {
+            case "duplicate": DuplicateGoal(id); break;
+            case "delete": DeleteGoal(id); break;
+            case "moveUp": MoveGoal(id, -1); break;
+            case "moveDown": MoveGoal(id, 1); break;
+        }
+    }
+
+    private void MoveGoal(string id, int delta)
+    {
+        var title = State.Goals.FirstOrDefault(g => g.Id == id)?.Title ?? "goal";
+        Studio.Update(StudioAreas.Goals, state => ListMoves.Move(state.Goals, g => g.Id == id, delta), HistoryWords.Moved(title, delta < 0));
+    }
 
     private void DeleteGoal(string id)
     {
