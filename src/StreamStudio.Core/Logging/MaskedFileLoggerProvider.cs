@@ -59,13 +59,13 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
         _writer = Task.Run(() => WriteLoopAsync(paths.LogsDir, _stop.Token));
     }
 
-    /// <summary>Deletes the app's and the engine's log files older than <paramref name="keepDays"/> days (Settings → Problems and logs).</summary>
     public bool Detailed
     {
         get => _detailed;
         set => _detailed = value;
     }
 
+    /// <summary>Deletes the app's and the engine's log files older than <paramref name="keepDays"/> days (Settings → Problems and logs).</summary>
     public void Apply(int keepDays) => DeleteOldLogs(_logsDir, Math.Max(1, keepDays));
 
     public ILogger CreateLogger(string categoryName) => new MaskedFileLogger(categoryName, this);
@@ -94,8 +94,16 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
         return true;
     }
 
+    private int _disposed;
+
     public void Dispose()
     {
+        // The container disposes one provider once per registration; only the first call may stop the writer.
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         _channel.Writer.TryComplete();
         if (!_writer.Wait(TimeSpan.FromMilliseconds(500)))
         {

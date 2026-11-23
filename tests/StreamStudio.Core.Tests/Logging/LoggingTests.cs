@@ -158,6 +158,28 @@ public sealed class LoggingTests
     }
 
     [Fact]
+    public async Task Disposing_the_file_logger_again_is_harmless_and_keeps_every_line()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-twice-" + Guid.NewGuid().ToString("N"));
+        var paths = AppPaths.ForRoot(root);
+        await using var provider = BuildProvider(paths);
+        var logger = provider.GetRequiredService<ILogger<LoggingTests>>();
+        for (var i = 0; i < 2_000; i++)
+        {
+            logger.LogInformation("twice-line {Index}", i);
+        }
+
+        var file = provider.GetServices<ILoggerProvider>().OfType<MaskedFileLoggerProvider>().Single();
+        Parallel.For(0, 4, _ => file.Dispose());
+        file.Dispose();
+
+        var text = string.Concat(Directory.GetFiles(paths.LogsDir, "streamstudio-*.log").Select(File.ReadAllText));
+        Assert.Contains("twice-line 1999", text, StringComparison.Ordinal);
+        await provider.DisposeAsync();
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
     public async Task FileAndHistoryLinesAreMasked()
     {
         var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-mask-" + Guid.NewGuid().ToString("N"));
