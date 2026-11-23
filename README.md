@@ -350,6 +350,7 @@ Moving and resizing things on the picture is calmer, and it does a lot more. See
   crop, as in OBS and Streamlabs.
 - **Undo and Redo** for every move, resize, crop and layout, with no time limit: **Ctrl+Z**, and
   **Ctrl+Y** or **Ctrl+Shift+Z**.
+- **One Undo and Redo for everything.** Two buttons at the top of every page (and **Ctrl+Z** / **Ctrl+Y**) take back or put back your last change, newest first, whichever page it was on. Edits to the soundboard, stickers, goals, timers, text, screens, alerts and the chat overlay are in it (a slider drag or typing is one step). Each button says what it would change; if a step can't be taken back, it says why. A quiet note appears after a change, with **Undo**; it closes by itself. Typing in a box keeps its own Ctrl+Z. Playing sounds, showing or hiding on stream, and starting or pausing timers are live controls, so they aren't in the list.
 - **My layouts.** Save where things are, and put them back in one click, in any scene.
 - **Your own TikTok picture.** With the built-in video engine, pick **TikTok** above the picture to
   arrange what TikTok viewers see in each scene, or hide things there. Twitch doesn't change. See

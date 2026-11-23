@@ -67,6 +67,7 @@ public sealed class ChangeFeedback : IDisposable
             var result = await (undo ? _history.UndoAsync(cancellationToken) : _history.RedoAsync(cancellationToken)).ConfigureAwait(false);
             if (result.NoteText is { } note) Show(new ChangeNotice(note, null, null, false, _time.GetUtcNow() + ChangedFor));
             else if (!result.Done && result.Blocked is { } reason) Show(new ChangeNotice(reason, null, null, false, _time.GetUtcNow() + ChangedFor));
+            else if (result.Done) Dismiss();
             return result.Done;
         }
         catch (OperationCanceledException)

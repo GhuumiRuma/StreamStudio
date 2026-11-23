@@ -39,9 +39,10 @@ public sealed class ChangeFeedbackTests
         using var history = CreateHistory();
         using var feedback = new ChangeFeedback(history, _time);
         history.Record(Entry("Changed a goal"));
-        feedback.Dismiss();
+        Assert.NotNull(feedback.Current);
 
         await feedback.StepAsync(true, TestContext.Current.CancellationToken);
+        Assert.Null(feedback.Current);
         await feedback.StepAsync(false, TestContext.Current.CancellationToken);
 
         Assert.Null(feedback.Current);
