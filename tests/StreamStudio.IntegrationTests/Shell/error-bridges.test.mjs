@@ -14,7 +14,7 @@ function load(source, extra = {}) {
     addEventListener: (type, listener) => { listeners[type] = listener; },
     ...extra
   };
-  vm.runInNewContext(source, { window, String, JSON });
+  vm.runInNewContext(source, { window, String, JSON, Error });
   return { window, listeners };
 }
 
@@ -49,4 +49,20 @@ test('the overlay keeps up to five until its connection is up, then sends them',
   assert.equal(sent[0].type, 'scriptProblem');
   listeners.unhandledrejection({ reason: { message: 'later' } });
   assert.equal(sent.at(-1).kind, 'promise');
+});
+
+test('a rejected value only tells its kind; an Error tells its name and message', () => {
+  const posted = [];
+  const { listeners } = load(appSource, { chrome: { webview: { postMessage: m => posted.push(JSON.parse(m.slice('ss-script-problem:'.length))) } } });
+  listeners.unhandledrejection({ reason: new TypeError('broke') });
+  listeners.unhandledrejection({ reason: 'a secret string' });
+  listeners.unhandledrejection({ reason: { message: 'chat text' } });
+  assert.deepEqual(posted.map(p => p.message), ['TypeError: broke', 'string', 'object']);
+
+  const { window, listeners: overlay } = load(overlaySource);
+  const sent = [];
+  window.__ssProblemSink = body => sent.push(JSON.parse(body));
+  overlay.unhandledrejection({ reason: 'a secret string' });
+  overlay.unhandledrejection({ reason: new RangeError('far') });
+  assert.deepEqual(sent.map(p => p.message), ['string', 'RangeError: far']);
 });

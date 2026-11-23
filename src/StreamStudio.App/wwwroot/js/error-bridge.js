@@ -22,9 +22,14 @@
         }
     }
 
+    // Only an Error's own name and message are sent: a rejected value can be anything, including text the page was handling.
+    function describeReason(reason) {
+        return reason instanceof Error ? reason.name + ": " + reason.message : typeof reason;
+    }
+
     window.addEventListener("error", event => report("error", event.message, event.filename, event.lineno, event.colno));
     window.addEventListener("unhandledrejection", event => {
         const reason = event.reason;
-        report("promise", reason && reason.message ? reason.message : String(reason), "", 0, 0);
+        report("promise", describeReason(reason), "", 0, 0);
     });
 })();

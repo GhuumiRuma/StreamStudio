@@ -1038,8 +1038,9 @@ public partial class App : Application
 
     private void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
-        _logger?.LogCritical(e.ExceptionObject as Exception, "Fatal app exception");
+        // The report first: a failing log provider can throw out of the log call and the report would never be written.
         _crashes.Write(CrashReportWriter.FatalSource, e.ExceptionObject as Exception);
+        _logger?.LogCritical(e.ExceptionObject as Exception, "Fatal app exception");
     }
 
     /// <summary>

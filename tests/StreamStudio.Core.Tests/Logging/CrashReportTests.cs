@@ -143,4 +143,12 @@ public sealed class CrashReportTests : IDisposable
 
         public override string? StackTrace => throw new InvalidOperationException("no stack");
     }
+
+    [Fact]
+    public void Asking_for_the_reports_folder_creates_it()
+    {
+        var writer = CrashReportWriter.CreateStandalone(_paths);
+        Assert.False(Directory.Exists(Path.Combine(_paths.LogsDir, "crashes")));
+        Assert.True(Directory.Exists(writer.Directory));
+    }
 }

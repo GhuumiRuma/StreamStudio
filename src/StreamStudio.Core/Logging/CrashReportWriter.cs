@@ -80,7 +80,23 @@ public sealed class CrashReportWriter : ICrashReportWriter
     public static CrashReportWriter CreateStandalone(AppPaths paths) =>
         new(paths, new SecretMasker(), null, TimeProvider.System);
 
-    public string Directory => _directory;
+    public string Directory
+    {
+        get
+        {
+            // Created on ask so Open folder works before the first report exists.
+            try
+            {
+                System.IO.Directory.CreateDirectory(_directory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Nothing to open then; the caller copes.
+            }
+
+            return _directory;
+        }
+    }
 
     public void SetContext(string name, string value) => _context[name] = value;
 
