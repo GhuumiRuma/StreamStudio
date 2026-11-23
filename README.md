@@ -1109,8 +1109,7 @@ Keys, after you click the picture:
 | Arrow keys, Shift+arrow keys | Move by 1 pixel, by 10 pixels |
 | Esc | Unselect |
 
-**Undo** and **Redo**, at the top of the panel, cover every move, resize, crop and layout: up to 100
-steps for each scene, until Stream Studio closes or the video engine restarts. **Ctrl+Z** undoes, and
+**Undo** and **Redo**, at the top of the panel, cover every move, resize, crop and layout. They share one list of your last 100 changes, in the order you made them, so Undo always takes back the latest change, wherever you made it. A change you make after undoing clears Redo. The list is kept only while Stream Studio is open, and changes to the picture end when the video engine restarts. **Ctrl+Z** undoes, and
 **Ctrl+Y** or **Ctrl+Shift+Z** redoes, anywhere in Stream Studio except while you're typing. Other
 changes (settings, renames, removals, new sources and deleted scenes) can be put back with **Undo**
 (or **Ctrl+Z**) for 15 seconds.
