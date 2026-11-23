@@ -27,6 +27,13 @@ public static class QuickMakeup
         return cameras;
     }
 
+    /// <summary>Every camera Stream Studio has, on air or not (the Magic Mirror lets her try makeup on any of them).</summary>
+    public static IReadOnlyList<string> AllCameras(ObsStudioState studio)
+    {
+        ArgumentNullException.ThrowIfNull(studio);
+        return studio.Inputs.Where(i => i.SourceKind == ObsSourceKind.Camera && !studio.IsDraft(i.Name)).Select(i => i.Name).ToList();
+    }
+
     public static async Task<QuickMakeupState> ReadAsync(IObsStudio studio, string camera, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(studio);

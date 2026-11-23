@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting;
 using StreamStudio.App.Recording;
 using StreamStudio.App.Shell;
 using StreamStudio.Core.Camera;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Obs;
@@ -67,6 +68,7 @@ public static class ShellRegistration
         services.AddSingleton<IVoiceClips>(sp => sp.GetRequiredService<VoiceClips>());
         services.AddHostedService(sp => sp.GetRequiredService<VoiceClips>());
         services.AddSingleton<IReelForgeEditor, ReelForgeEditor>();
+        services.AddSingleton<IMagicMirrorWindow, MagicMirrorWindowHost>();
         services.AddSingleton<TrayIconService>();
         services.AddHostedService(sp => sp.GetRequiredService<TrayIconService>());
         services.AddSingleton<CloseQuestions>();

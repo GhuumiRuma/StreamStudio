@@ -187,6 +187,11 @@ public abstract class StudioAppTestBase
 
     protected string FakeStreamlabsFolder => Path.Combine(_root, "fake-slobs");
 
+    /// <summary>Every page the app's browser has open: the main window's and any other window of the app (such as the Magic Mirror).</summary>
+    protected IReadOnlyList<IPage> AllPages => _browser?.Contexts.SelectMany(c => c.Pages).ToList() ?? [];
+
+    protected string ShotsDirectory => ShotsFolder;
+
     protected IPage Page => _page ?? throw new InvalidOperationException("Connect to Stream Studio's page first.");
 
     /// <summary>More environment variables for the app, set by a test before it starts (stand-in servers' addresses).</summary>

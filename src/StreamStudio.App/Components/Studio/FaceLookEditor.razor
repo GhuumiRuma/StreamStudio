@@ -228,6 +228,9 @@
     /// <summary>Called when the filter is switched off or on here, to compare.</summary>
     [Parameter] public Action<bool>? EnabledChanged { get; set; }
 
+    /// <summary>How wide the picture is drawn, in pixels (the Magic Mirror asks for a larger one).</summary>
+    [Parameter] public int PictureWidth { get; set; } = 640;
+
     private string NameNote => _nameMode == NameMode.Save && Library.NameExists(_nameText)
         ? FaceLookWords.WillReplace(FaceLook.CleanName(_nameText))
         : "";
@@ -241,7 +244,7 @@
         _sender = new LatestValueSender<JsonObject>(SendAsync, OnSendFailed);
         Library.Changed += OnLibraryChanged;
         RebuildSaved();
-        _feed = Preview.OpenFeed(new ObsPreviewOptions(SourceName, Width: 640, Fps: 4, Quality: 75));
+        _feed = Preview.OpenFeed(new ObsPreviewOptions(SourceName, Width: PictureWidth, Fps: 4, Quality: 75));
         RefreshActive();
     }
 

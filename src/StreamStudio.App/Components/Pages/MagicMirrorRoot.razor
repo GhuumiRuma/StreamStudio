@@ -1,0 +1,191 @@
+@using StreamStudio.Core.Obs
+@implements IDisposable
+@inject IObsStudio ObsStudio
+@inject ISettingsService Settings
+@inject ILogger<MagicMirrorRoot> Logger
+
+<FluentDesignTheme Mode="@ThemeMode" OfficeColor="OfficeColor.Default" CustomColor="#8B5CF6" />
+<div class="app-shell mirror-shell @ThemeClass">
+    <main class="mirror-body" id="main-content">
+        <header class="mirror-head">
+            <div>
+                <h1 class="mirror-title">@MagicMirrorWords.Title</h1>
+                <p class="ss-muted">@MagicMirrorWords.Intro</p>
+            </div>
+            <div class="mirror-controls">
+                @if (_cameras.Count > 1)
+                {
+                    <label class="mirror-camera">
+                        <span>@MagicMirrorWords.CameraLabel</span>
+                        <select @onchange="OnCameraChanged" aria-label="@MagicMirrorWords.CameraLabel">
+                            @foreach (var camera in _cameras)
+                            {
+                                <option value="@camera" selected="@(camera == _camera)">@camera</option>
+                            }
+                        </select>
+                    </label>
+                }
+                @if (_filter is not null)
+                {
+                    <FluentSwitch Value="_mirrored" ValueChanged="@(on => _mirrored = on)" Label="@MagicMirrorWords.MirrorSwitch" />
+                }
+            </div>
+        </header>
+
+        @if (_state == MirrorState.Loading)
+        {
+            <p class="ss-muted" role="status">@MagicMirrorWords.Loading</p>
+        }
+        else if (_state == MirrorState.NeedsBuiltIn)
+        {
+            <p class="ss-muted" role="status">@MagicMirrorWords.NeedsBuiltIn</p>
+        }
+        else if (_state == MirrorState.NotConnected)
+        {
+            <p class="ss-muted" role="status">@MagicMirrorWords.NotConnected</p>
+            <FluentButton OnClick="LoadAsync">@MagicMirrorWords.Retry</FluentButton>
+        }
+        else if (_state == MirrorState.NoCamera)
+        {
+            <p class="ss-muted" role="status">@MagicMirrorWords.NoCamera</p>
+        }
+        else if (_state == MirrorState.NeedsStart)
+        {
+            <p class="ss-muted">@MagicMirrorWords.StartHint</p>
+            <FluentButton Appearance="Appearance.Accent" OnClick="StartAsync">@MagicMirrorWords.StartLabel</FluentButton>
+        }
+        else if (_filter is { } filter)
+        {
+            <div class="@("mirror-editor" + (_mirrored ? " is-mirrored" : null))">
+                <FaceLookEditor @key="@(_camera + "/" + filter.Name)" SourceName="@_camera" FilterName="@filter.Name"
+                                Settings="@filter.Settings" Enabled="@filter.Enabled" PictureWidth="960" />
+            </div>
+        }
+
+        @if (_error is not null)
+        {
+            <p class="mirror-error" role="alert">@_error</p>
+        }
+    </main>
+</div>
+<FluentToastProvider />
+<FluentDialogProvider />
+<FluentTooltipProvider />
+<FluentMessageBarProvider />
+
+@code {
+    private enum MirrorState { Loading, NeedsBuiltIn, NotConnected, NoCamera, NeedsStart, Ready }
+
+    private MirrorState _state = MirrorState.Loading;
+    private IReadOnlyList<string> _cameras = [];
+    private string? _camera;
+    private ObsSourceFilterInfo? _filter;
+    private bool _mirrored;
+    private string? _error;
+
+    private ThemePreference Theme => Settings.Current.Theme;
+
+    private DesignThemeModes ThemeMode => Theme switch
+    {
+        ThemePreference.Light => DesignThemeModes.Light,
+        ThemePreference.Dark => DesignThemeModes.Dark,
+        _ => DesignThemeModes.System
+    };
+
+    private string ThemeClass => Theme == ThemePreference.Dark ? "theme-dark" : Theme == ThemePreference.Light ? "theme-light" : "theme-system";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Settings.Changed += OnSettingsChanged;
+        await LoadAsync();
+    }
+
+    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        _state = MirrorState.Loading;
+        try
+        {
+            if (!StudioUi.BuiltInEngine())
+            {
+                _state = MirrorState.NeedsBuiltIn;
+                return;
+            }
+
+            var studio = ObsStudio.State;
+            if (!studio.Connected)
+            {
+                _state = MirrorState.NotConnected;
+                return;
+            }
+
+            if (!(await ObsStudio.GetSourceFilterKindsAsync()).Contains(FaceLookFilter.Kind, StringComparer.Ordinal))
+            {
+                _state = MirrorState.NeedsBuiltIn;
+                return;
+            }
+
+            _cameras = QuickMakeup.AllCameras(studio);
+            _camera = _cameras.Contains(_camera ?? "", StringComparer.Ordinal) ? _camera : _cameras.FirstOrDefault();
+            await ShowCameraAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The Magic Mirror couldn't get the camera ready");
+            _error = MagicMirrorWords.CouldNotStart;
+            _state = MirrorState.NotConnected;
+        }
+    }
+
+    private async Task ShowCameraAsync()
+    {
+        _filter = null;
+        if (_camera is null)
+        {
+            _state = MirrorState.NoCamera;
+            return;
+        }
+
+        var current = await QuickMakeup.ReadAsync(ObsStudio, _camera);
+        if (!current.Exists)
+        {
+            _state = MirrorState.NeedsStart;
+            return;
+        }
+
+        _filter = (await ObsStudio.GetSourceFiltersAsync(_camera)).FirstOrDefault(f => FaceLookFilter.IsMakeup(f.Kind));
+        _state = _filter is null ? MirrorState.NeedsStart : MirrorState.Ready;
+    }
+
+    private async Task OnCameraChanged(ChangeEventArgs e)
+    {
+        _camera = e.Value?.ToString();
+        _error = null;
+        try { await ShowCameraAsync(); }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The Magic Mirror couldn't switch camera");
+            _error = MagicMirrorWords.CouldNotStart;
+        }
+    }
+
+    private async Task StartAsync()
+    {
+        if (_camera is null) return;
+        _error = null;
+        try
+        {
+            await QuickMakeup.SetAsync(ObsStudio, _camera, true);
+            await ShowCameraAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The Magic Mirror couldn't add makeup to the camera");
+            _error = MagicMirrorWords.CouldNotStart;
+        }
+    }
+
+    public void Dispose() => Settings.Changed -= OnSettingsChanged;
+}

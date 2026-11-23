@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Playwright;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using StreamStudio.Core.Presentation.FaceLooks;
@@ -426,6 +427,56 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         Log("The editor works.");
     }
 
+    [Fact(Timeout = 600000)]
+    public Task TheMagicMirrorWindowWorksInTheRealApp() => RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to try the Magic Mirror window in the real app.", () =>
+    {
+        WriteSettings();
+        Directory.CreateDirectory(Paths.EngineDir);
+        File.WriteAllText(Paths.EngineScenesFile, Collection(withCamera: true).ToJsonString(Indented));
+        File.WriteAllText(Paths.EngineSettingsFile, EngineSettingsJson);
+    }, MagicMirrorAsync, TestContext.Current.CancellationToken);
+
+    private async Task MagicMirrorAsync(CancellationToken ct)
+    {
+        await NavigateAsync("/");
+        await WaitForAsync("() => !!document.querySelector('section.quick-makeup')", TimeSpan.FromSeconds(90), "the camera to be in the picture", ct);
+        Assert.True(await Page.EvaluateAsync<bool>("""
+            label => { const link = [...document.querySelectorAll('nav *')].filter(el => (el.textContent || '').trim() === label).pop(); if (!link) return false; link.click(); return true; }
+            """, MagicMirrorWords.SidebarLabel), "The sidebar has no Magic Mirror entry.");
+
+        IPage? mirror = null;
+        var watch = Stopwatch.StartNew();
+        while (mirror is null && watch.Elapsed < TimeSpan.FromSeconds(60))
+        {
+            mirror = AllPages.FirstOrDefault(p => !ReferenceEquals(p, Page));
+            if (mirror is null) await Task.Delay(250, ct);
+        }
+
+        Assert.NotNull(mirror);
+        // The page has to be ready before the camera is asked about; it starts with a start button when the camera has no makeup yet.
+        await mirror.WaitForFunctionAsync("() => !!document.querySelector('.mirror-body')", null, new PageWaitForFunctionOptions { Timeout = 60000 });
+        await mirror.WaitForFunctionAsync("() => [...document.querySelectorAll('fluent-button, button')].some(b => (b.textContent || '').trim() === '" + MagicMirrorWords.StartLabel + "') || !!document.querySelector('.look-layout')", null, new PageWaitForFunctionOptions { Timeout = 60000 });
+        if (await mirror.EvaluateAsync<bool>("() => !document.querySelector('.look-layout')"))
+        {
+            await mirror.EvaluateAsync("label => [...document.querySelectorAll('fluent-button, button')].find(b => (b.textContent || '').trim() === label)?.click()", MagicMirrorWords.StartLabel);
+        }
+
+        await mirror.WaitForFunctionAsync("() => !!document.querySelector('.mirror-editor .look-layout')", null, new PageWaitForFunctionOptions { Timeout = 60000 });
+        Assert.Equal(1, await mirror.EvaluateAsync<int>("() => document.querySelectorAll('.look-layout').length"));
+        Assert.DoesNotContain("OBS", await mirror.EvaluateAsync<string>("() => document.body.innerText"), StringComparison.Ordinal);
+
+        // The test's camera is a stand-in, so the engine has no real picture to show: either a picture or the plain waiting note is right.
+        await mirror.WaitForFunctionAsync("() => !!document.querySelector('.look-preview img.live-picture-img, .look-preview .live-picture-placeholder')", null, new PageWaitForFunctionOptions { Timeout = 60000 });
+        Directory.CreateDirectory(ShotsDirectory);
+        await mirror.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(ShotsDirectory, "mirror-01-window-1280x820.png") });
+
+        await mirror.EvaluateAsync("""
+            () => { const sw = document.querySelector('.mirror-controls fluent-switch'); if (sw) sw.click(); }
+            """);
+        await mirror.WaitForFunctionAsync("() => !!document.querySelector('.mirror-editor.is-mirrored')", null, new PageWaitForFunctionOptions { Timeout = 10000 });
+        await mirror.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(ShotsDirectory, "mirror-02-mirrored-1280x820.png") });
+        Log("The Magic Mirror window opens, shows the full editor on one feed, and mirrors only itself.");
+    }
     [Fact(Timeout = 600000)]
     public Task TheSwitchOnGoLiveAndRecordWorksInTheRealApp() => RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to try the Makeup switch on Go Live and Record in the real app.", () =>
     {

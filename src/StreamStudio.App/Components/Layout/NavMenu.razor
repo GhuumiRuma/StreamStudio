@@ -1,5 +1,6 @@
 @implements IDisposable
 @inject IRelayEngine Relay
+@inject IMagicMirrorWindow MagicMirror
 @inject IObsController Obs
 @inject IToolsManager Tools
 @inject IEngineSupervisor Engine
@@ -30,7 +31,7 @@
         <FluentNavLink Href="/record" Icon="@(new Icons.Regular.Size20.Record())">Record</FluentNavLink>
         <FluentNavLink Href="/studio" Icon="@(new Icons.Regular.Size20.Video())">Studio</FluentNavLink>
         <FluentNavLink Href="/camera-window" Icon="@(new Icons.Regular.Size20.Camera())">Camera window</FluentNavLink>
-        <FluentNavLink Href="/magic-mirror" Icon="@(new Icons.Regular.Size20.Sparkle())">Magic Mirror</FluentNavLink>
+        <FluentNavLink Href="@("#")" OnClick="OpenMagicMirror" Icon="@(new Icons.Regular.Size20.Sparkle())">@MagicMirrorWords.SidebarLabel</FluentNavLink>
         <FluentNavLink Href="/recordings" Icon="@(new Icons.Regular.Size20.Video())">Recordings &amp; clips</FluentNavLink>
         <FluentNavGroup Title="Stream tools" @bind-Expanded="_toolsExpanded" Icon="@(new Icons.Regular.Size20.Toolbox())">
             <FluentNavLink Href="/soundboard" Icon="@(new Icons.Regular.Size20.MusicNote2())">Soundboard</FluentNavLink>
@@ -57,6 +58,8 @@
 </nav>
 
 @code {
+    private void OpenMagicMirror() => MagicMirror.Open();
+
     private System.Threading.Timer? _liveTimer;
     private bool _toolsExpanded = true;
     private bool _setupExpanded = true;
