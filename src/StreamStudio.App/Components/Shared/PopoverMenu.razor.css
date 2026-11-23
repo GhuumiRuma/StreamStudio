@@ -76,6 +76,12 @@
     white-space: nowrap;
 }
 
+.ss-menu-heading {
+    padding: 6px 12px;
+    font-size: 0.8rem;
+    opacity: 0.75;
+}
+
 .ss-menu-separator {
     height: 1px;
     margin: 4px 6px;

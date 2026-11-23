@@ -3,6 +3,7 @@
 @implements IDisposable
 @inject IUndoHistory History
 @inject ChangeFeedback Feedback
+@inject TimeProvider Time
 
 <div class="ss-history-buttons" role="toolbar" aria-label="Undo and redo">
     <button type="button" class="ss-history-button" data-testid="undo-button" title="@UndoTip" aria-label="@HistoryWords.UndoLabel" disabled="@(!CanUndo)" @onclick="() => Feedback.StepAsync(true)">
@@ -32,10 +33,11 @@
     private void OpenRecent()
     {
         var items = History.UndoItems.Take(15).ToList();
+        var now = Time.GetUtcNow();
         var choices = items.Count == 0
             ? new[] { new MenuChoice("none", HistoryWords.RecentEmpty, Enabled: false) }
-            : items.Select(i => new MenuChoice(i.Id.ToString(), HistoryWords.RecentLine(i), Enabled: i.Available && !History.IsBusy)).ToArray();
-        _menu?.OpenUnder([choices], _recent, keyboard: true);
+            : items.Select(i => new MenuChoice(i.Id.ToString(), HistoryWords.RecentLine(i, now), Enabled: i.Available && !History.IsBusy, AccessibleName: HistoryWords.RecentAccessibleName(i, now))).ToArray();
+        _menu?.OpenUnder([choices], _recent, keyboard: true, heading: items.Count == 0 ? null : HistoryWords.RecentHeading);
     }
 
     private async Task PickRecent(string key)

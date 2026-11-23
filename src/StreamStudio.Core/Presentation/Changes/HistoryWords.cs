@@ -51,10 +51,23 @@ public static class HistoryWords
         _ => "Other",
     };
 
-    /// <summary>One line of the Recent changes list. A change that can't be undone says why, in the same line.</summary>
-    public static string RecentLine(HistoryItem item) => item.Available
-        ? $"Undo up to here: {item.Description} · {AreaName(item.Area)}"
-        : $"{item.Description} · {AreaName(item.Area)}: can't undo. {item.UnavailableReason}";
+    public const string RecentHeading = "Pick a change to undo it and everything after it";
+
+    /// <summary>One line of the Recent changes list: the change, where, and how long ago. A change that can't be undone says why.</summary>
+    public static string RecentLine(HistoryItem item, DateTimeOffset now)
+    {
+        var line = $"{item.Description} · {AreaName(item.Area)} · {Ago(now - item.At)}";
+        return item.Available ? line : $"{line}: can't undo. {item.UnavailableReason}";
+    }
+
+    /// <summary>What a screen reader says for a line: the action first, then the line.</summary>
+    public static string RecentAccessibleName(HistoryItem item, DateTimeOffset now) =>
+        item.Available ? $"Undo up to here: {RecentLine(item, now)}" : RecentLine(item, now);
+
+    public static string Ago(TimeSpan age) => age.TotalSeconds < 60 ? "just now"
+        : age.TotalMinutes < 60 ? $"{(int)age.TotalMinutes} min ago"
+        : age.TotalHours < 24 ? $"{(int)age.TotalHours} h ago"
+        : $"{(int)age.TotalDays} d ago";
 
     /// <summary>The note shown after a change is made.</summary>
     public static string Changed(string description) => description;

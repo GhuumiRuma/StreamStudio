@@ -77,6 +77,34 @@ public sealed class ReviewFixesBatch32Tests : IDisposable
     }
 
     [Fact]
+    public void Edits_with_no_field_never_merge_but_edits_to_the_same_field_do()
+    {
+        _studio.Update(StudioAreas.Goals, s => s.Goals.Add(new Goal { Id = "g", Title = "Sub goal" }));
+        _studio.Update(StudioAreas.Goals, s => s.Goals[0].Title = "Bigger goal", "Changed a goal");
+        _studio.Update(StudioAreas.Goals, s => s.Goals[0].Visible = true, "Changed a goal");
+        Assert.Equal(2, _history.UndoItems.Count);
+
+        _studio.Update(StudioAreas.Goals, s => s.Goals[0].Title = "B", "Changed a goal", "goal:g:title");
+        _studio.Update(StudioAreas.Goals, s => s.Goals[0].Title = "Bi", "Changed a goal", "goal:g:title");
+        Assert.Equal(3, _history.UndoItems.Count);
+    }
+
+    [Fact]
+    public async Task Undoing_a_screen_delete_leaves_the_screen_off_stream()
+    {
+        _studio.Update(StudioAreas.Screens, s => s.Screens.Add(new Screen { Id = "brb", Name = "Be right back" }));
+        _studio.Update(StudioAreas.Screens, s => s.ActiveScreenId = "brb");
+
+        _studio.Update(StudioAreas.Screens, s => s.ActiveScreenId = null);
+        _studio.Update(StudioAreas.Screens, s => s.Screens.RemoveAll(x => x.Id == "brb"), "Deleted a screen");
+        var result = await _history.UndoAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(result.Done);
+        Assert.Single(_studio.Current.Screens, x => x.Id == "brb");
+        Assert.Null(_studio.Current.ActiveScreenId);
+    }
+
+    [Fact]
     public void Merging_does_not_release_a_file_the_merged_change_still_names()
     {
         _studio.Update(StudioAreas.Soundboards, s => s.Soundboards[0].Sounds.Add(new SoundItem { Id = "s", Name = "Pop", MediaId = FileA }));
