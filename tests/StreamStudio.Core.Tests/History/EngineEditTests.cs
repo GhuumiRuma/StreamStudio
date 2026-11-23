@@ -165,7 +165,7 @@ public sealed class EngineEditTests : IDisposable
     }
 
     [Fact]
-    public async Task An_effect_that_loads_a_model_is_made_on_its_own_and_only_then_placed_in_one_frame()
+    public async Task An_effect_that_loads_a_model_is_put_back_in_one_normal_batch_never_a_one_frame_one()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var rig = await RigAsync(herObs: true, keyKind: "nvidia_greenscreen_filter");
@@ -178,8 +178,8 @@ public sealed class EngineEditTests : IDisposable
 
         Assert.Equal(["Blur", "Key", "Crop"], Names(rig.Cam));
         Assert.False(rig.Cam.Filters[1].Enabled);
-        Assert.DoesNotContain("CreateSourceFilter", rig.Server.OneFrameTypes);
-        Assert.Contains("SetSourceFilterIndex", rig.Server.OneFrameTypes);
+        Assert.Empty(rig.Server.OneFrameTypes);
+        Assert.Contains("SetSourceFilterIndex", rig.Server.RequestTypes);
     }
 
     [Fact]

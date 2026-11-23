@@ -98,36 +98,27 @@ internal sealed partial class ObsStudioService
             return;
         }
 
+        // Her OBS ignores the place and on/off in the create, so they follow as steps of one batch.
+        // A light effect runs it in one frame, so no frame draws it halfway. One that loads a model when it is made (NVIDIA effects,
+        // background removal, unknown plugins) runs as a normal batch instead: a one-frame batch would freeze the live picture while it loads.
+        IReadOnlyList<ObsBatchRequest> requests = [new("CreateSourceFilter", create), .. place];
         IReadOnlyList<ObsBatchResult> results;
-        IReadOnlyList<ObsBatchRequest> requests;
-        if (IsLightFilterKind(filterKind))
+        try
         {
-            // Her OBS ignores the place and on/off in the create, so they follow as steps of one frame batch: no frame draws it halfway.
-            requests = [new("CreateSourceFilter", create), .. place];
-            results = await _obs.RequestBatchInOneFrameAsync(requests, true, cancellationToken).ConfigureAwait(false);
+            results = IsLightFilterKind(filterKind)
+                ? await _obs.RequestBatchInOneFrameAsync(requests, true, cancellationToken).ConfigureAwait(false)
+                : await _obs.RequestBatchAsync(requests, true, cancellationToken).ConfigureAwait(false);
         }
-        else
+        catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException)
         {
-            // Effects that load a model when they are made (NVIDIA effects, background removal, unknown plugins) are made on their own first,
-            // because creating one inside a one-frame batch would freeze the live picture while it loads.
-            await _obs.RequestAsync("CreateSourceFilter", create, cancellationToken).ConfigureAwait(false);
-            requests = place;
-            try
-            {
-                results = await _obs.RequestBatchInOneFrameAsync(requests, true, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException)
-            {
-                await TakeOffHalfMadeAsync(sourceName, filterName).ConfigureAwait(false);
-                ScheduleRefresh();
-                throw;
-            }
+            await TakeOffHalfMadeAsync(sourceName, filterName).ConfigureAwait(false);
+            ScheduleRefresh();
+            throw;
         }
 
         ScheduleRefresh();
-        var failed = results.FirstOrDefault(r => !r.Success);
-        if (failed is null && results.Count >= requests.Count) return;
-        if (IsLightFilterKind(filterKind) ? results.Count > 0 && results[0].Success : true) await TakeOffHalfMadeAsync(sourceName, filterName).ConfigureAwait(false);
+        if (results.All(r => r.Success) && results.Count >= requests.Count) return;
+        if (results.Count > 0 && results[0].Success) await TakeOffHalfMadeAsync(sourceName, filterName).ConfigureAwait(false);
         throw new InvalidOperationException("The effect could not be put back.");
     }
 
