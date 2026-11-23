@@ -31,6 +31,12 @@ public sealed record ObsDeviceShare(
     /// <summary>The ids the copies got when put back, in the same order as <see cref="Removed"/> (filled by unsharing; 0 until then).</summary>
     public int[] NewIds { get; } = new int[Removed.Count];
 
+    /// <summary>How far putting each copy back got, so a retry finishes a half-made copy instead of making another.</summary>
+    public ObsItemRestore[] Parts { get; } = Enumerable.Range(0, Removed.Count).Select(_ => new ObsItemRestore()).ToArray();
+
+    /// <summary>Which of the shared items have already come out, so a retry never greys on one that is already gone.</summary>
+    public bool[] AddedTakenOut { get; } = new bool[Added.Count];
+
     /// <summary>Set in an exception's Data when sharing failed and putting things back failed too, so something may be left half done.</summary>
     public const string LeftHalfDoneKey = "streamstudio.share-half-done";
 }

@@ -240,6 +240,47 @@ public sealed class EngineIdentityTests : IDisposable
     }
 
     [Fact]
+    public async Task An_unshare_retry_does_not_grey_because_a_shared_item_it_already_took_out_is_not_found()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(s =>
+        {
+            s.AddInput("Capture card", "dshow_input", new JsonObject { ["video_device_id"] = Device }, "Scene");
+            s.AddInput("Capture card 2", "dshow_input", new JsonObject { ["video_device_id"] = Device }, "Spare");
+            s.AddInput("Capture card 3", "dshow_input", new JsonObject { ["video_device_id"] = Device }, "Spare");
+        });
+        var found = Assert.Single(await rig.Studio.FindDuplicateDevicesAsync(ct));
+        var before = BottomUp(rig.Server, "Spare");
+        await rig.Changes.ShareDeviceAsync(found, found.KeepName, "Shared the capture card", ct);
+
+        rig.Server.FailRequestTypeOnce = "RemoveSceneItem";
+        rig.Server.FailRequestTypeOnceAfter = 1;
+        Assert.False((await rig.History.UndoAsync(ct)).Done);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(before, BottomUp(rig.Server, "Spare"));
+    }
+
+    [Fact]
+    public async Task Share_undo_mute_redo_undo_brings_the_copy_back_muted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(s =>
+        {
+            s.AddInput("Capture card", "dshow_input", new JsonObject { ["video_device_id"] = Device }, "Scene");
+            s.AddInput("Capture card 2", "dshow_input", new JsonObject { ["video_device_id"] = Device }, "Spare");
+        });
+        var found = Assert.Single(await rig.Studio.FindDuplicateDevicesAsync(ct));
+        await rig.Changes.ShareDeviceAsync(found, found.KeepName, "Shared the capture card", ct);
+
+        Done(await rig.History.UndoAsync(ct));
+        rig.Server.Inputs["Capture card 2"].Muted = true;
+        Done(await rig.History.RedoAsync(ct));
+        Assert.DoesNotContain("Capture card 2", rig.Server.Inputs.Keys);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.True(rig.Server.Inputs["Capture card 2"].Muted);
+    }
+
+    [Fact]
     public async Task An_unshare_that_failed_halfway_puts_back_each_copy_once_when_tried_again()
     {
         var ct = TestContext.Current.CancellationToken;

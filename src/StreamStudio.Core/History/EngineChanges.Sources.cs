@@ -397,6 +397,14 @@ public sealed partial class EngineChanges
         if (state.Keep.Removed) throw new HistoryCannotApplyException(Gone);
         var device = state.Device with { KeepName = state.Keep.Name, DuplicateNames = state.Folded.Select(s => s.Name).ToArray() };
         var share = await _studio.ShareDeviceAsync(device, state.Keep.Name, cancellationToken).ConfigureAwait(false);
+        // The copies as they are now (muted, moved) are what undo must bring back, matched by the item each one was.
+        for (var i = 0; i < state.Copies.Count; i++)
+        {
+            var copy = state.Copies[i];
+            var at = copy.Item is null ? -1 : Array.IndexOf(share.OldIds, copy.Item.Id);
+            if (at >= 0 && at < share.Removed.Count) state.Copies[i] = copy with { Recipe = share.Removed[at] };
+        }
+
         foreach (var copy in state.Copies)
         {
             if (copy.Item is not null) _map.ItemRemoved(copy.Item);

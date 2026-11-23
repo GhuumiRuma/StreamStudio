@@ -127,14 +127,25 @@ internal sealed partial class ObsStudioService
         foreach (var i in order)
         {
             if (share.NewIds[i] > 0) continue;
-            share.NewIds[i] = await RestoreItemAsync(share.Removed[i], cancellationToken).ConfigureAwait(false);
+            // A copy made but not finished stays in Parts, so a retry completes it.
+            share.NewIds[i] = await RestoreItemAsync(share.Removed[i], share.Parts[i], cancellationToken).ConfigureAwait(false);
         }
 
         // Keep going after a failure so as much as possible is put back, then report the first one.
         ObsRequestException? failure = null;
-        foreach (var (scene, id) in share.Added)
+        for (var a = 0; a < share.Added.Count; a++)
         {
-            try { await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = id }, cancellationToken).ConfigureAwait(false); }
+            if (share.AddedTakenOut[a]) continue;
+            var (scene, id) = share.Added[a];
+            try
+            {
+                await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = id }, cancellationToken).ConfigureAwait(false);
+                share.AddedTakenOut[a] = true;
+            }
+            catch (ObsRequestException ex) when (ex.Code == ObsRequestException.ResourceNotFound)
+            {
+                share.AddedTakenOut[a] = true;
+            }
             catch (ObsRequestException ex)
             {
                 _logger.LogWarning("Couldn't take the shared source out of a scene: {Message}", ex.Message);
