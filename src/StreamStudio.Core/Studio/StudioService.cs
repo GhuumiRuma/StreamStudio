@@ -308,6 +308,7 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
         foreach (var info in AlertCatalog.All)
         {
             var rule = saved.FirstOrDefault(r => r.Kind == info.Kind) ?? AlertCatalog.NewRule(info.Kind);
+            if (string.IsNullOrEmpty(rule.Id)) rule.Id = info.Kind.ToString();
             rule.Volume = Clamp01(rule.Volume);
             rule.Seconds = Math.Clamp(rule.Seconds, MinAlertSeconds, MaxAlertSeconds);
             rule.Minimum = Math.Clamp(rule.Minimum, 0, MaxAlertMinimum);

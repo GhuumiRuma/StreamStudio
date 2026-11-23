@@ -513,6 +513,9 @@ public sealed class SoundReward
 /// <summary>What one kind of alert does: its sound, its popup and when it plays.</summary>
 public sealed class AlertRule
 {
+    /// <summary>Stable name for this rule (set when missing), so a change to one rule is recorded on its own.</summary>
+    public string Id { get; set; } = "";
+
     public AlertKind Kind { get; set; }
     public bool Enabled { get; set; }
 

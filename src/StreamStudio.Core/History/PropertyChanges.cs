@@ -210,7 +210,7 @@ internal static class PropertyChanges
             {
                 if (Navigate(root, change.Path) is not JsonArray list) return false;
                 var wantsPresent = (change.Kind == PropertyChangeKind.ItemAdded) != undo;
-                var at = list.ToList().FindIndex(n => n is JsonObject o && o["id"]?.GetValue<string>() == change.Id);
+                var at = list.ToList().FindIndex(n => n is JsonObject o && IdOf(o) == change.Id);
                 if (wantsPresent)
                 {
                     if (at >= 0) return false;
@@ -229,18 +229,18 @@ internal static class PropertyChanges
                 if (Navigate(root, change.Path) is not JsonArray list) return false;
                 var order = undo ? change.OrderBefore : change.OrderAfter;
                 var expected = undo ? change.OrderAfter : change.OrderBefore;
-                var present = list.OfType<JsonObject>().Select(o => o["id"]?.GetValue<string>()).Where(id => id is not null).ToList();
+                var present = list.OfType<JsonObject>().Select(o => IdOf(o)).Where(id => id is not null).ToList();
                 var now = present.Where(id => expected.Contains(id!)).ToList();
                 if (!now.SequenceEqual(expected.Where(id => present.Contains(id)))) return false;
                 var slots = new List<int>();
                 for (var i = 0; i < list.Count; i++)
                 {
-                    if (list[i] is JsonObject o && o["id"]?.GetValue<string>() is { } id && order.Contains(id)) slots.Add(i);
+                    if (list[i] is JsonObject o && IdOf(o) is { } id && order.Contains(id)) slots.Add(i);
                 }
 
                 var wanted = slots
                     .Select(i => (JsonObject)list[i]!)
-                    .OrderBy(o => order.ToList().IndexOf(o["id"]!.GetValue<string>()))
+                    .OrderBy(o => order.ToList().IndexOf(IdOf(o)!))
                     .Select(o => (JsonNode)o.DeepClone())
                     .ToList();
                 for (var i = 0; i < slots.Count; i++) list[slots[i]] = wanted[i];
@@ -257,7 +257,7 @@ internal static class PropertyChanges
             if (node is JsonArray list && step.StartsWith('#'))
             {
                 var id = step[1..];
-                node = list.FirstOrDefault(n => n is JsonObject o && o["id"]?.GetValue<string>() == id);
+                node = list.FirstOrDefault(n => n is JsonObject o && IdOf(o) == id);
             }
             else if (node is JsonObject obj && obj.TryGetPropertyValue(step, out var child))
             {
@@ -277,13 +277,25 @@ internal static class PropertyChanges
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in array)
         {
-            if (item is not JsonObject obj || obj["id"] is not JsonValue v || !v.TryGetValue<string>(out var id) || string.IsNullOrEmpty(id) || !seen.Add(id)) return false;
+            if (IdOf(item) is not { Length: > 0 } id || !seen.Add(id)) return false;
         }
 
         return true;
     }
 
-    private static List<string> Ids(JsonArray array) => array.Select(n => n!["id"]!.GetValue<string>()).ToList();
+    private static List<string> Ids(JsonArray array) => array.Select(n => IdOf(n)!).ToList();
+
+    // Most lists name their items "id"; sound rewards are named by the Twitch reward they belong to.
+    private static string? IdOf(JsonNode? node)
+    {
+        if (node is not JsonObject obj) return null;
+        foreach (var key in new[] { "id", "rewardId" })
+        {
+            if (obj[key] is JsonValue v && v.TryGetValue<string>(out var id)) return id;
+        }
+
+        return null;
+    }
 
     private static JsonNode? Clone(JsonNode? node) => node?.DeepClone();
 }
