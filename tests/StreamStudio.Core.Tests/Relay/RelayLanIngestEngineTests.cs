@@ -73,8 +73,8 @@ public sealed class RelayLanIngestEngineTests
         Assert.Equal([.. ThisPcOnly, "192.168.1.30/32"], LiveIps(ReadConfig(fx)));
 
         // The waits above move the fake clock 50 ms per check, so on a busy machine 30 s may already have passed and the periodic lookup already run.
-        var before = lan.Lookups.Count;
         lan.SetName("GAMING-PC", "192.168.1.31");
+        var before = lan.Lookups.Count;
         fx.Time.Advance(RelayEngine.LanLookupInterval);
         // A lookup from the earlier waits can still be running on a busy machine, and the engine skips a lookup while one runs.
         // So the clock keeps moving until a new lookup has started, and then stays still while it finishes: moving it on
