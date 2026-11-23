@@ -76,7 +76,8 @@ public interface IStudioEvents
 /// <summary>Plays one sound through an on-stream overlay and reports completion, not just delivery.</summary>
 public interface IConfirmedSoundPlayback
 {
-    Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken);
+    /// <param name="started">Called once the sound has really been sent to an overlay. It is not called when there is nowhere to play it.</param>
+    Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken, Action? started = null);
 }
 
 /// <summary>Facts about the local overlay server, e.g. for OBS setup and the Go Live pre-flight checklist.</summary>

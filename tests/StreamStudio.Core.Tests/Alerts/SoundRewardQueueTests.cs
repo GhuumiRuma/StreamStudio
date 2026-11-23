@@ -115,6 +115,24 @@ public sealed class SoundRewardQueueTests
     }
 
     [Fact]
+    public async Task Reward_stickers_show_only_when_the_sound_really_starts()
+    {
+        var (studio, reward) = Setup();
+        var started = new RecordingEvents();
+        using var good = new AlertQueue(studio, started, new FakeTimeProvider(), NullLogger<AlertQueue>.Instance, new Playback());
+        good.AddSoundReward(Event(), reward);
+        Assert.Equal(1, started.StickerTriggers);
+
+        var failed = new RecordingEvents();
+        var playback = new Playback { Starts = false };
+        using var bad = new AlertQueue(studio, failed, new FakeTimeProvider(), NullLogger<AlertQueue>.Instance, playback);
+        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bad.AddSoundReward(Event(), reward, value => result.TrySetResult(value));
+        Assert.False(await result.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(0, failed.StickerTriggers);
+    }
+
+    [Fact]
     public void Full_queue_rejects_reward_without_playing_it()
     {
         var (studio, reward) = Setup();
@@ -146,11 +164,14 @@ public sealed class SoundRewardQueueTests
         public string? Media { get; private set; }
         public double Volume { get; private set; }
         public CancellationToken Token { get; private set; }
-        public Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken)
+        public bool Starts { get; set; } = true;
+        public Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken, Action? started = null)
         {
             Media = mediaId;
             Volume = volume;
             Token = cancellationToken;
+            if (!Starts) return Task.FromResult(false);
+            started?.Invoke();
             return Completion.Task.WaitAsync(cancellationToken);
         }
     }

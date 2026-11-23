@@ -510,6 +510,15 @@ internal sealed class RecordingEvents : IStudioEvents
         }
     }
 
+    public int StickerTriggers { get { lock (_gate) return _stickerTriggers; } }
+
+    private int _stickerTriggers;
+
+    public void TriggerStickers(StickerTrigger? trigger)
+    {
+        lock (_gate) _stickerTriggers++;
+    }
+
     public void EndAlert(string alertId, bool stopSound)
     {
         lock (_gate)

@@ -191,6 +191,45 @@ public sealed class OverlayAlertTests
         Assert.True(await playing.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
+    [Fact]
+    public void One_failed_delivery_does_not_silence_the_in_app_player_but_a_run_of_them_does()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = false);
+        var calls = 0;
+        var failNext = 1;
+        using var sub = fx.Feed.SubscribePreviewAudio(_ =>
+        {
+            calls++;
+            if (failNext > 0) { failNext--; throw new InvalidOperationException("page went away"); }
+            return ValueTask.CompletedTask;
+        });
+
+        fx.Events.ShowAlert(Show(popup: false, sound: Sound, picture: null));
+        fx.Events.ShowAlert(Show(popup: false, sound: Sound, picture: null));
+        Assert.Equal(2, calls);
+
+        failNext = int.MaxValue;
+        for (var i = 0; i < 8; i++) fx.Events.ShowAlert(Show(popup: false, sound: Sound, picture: null));
+        Assert.Equal(2 + 5, calls);
+    }
+
+    [Fact]
+    public async Task Reward_sound_calls_started_once_it_is_sent_and_not_when_there_is_no_overlay()
+    {
+        using var fx = new OverlayFixture();
+        var started = 0;
+        Assert.False(await fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None, () => started++));
+        Assert.Equal(0, started);
+        using var obs = await Connect(fx);
+        await Send(obs, """{"type":"hello","obs":true}""");
+        await UntilAsync(() => fx.Hub.ObsClientCount == 1);
+        var playing = fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None, () => started++);
+        Assert.Equal(1, started);
+        await Send(obs, """{"type":"soundFinished","id":"abc123def456","success":true}""");
+        Assert.True(await playing.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
     private static async Task<WebSocket> Connect(OverlayFixture fx)
     {
         var client = fx.Server.CreateWebSocketClient();

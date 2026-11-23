@@ -386,11 +386,8 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
             {
                 _soundStop = new CancellationTokenSource();
                 var token = _soundStop.Token;
-                _outbox.Enqueue(() =>
-                {
-                    _events.TriggerStickers(stickers);
-                    _ = PlayRewardAsync(entry, turn, token);
-                });
+                // The stickers go with the sound: they show only once the sound has really started.
+                _outbox.Enqueue(() => _ = PlayRewardAsync(entry, turn, token, stickers));
             }
             else _outbox.Enqueue(() =>
             {
@@ -456,12 +453,12 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
         RaiseChanged();
     }
 
-    private async Task PlayRewardAsync(Entry entry, int turn, CancellationToken token)
+    private async Task PlayRewardAsync(Entry entry, int turn, CancellationToken token, StickerTrigger? stickers)
     {
         var success = false;
         try
         {
-            success = await _confirmedSound!.PlayAsync(entry.Show.Id, entry.Show.SoundMediaId!, entry.Show.Volume, token).ConfigureAwait(false);
+            success = await _confirmedSound!.PlayAsync(entry.Show.Id, entry.Show.SoundMediaId!, entry.Show.Volume, token, () => _events.TriggerStickers(stickers)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)

@@ -262,7 +262,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         BroadcastPreviewAudio(message);
     }
 
-    public async Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken)
+    public async Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken, Action? started = null)
     {
         if (!_stateProvider.Current.SoundsOnStream || !MediaIds.IsValid(mediaId)) return false;
         var client = _clients.Values.Where(static client => client.Obs == true).MinBy(static client => client.Order);
@@ -274,6 +274,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         {
             if (!_clients.TryGetValue(client.Id, out var current) || !ReferenceEquals(current, client)) return false;
             client.TrySend(Serialize(new { type = "sound", playId = id, soundId = "reward", mediaId, volume = Clamp01(volume), confirm = true }));
+                        started?.Invoke();
             return await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -412,7 +413,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
 
     public IDisposable SubscribePreview(Func<string, ValueTask> handler)
     {
-        var sub = new FeedSubscription(handler, RemovePreviewSubscriber);
+        var sub = new FeedSubscription(handler, RemovePreviewSubscriber, _logger);
         lock (_gate)
         {
             _previewSubscribers.Add(sub);
@@ -429,7 +430,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
 
     public IDisposable SubscribePreviewAudio(Func<string, ValueTask> handler)
     {
-        var sub = new FeedSubscription(handler, RemovePreviewAudioSubscriber);
+        var sub = new FeedSubscription(handler, RemovePreviewAudioSubscriber, _logger);
         lock (_gate)
         {
             _previewAudioSubscribers.Add(sub);
@@ -946,9 +947,12 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         _timerWakeTimer = null;
     }
 
-    private sealed class FeedSubscription(Func<string, ValueTask> handler, Action<FeedSubscription> unsubscribe) : IDisposable
+    private sealed class FeedSubscription(Func<string, ValueTask> handler, Action<FeedSubscription> unsubscribe, ILogger logger) : IDisposable
     {
+        // One failed delivery must not silence the in-app player; only a run of failures means the page is gone.
+        private const int MaxFailuresInARow = 5;
         private int _disposed;
+        private int _failures;
 
         public async ValueTask SendAsync(string message)
         {
@@ -957,8 +961,17 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
                 return;
             }
 
-            try { await handler(message).ConfigureAwait(false); }
-            catch { Dispose(); }
+            try
+            {
+                await handler(message).ConfigureAwait(false);
+                Volatile.Write(ref _failures, 0);
+            }
+            catch (Exception ex)
+            {
+                var failures = Interlocked.Increment(ref _failures);
+                logger.LogWarning(ex, "The in-app preview skipped one update ({Failures} in a row).", failures);
+                if (failures >= MaxFailuresInARow) Dispose();
+            }
         }
 
         public void Dispose()
