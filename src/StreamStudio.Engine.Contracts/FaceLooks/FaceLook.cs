@@ -36,6 +36,9 @@ public sealed class FaceLook
     private readonly bool[] _on = new bool[FaceLookSchema.Features.Count];
     private readonly double[] _numbers = new double[FaceLookSchema.FieldCount];
     private readonly string[] _texts = new string[FaceLookSchema.FieldCount];
+    private static readonly FaceLookField s_linerColour = FaceLookSchema.Field("lips", "linerColor")!;
+    private static readonly FaceLookField s_lipColour = FaceLookSchema.Field("lips", "color")!;
+    private bool _linerColourSet;
     private string _name = string.Empty;
     private double _intensity = 1;
 
@@ -99,9 +102,9 @@ public sealed class FaceLook
     public void SetNumber(string feature, string field, double value) => SetNumber(RequireField(feature, field), value);
 
     /// <summary>The value of a colour (<c>#RRGGBB</c>) or choice field.</summary>
-    public string Text(FaceLookField field) => _texts[field.Index];
+    public string Text(FaceLookField field) => field.Index == s_linerColour.Index && !_linerColourSet ? FollowLipstick(_texts[s_lipColour.Index]) : _texts[field.Index];
 
-    public string Text(string feature, string field) => _texts[RequireField(feature, field).Index];
+    public string Text(string feature, string field) => Text(RequireField(feature, field));
 
     /// <summary>
     /// Sets a colour or choice. Returns false, leaving the old value, when it isn't a colour like <c>#C4475D</c>
@@ -116,6 +119,7 @@ public sealed class FaceLook
         }
 
         _texts[field.Index] = clean;
+        _linerColourSet |= field.Index == s_linerColour.Index;
         return true;
     }
 
@@ -151,6 +155,7 @@ public sealed class FaceLook
         other._on.CopyTo(_on, 0);
         other._numbers.CopyTo(_numbers, 0);
         other._texts.CopyTo(_texts, 0);
+        _linerColourSet = other._linerColourSet;
     }
 
     /// <summary>True when both looks do the same thing; their names don't matter.</summary>
@@ -159,6 +164,7 @@ public sealed class FaceLook
         && Who == other.Who
         && _on.AsSpan().SequenceEqual(other._on)
         && _numbers.AsSpan().SequenceEqual(other._numbers)
+        && _linerColourSet == other._linerColourSet
         && _texts.AsSpan().SequenceEqual(other._texts);
 
     /// <summary>
@@ -210,7 +216,7 @@ public sealed class FaceLook
                     {
                         writer.WriteNumber(field.Key, Round(_numbers[field.Index]));
                     }
-                    else
+                    else if (field.Index != s_linerColour.Index || _linerColourSet)
                     {
                         writer.WriteString(field.Key, _texts[field.Index]);
                     }
@@ -237,6 +243,20 @@ public sealed class FaceLook
         return byte.TryParse(text.AsSpan(1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out red)
             && byte.TryParse(text.AsSpan(3, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out green)
             && byte.TryParse(text.AsSpan(5, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out blue);
+    }
+
+    /// <summary>
+    /// A look saved before the lip liner had a colour of its own drew the liner as the lipstick at 70%, so a look with no
+    /// liner colour still does (and stays that way when the lipstick changes) until one is picked.
+    /// </summary>
+    private static string FollowLipstick(string lipstick)
+    {
+        if (!TryParseColour(lipstick, out var red, out var green, out var blue))
+        {
+            return lipstick;
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"#{(int)Math.Round(red * 0.7, MidpointRounding.AwayFromZero):X2}{(int)Math.Round(green * 0.7, MidpointRounding.AwayFromZero):X2}{(int)Math.Round(blue * 0.7, MidpointRounding.AwayFromZero):X2}");
     }
 
     private static FaceLook? Parse(string? json, bool requireKind)

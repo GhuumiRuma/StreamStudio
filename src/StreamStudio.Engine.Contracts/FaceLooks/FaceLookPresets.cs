@@ -32,7 +32,7 @@ public static class FaceLookPresets
             + "lashes opacity=0.6 length=0.6; brows opacity=0.5 thickness=0.55; browSides opacity=0.2; lips color=#B83A55 opacity=0.65 finish=gloss gloss=0.5"),
         Preset("Bold lip", "A strong red lip on clean skin.",
             "smoothing amount=0.3 texture=0.6; tone amount=0.25",
-            "eyeliner opacity=0.6 thickness=0.3 wing=0.2; lashes opacity=0.4 length=0.4; brows opacity=0.4; lips color=#B5122E opacity=0.85 finish=matte liner=0.4"),
+            "eyeliner opacity=0.6 thickness=0.3 wing=0.2; lashes opacity=0.4 length=0.4; brows opacity=0.4; lips color=#B5122E opacity=0.85 finish=matte liner=0.4 linerColor=#7F0D20"),
         Preset("Night out", "Dark, smoky eyes and a deep lip.",
             "smoothing amount=0.4 texture=0.5; tone amount=0.3; glow amount=0.2",
             "blush color=#B85A6B opacity=0.25; contour opacity=0.35; highlight opacity=0.4; "

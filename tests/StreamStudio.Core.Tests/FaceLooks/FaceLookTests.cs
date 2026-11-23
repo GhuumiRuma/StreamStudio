@@ -53,7 +53,7 @@ public sealed class FaceLookTests
     [Fact]
     public void The_file_has_exactly_the_shared_shape()
     {
-        using var document = JsonDocument.Parse(new FaceLook { Name = "Mine" }.ToJson());
+        using var document = JsonDocument.Parse(FullLook().ToJson());
         var root = document.RootElement;
 
         Assert.Equal(["kind", "version", "name", "intensity", "who", "touchUp", "makeup"], root.EnumerateObject().Select(p => p.Name));
@@ -413,6 +413,41 @@ public sealed class FaceLookTests
         var look = FaceLook.ParseOrDefault("""{"makeup":{"lips":{"on":true}}}""");
         Assert.True(look.IsOn("lips"));
         Assert.False(look.IsNeutral);
+    }
+
+    // A look with a liner colour of its own, which is the only way every key of the file is written.
+    private static FaceLook FullLook()
+    {
+        var look = new FaceLook { Name = "Mine" };
+        look.SetText("lips", "linerColor", "#9E3347");
+        return look;
+    }
+
+    [Fact]
+    public void A_look_saved_before_the_liner_had_a_colour_still_draws_the_lipstick_at_70_percent()
+    {
+        const string Old = """{"kind":"face-look","version":1,"makeup":{"lips":{"on":true,"color":"#B5122E","opacity":0.85,"finish":"matte","gloss":0.3,"liner":0.4}}}""";
+        var look = FaceLook.ParseOrDefault(Old);
+        Assert.Equal("#7F0D20", look.Text("lips", "linerColor"));
+
+        look.SetText("lips", "color", "#FF0000");
+        Assert.Equal("#B30000", look.Text("lips", "linerColor"));
+        Assert.DoesNotContain("linerColor", look.ToJson(), StringComparison.Ordinal);
+
+        look.SetText("lips", "linerColor", "#112233");
+        var saved = FaceLook.ParseOrDefault(look.ToJson());
+        Assert.Equal("#112233", saved.Text("lips", "linerColor"));
+        Assert.True(saved.SameSettingsAs(look));
+        Assert.False(saved.SameSettingsAs(FaceLook.ParseOrDefault(Old)));
+        Assert.Equal("#112233", saved.Clone().Text("lips", "linerColor"));
+    }
+
+    [Fact]
+    public void Bold_lip_pins_the_liner_colour_it_always_had()
+    {
+        var look = FaceLookPresets.Create("Bold lip")!;
+        Assert.Equal("#7F0D20", look.Text("lips", "linerColor"));
+        Assert.Contains("\"linerColor\":\"#7F0D20\"", look.ToJson(), StringComparison.Ordinal);
     }
 
     [Fact]
