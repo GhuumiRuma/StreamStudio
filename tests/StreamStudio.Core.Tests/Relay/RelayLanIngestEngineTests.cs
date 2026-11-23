@@ -72,7 +72,9 @@ public sealed class RelayLanIngestEngineTests
 
         lan.SetName("GAMING-PC", "192.168.1.31");
         fx.Time.Advance(RelayEngine.LanLookupInterval);
-        await fx.WaitForAsync(() => LiveIps(ReadConfig(fx)).Contains("192.168.1.31/32"));
+        // The clock stays still while the lookup finishes: moving it on meanwhile can run out the engine's own 5-second limit
+        // for telling the relay (on a busy machine), which then tries again and looks the name up a third time.
+        await fx.WaitForAsync(() => LiveIps(ReadConfig(fx)).Contains("192.168.1.31/32"), TimeSpan.Zero);
 
         // The old address can't send any more.
         Assert.Equal([.. ThisPcOnly, "192.168.1.31/32"], LiveIps(ReadConfig(fx)));
