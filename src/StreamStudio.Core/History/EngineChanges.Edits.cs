@@ -179,20 +179,27 @@ public sealed partial class EngineChanges
     }
 
     /// <summary>Turns "hear it in my headphones" on or off for a source.</summary>
-    public Task SetMonitoringAsync(string source, bool hear, CancellationToken cancellationToken = default)
+    public Task SetMonitoringAsync(string source, bool hear, CancellationToken cancellationToken = default) =>
+        SetMonitorTypeAsync(source, hear ? ObsAudioMath.MonitorAndOutput : ObsAudioMath.MonitorNone, HistoryWords.HearInHeadphones(source, hear), cancellationToken);
+
+    /// <summary>"Let viewers hear it too": she keeps hearing it, and it goes on stream as well.</summary>
+    public Task LetViewersHearAsync(string source, CancellationToken cancellationToken = default) =>
+        SetMonitorTypeAsync(source, ObsAudioMath.MonitorAndOutput, HistoryWords.LetViewersHear(source), cancellationToken);
+
+    // The exact type is kept: a sound that was headphones-only must never come back on stream.
+    private Task SetMonitorTypeAsync(string source, string type, string description, CancellationToken cancellationToken)
     {
         var audio = _audio ?? throw new InvalidOperationException("There's no mixer to change.");
-        var before = audio.State.Find(source)?.Monitoring;
-        var description = HistoryWords.HearInHeadphones(source, hear);
+        var before = audio.State.Find(source)?.MonitorType;
         return _history.RunActionAsync(SourcesArea, description, async ct =>
         {
             var src = _map.Source(source);
-            await audio.SetMonitoringAsync(source, hear, ct).ConfigureAwait(false);
-            if (before is { } was && was != hear)
+            await audio.SetMonitorTypeAsync(source, type, ct).ConfigureAwait(false);
+            if (before is { } was && !string.Equals(was, type, StringComparison.Ordinal))
             {
                 _history.Record(Edit(description, SourcesArea,
-                    c => SetMonitoringCoreAsync(audio, src, was, c),
-                    c => SetMonitoringCoreAsync(audio, src, hear, c),
+                    c => SetMonitorTypeCoreAsync(audio, src, was, c),
+                    c => SetMonitorTypeCoreAsync(audio, src, type, c),
                     null));
             }
 
@@ -270,9 +277,9 @@ public sealed partial class EngineChanges
         return audio.SetVolumeDbAsync(source.Name, volumeDb, cancellationToken);
     }
 
-    private static Task SetMonitoringCoreAsync(IObsAudio audio, SourceRef source, bool hear, CancellationToken cancellationToken)
+    private static Task SetMonitorTypeCoreAsync(IObsAudio audio, SourceRef source, string type, CancellationToken cancellationToken)
     {
         RequireSource(source);
-        return audio.SetMonitoringAsync(source.Name, hear, cancellationToken);
+        return audio.SetMonitorTypeAsync(source.Name, string.IsNullOrEmpty(type) ? ObsAudioMath.MonitorNone : type, cancellationToken);
     }
 }

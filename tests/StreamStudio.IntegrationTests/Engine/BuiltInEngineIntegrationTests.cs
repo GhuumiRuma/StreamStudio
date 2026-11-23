@@ -525,6 +525,7 @@ public sealed class BuiltInEngineIntegrationTests
         public Task SetVolumeDbAsync(string inputName, double volumeDb, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task SetMutedAsync(string inputName, bool muted, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task SetMonitoringAsync(string inputName, bool hearInHeadphones, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task SetMonitorTypeAsync(string inputName, string monitorType, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task SetNoiseSuppressionAsync(string inputName, bool enabled, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task SetNoiseGateAsync(string inputName, bool enabled, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool?> ToggleMicMuteAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();

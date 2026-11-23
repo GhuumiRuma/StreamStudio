@@ -207,6 +207,28 @@ public sealed class EngineEditTests : IDisposable
     }
 
     [Fact]
+    public async Task Undoing_a_monitoring_change_restores_the_exact_type_so_a_headphones_only_sound_never_reaches_the_stream()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        var mic = rig.Server.Inputs["Mic"];
+        mic.MonitorType = "OBS_MONITORING_TYPE_MONITOR_ONLY";
+        await UntilAsync(() => rig.Audio.State.Find("Mic") is { MonitorType: "OBS_MONITORING_TYPE_MONITOR_ONLY" });
+
+        await rig.Changes.LetViewersHearAsync("Mic", ct);
+        Assert.Equal("OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT", mic.MonitorType);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal("OBS_MONITORING_TYPE_MONITOR_ONLY", mic.MonitorType);
+        Done(await rig.History.RedoAsync(ct));
+        Assert.Equal("OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT", mic.MonitorType);
+        Done(await rig.History.UndoAsync(ct));
+
+        await rig.Changes.SetMonitoringAsync("Mic", false, ct);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal("OBS_MONITORING_TYPE_MONITOR_ONLY", mic.MonitorType);
+    }
+
+    [Fact]
     public async Task Undoing_an_edit_follows_a_renamed_source_and_never_touches_a_new_source_that_took_its_old_name()
     {
         var ct = TestContext.Current.CancellationToken;

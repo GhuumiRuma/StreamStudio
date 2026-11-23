@@ -324,7 +324,7 @@
 
     // "Hear it in my headphones" plus the stream: she keeps hearing it, and viewers hear it again.
     private Task LetViewersHearAsync(string name) =>
-        SetAsync(name, () => Changes.SetMonitoringAsync(name, true));
+        SetAsync(name, () => Changes.LetViewersHearAsync(name));
 
     private void MakeMainMic(string name) => Settings.Update(s => s.Obs.MicInputName = name, HistoryWords.ChoseMainMic(name), "mic");
 
