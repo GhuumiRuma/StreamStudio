@@ -153,6 +153,8 @@ public static class HistoryWords
 
     public static string AddedRecording(string name) => $"Added the recording “{name}”";
 
+    public static string AddedRecordings(int count) => count == 1 ? "Added 1 sound to My recordings" : $"Added {count} sounds to My recordings";
+
     /// <summary>Marks a change to something viewers are watching right now.</summary>
     public static string NameTaken(string name) => $"Something else is called “{name}” now, so this can't be put back.";
 

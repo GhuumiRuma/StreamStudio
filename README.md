@@ -355,6 +355,7 @@ Moving and resizing things on the picture is calmer, and it does a lot more. See
   **Recent changes** (the clock button beside Undo and Redo) lists your last changes, newest first, each with where you made it and how long ago. Pick one to undo it and everything after it; it stops, and says why, at a change that can't be taken back. Press **Ctrl+Z** and Stream Studio undoes only the change the button names, never a different one. **Try again** after a failure retries that same change.
 
   **The ⋯ menu on a card** (boards, sounds, sound groups, stickers, sticker groups, goals, timers, texts, screens and social links) offers **Rename** (**F2**), **Duplicate** (**Ctrl+D**), **Delete** (**Del**), **Move up** and **Move down** (**Alt+↑** / **Alt+↓**), wherever each makes sense. The keys work when the card itself (or its ⋯ button) is selected, never while you're typing or using a control inside it, and each command is one step in Undo. Copies of goals, timers, texts and stickers start hidden, so nothing appears on stream by surprise. Playing sounds, showing or hiding on stream, and starting or pausing timers are live controls, so they aren't in the list.
+- **Undo and Redo beyond the picture.** Scenes (adding, renaming, deleting and restoring them), sources and their settings, effects (adding, turning on or off, moving, removing and green screen), the audio mixer (volume, headphones and the main mic), makeup looks (every slider, ready-made looks, **My looks**), and **My recordings** (rename, delete and bring in) are all in the same list. A deleted recording moves into a `trash` folder inside the recordings folder, so Undo gets the very same sound back; it is removed for good once Undo could no longer bring it back, or the next time Stream Studio starts. The **Magic Mirror** window has its own Undo and Redo buttons, change note and **Ctrl+Z** / **Ctrl+Y**, which use the same list. Muting and unmuting are live controls, so they aren't in it.
 - **My layouts.** Save where things are, and put them back in one click, in any scene.
 - **Your own TikTok picture.** With the built-in video engine, pick **TikTok** above the picture to
   arrange what TikTok viewers see in each scene, or hide things there. Twitch doesn't change. See
@@ -2176,7 +2177,7 @@ buttons. Each recording also has:
 |---|---|
 | **Play** / **Stop** | Plays the recording so you can hear it before you use it. While it plays, the recording says **Playing** and its button says **Stop**. |
 | **Rename** | Changes its name. Press **Save** (or **Enter**), or **Cancel** to leave it as it was. **Esc** closes the whole list, not just the rename. |
-| **Delete** | Asks **Delete this recording? Sounds you've already added keep working.** **Delete** removes it from My recordings, and **Keep it** doesn't. |
+| **Delete** | Asks **Delete this recording? Sounds you've already added keep working.** **Delete** removes it from My recordings, and **Keep it** doesn't. **Undo** (or **Ctrl+Z**) brings it back, even after the note has closed. |
 
 **Import from soundboard**, at the top, copies the sounds that are on your soundboards into My recordings, under
 the names they have there, and says what it did, like **Added 5 sounds from your soundboard. 2 were already in

@@ -95,6 +95,34 @@ public sealed class RecordingLibrary : IRecordingLibrary
     public Task<RecordingResult> DeleteAsync(string id) =>
         Run(() => Delete(id), RecordingResult.Failure);
 
+    public Task<RecordingResult> TrashAsync(string id) =>
+        Run(() => Trash(id), RecordingResult.Failure);
+
+    public Task<RecordingResult> RestoreAsync(SavedRecording recording) =>
+        Run(() => Restore(recording), RecordingResult.Failure);
+
+    public Task DiscardTrashedAsync(string id) =>
+        Task.Run(() =>
+        {
+            try
+            {
+                lock (_gate)
+                {
+                    if (RecordingFiles.IsValidId(id) && Find(id) is null)
+                    {
+                        foreach (var file in Directory.Exists(TrashDir) ? Directory.GetFiles(TrashDir, id + ".*") : [])
+                        {
+                            RecordingFiles.TryDelete(file);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Unexpected(ex);
+            }
+        });
+
     public Task<RecordingUse> OpenForUseAsync(string id) =>
         Run(() => OpenForUse(id), RecordingUse.Failure);
 
@@ -343,6 +371,124 @@ public sealed class RecordingLibrary : IRecordingLibrary
 
             _logger.LogInformation("A recording was deleted ({Count} left).", count);
             return RecordingResult.Success();
+        }
+        finally
+        {
+            if (raise)
+            {
+                RaiseChanged();
+            }
+        }
+    }
+
+    private string TrashDir => Path.Combine(_paths.RecordingLibraryDir, "trash");
+
+    private RecordingResult Trash(string? id)
+    {
+        var raise = false;
+        try
+        {
+            lock (_gate)
+            {
+                if (!EnsureLoadedLocked(ref raise))
+                {
+                    return RecordingResult.Failure(RecordingProblem.CouldNotAccess);
+                }
+
+                var entry = Find(id);
+                var master = entry is null ? null : RecordingFiles.MasterPath(_paths.RecordingLibraryDir, entry.Id, entry.Format);
+                if (entry is null || master is null)
+                {
+                    return RecordingResult.Failure(RecordingProblem.NotFound);
+                }
+
+                var target = Path.Combine(TrashDir, entry.Id + "." + entry.Format);
+                try
+                {
+                    Directory.CreateDirectory(TrashDir);
+                    File.Move(master, target, overwrite: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogWarning("A recording couldn't be moved to the trash ({Problem}).", RecordingFiles.Describe(ex));
+                    return RecordingResult.Failure(ex is FileNotFoundException ? RecordingProblem.NotFound : RecordingFiles.ProblemFor(ex));
+                }
+
+                var saved = entry.ToSaved();
+                _entries.Remove(entry);
+                TrySaveIndexLocked(out _);
+                PublishLocked();
+                raise = true;
+                _logger.LogInformation("A recording was moved to the trash ({Count} left).", _entries.Count);
+                return RecordingResult.Success(saved);
+            }
+        }
+        finally
+        {
+            if (raise)
+            {
+                RaiseChanged();
+            }
+        }
+    }
+
+    private RecordingResult Restore(SavedRecording? recording)
+    {
+        var raise = false;
+        try
+        {
+            lock (_gate)
+            {
+                if (recording is null || !EnsureLoadedLocked(ref raise))
+                {
+                    return RecordingResult.Failure(RecordingProblem.CouldNotAccess);
+                }
+
+                if (Find(recording.Id) is not null)
+                {
+                    return RecordingResult.Success(recording);
+                }
+
+                var master = RecordingFiles.MasterPath(_paths.RecordingLibraryDir, recording.Id, recording.Format);
+                var trashed = Path.Combine(TrashDir, recording.Id + "." + recording.Format);
+                if (master is null || !File.Exists(trashed))
+                {
+                    return RecordingResult.Failure(RecordingProblem.NotFound);
+                }
+
+                if (_entries.Count >= MaxRecordings)
+                {
+                    return RecordingResult.Failure(RecordingProblem.LibraryFull);
+                }
+
+                try
+                {
+                    File.Move(trashed, master, overwrite: false);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogWarning("A recording couldn't be put back ({Problem}).", RecordingFiles.Describe(ex));
+                    return RecordingResult.Failure(RecordingFiles.ProblemFor(ex));
+                }
+
+                var entry = new Entry
+                {
+                    Id = recording.Id,
+                    Format = recording.Format,
+                    Name = recording.Name,
+                    SavedAt = recording.SavedAt,
+                    Bytes = recording.Bytes,
+                    DurationMs = recording.DurationMs,
+                    Source = recording.Source,
+                };
+                var at = _entries.FindIndex(e => e.SavedAt <= entry.SavedAt);
+                _entries.Insert(at < 0 ? _entries.Count : at, entry);
+                TrySaveIndexLocked(out _);
+                PublishLocked();
+                raise = true;
+                _logger.LogInformation("A recording was put back ({Count} now).", _entries.Count);
+                return RecordingResult.Success(entry.ToSaved());
+            }
         }
         finally
         {
@@ -611,7 +757,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                 alreadyThere,
                 skipped,
                 count);
-            return new ImportOutcome(candidates.Count, created.Count, alreadyThere, skipped, problem);
+            return new ImportOutcome(candidates.Count, created.Count, alreadyThere, skipped, problem) { AddedRecordings = [.. created.Select(e => e.ToSaved())] };
         }
         finally
         {
@@ -840,6 +986,19 @@ public sealed class RecordingLibrary : IRecordingLibrary
             }
 
             entries.Add(entry);
+        }
+
+        // What was deleted last time is gone for good now: undo history doesn't survive a restart.
+        try
+        {
+            if (Directory.Exists(TrashDir))
+            {
+                Directory.Delete(TrashDir, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("The recordings trash couldn't be emptied ({Problem}).", RecordingFiles.Describe(ex));
         }
 
         var adopted = 0;

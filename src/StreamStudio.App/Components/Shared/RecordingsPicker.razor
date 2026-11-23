@@ -6,6 +6,7 @@
 @using StreamStudio.Core.Recording
 @implements IDisposable
 @inject IRecordingLibrary Library
+@inject RecordingLibraryChanges Changes
 @inject IRecordingPlayer Player
 @inject ISoundboardImporter Importer
 @inject IJSRuntime JS
@@ -401,7 +402,7 @@
 
     private Task SaveRenameAsync(SavedRecording item) => RunAsync(async () =>
     {
-        var result = await Library.RenameAsync(item.Id, _renameText);
+        var result = await Changes.RenameAsync(item.Id, _renameText);
         if (result.Problem is { } problem)
         {
             _problem = RecordingsPickerPresenter.ProblemText(problem);
@@ -440,7 +441,7 @@
             Player.Stop();
         }
 
-        var result = await Library.DeleteAsync(item.Id);
+        var result = await Changes.DeleteAsync(item.Id);
         _confirmingId = null;
         if (result.Problem is { } problem && problem != RecordingProblem.NotFound)
         {
@@ -460,6 +461,7 @@
         try
         {
             var outcome = await Importer.ImportAsync();
+            Changes.RecordImport(outcome);
             _importNote = RecordingsPickerPresenter.ImportText(outcome);
         }
         finally
