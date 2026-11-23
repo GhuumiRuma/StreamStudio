@@ -93,6 +93,9 @@ internal sealed class FakeObsServer : IAsyncDisposable
     /// <summary>Fails only the first call of this request type, then works again.</summary>
     public string? FailRequestTypeOnce { get; set; }
 
+    /// <summary>How many calls of <see cref="FailRequestTypeOnce"/> go through before the one that fails.</summary>
+    public int FailRequestTypeOnceAfter { get; set; }
+
     /// <summary>Group sources and the names of the sources inside them.</summary>
     public Dictionary<string, List<string>> GroupMembers { get; } = new(StringComparer.Ordinal);
     public int ConnectionCount { get; private set; }
@@ -421,8 +424,12 @@ internal sealed class FakeObsServer : IAsyncDisposable
             if (type == FailRequestType) return (false, 500, "fake failure", null);
             if (type == FailRequestTypeOnce)
             {
-                FailRequestTypeOnce = null;
-                return (false, 500, "fake failure", null);
+                if (FailRequestTypeOnceAfter > 0) FailRequestTypeOnceAfter--;
+                else
+                {
+                    FailRequestTypeOnce = null;
+                    return (false, 500, "fake failure", null);
+                }
             }
 
             if (!_availableRequests.Contains(type)) return (false, ObsRequestException.UnknownRequestType, "unknown request", null);

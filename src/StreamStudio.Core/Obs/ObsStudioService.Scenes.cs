@@ -139,7 +139,19 @@ internal sealed partial class ObsStudioService
         ArgumentNullException.ThrowIfNull(recipe);
         ArgumentNullException.ThrowIfNull(progress);
         RequireConnected();
-        if (progress.Name is null || State.FindScene(progress.Name) is null)
+        if (progress.Name is not null && !await StillHoldsAsync(recipe, progress, cancellationToken).ConfigureAwait(false))
+        {
+            // She made her own scene of that name meanwhile; the half-restored one is not hers to add to.
+            progress.Name = null;
+            Array.Clear(progress.ItemIds);
+            foreach (var part in progress.Parts)
+            {
+                part.Id = 0;
+                part.InputReady = false;
+            }
+        }
+
+        if (progress.Name is null)
         {
             // A name a half-done earlier try made is reused; otherwise a taken name gets a free one.
             var name = AllNames(State).Contains(recipe.Name) ? ObsSources.UniqueName(recipe.Name, AllNames(State)) : recipe.Name;
@@ -155,7 +167,7 @@ internal sealed partial class ObsStudioService
             if (progress.ItemIds[i] != 0) continue;
             try
             {
-                progress.ItemIds[i] = await RestoreItemCoreAsync(recipe.Items[i] with { SceneName = used }, setIndex: false, cancellationToken).ConfigureAwait(false);
+                progress.ItemIds[i] = await RestoreItemCoreAsync(recipe.Items[i] with { SceneName = used }, setIndex: false, progress.Parts[i], cancellationToken, show: false).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException or InvalidOperationException)
             {
@@ -164,9 +176,54 @@ internal sealed partial class ObsStudioService
             }
         }
 
+        // Items put back on a retry were made last; the whole scene is put in the recipe's order, so a camera never ends up under a full-screen background.
+        try
+        {
+            var order = new List<ObsBatchRequest>();
+            var rank = 0;
+            for (var i = 0; i < recipe.Items.Count; i++)
+            {
+                if (progress.ItemIds[i] == 0) continue;
+                order.Add(new("SetSceneItemIndex", new JsonObject { ["sceneName"] = used, ["sceneItemId"] = progress.ItemIds[i], ["sceneItemIndex"] = rank++ }));
+            }
+
+            if (order.Count > 1) await RequireAllAsync(order, cancellationToken).ConfigureAwait(false);
+            var show = new List<ObsBatchRequest>();
+            for (var i = 0; i < recipe.Items.Count; i++)
+            {
+                if (progress.ItemIds[i] != 0 && recipe.Items[i].Enabled) show.Add(new("SetSceneItemEnabled", new JsonObject { ["sceneName"] = used, ["sceneItemId"] = progress.ItemIds[i], ["sceneItemEnabled"] = true }));
+            }
+
+            if (show.Count > 0) await RequireAllAsync(show, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException)
+        {
+            _logger.LogInformation("Couldn't put the restored sources back in order: {Message}", ex.Message);
+            first ??= ex;
+        }
+
+        // Shown last for items waiting on their order; none were shown before, so viewers never see a half-built scene.
         await RefreshAfterChangeAsync(cancellationToken).ConfigureAwait(false);
         if (first is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
         return used;
+    }
+
+    /// <summary>True when the scene an earlier try made is still there and still holds only what that try put in it.</summary>
+    private async Task<bool> StillHoldsAsync(ObsSceneRecipe recipe, ObsSceneRestore progress, CancellationToken cancellationToken)
+    {
+        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+        var scene = State.FindScene(progress.Name!);
+        if (scene is null) return false;
+        var made = 0;
+        for (var i = 0; i < progress.Parts.Length; i++)
+        {
+            var id = progress.Parts[i].Id;
+            if (id == 0) continue;
+            made++;
+            if (!scene.Items.Any(x => x.Id == id && string.Equals(x.SourceName, recipe.Items[i].SourceName, StringComparison.Ordinal))) return false;
+        }
+
+        return scene.Items.Count == made;
     }
 
     private async Task<ObsSceneRecipe> CaptureSceneAsync(ObsStudioState state, ObsScene scene, CancellationToken cancellationToken)
@@ -247,10 +304,24 @@ internal sealed partial class ObsStudioService
         return result;
     }
 
-    private async Task<int> RestoreItemCoreAsync(ObsItemRecipe recipe, bool setIndex, CancellationToken cancellationToken)
+    private async Task<int> RestoreItemCoreAsync(ObsItemRecipe recipe, bool setIndex, ObsItemRestore? part, CancellationToken cancellationToken, bool show = true)
     {
+        part ??= new ObsItemRestore();
+        if (part.Id > 0 && State.FindScene(recipe.SceneName)?.Items.Any(i => i.Id == part.Id && string.Equals(i.SourceName, recipe.SourceName, StringComparison.Ordinal)) != true)
+        {
+            // What the first try made has gone; start this item afresh.
+            part.Id = 0;
+            part.InputReady = false;
+        }
+
         int itemId;
-        if (recipe.Input is { } input && State.FindInput(recipe.SourceName) is null)
+        if (part.Id > 0)
+        {
+            itemId = part.Id;
+            if (recipe.Input is { } resumed && !part.InputReady) await ApplyInputExtrasAsync(resumed, cancellationToken).ConfigureAwait(false);
+            part.InputReady = true;
+        }
+        else if (recipe.Input is { } input && State.FindInput(recipe.SourceName) is null)
         {
             var created = await _obs.RequestAsync("CreateInput", new JsonObject
             {
@@ -261,18 +332,9 @@ internal sealed partial class ObsStudioService
                 ["sceneItemEnabled"] = false,
             }, cancellationToken).ConfigureAwait(false);
             itemId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
-
-            var extras = new List<ObsBatchRequest>();
-            foreach (var filter in input.Filters)
-            {
-                extras.Add(new("CreateSourceFilter", new JsonObject { ["sourceName"] = input.Name, ["filterName"] = filter.Name, ["filterKind"] = filter.Kind, ["filterSettings"] = ToNode(filter.Settings) }));
-                if (!filter.Enabled) extras.Add(new("SetSourceFilterEnabled", new JsonObject { ["sourceName"] = input.Name, ["filterName"] = filter.Name, ["filterEnabled"] = false }));
-            }
-
-            if (input.VolumeMul is { } volume) extras.Add(new("SetInputVolume", new JsonObject { ["inputName"] = input.Name, ["inputVolumeMul"] = Math.Clamp(volume, 0, 20) }));
-            if (input.Muted is { } muted) extras.Add(new("SetInputMute", new JsonObject { ["inputName"] = input.Name, ["inputMuted"] = muted }));
-            if (!string.IsNullOrEmpty(input.MonitorType)) extras.Add(new("SetInputAudioMonitorType", new JsonObject { ["inputName"] = input.Name, ["monitorType"] = input.MonitorType }));
-            if (extras.Count > 0) await _obs.RequestBatchAsync(extras, false, cancellationToken).ConfigureAwait(false);
+            part.Id = itemId;
+            await ApplyInputExtrasAsync(input, cancellationToken).ConfigureAwait(false);
+            part.InputReady = true;
         }
         else
         {
@@ -283,6 +345,7 @@ internal sealed partial class ObsStudioService
                 ["sceneItemEnabled"] = false,
             }, cancellationToken).ConfigureAwait(false);
             itemId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
+            part.Id = itemId;
         }
 
         var follow = new List<ObsBatchRequest>
@@ -294,12 +357,27 @@ internal sealed partial class ObsStudioService
         await RequireAllAsync(follow, cancellationToken).ConfigureAwait(false);
         await ApplyItemSettingsAsync(recipe, itemId, cancellationToken).ConfigureAwait(false);
         // Shown last, so viewers never see it half set up.
-        if (recipe.Enabled)
+        if (recipe.Enabled && show)
         {
             await _obs.RequestAsync("SetSceneItemEnabled", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false);
         }
 
         return itemId;
+    }
+
+    private async Task ApplyInputExtrasAsync(ObsInputRecipe input, CancellationToken cancellationToken)
+    {
+        var extras = new List<ObsBatchRequest>();
+        foreach (var filter in input.Filters)
+        {
+            extras.Add(new("CreateSourceFilter", new JsonObject { ["sourceName"] = input.Name, ["filterName"] = filter.Name, ["filterKind"] = filter.Kind, ["filterSettings"] = ToNode(filter.Settings) }));
+            if (!filter.Enabled) extras.Add(new("SetSourceFilterEnabled", new JsonObject { ["sourceName"] = input.Name, ["filterName"] = filter.Name, ["filterEnabled"] = false }));
+        }
+
+        if (input.VolumeMul is { } volume) extras.Add(new("SetInputVolume", new JsonObject { ["inputName"] = input.Name, ["inputVolumeMul"] = Math.Clamp(volume, 0, 20) }));
+        if (input.Muted is { } muted) extras.Add(new("SetInputMute", new JsonObject { ["inputName"] = input.Name, ["inputMuted"] = muted }));
+        if (!string.IsNullOrEmpty(input.MonitorType)) extras.Add(new("SetInputAudioMonitorType", new JsonObject { ["inputName"] = input.Name, ["monitorType"] = input.MonitorType }));
+        if (extras.Count > 0) await _obs.RequestBatchAsync(extras, false, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Runs a batch and fails when any part of it failed, so a half-done change is never taken for a whole one.</summary>

@@ -284,6 +284,31 @@ public sealed class EngineIdentityTests : IDisposable
     }
 
     [Fact]
+    public async Task A_multi_item_restore_that_failed_in_the_middle_is_completed_in_order_on_retry_with_correct_refs()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(Mix);
+        await rig.Changes.SetItemEnabledAsync("Mix", Find(rig.Studio, "Webcam", "Mix").Id, false, ct);
+        await rig.Changes.RemoveSceneAsync("Mix", ct);
+
+        rig.Server.FailRequestTypeOnce = "CreateInput";
+        rig.Server.FailRequestTypeOnceAfter = 1;
+        var first = await rig.History.UndoAsync(ct);
+        Assert.False(first.Done);
+        Assert.True(rig.History.UndoItems.First().Available);
+
+        var again = await rig.History.UndoAsync(ct);
+        Done(again);
+        Assert.Equal(1, rig.Scenes.Count(n => n.StartsWith("Mix", StringComparison.Ordinal)));
+        Assert.Equal(["Webcam", "Game", "Logo"], BottomUp(rig.Server, "Mix"));
+        Assert.Equal(3, rig.Server.Scenes.Single(s => s.Name == "Mix").Items.Count);
+
+        Done(await rig.History.UndoAsync(ct));
+        Assert.True(Item(rig.Server, "Webcam", "Mix").Enabled);
+        Assert.True(Item(rig.Server, "Game", "Mix").Enabled);
+    }
+
+    [Fact]
     public async Task A_scene_or_item_that_went_through_the_engine_is_gone_and_greys_the_change_without_blocking_older_ones()
     {
         var ct = TestContext.Current.CancellationToken;

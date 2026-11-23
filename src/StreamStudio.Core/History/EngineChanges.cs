@@ -111,13 +111,16 @@ public sealed partial class EngineChanges
     private string? OnStream(SceneRef scene) =>
         !scene.Removed && string.Equals(_studio.State.ProgramScene, scene.Name, StringComparison.Ordinal) ? ObsStudioService.SceneOnStream : null;
 
-    private bool NameInUse(string name) =>
-        _studio.State.Scenes.Any(s => s.Items.Any(i => string.Equals(i.SourceName, name, StringComparison.Ordinal)));
+    /// <summary>True when a source, an input or a scene already has this name (apart from the scene a half-done restore is rebuilding).</summary>
+    private bool NameInUse(string name, string? exceptScene = null) =>
+        _studio.State.Inputs.Any(i => string.Equals(i.Name, name, StringComparison.Ordinal)) ||
+        _studio.State.Scenes.Any(s => (!string.Equals(s.Name, exceptScene, StringComparison.Ordinal) && string.Equals(s.Name, name, StringComparison.Ordinal)) ||
+            s.Items.Any(i => string.Equals(i.SourceName, name, StringComparison.Ordinal)));
 
     private async Task RenameSceneBackAsync(SceneRef scene, string to, CancellationToken cancellationToken)
     {
         if (scene.Removed) throw new HistoryCannotApplyException(Gone);
-        if (_studio.State.FindScene(to) is not null) throw new HistoryCannotApplyException(HistoryWords.NameTaken(to));
+        if (_studio.State.FindScene(to) is not null) throw new HistoryBlockedException(HistoryWords.NameTaken(to));
         await _studio.RenameSceneAsync(scene.Name, to, cancellationToken).ConfigureAwait(false);
         _map.RenameScene(scene, to);
     }
@@ -132,6 +135,9 @@ public sealed partial class EngineChanges
         public ItemRef[] Items { get; set; } = [];
 
         public ObsSceneRestore? Progress { get; set; }
+
+        /// <summary>The recipe items (by position) that can be put back; set when the first try starts.</summary>
+        public int[]? Kept { get; set; }
 
         /// <summary>The sources the scene's deletion took out of the engine with it.</summary>
         public SourceRef[] Own { get; set; } = [];
@@ -153,29 +159,49 @@ public sealed partial class EngineChanges
         slot.Recipe = recipe;
         slot.Items = items;
         slot.Own = own;
-        slot.Progress = new ObsSceneRestore(recipe.Items.Count);
+        slot.Progress = null;
+        slot.Kept = null;
     }
 
     private async Task RestoreSlotAsync(SceneSlot slot, CancellationToken cancellationToken)
     {
-        if (slot.Recipe is not { } recipe || slot.Progress is not { } progress) throw new HistoryCannotApplyException(Gone);
-        foreach (var source in slot.Own)
+        if (slot.Recipe is not { } full) throw new HistoryCannotApplyException(Gone);
+        // A shared source that was removed since can't be put back as itself, and is never swapped for whatever has its old name.
+        slot.Kept ??= Enumerable.Range(0, full.Items.Count)
+            .Where(i => i >= slot.Items.Length || full.Items[i].Input is not null || !slot.Items[i].Source.Removed || slot.Own.Contains(slot.Items[i].Source))
+            .ToArray();
+        var kept = slot.Kept;
+        var recipe = Current(slot, full, kept);
+        var progress = slot.Progress ??= new ObsSceneRestore(recipe.Items.Count);
+        for (var k = 0; k < recipe.Items.Count; k++)
         {
-            if (NameInUse(source.Name)) throw new HistoryCannotApplyException(HistoryWords.NameTaken(source.Name));
+            var item = recipe.Items[k];
+            if (item.Input is null || progress.ItemIds[k] != 0 || progress.Parts[k].Id != 0) continue;
+            if (NameInUse(item.SourceName, progress.Name)) throw new HistoryBlockedException(HistoryWords.NameTaken(item.SourceName));
         }
 
-        var used = await _studio.RestoreSceneAsync(Current(slot, recipe), progress, cancellationToken).ConfigureAwait(false);
+        var used = await _studio.RestoreSceneAsync(recipe, progress, cancellationToken).ConfigureAwait(false);
         _map.SceneRestored(slot.Ref, used);
         foreach (var source in slot.Own) _map.SourceRestored(source);
-        var now = _studio.State.FindScene(used)?.Items.Where(i => !i.IsGroup).OrderBy(i => i.Index).ToArray() ?? [];
-        _map.ItemsRestored(slot.Ref, slot.Items, now);
+        for (var i = 0; i < slot.Items.Length; i++)
+        {
+            var at = Array.IndexOf(kept, i);
+            if (at >= 0 && progress.ItemIds[at] != 0) _map.ItemRestored(slot.Items[i], progress.ItemIds[at]);
+            else if (at < 0) slot.Items[i].Gone = true;
+        }
+
         slot.Recipe = null;
     }
 
     // The recipe names things as they were when the scene went; a source may have been renamed since (before it went, never after).
-    private static ObsSceneRecipe Current(SceneSlot slot, ObsSceneRecipe recipe)
+    private static ObsSceneRecipe Current(SceneSlot slot, ObsSceneRecipe recipe, int[] kept) => recipe with
     {
-        var names = slot.Items.GroupBy(i => i.Source).ToDictionary(g => g.Key.Name, g => g.Key.Name, StringComparer.Ordinal);
-        return recipe with { Name = slot.Ref.Name, Items = recipe.Items.Select(i => i with { SceneName = slot.Ref.Name, SourceName = names.GetValueOrDefault(i.SourceName, i.SourceName) }).ToArray() };
-    }
+        Name = slot.Ref.Name,
+        Items = kept.Select(i =>
+        {
+            var item = recipe.Items[i];
+            var name = i < slot.Items.Length ? slot.Items[i].Source.Name : item.SourceName;
+            return item with { SceneName = slot.Ref.Name, SourceName = name, Input = item.Input is null ? null : item.Input with { Name = name } };
+        }).ToArray(),
+    };
 }

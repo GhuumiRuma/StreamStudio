@@ -319,6 +319,16 @@ public sealed class ObsSceneRestore(int itemCount)
 {
     public string? Name { get; set; }
     public int[] ItemIds { get; } = new int[itemCount];
+
+    /// <summary>The item each recipe item has made so far, finished or not.</summary>
+    public ObsItemRestore[] Parts { get; } = Enumerable.Range(0, itemCount).Select(_ => new ObsItemRestore()).ToArray();
+}
+
+/// <summary>How far putting one item back got: the id it was given (0 = none yet) and whether its input was fully set up. A retry finishes it rather than making another.</summary>
+public sealed class ObsItemRestore
+{
+    public int Id { get; set; }
+    public bool InputReady { get; set; }
 }
 
 /// <summary>A deleted scene: its name, position in the list and items (bottom first).</summary>

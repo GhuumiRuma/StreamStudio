@@ -178,6 +178,9 @@ public sealed partial class EngineChanges
     private sealed class ItemHold
     {
         public ObsItemRecipe? Recipe { get; set; }
+
+        /// <summary>How far putting it back has got, so a retry finishes the same item.</summary>
+        public ObsItemRestore Progress { get; set; } = new();
     }
 
     private sealed record Removal(ItemRef Item, ItemHold Hold);
@@ -219,14 +222,17 @@ public sealed partial class EngineChanges
         _map.ItemRemoved(item);
         if (recipe.Input is not null) _map.SourceRemoved(item.Source);
         hold.Recipe = recipe;
+        hold.Progress = new ObsItemRestore();
     }
 
     private async Task PutBackAsync(ItemRef item, ItemHold hold, CancellationToken cancellationToken)
     {
         if (hold.Recipe is not { } recipe || item.Scene.Removed) throw new HistoryCannotApplyException(Gone);
         if (item.Id != 0) return;
-        if (recipe.Input is not null && SourceNameInUse(item.Source.Name)) throw new HistoryCannotApplyException(HistoryWords.NameTaken(item.Source.Name));
-        var now = await _studio.RestoreItemAsync(Current(item, recipe), cancellationToken).ConfigureAwait(false);
+        if (recipe.Input is null && item.Source.Removed) throw new HistoryCannotApplyException(Gone);
+        if (recipe.Input is not null && hold.Progress.Id == 0 && NameInUse(item.Source.Name)) throw new HistoryBlockedException(HistoryWords.NameTaken(item.Source.Name));
+        var now = await _studio.RestoreItemAsync(Current(item, recipe), hold.Progress, cancellationToken).ConfigureAwait(false);
+        hold.Progress = new ObsItemRestore();
         _map.ItemRestored(item, now);
         if (recipe.Input is not null) _map.SourceRestored(item.Source);
     }
@@ -239,9 +245,6 @@ public sealed partial class EngineChanges
         SourceName = item.Source.Name,
         Input = recipe.Input is null ? null : recipe.Input with { Name = item.Source.Name },
     };
-
-    private bool SourceNameInUse(string name) =>
-        _studio.State.Scenes.Any(s => s.Items.Any(i => string.Equals(i.SourceName, name, StringComparison.Ordinal)));
 
     private void RecordAddedItems(string description, ItemRef[] added, bool everywhere)
     {
@@ -299,7 +302,7 @@ public sealed partial class EngineChanges
     private async Task RenameSourceToAsync(SourceRef source, string to, CancellationToken cancellationToken)
     {
         if (source.Removed) throw new HistoryCannotApplyException(Gone);
-        if (SourceNameInUse(to)) throw new HistoryCannotApplyException(HistoryWords.NameTaken(to));
+        if (NameInUse(to)) throw new HistoryBlockedException(HistoryWords.NameTaken(to));
         await _studio.RenameSourceAsync(source.Name, to, cancellationToken).ConfigureAwait(false);
         _map.RenameSource(source, to);
     }

@@ -75,6 +75,9 @@ public interface IObsStudio
     Task RenameSourceAsync(string sourceName, string newName, CancellationToken cancellationToken = default);
     Task<ObsItemRecipe> RemoveItemAsync(string sceneName, int itemId, CancellationToken cancellationToken = default);
     Task<int> RestoreItemAsync(ObsItemRecipe recipe, CancellationToken cancellationToken = default);
+
+    /// <summary>Like <see cref="RestoreItemAsync(ObsItemRecipe, CancellationToken)"/>, but records how far it got so a retry finishes the same item.</summary>
+    Task<int> RestoreItemAsync(ObsItemRecipe recipe, ObsItemRestore progress, CancellationToken cancellationToken = default) => RestoreItemAsync(recipe, cancellationToken);
     Task<int> AddExistingSourceAsync(string sceneName, string sourceName, CancellationToken cancellationToken = default);
     Task SetTransformAsync(string sceneName, int itemId, ObsTransform transform, CancellationToken cancellationToken = default);
 

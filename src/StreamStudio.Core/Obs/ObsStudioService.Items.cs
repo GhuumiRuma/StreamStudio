@@ -140,11 +140,15 @@ internal sealed partial class ObsStudioService
     public static bool WillDeleteInput(ObsStudioState state, string sourceName) =>
         state.FindInput(sourceName) is not null && state.UsageCount(sourceName) <= 1;
 
-    public async Task<int> RestoreItemAsync(ObsItemRecipe recipe, CancellationToken cancellationToken = default)
+    public Task<int> RestoreItemAsync(ObsItemRecipe recipe, CancellationToken cancellationToken = default) =>
+        RestoreItemAsync(recipe, new ObsItemRestore(), cancellationToken);
+
+    public async Task<int> RestoreItemAsync(ObsItemRecipe recipe, ObsItemRestore progress, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recipe);
+        ArgumentNullException.ThrowIfNull(progress);
         RequireConnected();
-        var id = await RestoreItemCoreAsync(recipe, setIndex: true, cancellationToken).ConfigureAwait(false);
+        var id = await RestoreItemCoreAsync(recipe, setIndex: true, progress, cancellationToken).ConfigureAwait(false);
         // Announced now, so the next step (another undo, a layout step) finds the item before any refresh lands.
         Announce(s =>
         {
