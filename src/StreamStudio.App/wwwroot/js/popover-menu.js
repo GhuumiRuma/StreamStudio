@@ -74,6 +74,12 @@ function wire(menu) {
         e.preventDefault();
         close(menu);
         return;
+      case 'Escape':
+        // Closes the menu only. Left alone, the same key would also close a dialog the menu sits in.
+        e.preventDefault();
+        e.stopPropagation();
+        close(menu);
+        return;
       default: return;
     }
 

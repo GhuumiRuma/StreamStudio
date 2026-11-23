@@ -21,6 +21,7 @@ public sealed class ObsLayoutTests
         ["obs_transform_info"] = typeof(ObsTransformInfo),
         ["obs_sceneitem_crop"] = typeof(ObsSceneItemCrop),
         ["obs_service_info"] = typeof(ObsServiceInfo),
+        ["obs_source_info"] = typeof(ObsSourceInfo),
     };
 
     private static readonly Dictionary<string, long> Constants = new()
@@ -64,7 +65,10 @@ public sealed class ObsLayoutTests
         ["GS_CLEAR_COLOR"] = ObsConst.GsClearColor,
         ["GS_BLEND_ONE"] = (int)GsBlendType.One,
         ["GS_BLEND_ZERO"] = (int)GsBlendType.Zero,
+        ["GS_DYNAMIC"] = ObsConst.GsDynamic,
         ["GS_CS_SRGB"] = (int)GsColorSpace.Srgb,
+        ["OBS_NO_DIRECT_RENDERING"] = (int)ObsAllowDirectRender.No,
+        ["OBS_ALLOW_DIRECT_RENDERING"] = (int)ObsAllowDirectRender.Allow,
         ["OBS_MONITORING_TYPE_NONE"] = (int)ObsMonitoringType.None,
         ["OBS_MONITORING_TYPE_MONITOR_ONLY"] = (int)ObsMonitoringType.MonitorOnly,
         ["OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"] = (int)ObsMonitoringType.MonitorAndOutput,

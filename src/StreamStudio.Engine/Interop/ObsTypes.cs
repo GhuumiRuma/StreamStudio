@@ -217,6 +217,13 @@ internal enum GsColorSpace
     Cs709ScRgb = 3,
 }
 
+/// <summary><c>enum obs_allow_direct_render</c>: whether a filter may draw straight onto its parent.</summary>
+internal enum ObsAllowDirectRender
+{
+    No = 0,
+    Allow = 1,
+}
+
 /// <summary>Constants from obs.h, obs-defs.h, obs-source.h, obs-output.h and util/base.h.</summary>
 internal static class ObsConst
 {
@@ -276,6 +283,9 @@ internal static class ObsConst
     public const uint GsClearColor = 1 << 0;
     public const uint GsClearDepth = 1 << 1;
     public const uint GsClearStencil = 1 << 2;
+
+    // GS_* texture flags
+    public const uint GsDynamic = 1 << 1;
 
     // OBS_SERVICE_CONNECT_INFO_*
     public const uint ConnectInfoServerUrl = 0;
@@ -391,4 +401,67 @@ internal struct ObsServiceInfo
     public nint GetSupportedAudioCodecs;
     public nint GetConnectInfo;
     public nint CanTryToConnect;
+}
+
+/// <summary>
+/// <c>struct obs_source_info</c> (424 bytes). Every callback is a raw function pointer; Stream Studio's own
+/// filter fills in the few it needs and libobs treats the rest as "not supported".
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ObsSourceInfo
+{
+    public nint Id;
+    public ObsSourceType Type;
+    public uint OutputFlags;
+    public nint GetName;
+    public nint Create;
+    public nint Destroy;
+    public nint GetWidth;
+    public nint GetHeight;
+    public nint GetDefaults;
+    public nint GetProperties;
+    public nint Update;
+    public nint Activate;
+    public nint Deactivate;
+    public nint Show;
+    public nint Hide;
+    public nint VideoTick;
+    public nint VideoRender;
+    public nint FilterVideo;
+    public nint FilterAudio;
+    public nint EnumActiveSources;
+    public nint Save;
+    public nint Load;
+    public nint MouseClick;
+    public nint MouseMove;
+    public nint MouseWheel;
+    public nint Focus;
+    public nint KeyClick;
+    public nint FilterRemove;
+    public nint TypeData;
+    public nint FreeTypeData;
+    public nint AudioRender;
+    public nint EnumAllSources;
+    public nint TransitionStart;
+    public nint TransitionStop;
+    public nint GetDefaults2;
+    public nint GetProperties2;
+    public nint AudioMix;
+    public uint IconType;
+    public nint MediaPlayPause;
+    public nint MediaRestart;
+    public nint MediaStop;
+    public nint MediaNext;
+    public nint MediaPrevious;
+    public nint MediaGetDuration;
+    public nint MediaGetTime;
+    public nint MediaSetTime;
+    public nint MediaGetState;
+    public uint Version;
+    public nint UnversionedId;
+    public nint MissingFiles;
+    public nint VideoGetColorSpace;
+    public nint FilterAdd;
+    public nint GetDarkIcon;
+    public nint GetLightIcon;
 }

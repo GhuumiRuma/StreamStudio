@@ -51,6 +51,25 @@ int main(void)
 	OFF(obs_service_info, get_max_bitrate); OFF(obs_service_info, get_supported_video_codecs); OFF(obs_service_info, get_protocol);
 	OFF(obs_service_info, get_supported_audio_codecs); OFF(obs_service_info, get_connect_info); OFF(obs_service_info, can_try_to_connect);
 
+	SZ(obs_source_info);
+	OFF(obs_source_info, id); OFF(obs_source_info, type); OFF(obs_source_info, output_flags); OFF(obs_source_info, get_name);
+	OFF(obs_source_info, create); OFF(obs_source_info, destroy); OFF(obs_source_info, get_width); OFF(obs_source_info, get_height);
+	OFF(obs_source_info, get_defaults); OFF(obs_source_info, get_properties); OFF(obs_source_info, update);
+	OFF(obs_source_info, activate); OFF(obs_source_info, deactivate); OFF(obs_source_info, show); OFF(obs_source_info, hide);
+	OFF(obs_source_info, video_tick); OFF(obs_source_info, video_render); OFF(obs_source_info, filter_video);
+	OFF(obs_source_info, filter_audio); OFF(obs_source_info, enum_active_sources); OFF(obs_source_info, save);
+	OFF(obs_source_info, load); OFF(obs_source_info, mouse_click); OFF(obs_source_info, mouse_move);
+	OFF(obs_source_info, mouse_wheel); OFF(obs_source_info, focus); OFF(obs_source_info, key_click);
+	OFF(obs_source_info, filter_remove); OFF(obs_source_info, type_data); OFF(obs_source_info, free_type_data);
+	OFF(obs_source_info, audio_render); OFF(obs_source_info, enum_all_sources); OFF(obs_source_info, transition_start);
+	OFF(obs_source_info, transition_stop); OFF(obs_source_info, get_defaults2); OFF(obs_source_info, get_properties2);
+	OFF(obs_source_info, audio_mix); OFF(obs_source_info, icon_type); OFF(obs_source_info, media_play_pause);
+	OFF(obs_source_info, media_restart); OFF(obs_source_info, media_stop); OFF(obs_source_info, media_next);
+	OFF(obs_source_info, media_previous); OFF(obs_source_info, media_get_duration); OFF(obs_source_info, media_get_time);
+	OFF(obs_source_info, media_set_time); OFF(obs_source_info, media_get_state); OFF(obs_source_info, version);
+	OFF(obs_source_info, unversioned_id); OFF(obs_source_info, missing_files); OFF(obs_source_info, video_get_color_space);
+	OFF(obs_source_info, filter_add); OFF(obs_source_info, get_dark_icon); OFF(obs_source_info, get_light_icon);
+
 	SZ(calldata);
 	OFF(calldata, stack); OFF(calldata, size); OFF(calldata, capacity); OFF(calldata, fixed);
 
@@ -68,7 +87,9 @@ int main(void)
 	VAL(MODULE_SUCCESS); VAL(MODULE_ERROR); VAL(MODULE_FILE_NOT_FOUND); VAL(MODULE_MISSING_EXPORTS); VAL(MODULE_INCOMPATIBLE_VER); VAL(MODULE_HARDCODED_SKIP);
 	VAL(GS_RGBA); VAL(GS_BGRA); VAL(GS_BGRX);
 	VAL(GS_CLEAR_COLOR); VAL(GS_BLEND_ONE); VAL(GS_BLEND_ZERO);
+	VAL(GS_DYNAMIC);
 	VAL(GS_CS_SRGB);
+	VAL(OBS_NO_DIRECT_RENDERING); VAL(OBS_ALLOW_DIRECT_RENDERING);
 	VAL(OBS_EFFECT_DEFAULT); VAL(OBS_EFFECT_OPAQUE); VAL(OBS_EFFECT_BICUBIC); VAL(OBS_EFFECT_LANCZOS); VAL(OBS_EFFECT_AREA);
 	VAL(OBS_MONITORING_TYPE_NONE); VAL(OBS_MONITORING_TYPE_MONITOR_ONLY); VAL(OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT);
 	VAL(OBS_BOUNDS_NONE); VAL(OBS_BOUNDS_STRETCH); VAL(OBS_BOUNDS_SCALE_INNER); VAL(OBS_BOUNDS_SCALE_OUTER); VAL(OBS_BOUNDS_SCALE_TO_WIDTH); VAL(OBS_BOUNDS_SCALE_TO_HEIGHT); VAL(OBS_BOUNDS_MAX_ONLY);

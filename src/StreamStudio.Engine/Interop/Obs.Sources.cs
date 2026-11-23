@@ -133,6 +133,38 @@ internal static unsafe partial class Obs
     [LibraryImport(Library)]
     internal static partial void obs_source_enum_filters(nint source, delegate* unmanaged<nint, nint, nint, void> callback, nint param);
 
+    // --- Custom filter types -------------------------------------------------------------------------------
+
+    /// <summary>libobs copies <paramref name="size"/> bytes of the info; the strings and callbacks must outlive the process.</summary>
+    [LibraryImport(Library)]
+    internal static partial void obs_register_source_s(ObsSourceInfo* info, nuint size);
+
+    /// <summary>What a filter draws: the next filter down, or the source itself (borrowed).</summary>
+    [LibraryImport(Library)]
+    internal static partial nint obs_filter_get_target(nint filter);
+
+    /// <summary>The source's size before any filter that changes it (so its real picture size).</summary>
+    [LibraryImport(Library)]
+    internal static partial uint obs_source_get_base_width(nint source);
+
+    [LibraryImport(Library)]
+    internal static partial uint obs_source_get_base_height(nint source);
+
+    /// <summary>
+    /// Starts a filter's draw: what the filter draws on is rendered into a texture the effect can sample. Returns
+    /// false when the filter should draw nothing (it has already passed the picture through).
+    /// </summary>
+    [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool obs_source_process_filter_begin(nint filter, GsColorFormat format, ObsAllowDirectRender allowDirectRender);
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void obs_source_process_filter_tech_end(nint filter, nint effect, uint width, uint height, string tech_name);
+
+    /// <summary>Draws the picture unchanged (a filter calls this when it has nothing to do).</summary>
+    [LibraryImport(Library)]
+    internal static partial void obs_source_skip_video_filter(nint filter);
+
     /// <summary>Callback: <c>bool (*)(void *param, obs_source_t *source)</c>.</summary>
     [LibraryImport(Library)]
     internal static partial void obs_enum_sources(delegate* unmanaged<nint, nint, byte> callback, nint param);

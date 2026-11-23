@@ -21,8 +21,19 @@ internal sealed class EngineHostFiles(string sourceDirectory) : IEngineHostFiles
     public const string ExecutableName = "StreamStudio.Engine.exe";
     public const string ManifestName = "streamstudio-engine.files";
     private const string FilePattern = "StreamStudio.Engine*";
-    private static readonly string[] ExtraFiles = ["System.Security.Cryptography.ProtectedData.dll"];
     private const string OldSuffix = ".old-";
+
+    // The engine's other files, which aren't named after it. The published engine has them inside its one file; a plain
+    // build of it (the tests' copy) has them beside it, and they go along. Only these names and the engine's own are
+    // ever removed again.
+    private static readonly string[] ExtraFiles =
+    [
+        "System.Security.Cryptography.ProtectedData.dll",
+        "System.Numerics.Tensors.dll",
+        "Microsoft.ML.OnnxRuntime.dll",
+        "onnxruntime.dll",
+        "onnxruntime_providers_shared.dll",
+    ];
 
     public static EngineHostFiles ForApp() => new(Path.Combine(AppContext.BaseDirectory, "engine"));
 
@@ -139,7 +150,7 @@ internal sealed class EngineHostFiles(string sourceDirectory) : IEngineHostFiles
             var name = line.Trim();
 
             // Only plain names of the engine's own files: never a path, never an OBS file.
-            if (name.Length > 0 && name == Path.GetFileName(name) && name.StartsWith("StreamStudio.Engine", StringComparison.OrdinalIgnoreCase))
+            if (name.Length > 0 && name == Path.GetFileName(name) && IsOurs(name))
             {
                 names.Add(name);
             }
@@ -148,9 +159,15 @@ internal sealed class EngineHostFiles(string sourceDirectory) : IEngineHostFiles
         return names;
     }
 
+    private static bool IsOurs(string name) =>
+        name.StartsWith("StreamStudio.Engine", StringComparison.OrdinalIgnoreCase)
+        || ExtraFiles.Contains(name, StringComparer.OrdinalIgnoreCase);
+
     private static void DeleteLeftovers(string bin)
     {
-        foreach (var file in Directory.EnumerateFiles(bin, FilePattern, SearchOption.TopDirectoryOnly))
+        var candidates = Directory.EnumerateFiles(bin, FilePattern, SearchOption.TopDirectoryOnly)
+            .Concat(ExtraFiles.SelectMany(extra => Directory.EnumerateFiles(bin, extra + ".*", SearchOption.TopDirectoryOnly)));
+        foreach (var file in candidates)
         {
             var name = Path.GetFileName(file);
             if (name.Contains(OldSuffix, StringComparison.OrdinalIgnoreCase) || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))

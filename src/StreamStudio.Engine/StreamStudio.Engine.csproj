@@ -31,8 +31,30 @@
 
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
     <ProjectReference Include="..\StreamStudio.Engine.Contracts\StreamStudio.Engine.Contracts.csproj" />
   </ItemGroup>
+
+  <!-- The face models behind makeup and touch-up (Google's MediaPipe BlazeFace detector and Face Landmarker, as
+       ONNX files from yakhyo/mediapipe-face-mesh-onnx, Apache-2.0). They sit inside the engine, so a look needs
+       nothing downloaded. FaceModelFiles checks each one's SHA-256 before it is loaded. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Makeup\Models\face_detection_short_range.onnx" LogicalName="face_detection_short_range.onnx" />
+    <EmbeddedResource Include="Makeup\Models\face_landmarker_Nx3x256x256.onnx" LogicalName="face_landmarker_Nx3x256x256.onnx" />
+  </ItemGroup>
+
+  <!-- ONNX Runtime isn't built for trimming, and reaches its own types through native callbacks. -->
+  <ItemGroup Condition="'$(PublishTrimmed)' == 'true'">
+    <TrimmerRootAssembly Include="Microsoft.ML.OnnxRuntime" />
+  </ItemGroup>
+
+  <!-- Its package also carries linker import libraries (22 MB). Nothing loads them, and publish would drop them
+       beside the engine's one file. -->
+  <Target Name="DropImportLibraries" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.lib'" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <InternalsVisibleTo Include="StreamStudio.Engine.Tests" />

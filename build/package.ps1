@@ -6,6 +6,8 @@
     1. Publishes StreamStudio.App self-contained for win-x64, so the PC it's installed on doesn't need .NET.
        The built-in video engine host (StreamStudio.Engine.exe) is published as one self-contained file into its
        engine\ folder. The OBS runtime it drives isn't bundled: the setup wizard downloads it (pinned SHA-256).
+       THIRD-PARTY-NOTICES.md is copied in, with the licence files of ONNX Runtime (the face models' engine) in
+       licences\onnxruntime.
     2. Packs the output with Velopack (vpk, pinned in .config/dotnet-tools.json):
          - StreamStudio-win-Setup.exe   per-user install (no admin), Start menu + desktop shortcuts,
                                         installs the Microsoft Edge WebView2 runtime if it's missing
@@ -95,6 +97,22 @@ try {
     if (-not (Test-Path $engineExe)) { throw "Publish didn't produce $engineExe." }
     Copy-Item (Join-Path $desktop 'THIRD-PARTY-NOTICES.md') $publishDir -Force
     Copy-Item (Join-Path $desktop 'LICENSE') $publishDir -Force
+
+    # The face models run on ONNX Runtime, whose licence asks that it and the notices for the libraries built into it
+    # travel with every copy. They sit in its NuGet package, not in the publish output; THIRD-PARTY-NOTICES.md says where.
+    [xml]$packageProps = Get-Content -Raw (Join-Path $desktop 'Directory.Packages.props')
+    $ortPin = $packageProps.SelectSingleNode("//PackageVersion[@Include='Microsoft.ML.OnnxRuntime']")
+    if (-not $ortPin) { throw 'Directory.Packages.props has no Microsoft.ML.OnnxRuntime version.' }
+    $packagesRoot = ((dotnet nuget locals global-packages --list) -replace '^global-packages:\s*', '').Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $packagesRoot) { throw "Couldn't find the NuGet packages folder." }
+    $ortPackage = Join-Path $packagesRoot "microsoft.ml.onnxruntime\$($ortPin.GetAttribute('Version'))"
+    $ortNotices = Join-Path $publishDir 'licences\onnxruntime'
+    New-Item -ItemType Directory -Force -Path $ortNotices | Out-Null
+    foreach ($name in 'LICENSE', 'ThirdPartyNotices.txt') {
+        $source = Join-Path $ortPackage $name
+        if (-not (Test-Path $source)) { throw "ONNX Runtime's $name isn't in $ortPackage, and it has to ship with the installer." }
+        Copy-Item $source $ortNotices -Force
+    }
 
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
     $packArgs = @(

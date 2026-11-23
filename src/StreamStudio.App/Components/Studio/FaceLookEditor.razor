@@ -1,0 +1,954 @@
+@implements IAsyncDisposable
+@using System.Globalization
+@using System.IO
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@inject IObsStudio ObsStudio
+@inject IObsPreview Preview
+@inject IFaceLookLibrary Library
+@inject IFilePickerService FilePicker
+
+@* The editor for one "Makeup and touch-up" effect. Every control is drawn from FaceLookSchema, so each setting the video
+   engine knows has one here. A change goes to the engine as it's made and the picture on the left shows it. The effects
+   dialog around it only hears about changes quietly, so a slider never redraws the whole dialog. *@
+
+<div class="look-layout">
+    <div class="look-side">
+        <div class="look-preview">
+            <LivePictureImage Feed="_feed" Alt="@(_enabled ? "Your picture with the look on it" : "Your picture without the look")" Waiting="Getting your picture…" />
+        </div>
+        @if (_enabled || _disabledByCompare)
+        {
+            <button type="button" class="look-button look-compare" @onclick="ToggleCompareAsync">@(_disabledByCompare ? FaceLookWords.CompareOn : FaceLookWords.CompareOff)</button>
+            <p class="look-note">@FaceLookWords.CompareHint</p>
+        }
+        else
+        {
+            <p class="look-note">@FaceLookWords.SwitchedOffInList</p>
+        }
+        <p class="look-note">@FaceLookWords.NoChangeHint</p>
+    </div>
+
+    <div class="look-main">
+        <p class="look-note">@FaceLookWords.Intro</p>
+
+        <div class="look-feedback" role="status" tabindex="-1" @ref="_feedbackRegion">
+            @if (_feedback is not null)
+            {
+                <div class="look-feedback-strip">
+                    <span class="look-feedback-text">@_feedback</span>
+                    @if (_undo is not null)
+                    {
+                        <button type="button" class="look-button" @onclick="Undo">Undo</button>
+                        <button type="button" class="look-button look-button-quiet" @onclick="DismissFeedback">Dismiss</button>
+                    }
+                </div>
+            }
+        </div>
+        @if ((_problem ?? _pushProblem) is { } problem)
+        {
+            <p class="ss-problem" role="alert">@problem</p>
+        }
+
+        <p class="look-summary">@FaceLookWords.Summary(_look)</p>
+
+        <section class="look-section" aria-labelledby="@Id("presets")">
+            <h4 class="look-heading" id="@Id("presets")">@FaceLookWords.PresetsTitle</h4>
+            <div class="look-chips">
+                @foreach (var preset in FaceLookPresets.All)
+                {
+                    <button type="button" class="look-chip" title="@preset.Description"
+                            aria-pressed="@(ReferenceEquals(preset, _activePreset) ? "true" : "false")"
+                            @onclick="() => UsePreset(preset)">@preset.Name</button>
+                }
+            </div>
+            @if (_activePreset is { } active)
+            {
+                <p class="look-note">@active.Description</p>
+            }
+        </section>
+
+        <section class="look-section" aria-labelledby="@Id("saved")">
+            <h4 class="look-heading" id="@Id("saved")">@FaceLookWords.SavedTitle</h4>
+            @if (Library.LoadWarning is { } warning)
+            {
+                <p class="ss-warning">@warning</p>
+            }
+            <div class="look-chips">
+                @if (_saved.Count == 0)
+                {
+                    <span class="ss-muted look-none">@FaceLookWords.SavedNone</span>
+                }
+                @foreach (var entry in _saved)
+                {
+                    <span class="look-saved" @key="entry.Id">
+                        <button type="button" class="look-chip look-saved-use" title="@($"Use “{entry.Name}”")"
+                                aria-pressed="@(entry.Id == _activeSavedId ? "true" : "false")"
+                                @onclick="() => UseSaved(entry)">@entry.Name</button>
+                        <button type="button" class="look-saved-more" @ref="_anchors[entry.Id]"
+                                aria-label="@($"More for “{entry.Name}”")" aria-haspopup="menu" title="Rename or delete"
+                                @onclick="e => OpenSavedMenu(entry, e)">
+                            @(Glyph(new Icons.Regular.Size20.MoreHorizontal()))
+                        </button>
+                    </span>
+                }
+            </div>
+            @if (Library.IsFull)
+            {
+                <p class="look-note">@FaceLookWords.LibraryFull(Library.Looks.Count)</p>
+            }
+            <div class="look-buttons">
+                <button type="button" class="look-button" @ref="_saveButton" aria-expanded="@(_nameMode == NameMode.Save ? "true" : "false")" @onclick="OpenSave">@FaceLookWords.SaveButton</button>
+                <button type="button" class="look-button" @onclick="ImportAsync">@FaceLookWords.ImportButton</button>
+                <button type="button" class="look-button" @onclick="ExportAsync">@FaceLookWords.ExportButton</button>
+            </div>
+            @if (_nameMode != NameMode.None)
+            {
+                <form class="look-name-form" @onsubmit="SubmitName" @onsubmit:preventDefault="true">
+                    <label class="look-label" for="@Id("name")">@(_nameMode == NameMode.Rename ? "New name" : "Name for this look")</label>
+                    <div class="look-name-row">
+                        <input id="@Id("name")" @ref="_nameInput" class="ss-input" type="text" maxlength="@FaceLook.MaxNameLength"
+                               autocomplete="off" spellcheck="false" placeholder="@FaceLookWords.NamePlaceholder"
+                               aria-invalid="@(_nameProblem is null ? null : "true")" aria-describedby="@Id("name-note")"
+                               @bind:get="_nameText" @bind:set="ChangeName" @bind:event="oninput" />
+                        <button type="submit" class="look-button look-button-primary">@(_nameMode == NameMode.Rename ? "Rename" : "Save")</button>
+                        <button type="button" class="look-button" @onclick="CloseName">Cancel</button>
+                    </div>
+                    @if (_nameProblem is not null)
+                    {
+                        <p id="@Id("name-note")" class="ss-problem" role="alert">@_nameProblem</p>
+                    }
+                    else
+                    {
+                        <p id="@Id("name-note")" class="look-note">@NameNote</p>
+                    }
+                </form>
+            }
+        </section>
+
+        <section class="look-section" aria-labelledby="@Id("overall")">
+            <h4 class="look-heading" id="@Id("overall")">Overall</h4>
+            @Slider("strength", FaceLookWords.StrengthLabel, ToPercent(_look.Intensity), 0, 100, FaceLookWords.Percent(_look.Intensity), ChangeStrength, hint: FaceLookWords.StrengthHint)
+            <div class="look-field">
+                <label class="look-label" for="@Id("who")">@FaceLookWords.WhoLabel</label>
+                <select id="@Id("who")" class="ss-input" aria-describedby="@Id("who-note")" @bind:get="_look.Who.ToString()" @bind:set="ChangeWho">
+                    @foreach (var who in Enum.GetValues<FaceLookWho>())
+                    {
+                        <option value="@who.ToString()">@FaceLookWords.WhoName(who)</option>
+                    }
+                </select>
+                <span class="ss-field-hint" id="@Id("who-note")">@FaceLookWords.WhoHint(_look.Who)</span>
+            </div>
+        </section>
+
+        @foreach (var group in s_groups)
+        {
+            <section class="look-section" aria-labelledby="@Id("group-" + FaceLookSchema.GroupKey(group))" @key="group">
+                <h4 class="look-heading" id="@Id("group-" + FaceLookSchema.GroupKey(group))">@(group == FaceLookGroup.TouchUp ? FaceLookWords.TouchUpTitle : FaceLookWords.MakeupTitle)</h4>
+                <p class="look-note">@(group == FaceLookGroup.TouchUp ? FaceLookWords.TouchUpHint : FaceLookWords.MakeupHint)</p>
+                <div class="look-cards">
+                    @foreach (var feature in FaceLookSchema.In(group))
+                    {
+                        @FeatureCard(feature)
+                    }
+                </div>
+            </section>
+        }
+
+        <details class="ss-details look-tracking">
+            <summary>@FaceLookWords.TrackingTitle</summary>
+            <div class="look-tracking-body">
+                @Slider("steady", FaceLookWords.SteadyLabel, ToPercent(_steadiness), 0, 100, FaceLookWords.SteadyText(_steadiness), ChangeSteadiness, hint: FaceLookWords.SteadyHint)
+                @Slider("rate", FaceLookWords.RateLabel, (int)Math.Round(_rate), (int)FaceLookFilter.SlowestRate, (int)FaceLookFilter.FastestRate, FaceLookWords.RateText(_rate), ChangeRate, hint: FaceLookWords.RateHint)
+                <p class="look-note">@FaceLookWords.CostNote</p>
+            </div>
+        </details>
+
+        <div class="look-buttons look-footer">
+            <button type="button" class="look-button" @onclick="StartAgain">@FaceLookWords.ResetButton</button>
+            <button type="button" class="look-button" @onclick="SwitchEverythingOff">@FaceLookWords.SwitchOffButton</button>
+        </div>
+    </div>
+</div>
+
+<PopoverMenu @ref="_menu" Label="Look options" OnPick="OnMenuPickAsync" />
+
+@code {
+    private static readonly FaceLookGroup[] s_groups = [FaceLookGroup.TouchUp, FaceLookGroup.Makeup];
+    private static int s_nextId;
+
+    private enum NameMode { None, Save, Rename }
+
+    private enum FocusTarget { None, Name, SaveButton, Feedback, Saved }
+
+    private sealed record SavedEntry(string Id, string Name, FaceLook Look);
+
+    private readonly string _uid = "look" + Interlocked.Increment(ref s_nextId).ToString(CultureInfo.InvariantCulture);
+    private readonly Dictionary<string, ElementReference> _anchors = [];
+    private FaceLook _look = new();
+    private double _steadiness = FaceLookFilter.DefaultSteadiness;
+    private double _rate = FaceLookFilter.DefaultRate;
+    private bool _enabled = true;
+    private bool _disabledByCompare;
+    private bool _comparing;
+    private Task _comparison = Task.CompletedTask;
+    private bool _disposed;
+    private LatestValueSender<JsonObject>? _sender;
+    private IObsPreviewFeed? _feed;
+    private List<SavedEntry> _saved = [];
+    private FaceLookPreset? _activePreset;
+    private string? _activeSavedId;
+    private string? _feedback;
+    private Action? _undo;
+    private string? _problem;
+    private volatile string? _pushProblem;
+    private NameMode _nameMode;
+    private string? _renameId;
+    private string _nameText = "";
+    private string? _nameProblem;
+    private FocusTarget _focus;
+    private string? _focusSavedId;
+    private PopoverMenu? _menu;
+    private ElementReference _nameInput;
+    private ElementReference _saveButton;
+    private ElementReference _feedbackRegion;
+
+    [Parameter, EditorRequired] public string SourceName { get; set; } = "";
+    [Parameter, EditorRequired] public string FilterName { get; set; } = "";
+
+    /// <summary>The filter's settings when the editor opens. Later changes are ignored: this editor is the one changing them.</summary>
+    [Parameter] public JsonElement Settings { get; set; }
+
+    /// <summary>Whether the filter is on in the list. The editor follows a change made there while it is open.</summary>
+    [Parameter] public bool Enabled { get; set; } = true;
+
+    /// <summary>Called with every new set of settings, so the list around the editor can keep up without redrawing.</summary>
+    [Parameter] public Action<JsonObject>? SettingsChanged { get; set; }
+
+    /// <summary>Called when the filter is switched off or on here, to compare.</summary>
+    [Parameter] public Action<bool>? EnabledChanged { get; set; }
+
+    private string NameNote => _nameMode == NameMode.Save && Library.NameExists(_nameText)
+        ? FaceLookWords.WillReplace(FaceLook.CleanName(_nameText))
+        : "";
+
+    protected override void OnInitialized()
+    {
+        _look = FaceLookFilter.LookFrom(Settings);
+        _steadiness = FaceLookFilter.SteadinessFrom(Settings);
+        _rate = FaceLookFilter.RateFrom(Settings);
+        _enabled = Enabled;
+        _sender = new LatestValueSender<JsonObject>(SendAsync, OnSendFailed);
+        Library.Changed += OnLibraryChanged;
+        RebuildSaved();
+        _feed = Preview.OpenFeed(new ObsPreviewOptions(SourceName, Width: 640, Fps: 4, Quality: 75));
+        RefreshActive();
+    }
+
+    protected override void OnParametersSet()
+    {
+        // The list of effects can switch this effect on or off while the editor is open, and that choice wins over "Show without":
+        // closing must not turn back on something that was just switched off there. The editor's own switches come back with
+        // the value it already holds (it sets _enabled before it reports them), so they are not taken for a change from outside.
+        if (!_comparing && Enabled != _enabled)
+        {
+            _enabled = Enabled;
+            _disabledByCompare = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var focus = _focus;
+        if (focus == FocusTarget.None || _disposed)
+        {
+            return;
+        }
+
+        _focus = FocusTarget.None;
+        ElementReference? target = focus switch
+        {
+            FocusTarget.Name => _nameInput,
+            FocusTarget.SaveButton => _saveButton,
+            FocusTarget.Feedback => _feedbackRegion,
+            FocusTarget.Saved when _focusSavedId is { } id && _anchors.TryGetValue(id, out var anchor) => anchor,
+            _ => null,
+        };
+        if (target is not { } element)
+        {
+            return;
+        }
+
+        try
+        {
+            await element.FocusAsync();
+        }
+        catch (JSException)
+        {
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private string Id(string part) => _uid + "-" + part;
+
+    private RenderFragment Glyph(Icon icon) =>
+        @<span class="look-glyph" aria-hidden="true"><FluentIcon Value="@icon" Color="Color.Custom" CustomColor="currentColor" /></span>;
+
+    // ---- Sending the look to the engine -------------------------------------------------------------------------
+
+    /// <summary>Every change comes through here: it goes to the engine (the newest wins), and quietly to the list around the editor.</summary>
+    private void Push()
+    {
+        var settings = FaceLookFilter.Settings(_look, _steadiness, _rate);
+        _sender?.Post(settings);
+        SettingsChanged?.Invoke(settings);
+        RefreshActive();
+        if (_disabledByCompare && !_comparing)
+        {
+            _ = SetEnabledAsync(true);
+        }
+    }
+
+    /// <summary>A change she made by hand. The last message is forgotten: an Undo would now undo more than it says.</summary>
+    private void Edited()
+    {
+        _problem = null;
+        _feedback = null;
+        _undo = null;
+        Push();
+    }
+
+    private async Task SendAsync(JsonObject settings)
+    {
+        await ObsStudio.SetSourceFilterSettingsAsync(SourceName, FilterName, settings);
+        if (_pushProblem is not null)
+        {
+            _ = InvokeAsync(() =>
+            {
+                if (!_disposed)
+                {
+                    _pushProblem = null;
+                    StateHasChanged();
+                }
+            });
+        }
+    }
+
+    private void OnSendFailed(Exception exception) => _ = InvokeAsync(() =>
+    {
+        if (!_disposed)
+        {
+            _pushProblem = FaceLookWords.CantChange + " " + StudioUi.Describe(exception);
+            StateHasChanged();
+        }
+    });
+
+    private void RefreshActive()
+    {
+        var probe = _look.Clone();
+        _activePreset = null;
+        foreach (var preset in FaceLookPresets.All)
+        {
+            probe.Who = preset.Look.Who;
+            if (preset.Look.SameSettingsAs(probe))
+            {
+                _activePreset = preset;
+                break;
+            }
+        }
+
+        _activeSavedId = _saved.FirstOrDefault(s => s.Look.SameSettingsAs(_look))?.Id;
+    }
+
+    // ---- Settings --------------------------------------------------------------------------------------------
+
+    private static int ToPercent(double value) => (int)Math.Round(value * 100);
+
+    private static void Slide(ChangeEventArgs e, Action<int> set)
+    {
+        if (int.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+        {
+            set(value);
+        }
+    }
+
+    private void ChangeStrength(int percent)
+    {
+        _look.Intensity = percent / 100.0;
+        Edited();
+    }
+
+    private void ChangeSteadiness(int percent)
+    {
+        _steadiness = FaceLookFilter.CleanSteadiness(percent / 100.0);
+        Edited();
+    }
+
+    private void ChangeRate(int perSecond)
+    {
+        _rate = FaceLookFilter.CleanRate(perSecond);
+        Edited();
+    }
+
+    private void ChangeWho(string? value)
+    {
+        if (Enum.TryParse(value, out FaceLookWho who) && Enum.IsDefined(who))
+        {
+            _look.Who = who;
+            Edited();
+        }
+    }
+
+    private void ToggleFeature(FaceLookFeature feature, bool on)
+    {
+        _look.SetOn(feature, on);
+        Edited();
+    }
+
+    private void ChangeNumber(FaceLookField field, int percent)
+    {
+        _look.SetNumber(field, percent / 100.0);
+        Edited();
+    }
+
+    private void ChangeText(FaceLookField field, string? value)
+    {
+        if (_look.SetText(field, value))
+        {
+            Edited();
+        }
+    }
+
+    private RenderFragment FeatureCard(FaceLookFeature feature)
+    {
+        var on = _look.IsOn(feature);
+        var helpId = Id(feature.Key + "-help");
+        return @<div class="look-card" data-on="@(on ? "true" : "false")" @key="feature.Key">
+            <label class="ss-check look-card-head">
+                <input type="checkbox" checked="@on" aria-describedby="@helpId" @onchange="e => ToggleFeature(feature, e.Value is true)" />
+                <span>@feature.Label</span>
+            </label>
+            <p class="look-card-help" id="@helpId">@feature.Help</p>
+            @if (on)
+            {
+                <div class="look-fields">
+                    @foreach (var field in feature.Fields)
+                    {
+                        @FieldControl(field)
+                    }
+                </div>
+            }
+        </div>;
+    }
+
+    private RenderFragment FieldControl(FaceLookField field) => field.Kind switch
+    {
+        FaceLookFieldKind.Colour => ColourField(field),
+        FaceLookFieldKind.Choice => ChoiceField(field),
+        _ => NumberField(field),
+    };
+
+    private RenderFragment NumberField(FaceLookField field)
+    {
+        var value = _look.Number(field);
+        return Slider(
+            field.Feature.Key + "-" + field.Key,
+            field.Label,
+            ToPercent(value),
+            ToPercent(field.Min),
+            ToPercent(field.Max),
+            FaceLookWords.FieldValue(field, value),
+            percent => ChangeNumber(field, percent),
+            help: field.Help);
+    }
+
+    /// <summary>
+    /// A slider in whole steps. It reads the value by hand, in the invariant culture: a bound range would take the minus
+    /// sign from the current culture, and a range that can go below zero (skin warmth) would then break.
+    /// </summary>
+    private RenderFragment Slider(string key, string label, int value, int min, int max, string valueText, Action<int> set, string? hint = null, string? help = null)
+    {
+        var id = Id(key);
+        var note = hint ?? help;
+        return @<div class="look-field">
+            <div class="look-field-top">
+                <label class="look-label" for="@id" title="@help">@label</label>
+                <span class="look-value" aria-hidden="true">@valueText</span>
+            </div>
+            <input id="@id" type="range" class="ss-input look-range" min="@min" max="@max" step="1"
+                   value="@value.ToString(CultureInfo.InvariantCulture)" aria-valuetext="@valueText"
+                   aria-describedby="@(note is null ? null : id + "-note")"
+                   @oninput="e => Slide(e, set)" />
+            @if (note is not null)
+            {
+                <span id="@(id + "-note")" class="@(hint is null ? "ss-visually-hidden" : "ss-field-hint")">@note</span>
+            }
+        </div>;
+    }
+
+    private RenderFragment ColourField(FaceLookField field)
+    {
+        var id = Id(field.Feature.Key + "-" + field.Key);
+        var colour = _look.Text(field);
+        return @<div class="look-field">
+            <label class="look-label" for="@id" title="@field.Help">@field.Label</label>
+            <div class="look-colour">
+                <input id="@id" type="color" value="@colour" aria-describedby="@(id + "-note")"
+                       @oninput="e => ChangeText(field, e.Value?.ToString())" />
+                <span class="look-hex">@colour</span>
+            </div>
+            <span id="@(id + "-note")" class="ss-visually-hidden">@field.Help</span>
+        </div>;
+    }
+
+    private RenderFragment ChoiceField(FaceLookField field)
+    {
+        var id = Id(field.Feature.Key + "-" + field.Key);
+        return @<div class="look-field">
+            <label class="look-label" for="@id" title="@field.Help">@field.Label</label>
+            <select id="@id" class="ss-input" aria-describedby="@(id + "-note")" @bind:get="_look.Text(field)" @bind:set="value => ChangeText(field, value)">
+                @for (var i = 0; i < field.Choices.Count; i++)
+                {
+                    <option value="@field.Choices[i]">@field.ChoiceLabels[i]</option>
+                }
+            </select>
+            <span id="@(id + "-note")" class="ss-visually-hidden">@field.Help</span>
+        </div>;
+    }
+
+    // ---- Ready-made and saved looks -----------------------------------------------------------------------------
+
+    /// <summary>Takes a look as it is, so one click on Undo puts back what she had.</summary>
+    private void Restore(FaceLook before)
+    {
+        _look.CopyFrom(before);
+        Push();
+    }
+
+    private void UsePreset(FaceLookPreset preset)
+    {
+        var before = _look.Clone();
+        var who = _look.Who;
+        _look.CopyFrom(preset.Look);
+        _look.Who = who;
+        _problem = null;
+        Push();
+        SayWithUndo(FaceLookWords.Used(preset.Name), () => Restore(before));
+    }
+
+    private void UseSaved(SavedEntry entry)
+    {
+        var before = _look.Clone();
+        _look.CopyFrom(entry.Look);
+        _problem = null;
+        Push();
+        SayWithUndo(FaceLookWords.Used(entry.Name), () => Restore(before));
+    }
+
+    private void StartAgain()
+    {
+        if (FaceLookPresets.Create(FaceLookFilter.StarterPreset) is not { } natural)
+        {
+            return;
+        }
+
+        var before = _look.Clone();
+        var who = _look.Who;
+        _look.CopyFrom(natural);
+        _look.Who = who;
+        _problem = null;
+        Push();
+        SayWithUndo(FaceLookWords.StartedAgain, () => Restore(before));
+    }
+
+    private void SwitchEverythingOff()
+    {
+        var before = _look.Clone();
+        foreach (var feature in FaceLookSchema.Features)
+        {
+            _look.SetOn(feature, false);
+        }
+
+        _look.Name = "";
+        _problem = null;
+        Push();
+        SayWithUndo(FaceLookWords.SwitchedOff, () => Restore(before));
+    }
+
+    private void RebuildSaved() => _saved = Library.Looks.Select(s => new SavedEntry(s.Id, s.Name, s.ToLook())).ToList();
+
+    private void OnLibraryChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        RebuildSaved();
+        RefreshActive();
+        StateHasChanged();
+    });
+
+    private void OpenSavedMenu(SavedEntry entry, MouseEventArgs e)
+    {
+        if (_menu is null || !_anchors.TryGetValue(entry.Id, out var anchor))
+        {
+            return;
+        }
+
+        IReadOnlyList<IReadOnlyList<MenuChoice>> groups =
+        [
+            [new MenuChoice("use:" + entry.Id, "Use it")],
+            [new MenuChoice("rename:" + entry.Id, "Rename…"), new MenuChoice("delete:" + entry.Id, "Delete")],
+        ];
+        _menu.OpenUnder(groups, anchor, keyboard: e.Detail == 0);
+    }
+
+    private Task OnMenuPickAsync(string key)
+    {
+        var colon = key.IndexOf(':', StringComparison.Ordinal);
+        if (colon < 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        var id = key[(colon + 1)..];
+        if (_saved.FirstOrDefault(s => s.Id == id) is not { } entry)
+        {
+            _problem = FaceLookWords.NotThere;
+            return Task.CompletedTask;
+        }
+
+        switch (key[..colon])
+        {
+            case "use":
+                UseSaved(entry);
+                break;
+            case "rename":
+                OpenRename(entry);
+                break;
+            case "delete":
+                DeleteSaved(entry);
+                break;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void DeleteSaved(SavedEntry entry)
+    {
+        if (Library.Remove(entry.Id) is not { } removed)
+        {
+            _problem = FaceLookWords.NotThere;
+            return;
+        }
+
+        _problem = null;
+        SayWithUndo(FaceLookWords.Deleted(removed.Look.Name), () => Library.Restore(removed.Look, removed.Index));
+    }
+
+    // ---- Naming a look --------------------------------------------------------------------------------------------
+
+    private void OpenSave()
+    {
+        _problem = null;
+        _nameMode = NameMode.Save;
+        _renameId = null;
+        _nameText = _look.Name;
+        _nameProblem = null;
+        _focus = FocusTarget.Name;
+    }
+
+    private void OpenRename(SavedEntry entry)
+    {
+        _problem = null;
+        _nameMode = NameMode.Rename;
+        _renameId = entry.Id;
+        _nameText = entry.Name;
+        _nameProblem = null;
+        _focus = FocusTarget.Name;
+    }
+
+    private void ChangeName(string? value)
+    {
+        _nameText = value ?? "";
+        _nameProblem = null;
+    }
+
+    private void CloseName()
+    {
+        var renamed = _nameMode == NameMode.Rename ? _renameId : null;
+        _nameMode = NameMode.None;
+        _renameId = null;
+        _nameProblem = null;
+        _focusSavedId = renamed;
+        _focus = renamed is null ? FocusTarget.SaveButton : FocusTarget.Saved;
+    }
+
+    private void SubmitName()
+    {
+        var name = FaceLook.CleanName(_nameText);
+        if (name.Length == 0)
+        {
+            _nameProblem = FaceLookWords.NeedsName;
+            return;
+        }
+
+        if (_nameText.Trim().Length > FaceLook.MaxNameLength)
+        {
+            _nameProblem = FaceLookWords.NameTooLong;
+            return;
+        }
+
+        if (_nameMode == NameMode.Rename)
+        {
+            RenameSaved(name);
+        }
+        else
+        {
+            SaveLook(name);
+        }
+    }
+
+    private void SaveLook(string name)
+    {
+        var copy = _look.Clone();
+        copy.Name = name;
+        if (Library.Save(copy) is not { } saved)
+        {
+            _nameProblem = FaceLookWords.LibraryFull(Library.Looks.Count);
+            return;
+        }
+
+        _look.Name = saved.Name;
+        CloseName();
+        Push();
+        Say(FaceLookWords.Saved(saved.Name));
+    }
+
+    private void RenameSaved(string name)
+    {
+        var id = _renameId;
+        if (id is null || !Library.Rename(id, name))
+        {
+            _nameProblem = id is not null && Library.Looks.Any(l => l.Id == id) ? FaceLookWords.NameTaken : FaceLookWords.NotThere;
+            return;
+        }
+
+        var renamed = Library.Looks.FirstOrDefault(l => l.Id == id)?.Name ?? name;
+        if (id == _activeSavedId)
+        {
+            _look.Name = renamed;
+            Push();
+        }
+
+        CloseName();
+        Say(FaceLookWords.Renamed(renamed));
+    }
+
+    // ---- Files ----------------------------------------------------------------------------------------------------
+
+    private async Task ImportAsync()
+    {
+        _problem = null;
+        string? path;
+        try
+        {
+            path = (await FilePicker.PickFilesAsync("Open a makeup look", FaceLookFiles.PickerFilter, false)).FirstOrDefault();
+        }
+        catch (Exception)
+        {
+            _problem = FaceLookWords.FileCantOpen;
+            return;
+        }
+
+        if (path is null)
+        {
+            return;
+        }
+
+        if (!FaceLookFiles.TryRead(path, out var look, out var problem) || look is null)
+        {
+            _problem = problem;
+            return;
+        }
+
+        var before = _look.Clone();
+        var added = Library.Add(look);
+        _look.CopyFrom(look);
+        Push();
+        if (added is null)
+        {
+            _problem = FaceLookWords.LibraryFull(Library.Looks.Count);
+            SayWithUndo(FaceLookWords.Used(look.Name), () => Restore(before));
+            return;
+        }
+
+        SayWithUndo(FaceLookWords.Opened(added.Name), () =>
+        {
+            Library.Remove(added.Id);
+            Restore(before);
+        });
+    }
+
+    private async Task ExportAsync()
+    {
+        _problem = null;
+        string? path;
+        try
+        {
+            path = await FilePicker.PickSaveFileAsync("Save this look", FaceLookFiles.PickerFilter, FaceLookFiles.SuggestedFileName(_look));
+        }
+        catch (Exception)
+        {
+            _problem = FaceLookWords.CantSaveFile;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            FaceLookFiles.Write(path, _look);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _problem = FaceLookWords.CantSaveFile;
+            return;
+        }
+
+        Say(FaceLookWords.Exported(_look.Name.Length > 0 ? _look.Name : Path.GetFileNameWithoutExtension(path)));
+    }
+
+    // ---- Messages and Undo ------------------------------------------------------------------------------------------
+
+    private void Say(string text)
+    {
+        _feedback = text;
+        _undo = null;
+    }
+
+    private void SayWithUndo(string text, Action undo)
+    {
+        _feedback = text;
+        _undo = undo;
+    }
+
+    private void Undo()
+    {
+        var undo = _undo;
+        Say(FaceLookWords.Undone);
+        undo?.Invoke();
+        _focus = FocusTarget.Feedback;
+    }
+
+    private void DismissFeedback()
+    {
+        _feedback = null;
+        _undo = null;
+        _focus = FocusTarget.Feedback;
+    }
+
+    // ---- Comparing --------------------------------------------------------------------------------------------------
+
+    private async Task ToggleCompareAsync()
+    {
+        if (_comparing)
+        {
+            return;
+        }
+
+        _problem = null;
+        await SetEnabledAsync(_disabledByCompare);
+    }
+
+    private Task SetEnabledAsync(bool next)
+    {
+        if (_comparing)
+        {
+            return _comparison;
+        }
+
+        _comparing = true;
+        return _comparison = CompareAsync(next);
+    }
+
+    private async Task CompareAsync(bool next)
+    {
+        try
+        {
+            await ObsStudio.SetSourceFilterEnabledAsync(SourceName, FilterName, next);
+            _enabled = next;
+            _disabledByCompare = !next;
+            EnabledChanged?.Invoke(next);
+        }
+        catch (Exception ex)
+        {
+            _problem = FaceLookWords.CantCompare + " " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _comparing = false;
+        }
+
+        if (!_disposed)
+        {
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>
+    /// Puts the effect back on if "Show without" left it off, once the newest settings have reached the engine. The effects
+    /// window calls this before it closes, so whatever reads the effect next (the Makeup switch on Go Live and Record) finds
+    /// it as it really is. It runs again when the editor goes away, so a comparison never leaves the effect off.
+    /// </summary>
+    public async Task RestoreAfterCompareAsync()
+    {
+        try
+        {
+            await _comparison;
+            if (_sender is not null)
+            {
+                await _sender.FlushAsync();
+            }
+
+            if (_disabledByCompare)
+            {
+                await ObsStudio.SetSourceFilterEnabledAsync(SourceName, FilterName, true);
+                _enabled = true;
+                _disabledByCompare = false;
+                EnabledChanged?.Invoke(true);
+            }
+        }
+        catch (Exception)
+        {
+            // The effect may have been removed or the engine stopped; there is nothing left to put back.
+        }
+
+        if (!_disposed)
+        {
+            StateHasChanged();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        Library.Changed -= OnLibraryChanged;
+        _feed?.Dispose();
+        await RestoreAfterCompareAsync();
+    }
+}

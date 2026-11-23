@@ -2,7 +2,7 @@ namespace StreamStudio.Core.Storage;
 
 /// <summary>
 /// Where Stream Studio keeps its files.
-/// Roaming (%APPDATA%\StreamStudio): settings.json, studio.json, layouts.json, secrets.dat, media\, recordings\, obs-backups\, obs-pictures\, engine\ (kept on uninstall).
+/// Roaming (%APPDATA%\StreamStudio): settings.json, studio.json, layouts.json, face-looks.json, secrets.dat, media\, recordings\, obs-backups\, obs-pictures\, engine\ (kept on uninstall).
 /// Local (%LOCALAPPDATA%\StreamStudioData): tools\, logs\, runtime\, webview\, engine\ (machine-specific, removed on uninstall).
 /// Set STREAMSTUDIO_DATA_ROOT to redirect both (tests, portable use): roaming = root\roaming, local = root\local.
 /// </summary>
@@ -29,6 +29,9 @@ public sealed class AppPaths
 
     /// <summary>"My layouts": arrangements saved in the layout editor, reusable in any scene.</summary>
     public string LayoutsFile => Path.Combine(RoamingRoot, "layouts.json");
+
+    /// <summary>"My looks": makeup and touch-up looks saved from the Effects window, reusable on any camera.</summary>
+    public string FaceLooksFile => Path.Combine(RoamingRoot, "face-looks.json");
     public string SecretsFile => Path.Combine(RoamingRoot, "secrets.dat");
     public string MediaDir => Path.Combine(RoamingRoot, "media");
 

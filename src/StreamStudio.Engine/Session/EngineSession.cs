@@ -7,6 +7,7 @@ using StreamStudio.Engine.Events;
 using StreamStudio.Engine.Frontend;
 using StreamStudio.Engine.Hosting;
 using StreamStudio.Engine.Interop;
+using StreamStudio.Engine.Makeup;
 using StreamStudio.Engine.Requests;
 using StreamStudio.Engine.Runtime;
 
@@ -29,6 +30,7 @@ internal sealed partial class EngineSession : IEngineEvents
     private readonly EngineDispatcher _dispatcher;
     private readonly EngineArguments _arguments;
     private readonly RequestRouter _router = new();
+    private readonly MakeupNotices _makeupNotices = new();
     private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _initialized;
     private volatile bool _loading;
@@ -233,8 +235,26 @@ internal sealed partial class EngineSession : IEngineEvents
         }
     }
 
+    /// <summary>Tells the app something she should know, from a thread that is writing the log (which has the line already).</summary>
+    private void SendNoticeLater(string level, string message)
+    {
+        _dispatcher.Post(_ =>
+        {
+            if (!_shuttingDown)
+            {
+                _channel.SendEvent(EngineProtocol.NoticeEvent, new JsonObject { ["level"] = level, ["message"] = message });
+            }
+        }, null);
+    }
+
     private void OnEngineLogEntry(EngineLogLevel level, string category, string message)
     {
+        if (_makeupNotices.For(level, category, message) is { } makeup)
+        {
+            SendNoticeLater(NoticeWarning, makeup);
+            return;
+        }
+
         if (GameCaptureLog.Read(message) is { } game)
         {
             SendSourceIssue(game.Source, GameCaptureLog.BlockedKind, cleared: game.Capturing);

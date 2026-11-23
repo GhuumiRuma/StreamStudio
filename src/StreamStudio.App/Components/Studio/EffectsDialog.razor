@@ -1,9 +1,10 @@
+@using System.Text.Json
 @using System.Text.Json.Nodes
 @using Microsoft.AspNetCore.Components.Rendering
 @inject IObsStudio ObsStudio
 @inject IObsAudio Audio
 
-<StudioDialog Open="@Open" Title="@DialogTitle" Wide="true" Busy="@_busy" OnClose="CloseAsync">
+<StudioDialog Open="@Open" Title="@DialogTitle" Wide="true" Wider="@(_selected is { } picked && FaceLookFilter.IsMakeup(picked.Kind))" Busy="@_busy" OnClose="CloseAsync">
     <ChildContent>
         <div class="effects-dialog">
             @if (!_state.Connected)
@@ -27,6 +28,10 @@
                         {
                             @EffectList(ObsEffectChannel.Video)
                             @AddButtons(ObsEffectChannel.Video)
+                            @if (!StudioUi.BuiltInEngine())
+                            {
+                                <p class="ss-muted effects-empty">@FaceLookWords.OwnObsNote</p>
+                            }
                         }
                         else
                         {
@@ -55,7 +60,14 @@
                         {
                             @GreenScreenEditor(selected)
                         }
-                        @if (StudioUi.BuiltInEngine())
+                        @if (FaceLookFilter.IsMakeup(selected.Kind))
+                        {
+                            <FaceLookEditor @ref="_lookEditor" @key="selected.Name" SourceName="@(SourceName ?? "")" FilterName="@selected.Name"
+                                            Settings="@selected.Settings" Enabled="@selected.Enabled"
+                                            SettingsChanged="@(settings => OnLookSettings(selected.Name, settings))"
+                                            EnabledChanged="@(enabled => OnLookEnabled(selected.Name, enabled))" />
+                        }
+                        else if (StudioUi.BuiltInEngine())
                         {
                             <MoreSettingsPanel SourceName="@SourceName" FilterName="@selected.Name" OpenByDefault="@(!ObsEffects.IsGreenScreen(selected.Kind))" />
                         }
@@ -82,6 +94,8 @@
     private bool _wasOpen;
     private bool _loading;
     private bool _busy;
+    private bool _closing;
+    private FaceLookEditor? _lookEditor;
     private string? _error;
     private string? _status;
 
@@ -89,6 +103,9 @@
     [Parameter] public string? SourceName { get; set; }
     [Parameter] public ObsSourceKind Kind { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
+
+    /// <summary>Opens on the makeup and touch-up effect when the source has one (the makeup switch on Go Live and Record uses this).</summary>
+    [Parameter] public bool PreferMakeup { get; set; }
 
     private string DialogTitle => SourceName is null ? "Effects" : $"Effects for “{SourceName}”";
     private bool HasSound => ObsSources.IsAudioOnly(Kind) || Audio.State.Channels.Any(c => string.Equals(c.Name, SourceName, StringComparison.Ordinal));
@@ -190,6 +207,12 @@
     {
         var sequence = 0;
         var available = ObsEffects.Available(_kinds, channel);
+        if (_filters.Any(f => FaceLookFilter.IsMakeup(f.Kind)))
+        {
+            // A second one would follow every face twice, which costs twice as much and changes nothing.
+            available = available.Where(i => !FaceLookFilter.IsMakeup(i.Id)).ToArray();
+        }
+
         if (available.Count == 0)
         {
             builder.OpenElement(sequence++, "p");
@@ -279,6 +302,9 @@
         builder.CloseElement();
     }
 
+    private ObsSourceFilterInfo? FirstToShow() =>
+        (PreferMakeup ? _filters.FirstOrDefault(f => FaceLookFilter.IsMakeup(f.Kind)) : null) ?? _filters.FirstOrDefault();
+
     private async Task LoadAsync()
     {
         if (SourceName is not { Length: > 0 }) return;
@@ -290,7 +316,7 @@
             _state = ObsStudio.State;
             _kinds = await ObsStudio.GetSourceFilterKindsAsync();
             _filters = (await ObsStudio.GetSourceFiltersAsync(SourceName)).OrderBy(f => f.Index).ToList();
-            _selected = _selected is null ? _filters.FirstOrDefault() : _filters.FirstOrDefault(f => string.Equals(f.Name, _selected.Name, StringComparison.Ordinal));
+            _selected = _selected is null ? FirstToShow() : _filters.FirstOrDefault(f => string.Equals(f.Name, _selected.Name, StringComparison.Ordinal));
         }
         catch (Exception ex)
         {
@@ -307,7 +333,7 @@
         await RunAsync("Couldn't add that effect.", async () =>
         {
             var name = UniqueName(item.FriendlyName);
-            await ObsStudio.CreateSourceFilterAsync(SourceName!, name, item.Id);
+            await ObsStudio.CreateSourceFilterAsync(SourceName!, name, item.Id, FaceLookFilter.IsMakeup(item.Id) ? FaceLookFilter.NewSettings() : null);
             await LoadAsync();
             _selected = _filters.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.Ordinal));
         });
@@ -344,6 +370,36 @@
         await LoadAsync();
     });
 
+    // The makeup editor changes its settings many times a second. They're kept here without drawing the dialog again,
+    // so choosing the effect again later shows what was last set.
+    private void OnLookSettings(string filterName, JsonObject settings)
+    {
+        var element = JsonSerializer.SerializeToElement(settings);
+        Replace(filterName, filter => filter with { Settings = element });
+    }
+
+    private void OnLookEnabled(string filterName, bool enabled) => _ = InvokeAsync(() =>
+    {
+        Replace(filterName, filter => filter with { Enabled = enabled });
+        StateHasChanged();
+    });
+
+    private void Replace(string filterName, Func<ObsSourceFilterInfo, ObsSourceFilterInfo> change)
+    {
+        var index = _filters.FindIndex(f => string.Equals(f.Name, filterName, StringComparison.Ordinal));
+        if (index < 0)
+        {
+            return;
+        }
+
+        var changed = change(_filters[index]);
+        _filters[index] = changed;
+        if (_selected is { } selected && string.Equals(selected.Name, filterName, StringComparison.Ordinal))
+        {
+            _selected = changed;
+        }
+    }
+
     private async Task RunAsync(string failure, Func<Task> action)
     {
         if (_busy) return;
@@ -376,5 +432,28 @@
         }
     }
 
-    private Task CloseAsync() => _busy ? Task.CompletedTask : OnClose.InvokeAsync();
+    // The makeup editor puts makeup back first if "Show without" left it off, so whatever reads the effect once this is closed
+    // (the Makeup switch on Go Live and Record) finds it as it really is, not as it was a moment ago.
+    private async Task CloseAsync()
+    {
+        if (_busy || _closing)
+        {
+            return;
+        }
+
+        _closing = true;
+        try
+        {
+            if (_lookEditor is { } editor)
+            {
+                await editor.RestoreAfterCompareAsync();
+            }
+
+            await OnClose.InvokeAsync();
+        }
+        finally
+        {
+            _closing = false;
+        }
+    }
 }

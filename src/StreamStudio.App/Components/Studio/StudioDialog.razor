@@ -28,6 +28,9 @@
     /// <summary>A wider window (for the "Add a source" wizard).</summary>
     [Parameter] public bool Wide { get; set; }
 
+    /// <summary>The widest window, for an editor with a picture beside its controls (Makeup and touch-up).</summary>
+    [Parameter] public bool Wider { get; set; }
+
     /// <summary>While true the window can't be closed (something is being saved).</summary>
     [Parameter] public bool Busy { get; set; }
 
@@ -38,9 +41,11 @@
     [Parameter] public EventCallback OnClose { get; set; }
 
     // FluentDialog adds its own width after ours, so ours is marked important.
-    private string DialogStyle => Wide
-        ? "--dialog-width: min(860px, 94vw) !important;"
-        : "--dialog-width: min(560px, 92vw) !important;";
+    private string DialogStyle => Wider
+        ? "--dialog-width: min(1120px, 96vw) !important;"
+        : Wide
+            ? "--dialog-width: min(860px, 94vw) !important;"
+            : "--dialog-width: min(560px, 92vw) !important;";
 
     private async Task OnDismissAsync(DialogEventArgs args)
     {
