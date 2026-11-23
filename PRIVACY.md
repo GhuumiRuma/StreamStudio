@@ -9,6 +9,7 @@ Stream Studio runs on your own PC. **Its makers don't run a server for it, don't
 - No accounts, no ads, no tracking, no analytics and no automatic crash reports.
 - Stream Studio never "phones home". It doesn't even check for updates by itself: you install a new version yourself.
 - Everything it saves stays on your PC: your settings, scenes, sounds and sign-ins.
+- If you turn on Makeup and touch-up, your camera's picture is looked at on your PC to find where faces are. It never works out who anyone is, and nothing about your face or your picture is saved or sent anywhere.
 - It only talks to the services you use it with: the platforms you stream to, Twitch (if you connect it or show Twitch chat), GitHub (to download its streaming tools once) and, only if you use them in the video editor, Hugging Face (for auto-captions) or the site of a link you paste.
 - It never sells or shares your information.
 
@@ -16,11 +17,11 @@ Stream Studio runs on your own PC. **Its makers don't run a server for it, don't
 
 | Where | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | Your settings, scenes, alert settings, and the sounds and pictures you add. Also `secrets.dat`: your stream keys, your OBS password, your private publish key and your Twitch sign-in, **encrypted with Windows so only your Windows account can read them**. The video editor keeps its projects, and the speech model if you've used auto-captions, in the `reelforge` folder inside it. Kept when you update or uninstall. |
+| `%APPDATA%\StreamStudio` | Your settings, scenes, alert settings, the makeup looks you save, and the sounds and pictures you add. Also `secrets.dat`: your stream keys, your OBS password, your private publish key and your Twitch sign-in, **encrypted with Windows so only your Windows account can read them**. The video editor keeps its projects, and the speech model if you've used auto-captions, in the `reelforge` folder inside it. Kept when you update or uninstall. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded streaming tools and video engine, caches, and logs. Keys are masked in logs. Removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. |
 
-Logs and **Copy diagnostics** reports stay on your PC. Copy diagnostics only copies a report to your clipboard; where you paste it is up to you. Your camera and microphone are only used for the picture and sound you choose to put on your stream, and for the sound recorder while its window is open. Nothing you record goes online.
+Logs and **Copy diagnostics** reports stay on your PC. Copy diagnostics only copies a report to your clipboard; where you paste it is up to you. Your camera and microphone are only used for the picture and sound you choose to put on your stream, and for the sound recorder while its window is open. If you turn on [Makeup and touch-up](#makeup-and-touch-up), your camera's picture is also looked at on this PC to find faces. Nothing you record goes online.
 
 ## Who Stream Studio talks to
 
@@ -57,10 +58,20 @@ Like any program that uses the internet, each of these services can see your PC'
 
 **How long it's kept, and how to stop.** Until you press **Disconnect Twitch**. That deletes your sign-in, your account's ID number and your channel's name from your PC, and asks Twitch to cancel the sign-in. You can also remove Stream Studio under **Connections** in your Twitch settings; the sign-in then stops working and Stream Studio asks you to connect again. Twitch's own [privacy notice](https://www.twitch.tv/p/legal/privacy-notice/) covers what Twitch keeps.
 
+## Makeup and touch-up
+
+If you turn on **Makeup and touch-up** for a camera, Stream Studio looks at that camera's picture on your PC to find where faces are, so it knows where to draw.
+
+- **Where, never who.** It only works out where a face is. It never tries to work out whose it is, and it doesn't save or send your picture or anything about a face.
+- **Nothing is downloaded or sent.** The files it uses to find faces come with Stream Studio, and it makes no internet connection for them.
+- **What's kept.** Only the look you chose (its colours and strengths): with your scenes, and in `face-looks.json` inside `%APPDATA%\StreamStudio` if you save it under **My looks**. A look you save to a file holds just those settings. The video engine's log only says when it started finding faces, how long that took and when something went wrong, never anything your camera saw.
+- **About the software that finds faces.** It's an open-source library from Microsoft that can report how it is used. Stream Studio switches that off as early as it can. A few small start-up notes about the library itself (no pictures, faces or positions) can still reach Windows' own diagnostic events, and what Windows does with those follows your Windows privacy settings (Settings → Privacy & security → Diagnostics & feedback).
+
 ## Your choices
 
 - **Stop Twitch:** press **Disconnect Twitch**.
 - **Stop alerts listening:** turn your alerts off. Stream Studio closes its connection to Twitch's alerts server.
+- **Stop finding faces:** turn **Makeup and touch-up** off for a camera, under **Effects** or with its **Makeup** switch on the Go Live and Record pages. Once it's off, Stream Studio doesn't look at that camera's picture for faces.
 - **Remove everything:** uninstall Stream Studio, then delete the `%APPDATA%\StreamStudio` folder (Windows keeps it so a reinstall still has your scenes). If someone may have seen a stream key, make a new one on that platform's website.
 
 ## Questions, and changes to this notice
