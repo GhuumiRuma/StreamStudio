@@ -2,8 +2,7 @@
    Ctrl+Y or Ctrl+Shift+Z redoes it. *@
 @implements IAsyncDisposable
 @inject IUndoService Undo
-@inject IUndoHistory History
-@inject IToastService Toasts
+@inject ChangeFeedback Feedback
 @inject TimeProvider Time
 @inject IJSRuntime JS
 
@@ -20,10 +19,22 @@
         <button type="button" class="ss-undo-close" aria-label="Dismiss" @onclick="Dismiss">×</button>
     </div>
 }
+else if (Feedback.Current is { } notice)
+{
+    <div class="ss-undo @(notice.IsFailure ? "ss-undo-failed" : "")" role="status" aria-live="polite" data-testid="change-bar">
+        <span class="ss-undo-message">@notice.Message</span>
+        @if (notice.ActionLabel is not null && notice.Action is not null)
+        {
+            <FluentButton Appearance="Appearance.Accent" OnClick="notice.Action">@notice.ActionLabel</FluentButton>
+        }
+        <button type="button" class="ss-undo-close" aria-label="@HistoryWords.Dismiss" @onclick="Feedback.Dismiss">×</button>
+    </div>
+}
 
 @code {
     private UndoOffer? _offer;
     private PeriodicTimer? _ticker;
+    private bool _wasShowing;
     private IJSObjectReference? _module;
     private DotNetObjectReference<UndoHost>? _self;
 
@@ -33,6 +44,7 @@
     {
         _offer = Undo.Current;
         Undo.Changed += OnChanged;
+        Feedback.Changed += OnChanged;
         _ticker = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
         _ = TickAsync(_ticker);
     }
@@ -53,34 +65,21 @@
 
     /// <summary>Called from ui.js for Ctrl+Z outside text fields. Undoes the newest change anywhere in the app. Returns true when something was undone.</summary>
     [JSInvokable]
-    public Task<bool> UndoFromShortcut() => StepAsync(ct => History.UndoAsync(ct), "undo");
+    public Task<bool> UndoFromShortcut() => Feedback.StepAsync(true);
 
     /// <summary>Called from ui.js for Ctrl+Y or Ctrl+Shift+Z outside text fields. Redoes the change that was undone last.</summary>
     [JSInvokable]
-    public Task<bool> RedoFromShortcut() => StepAsync(ct => History.RedoAsync(ct), "redo");
+    public Task<bool> RedoFromShortcut() => Feedback.StepAsync(false);
 
-    private async Task<bool> StepAsync(Func<CancellationToken, Task<HistoryResult>> step, string what)
-    {
-        try
-        {
-            var result = await step(default);
-            if (result.NoteText is { } note) Toasts.ShowInfo(note);
-            else if (!result.Done && result.Blocked is { } reason) Toasts.ShowInfo(reason);
-            return result.Done;
-        }
-        catch (Exception ex)
-        {
-            Toasts.ShowError($"Couldn't {what} that. " + StudioUi.Describe(ex));
-            return false;
-        }
-    }
     private async Task TickAsync(PeriodicTimer timer)
     {
         try
         {
             while (await timer.WaitForNextTickAsync())
             {
-                if (_offer is not null) await InvokeAsync(StateHasChanged);
+                var showing = _offer is not null || Feedback.Current is not null;
+                if (showing || _wasShowing) await InvokeAsync(StateHasChanged);
+                _wasShowing = showing;
             }
         }
         catch (ObjectDisposedException)
@@ -101,6 +100,7 @@
     public async ValueTask DisposeAsync()
     {
         Undo.Changed -= OnChanged;
+        Feedback.Changed -= OnChanged;
         _ticker?.Dispose();
         if (_module is not null)
         {

@@ -1,0 +1,38 @@
+using StreamStudio.Core.History;
+
+namespace StreamStudio.Core.Presentation.Changes;
+
+/// <summary>The words for the header Undo and Redo buttons and the change bar: plain, short, and never jargon.</summary>
+public static class HistoryWords
+{
+    public const string UndoLabel = "Undo";
+    public const string RedoLabel = "Redo";
+    public const string NothingToUndo = "Undo (Ctrl+Z): nothing to undo yet";
+    public const string NothingToRedo = "Redo (Ctrl+Y): nothing to redo";
+    public const string Busy = "Wait a moment, something is still being changed.";
+    public const string TryAgain = "Try again";
+    public const string Dismiss = "Dismiss";
+
+    /// <summary>The tooltip for the Undo button: what it would take back, or why the next change can't be undone.</summary>
+    public static string UndoTip(HistoryItem? next, bool busy)
+    {
+        if (busy) return Busy;
+        if (next is null) return NothingToUndo;
+        return next.Available ? $"Undo: {next.Description} (Ctrl+Z)" : $"Can't undo “{next.Description}”: {next.UnavailableReason}";
+    }
+
+    /// <summary>The tooltip for the Redo button.</summary>
+    public static string RedoTip(HistoryItem? next, bool busy)
+    {
+        if (busy) return Busy;
+        if (next is null) return NothingToRedo;
+        return next.Available ? $"Redo: {next.Description} (Ctrl+Y)" : $"Can't redo “{next.Description}”: {next.UnavailableReason}";
+    }
+
+    /// <summary>The note shown after a change is made.</summary>
+    public static string Changed(string description) => description;
+
+    /// <summary>The note shown when Undo or Redo couldn't put something back.</summary>
+    public static string CouldNot(bool undo, string? reason) =>
+        string.IsNullOrWhiteSpace(reason) ? $"Couldn't {(undo ? "undo" : "redo")} that." : $"Couldn't {(undo ? "undo" : "redo")} that. {reason}";
+}

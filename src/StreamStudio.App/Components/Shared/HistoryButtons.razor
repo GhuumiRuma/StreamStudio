@@ -1,0 +1,29 @@
+@* Undo and Redo at the top of every page. They share one history with Ctrl+Z / Ctrl+Y and are disabled while a change is
+   being made or when there's nothing to take back. A greyed next change says why in its tooltip. *@
+@implements IDisposable
+@inject IUndoHistory History
+@inject ChangeFeedback Feedback
+
+<div class="ss-history-buttons" role="toolbar" aria-label="Undo and redo">
+    <button type="button" class="ss-history-button" data-testid="undo-button" title="@UndoTip" aria-label="@UndoTip" disabled="@(!CanUndo)" @onclick="() => Feedback.StepAsync(true)">
+        <FluentIcon Value="@(new Icons.Regular.Size20.ArrowUndo())" Color="Color.Custom" CustomColor="currentColor" />
+        <span>@HistoryWords.UndoLabel</span>
+    </button>
+    <button type="button" class="ss-history-button" data-testid="redo-button" title="@RedoTip" aria-label="@RedoTip" disabled="@(!CanRedo)" @onclick="() => Feedback.StepAsync(false)">
+        <FluentIcon Value="@(new Icons.Regular.Size20.ArrowRedo())" Color="Color.Custom" CustomColor="currentColor" />
+        <span>@HistoryWords.RedoLabel</span>
+    </button>
+</div>
+
+@code {
+    private string UndoTip => HistoryWords.UndoTip(History.UndoItems.FirstOrDefault() is { Available: false } stuck ? stuck : History.NextUndo, History.IsBusy);
+    private string RedoTip => HistoryWords.RedoTip(History.RedoItems.FirstOrDefault() is { Available: false } stuck ? stuck : History.NextRedo, History.IsBusy);
+    private bool CanUndo => !History.IsBusy && History.NextUndo is not null;
+    private bool CanRedo => !History.IsBusy && History.NextRedo is not null;
+
+    protected override void OnInitialized() => History.Changed += OnChanged;
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => History.Changed -= OnChanged;
+}

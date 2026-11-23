@@ -24,6 +24,7 @@ public static class UndoRegistration
         services.AddSingleton<IUndoHistory>(sp => sp.GetRequiredService<UndoHistory>());
         services.AddSingleton<HistoryFileJanitor>();
         services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<HistoryFileJanitor>());
+        services.AddSingleton<ChangeFeedback>();
         services.AddSingleton<UndoService>();
         services.AddSingleton<IUndoService>(sp => sp.GetRequiredService<UndoService>());
         return services;
