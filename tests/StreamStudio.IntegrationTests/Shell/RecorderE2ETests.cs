@@ -160,6 +160,53 @@ public sealed class RecorderE2ETests : StudioAppTestBase
         await RunAppAsync(SkipReason, () => Prepare(SeedEveryPlace), ClickTileAsync, TestContext.Current.CancellationToken);
     }
 
+    [Fact(Timeout = 600000)]
+    public async Task ADeletedRecordingComesBackWithUndoAfterTheNoteHasClosedAndStillPlays()
+    {
+        await RunAppAsync(SkipReason, () =>
+        {
+            Prepare();
+            Directory.CreateDirectory(Paths.RecordingLibraryDir);
+            File.WriteAllBytes(Path.Combine(Paths.RecordingLibraryDir, Guid.NewGuid().ToString("N") + ".wav"), WavFile.Render(new float[2 * 24000], 0, 24000));
+        }, UndoDeletedRecordingAsync, TestContext.Current.CancellationToken);
+    }
+
+    private async Task UndoDeletedRecordingAsync(CancellationToken ct)
+    {
+        await NavigateAsync("/soundboard");
+        var open = new object?[] { DropZoneScope, RecordingsPickerPresenter.ButtonText(1), false };
+        await WaitForAsync(ButtonShownScript, TimeSpan.FromSeconds(30), "the My recordings button counting one sound", ct, new object?[] { DropZoneScope, RecordingsPickerPresenter.ButtonText(1) });
+        Assert.True(await Page.EvaluateAsync<bool>(ClickButtonScript, open), "Couldn't open My recordings.");
+        await WaitForAsync("() => document.querySelectorAll('.rp-item').length === 1", TimeSpan.FromSeconds(20), "the recording in the list", ct);
+
+        await Page.Locator("[id^=rp-delete-]").ClickAsync();
+        await Page.Locator(".rp-btn-danger").ClickAsync();
+        await WaitForAsync("() => document.querySelectorAll('.rp-item').length === 0", TimeSpan.FromSeconds(20), "the list to be empty", ct);
+        Assert.Empty(Directory.GetFiles(Paths.RecordingLibraryDir, "*.wav"));
+        Assert.Single(Directory.GetFiles(Path.Combine(Paths.RecordingLibraryDir, "trash"), "*.wav"));
+
+        await Page.Keyboard.PressAsync("Escape");
+        await WaitForAsync("() => !document.querySelector('.rp')", TimeSpan.FromSeconds(10), "My recordings to close", ct);
+        var bar = Page.Locator("[data-testid=change-bar]");
+        if (await bar.CountAsync() > 0)
+        {
+            await Page.Locator(".ss-undo-close").First.ClickAsync();
+        }
+
+        await WaitForAsync("() => !document.querySelector('[data-testid=change-bar]')", TimeSpan.FromSeconds(10), "the note to close", ct);
+        await WaitForAsync("() => { const b = document.querySelector('[data-testid=undo-button]'); return !!b && !b.disabled; }", TimeSpan.FromSeconds(20), "Undo in the header", ct);
+        Assert.True(await Page.EvaluateAsync<bool>("() => { document.querySelector('[data-testid=undo-button]').click(); return true; }"));
+
+        await WaitForAsync(ButtonShownScript, TimeSpan.FromSeconds(30), "the My recordings button counting one sound again", ct, new object?[] { DropZoneScope, RecordingsPickerPresenter.ButtonText(1) });
+        Assert.Single(Directory.GetFiles(Paths.RecordingLibraryDir, "*.wav"));
+        Assert.True(await Page.EvaluateAsync<bool>(ClickButtonScript, open), "Couldn't open My recordings again.");
+        await WaitForAsync("() => document.querySelectorAll('.rp-item').length === 1", TimeSpan.FromSeconds(20), "the recording back in the list", ct);
+        await Page.Locator(".rp-item .rp-actions .rp-btn").First.ClickAsync();
+        await WaitForAsync("() => !!document.querySelector('.rp-item.is-playing')", TimeSpan.FromSeconds(10), "the recording playing", ct);
+        Assert.Empty(PageErrors());
+        Log("A deleted recording was undone after the note had closed, and it plays.");
+    }
+
     private async Task ClickTileAsync(CancellationToken ct)
     {
         await NavigateAsync("/soundboard");
