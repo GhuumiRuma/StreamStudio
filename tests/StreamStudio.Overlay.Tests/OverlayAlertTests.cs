@@ -236,6 +236,23 @@ public sealed class OverlayAlertTests
     }
 
     [Fact]
+    public async Task A_reward_sound_whose_file_is_missing_fails_at_once_and_tells_her()
+    {
+        using var fx = new OverlayFixture();
+        using var obs = await Connect(fx);
+        await Send(obs, """{"type":"hello","obs":true}""");
+        await UntilAsync(() => fx.Hub.ObsClientCount == 1);
+        var told = 0;
+        var started = 0;
+        fx.Feed.SoundFileMissing += (_, _) => told++;
+
+        Assert.False(await fx.Hub.PlayAsync(Id, "cccccccccccccccccccccccccccccccc.mp3", 0.5, CancellationToken.None, () => started++));
+
+        Assert.Equal(1, told);
+        Assert.Equal(0, started);
+    }
+
+    [Fact]
     public async Task Reward_sound_calls_started_once_it_is_sent_and_not_when_there_is_no_overlay()
     {
         using var fx = new OverlayFixture();

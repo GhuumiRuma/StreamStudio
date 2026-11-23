@@ -278,7 +278,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
 
     public async Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken, Action? started = null)
     {
-        if (!_stateProvider.Current.SoundsOnStream || !MediaIds.IsValid(mediaId)) return false;
+        if (!_stateProvider.Current.SoundsOnStream || !MediaIds.IsValid(mediaId) || FileIsMissing(mediaId)) return false;
         var client = _clients.Values.Where(static client => client.Obs == true).MinBy(static client => client.Order);
         if (client is null) return false;
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -287,8 +287,9 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         try
         {
             if (!_clients.TryGetValue(client.Id, out var current) || !ReferenceEquals(current, client)) return false;
-            client.TrySend(Serialize(new { type = "sound", playId = id, soundId = "reward", mediaId, volume = Clamp01(volume), confirm = true }));
-                        started?.Invoke();
+            var sent = client.TrySend(Serialize(new { type = "sound", playId = id, soundId = "reward", mediaId, volume = Clamp01(volume), confirm = true }));
+            if (!sent) return false;
+            started?.Invoke();
             return await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -342,7 +343,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
             BroadcastPreview(popup);
         }
 
-        if (!string.IsNullOrWhiteSpace(alert.SoundMediaId))
+        if (!string.IsNullOrWhiteSpace(alert.SoundMediaId) && !FileIsMissing(alert.SoundMediaId))
         {
             var sound = Serialize(new { type = "sound", playId = alert.Id, soundId = "alert", mediaId = alert.SoundMediaId, volume = Clamp01(alert.Volume) });
             if (_stateProvider.Current.SoundsOnStream)
@@ -1061,15 +1062,14 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
             await _socket.SendAsync(bytes, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
         }
 
-        public void TrySend(string message) => TrySend(Encoding.UTF8.GetBytes(message));
+        public bool TrySend(string message) => TrySend(Encoding.UTF8.GetBytes(message));
 
-        /// <summary>Queues a message already encoded as UTF-8; the bytes may be shared with other overlays and are never changed.</summary>
-        public void TrySend(byte[] message)
+        /// <summary>Queues a message already encoded as UTF-8; the bytes may be shared with other overlays and are never changed. False when the queue was full.</summary>
+        public bool TrySend(byte[] message)
         {
-            if (!_sendQueue.Writer.TryWrite(message))
-            {
-                _ = CloseAsync("The overlay fell behind, so Stream Studio reconnected it.");
-            }
+            if (_sendQueue.Writer.TryWrite(message)) return true;
+            _ = CloseAsync("The overlay fell behind, so Stream Studio reconnected it.");
+            return false;
         }
 
         public async Task CloseAsync(string? reason)
