@@ -100,6 +100,34 @@ public static class HistoryWords
 
     public static string RenamedSource(string from, string to) => $"Renamed “{from}” to “{to}”";
 
+    public static string ChangedSource(string name) => $"Changed “{name}”";
+
+    public static string AddedEffect(string effect, string source) => $"Added the effect “{effect}” to “{source}”";
+
+    public static string RemovedEffect(string effect, string source) => $"Removed the effect “{effect}” from “{source}”";
+
+    public static string EffectOn(string effect, string source) => $"Turned on “{effect}” for “{source}”";
+
+    public static string EffectOff(string effect, string source) => $"Turned off “{effect}” for “{source}”";
+
+    public static string MovedEffect(string effect, string source) => $"Moved the effect “{effect}” on “{source}”";
+
+    public static string ChangedEffect(string effect, string source) => $"Changed the effect “{effect}” on “{source}”";
+
+    public static string ChangedVolume(string name) => $"Changed the volume of “{name}”";
+
+    public static string HearInHeadphones(string name, bool on) => on ? $"Turned on hearing “{name}” in your headphones" : $"Turned off hearing “{name}” in your headphones";
+
+    public static string ChoseMainMic(string name) => $"Chose “{name}” as your main microphone";
+
+    public static string ChoseHeadphones(string name) => $"Chose {name} for your headphones";
+
+    public static string SavedLayout(string name) => $"Saved “{name}” to My layouts";
+
+    public static string RenamedLayout(string from, string to) => $"Renamed the layout “{from}” to “{to}”";
+
+    public static string DeletedLayout(string name) => $"Deleted “{name}” from My layouts";
+
     /// <summary>Marks a change to something viewers are watching right now.</summary>
     public static string NameTaken(string name) => $"Something else is called “{name}” now, so this can't be put back.";
 

@@ -1,0 +1,256 @@
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using StreamStudio.Core.History;
+using StreamStudio.Core.Layouts;
+using StreamStudio.Core.Storage;
+using StreamStudio.Core.Obs;
+using StreamStudio.Core.Tests.Obs;
+using static StreamStudio.Core.Tests.Obs.ObsStudioServiceLayoutTests;
+
+namespace StreamStudio.Core.Tests.History;
+
+/// <summary>Settings, effects and the mixer: one entry per action, with a real undo and redo.</summary>
+[Collection("ObsStudioService static timing")]
+public sealed class EngineEditTests : IDisposable
+{
+    private readonly TimeSpan _oldDebounce = ObsStudioService.RefreshDebounce;
+    private readonly TimeSpan _oldProbe = ObsAudioService.ProbeDebounce;
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 20, 0, 0, TimeSpan.Zero));
+
+    public EngineEditTests()
+    {
+        ObsStudioService.RefreshDebounce = TimeSpan.FromMilliseconds(1);
+        ObsAudioService.ProbeDebounce = TimeSpan.FromMilliseconds(1);
+    }
+
+    public void Dispose()
+    {
+        ObsStudioService.RefreshDebounce = _oldDebounce;
+        ObsAudioService.ProbeDebounce = _oldProbe;
+    }
+
+    private sealed class Rig(FakeObsServer server, ObsController controller, ObsStudioService studio, ObsAudioService audio, UndoHistory history, EngineChanges changes) : IAsyncDisposable
+    {
+        public FakeObsServer Server { get; } = server;
+        public ObsStudioService Studio { get; } = studio;
+        public ObsAudioService Audio { get; } = audio;
+        public UndoHistory History { get; } = history;
+        public EngineChanges Changes { get; } = changes;
+        public FakeObsServer.FakeInput Cam => Server.Inputs["Cam"];
+
+        public async ValueTask DisposeAsync()
+        {
+            History.Dispose();
+            Audio.Dispose();
+            Studio.Dispose();
+            await controller.DisposeAsync();
+            await Server.DisposeAsync();
+        }
+    }
+
+    private async Task<Rig> RigAsync()
+    {
+        var server = await StartAsync(s =>
+        {
+            s.AddScene("Main");
+            s.AddInput("Mic", "wasapi_input_capture", new JsonObject(), "Main").SetVolume(-10);
+            var cam = s.AddInput("Cam", "dshow_input", new JsonObject { ["res"] = "1280x720", ["label"] = "a" }, "Main");
+            cam.Filters.Add(new FakeObsServer.FakeFilter("Blur", "blur_filter", new JsonObject { ["size"] = 3 }));
+            cam.Filters.Add(new FakeObsServer.FakeFilter("Key", "chroma_key_filter_v2", new JsonObject { ["similarity"] = 400 }));
+            cam.Filters.Add(new FakeObsServer.FakeFilter("Crop", "crop_filter", new JsonObject()));
+        });
+        var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        var studio = await StudioAsync(controller);
+        var audio = new ObsAudioService(controller, studio, new TestSettings(server.Port), new FakeTimeProvider(), NullLogger<ObsAudioService>.Instance);
+        var history = new UndoHistory(_time, NullLogger<UndoHistory>.Instance, () => 1);
+        var changes = new EngineChanges(studio, history, new EngineMap(() => 1), null, null, audio);
+        return new Rig(server, controller, studio, audio, history, changes);
+    }
+
+    private static void Done(HistoryResult r) => Assert.True(r.Done, r.ToString());
+
+    private static string[] Names(FakeObsServer.FakeInput input) => input.Filters.Select(f => f.Name).ToArray();
+
+    [Fact]
+    public async Task Changing_source_settings_is_one_entry_that_undoes_and_redoes_only_those_fields()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        await rig.Changes.ChangeInputSettingsAsync("Cam", new JsonObject { ["res"] = "1920x1080" }, new JsonObject { ["res"] = "1280x720" }, cancellationToken: ct);
+        Assert.Equal("1920x1080", (string?)rig.Cam.Settings["res"]);
+
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal("1280x720", (string?)rig.Cam.Settings["res"]);
+        Assert.Equal("a", (string?)rig.Cam.Settings["label"]);
+        Done(await rig.History.RedoAsync(ct));
+        Assert.Equal("1920x1080", (string?)rig.Cam.Settings["res"]);
+    }
+
+    [Fact]
+    public async Task Typing_in_one_field_becomes_one_entry_that_undoes_to_the_first_value()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        foreach (var text in new[] { "b", "bc", "bcd" })
+        {
+            await rig.Changes.ChangeFormSettingsAsync("Cam", null, new JsonObject { ["label"] = text }, "label", ct);
+        }
+
+        Assert.Equal(1, rig.History.UndoItems.Count);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal("a", (string?)rig.Cam.Settings["label"]);
+        Done(await rig.History.RedoAsync(ct));
+        Assert.Equal("bcd", (string?)rig.Cam.Settings["label"]);
+    }
+
+    [Fact]
+    public async Task Removing_an_effect_puts_it_back_at_its_place_with_its_settings_and_redo_removes_it_again()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        rig.Cam.Filters[1].Enabled = false;
+
+        await rig.Changes.RemoveEffectAsync("Cam", "Key", ct);
+        Assert.Equal(["Blur", "Crop"], Names(rig.Cam));
+
+        rig.Server.ClearRequests();
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(["Blur", "Key", "Crop"], Names(rig.Cam));
+        Assert.Equal(400, (int?)rig.Cam.Filters[1].Settings["similarity"]);
+        Assert.False(rig.Cam.Filters[1].Enabled);
+        Assert.Empty(rig.Server.Payloads("SetSourceFilterIndex"));
+
+        Done(await rig.History.RedoAsync(ct));
+        Assert.Equal(["Blur", "Crop"], Names(rig.Cam));
+    }
+
+    [Fact]
+    public async Task Adding_turning_off_and_moving_an_effect_each_undo_and_redo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+
+        await rig.Changes.AddEffectAsync("Cam", "Sharp", "sharpness_filter_v2", new JsonObject { ["sharpness"] = 0.2 }, ct);
+        await rig.Changes.SetEffectEnabledAsync("Cam", "Blur", false, ct);
+        await rig.Changes.MoveEffectAsync("Cam", "Crop", 2, 0, ct);
+        Assert.Equal(["Crop", "Blur", "Key", "Sharp"], Names(rig.Cam));
+
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(["Blur", "Key", "Crop", "Sharp"], Names(rig.Cam));
+        Done(await rig.History.UndoAsync(ct));
+        Assert.True(rig.Cam.Filters[0].Enabled);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(["Blur", "Key", "Crop"], Names(rig.Cam));
+
+        Done(await rig.History.RedoAsync(ct));
+        Assert.Equal(["Blur", "Key", "Crop", "Sharp"], Names(rig.Cam));
+        Assert.Equal(0.2, (double?)rig.Cam.Filters[3].Settings["sharpness"]);
+        Done(await rig.History.RedoAsync(ct));
+        Assert.False(rig.Cam.Filters[0].Enabled);
+        Done(await rig.History.RedoAsync(ct));
+        Assert.Equal(["Crop", "Blur", "Key", "Sharp"], Names(rig.Cam));
+    }
+
+    [Fact]
+    public async Task Green_screen_changes_undo_to_the_old_settings()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        await rig.Changes.ChangeEffectSettingsAsync("Cam", "Key", new JsonObject { ["similarity"] = 700 }, new JsonObject { ["similarity"] = 400 }, "green", ct);
+        Assert.Equal(700, (int?)rig.Cam.Filters[1].Settings["similarity"]);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(400, (int?)rig.Cam.Filters[1].Settings["similarity"]);
+        Done(await rig.History.RedoAsync(ct));
+        Assert.Equal(700, (int?)rig.Cam.Filters[1].Settings["similarity"]);
+    }
+
+    [Fact]
+    public async Task Putting_an_effect_back_when_something_else_has_its_name_is_refused_and_can_be_retried()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        await rig.Changes.RemoveEffectAsync("Cam", "Key", ct);
+        rig.Cam.Filters.Add(new FakeObsServer.FakeFilter("Key", "color_filter_v2", new JsonObject()));
+
+        var result = await rig.History.UndoAsync(ct);
+        Assert.False(result.Done);
+        Assert.Equal(1, rig.History.UndoItems.Count);
+        rig.Cam.Filters.RemoveAt(rig.Cam.Filters.Count - 1);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal("chroma_key_filter_v2", rig.Cam.Filters.Single(f => f.Name == "Key").Kind);
+    }
+
+    [Fact]
+    public async Task A_volume_drag_is_one_entry_and_monitoring_undoes_on_its_own()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        var mic = rig.Server.Inputs["Mic"];
+        await UntilAsync(() => rig.Audio.State.Find("Mic") is { VolumeDb: -10 });
+
+        foreach (var db in new[] { -9.0, -8.0, -6.0 }) await rig.Changes.SetVolumeAsync("Mic", db, ct);
+        Assert.Equal(1, rig.History.UndoItems.Count);
+        Assert.Equal(-6, mic.VolumeDb, 1);
+
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(-10, mic.VolumeDb, 1);
+        Done(await rig.History.RedoAsync(ct));
+        Assert.Equal(-6, mic.VolumeDb, 1);
+
+        await rig.Changes.SetMonitoringAsync("Mic", true, ct);
+        Assert.NotEqual("OBS_MONITORING_TYPE_NONE", mic.MonitorType);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal("OBS_MONITORING_TYPE_NONE", mic.MonitorType);
+    }
+
+    [Fact]
+    public async Task Undoing_an_edit_follows_a_renamed_source_and_never_touches_a_new_source_that_took_its_old_name()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        await rig.Changes.ChangeInputSettingsAsync("Cam", new JsonObject { ["label"] = "z" }, new JsonObject { ["label"] = "a" }, cancellationToken: ct);
+        await rig.Changes.RenameSourceAsync("Cam", "Stage cam", ct);
+        var other = rig.Server.AddInput("Cam", "dshow_input", new JsonObject { ["label"] = "other" }, "Main");
+        await rig.Studio.RefreshAsync(ct);
+
+        Assert.False((await rig.History.UndoAsync(ct)).Done);
+        Assert.Equal("other", (string?)other.Settings["label"]);
+        Assert.Equal("z", (string?)rig.Server.Inputs["Stage cam"].Settings["label"]);
+    }
+
+    [Fact]
+    public void Saved_layouts_undo_and_redo_save_rename_and_delete()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var root = Path.Combine(Path.GetTempPath(), "ss-layouts-" + Guid.NewGuid().ToString("N"));
+        var paths = AppPaths.ForRoot(root);
+        paths.EnsureCreated();
+        var library = new LayoutLibrary(paths, NullLogger<LayoutLibrary>.Instance);
+        var history = new UndoHistory(_time, NullLogger<UndoHistory>.Instance, () => 1);
+        var changes = new LayoutLibraryChanges(library, history);
+        var layout = new SavedLayout { Name = "Chat spot", SavedAt = _time.GetUtcNow(), Items = [new SavedLayoutItem { SourceName = "Cam", Kind = ObsSourceKind.Camera, Width = 480, Height = 270 }] };
+        Assert.NotNull(changes.Save(layout));
+        Assert.True(changes.Rename(library.Layouts.Single(), "Chat corner"));
+        Assert.True(changes.Delete(library.Layouts.Single()));
+        Assert.Empty(library.Layouts);
+
+        Done(history.UndoAsync(ct).GetAwaiter().GetResult());
+        Assert.Equal("Chat corner", library.Layouts.Single().Name);
+        Done(history.UndoAsync(ct).GetAwaiter().GetResult());
+        Assert.Equal("Chat spot", library.Layouts.Single().Name);
+        Done(history.UndoAsync(ct).GetAwaiter().GetResult());
+        Assert.Empty(library.Layouts);
+        Done(history.RedoAsync(ct).GetAwaiter().GetResult());
+        Assert.Equal("Chat spot", library.Layouts.Single().Name);
+        history.Dispose();
+        Directory.Delete(root, true);
+    }
+
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        var until = DateTimeOffset.UtcNow.AddSeconds(3);
+        while (!condition() && DateTimeOffset.UtcNow < until) await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.True(condition());
+    }
+}

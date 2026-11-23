@@ -23,9 +23,11 @@ public sealed partial class EngineChanges
     private readonly EngineMap _map;
     private readonly IStudioService? _texts;
     private readonly ISettingsService? _settings;
+    private readonly IObsAudio? _audio;
 
-    public EngineChanges(IObsStudio studio, IUndoHistory history, EngineMap map, IStudioService? texts = null, ISettingsService? settings = null)
+    public EngineChanges(IObsStudio studio, IUndoHistory history, EngineMap map, IStudioService? texts = null, ISettingsService? settings = null, IObsAudio? audio = null)
     {
+        _audio = audio;
         ArgumentNullException.ThrowIfNull(studio);
         ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(map);

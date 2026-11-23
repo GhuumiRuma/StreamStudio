@@ -9,7 +9,7 @@
 @inject IMediaLibrary Media
 @inject AppPaths Paths
 @inject IFilePickerService FilePicker
-@inject IUndoService Undo
+@inject EngineChanges Changes
 @inject IToastService Toasts
 
 <StudioDialog Open="@Open" Title="@DialogTitle" Wide="@(Kind is ObsSourceKind.Picture or ObsSourceKind.Text)" Busy="@_saving" OnClose="CloseAsync">
@@ -838,13 +838,9 @@
             if (changes.Count > 0)
             {
                 var undo = ObsSources.UndoSettings(current, changes);
-                await ObsStudio.SetInputSettingsAsync(name, changes);
-                if (cameraChanged)
-                {
-                    await FallBackCameraSizeAsync(name, after.Resolution, current, undo);
-                }
-
-                StudioUi.OfferUndo(Undo, Toasts, $"Changed “{name}”", () => ObsStudio.SetInputSettingsAsync(name, undo));
+                await Changes.ChangeInputSettingsAsync(name, changes, undo, followUp: cameraChanged
+                    ? _ => FallBackCameraSizeAsync(name, after.Resolution, current, undo)
+                    : null);
             }
         }
         catch (Exception ex)
@@ -870,7 +866,7 @@
     /// A custom size the new camera can't do makes OBS show nothing, so it goes back to the camera's own size.
     /// The undo puts the old size back too.
     /// </summary>
-    private async Task FallBackCameraSizeAsync(string name, string resolution, JsonElement current, JsonObject undo)
+    private async Task<JsonObject?> FallBackCameraSizeAsync(string name, string resolution, JsonElement current, JsonObject undo)
     {
         IReadOnlyList<ObsListItem> sizes;
         try
@@ -879,12 +875,12 @@
         }
         catch (Exception)
         {
-            return;
+            return null;
         }
 
         if (ObsSources.CameraSizeFallback(resolution, sizes) is not { } fallback)
         {
-            return;
+            return null;
         }
 
         foreach (var (key, value) in ObsSources.UndoSettings(current, fallback))
@@ -896,6 +892,7 @@
         }
 
         await ObsStudio.SetInputSettingsAsync(name, fallback);
+        return fallback;
     }
 
     // ---------- OBS itself ----------

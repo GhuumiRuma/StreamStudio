@@ -108,6 +108,9 @@ public interface IObsStudio
     Task<IReadOnlyList<ObsSourceFilterInfo>> GetSourceFiltersAsync(string sourceName, CancellationToken cancellationToken = default);
     Task<JsonElement> GetSourceFilterDefaultSettingsAsync(string filterKind, CancellationToken cancellationToken = default);
     Task CreateSourceFilterAsync(string sourceName, string filterName, string filterKind, JsonObject? settings = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Makes an effect straight at its place and state (used when an undo puts one back), so it never shows in the wrong spot.</summary>
+    Task CreateSourceFilterAsync(string sourceName, string filterName, string filterKind, JsonObject? settings, int index, bool enabled, CancellationToken cancellationToken = default);
     Task SetSourceFilterSettingsAsync(string sourceName, string filterName, JsonObject settings, CancellationToken cancellationToken = default);
     Task SetSourceFilterEnabledAsync(string sourceName, string filterName, bool enabled, CancellationToken cancellationToken = default);
     Task SetSourceFilterIndexAsync(string sourceName, string filterName, int index, CancellationToken cancellationToken = default);

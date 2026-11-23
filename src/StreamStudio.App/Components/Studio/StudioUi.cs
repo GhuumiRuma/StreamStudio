@@ -140,19 +140,6 @@ internal static class StudioUi
         return !result.Cancelled;
     }
 
-    /// <summary>Offers Undo for an OBS change. The undo runs in the background and says so if OBS refuses.</summary>
-    public static void OfferUndo(IUndoService undo, IToastService toasts, string message, Func<Task> restore, TimeSpan? window = null, bool usesEngine = true)
-    {
-        ArgumentNullException.ThrowIfNull(undo);
-        ArgumentNullException.ThrowIfNull(restore);
-        undo.OfferAsync(message, () => RunUndoAsync(restore), usesEngine: usesEngine, window: window ?? TimeSpan.FromSeconds(15));
-    }
-
-    private static async Task RunUndoAsync(Func<Task> restore)
-    {
-        await UndoFailures.RunAsync(restore, Say("What this changed isn’t there any more."));
-    }
-
     /// <summary>
     /// Copies a picture from Stream Studio's media into the folder OBS shows pictures from, so OBS keeps showing it even
     /// if the sticker is deleted. Returns the copy's path; throws with a plain message when it can't.

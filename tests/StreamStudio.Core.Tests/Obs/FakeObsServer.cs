@@ -112,7 +112,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         "StartStream", "StopStream", "GetStudioModeEnabled", "SetStudioModeEnabled", "SetCurrentProgramScene", "CreateScene", "SetSceneName",
         "RemoveScene", "DuplicateSceneItem", "SetSceneItemEnabled", "SetSceneItemLocked", "SetSceneItemIndex", "RemoveSceneItem",
         "SetInputName", "GetSceneItemTransform", "SetSceneItemTransform", "GetInputKindList", "GetInputDefaultSettings",
-        "GetInputPropertiesListPropertyItems", "RemoveInput", "GetSourceFilterList", "CreateSourceFilter", "RemoveSourceFilter", "SetSourceFilterEnabled",
+        "GetInputPropertiesListPropertyItems", "RemoveInput", "GetSourceFilterList", "CreateSourceFilter", "RemoveSourceFilter", "SetSourceFilterEnabled", "SetSourceFilterSettings", "SetSourceFilterIndex",
         "GetInputVolume", "SetInputVolume", "GetInputMute", "SetInputMute", "ToggleInputMute", "GetInputAudioMonitorType",
         "GetSceneItemBlendMode", "SetSceneItemBlendMode", "GetSceneItemExtras", "SetSceneItemExtras", "GetGroupSceneItemList", "GetSourceScreenshot", "GetRecordStatus", "GetReplayBufferStatus", "GetVirtualCamStatus", "GetSpecialInputs", "OpenInputPropertiesDialog"
     ];
@@ -483,7 +483,21 @@ internal sealed class FakeObsServer : IAsyncDisposable
                 break;
             case "GetInputKindList": response = new JsonObject { ["inputKinds"] = Array(InputKinds()) }; break;
             case "GetInputSettings": { var input = FindInput(RequiredS(data, "inputName")); response = new JsonObject { ["inputKind"] = input.Kind, ["inputSettings"] = input.Settings.DeepClone() }; break; }
-            case "SetInputSettings": { var input = FindInput(RequiredS(data, "inputName")); if (data.TryGetProperty("inputSettings", out var st)) input.Settings = JsonNode.Parse(st.GetRawText())!.AsObject(); break; }
+            case "SetInputSettings": { var input = FindInput(RequiredS(data, "inputName")); if (data.TryGetProperty("inputSettings", out var st))
+                    {
+                        var incoming = JsonNode.Parse(st.GetRawText())!.AsObject();
+                        if (data.TryGetProperty("overlay", out var overlay) && overlay.ValueKind == JsonValueKind.True)
+                        {
+                            foreach (var (key, value) in incoming) input.Settings[key] = value?.DeepClone();
+                        }
+                        else
+                        {
+                            input.Settings = incoming;
+                        }
+                    }
+
+                    break;
+                }
             case "GetInputDefaultSettings": response = new JsonObject { ["defaultInputSettings"] = new JsonObject() }; break;
             case "CreateInput": response = CreateInput(data); break;
             case "RemoveInput": RemoveInputCore(RequiredS(data, "inputName")); break;
@@ -526,18 +540,34 @@ internal sealed class FakeObsServer : IAsyncDisposable
                 break;
             case "GetInputPropertiesListPropertyItems": response = PropertyItems(S(data, "propertyName")); break;
             case "GetSourceFilterList":
-                response = new JsonObject { ["filters"] = new JsonArray(FindInput(RequiredS(data, "sourceName")).Filters.Select(f => new JsonObject { ["filterName"] = f.Name, ["filterKind"] = f.Kind, ["filterEnabled"] = f.Enabled, ["filterSettings"] = f.Settings.DeepClone() }).ToArray<JsonNode>()) };
+                response = new JsonObject { ["filters"] = new JsonArray(FindInput(RequiredS(data, "sourceName")).Filters.Select(f => new JsonObject { ["filterName"] = f.Name, ["filterKind"] = f.Kind, ["filterIndex"] = FindInput(RequiredS(data, "sourceName")).Filters.IndexOf(f), ["filterEnabled"] = f.Enabled, ["filterSettings"] = f.Settings.DeepClone() }).ToArray<JsonNode>()) };
                 break;
             case "CreateSourceFilter":
                 {
                     var input = FindInput(RequiredS(data, "sourceName"));
-                    input.Filters.Add(new FakeFilter(RequiredS(data, "filterName"), RequiredS(data, "filterKind"), data.TryGetProperty("filterSettings", out var fs) ? JsonNode.Parse(fs.GetRawText())!.AsObject() : new JsonObject()));
+                    var made = new FakeFilter(RequiredS(data, "filterName"), RequiredS(data, "filterKind"), data.TryGetProperty("filterSettings", out var fs) ? JsonNode.Parse(fs.GetRawText())!.AsObject() : new JsonObject());
+                    made.Enabled = B(data, "filterEnabled") ?? true;
+                    input.Filters.Insert(Math.Min(I(data, "filterIndex") ?? input.Filters.Count, input.Filters.Count), made);
+                    break;
+                }
+            case "SetSourceFilterSettings":
+                {
+                    var target = FindInput(RequiredS(data, "sourceName")).Filters.First(f => f.Name == RequiredS(data, "filterName"));
+                    foreach (var field in data.GetProperty("filterSettings").EnumerateObject()) target.Settings[field.Name] = JsonNode.Parse(field.Value.GetRawText());
+                    break;
+                }
+            case "SetSourceFilterIndex":
+                {
+                    var list = FindInput(RequiredS(data, "sourceName")).Filters;
+                    var moving = list.First(f => f.Name == RequiredS(data, "filterName"));
+                    list.Remove(moving);
+                    list.Insert(Math.Clamp(I(data, "filterIndex") ?? 0, 0, list.Count), moving);
                     break;
                 }
             case "RemoveSourceFilter": FindInput(RequiredS(data, "sourceName")).Filters.RemoveAll(f => f.Name == RequiredS(data, "filterName")); break;
             case "SetSourceFilterEnabled": FindInput(RequiredS(data, "sourceName")).Filters.First(f => f.Name == RequiredS(data, "filterName")).Enabled = B(data, "filterEnabled") ?? false; break;
             case "GetInputVolume": { var input = FindInput(RequiredS(data, "inputName")); response = new JsonObject { ["inputVolumeMul"] = input.VolumeMul, ["inputVolumeDb"] = input.VolumeDb }; break; }
-            case "SetInputVolume": { var input = FindInput(RequiredS(data, "inputName")); input.VolumeMul = D(data, "inputVolumeMul") ?? input.VolumeMul; input.VolumeDb = D(data, "inputVolumeDb") ?? input.VolumeDb; break; }
+            case "SetInputVolume": { var input = FindInput(RequiredS(data, "inputName")); if (D(data, "inputVolumeMul") is { } mul) { input.VolumeMul = mul; input.VolumeDb = 20 * Math.Log10(Math.Max(mul, 1e-9)); } else if (D(data, "inputVolumeDb") is { } db) { input.VolumeDb = db; input.VolumeMul = Math.Pow(10, db / 20); } break; }
             case "GetInputMute": response = new JsonObject { ["inputMuted"] = FindInput(RequiredS(data, "inputName")).Muted }; break;
             case "SetInputMute": FindInput(RequiredS(data, "inputName")).Muted = B(data, "inputMuted") ?? false; break;
             case "ToggleInputMute": { var input = FindInput(RequiredS(data, "inputName")); input.Muted = !input.Muted; response = new JsonObject { ["inputMuted"] = input.Muted }; break; }
@@ -782,6 +812,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         public bool Muted { get; set; }
         public double VolumeMul { get; set; } = 1;
         public double VolumeDb { get; set; }
+        public void SetVolume(double db) { VolumeDb = db; VolumeMul = Math.Pow(10, db / 20); }
         public string MonitorType { get; set; } = "OBS_MONITORING_TYPE_NONE";
         public List<FakeFilter> Filters { get; } = [];
     }

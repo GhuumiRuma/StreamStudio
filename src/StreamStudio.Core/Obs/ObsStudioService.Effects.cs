@@ -60,6 +60,21 @@ internal sealed partial class ObsStudioService
         ScheduleRefresh();
     }
 
+    public async Task CreateSourceFilterAsync(string sourceName, string filterName, string filterKind, JsonObject? settings, int index, bool enabled, CancellationToken cancellationToken = default)
+    {
+        RequireConnected();
+        await _obs.RequestAsync("CreateSourceFilter", new JsonObject
+        {
+            ["sourceName"] = sourceName,
+            ["filterName"] = filterName,
+            ["filterKind"] = filterKind,
+            ["filterSettings"] = settings?.DeepClone() ?? new JsonObject(),
+            ["filterEnabled"] = enabled,
+            ["filterIndex"] = Math.Max(0, index),
+        }, cancellationToken).ConfigureAwait(false);
+        ScheduleRefresh();
+    }
+
     public async Task SetSourceFilterSettingsAsync(string sourceName, string filterName, JsonObject settings, CancellationToken cancellationToken = default)
     {
         RequireConnected();

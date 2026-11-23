@@ -3,6 +3,7 @@
 @using Microsoft.AspNetCore.Components.Rendering
 @inject IObsStudio ObsStudio
 @inject IObsAudio Audio
+@inject EngineChanges Changes
 
 <StudioDialog Open="@Open" Title="@DialogTitle" Wide="true" Wider="@(_selected is { } picked && FaceLookFilter.IsMakeup(picked.Kind))" Busy="@_busy" OnClose="CloseAsync">
     <ChildContent>
@@ -333,7 +334,7 @@
         await RunAsync("Couldn't add that effect.", async () =>
         {
             var name = UniqueName(item.FriendlyName);
-            await ObsStudio.CreateSourceFilterAsync(SourceName!, name, item.Id, FaceLookFilter.IsMakeup(item.Id) ? FaceLookFilter.NewSettings() : null);
+            await Changes.AddEffectAsync(SourceName!, name, item.Id, FaceLookFilter.IsMakeup(item.Id) ? FaceLookFilter.NewSettings() : null);
             await LoadAsync();
             _selected = _filters.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.Ordinal));
         });
@@ -341,19 +342,19 @@
 
     private Task ToggleAsync(ObsSourceFilterInfo filter) => RunAsync("Couldn't turn that effect on or off.", async () =>
     {
-        await ObsStudio.SetSourceFilterEnabledAsync(SourceName!, filter.Name, !filter.Enabled);
+        await Changes.SetEffectEnabledAsync(SourceName!, filter.Name, !filter.Enabled);
         await LoadAsync();
     });
 
     private Task MoveAsync(ObsSourceFilterInfo filter, int steps) => RunAsync("Couldn't move that effect.", async () =>
     {
-        await ObsStudio.SetSourceFilterIndexAsync(SourceName!, filter.Name, Math.Max(0, filter.Index + steps));
+        await Changes.MoveEffectAsync(SourceName!, filter.Name, filter.Index, Math.Max(0, filter.Index + steps));
         await LoadAsync();
     });
 
     private Task RemoveAsync(ObsSourceFilterInfo filter) => RunAsync("Couldn't remove that effect.", async () =>
     {
-        await ObsStudio.RemoveSourceFilterAsync(SourceName!, filter.Name);
+        await Changes.RemoveEffectAsync(SourceName!, filter.Name);
         await LoadAsync();
     });
 
@@ -366,7 +367,7 @@
             similarity ?? ObsEffects.Similarity(filter.Settings),
             smoothness ?? ObsEffects.Smoothness(filter.Settings),
             spill ?? ObsEffects.Spill(filter.Settings));
-        await ObsStudio.SetSourceFilterSettingsAsync(SourceName!, filter.Name, settings);
+        await Changes.ChangeEffectSettingsAsync(SourceName!, filter.Name, settings, ObsSources.UndoSettings(filter.Settings, settings), "green");
         await LoadAsync();
     });
 

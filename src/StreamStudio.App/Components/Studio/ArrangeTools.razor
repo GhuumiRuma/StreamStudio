@@ -9,6 +9,7 @@
 @inject ILayoutHistory History
 @inject IUndoHistory GlobalHistory
 @inject ILayoutLibrary Library
+@inject LayoutLibraryChanges LayoutChanges
 @inject ITikTokLayout TikTok
 @inject ISettingsService Settings
 @inject IUndoService Undo
@@ -897,10 +898,9 @@
     private void DeleteLayout(SavedLayout layout)
     {
         ClearFeedback();
-        (SavedLayout Layout, int Index)? removed;
         try
         {
-            removed = Library.Remove(layout.Id);
+            if (!LayoutChanges.Delete(layout)) return;
         }
         catch (Exception ex)
         {
@@ -908,13 +908,7 @@
             return;
         }
 
-        if (removed is not { } done) return;
         _focusHeading = true; // Its button goes away; keep the keyboard in the panel.
-        StudioUi.OfferUndo(Undo, Toasts, $"Deleted “{done.Layout.Name}” from My layouts", () =>
-        {
-            Library.Restore(done.Layout, done.Index);
-            return Task.CompletedTask;
-        }, usesEngine: false);
     }
 
     private Task OpenSaveAsync()
@@ -1008,7 +1002,7 @@
         SavedLayout? saved;
         try
         {
-            saved = Library.Save(layout);
+            saved = LayoutChanges.Save(layout);
         }
         catch (Exception ex)
         {
@@ -1025,7 +1019,7 @@
         if (Library.Layouts.All(l => l.Id != layout.Id)) return "That layout isn't in My layouts any more.";
         try
         {
-            if (!Library.Rename(layout.Id, name)) return "You already have a layout called that. Pick another name.";
+            if (!LayoutChanges.Rename(layout, name)) return "You already have a layout called that. Pick another name.";
         }
         catch (Exception ex)
         {

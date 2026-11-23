@@ -96,7 +96,19 @@ internal sealed partial class EngineSession
             throw new RequestFailure(EngineStatus.ResourceCreationFailed, "Creation of the filter failed.");
         }
 
+        // Set up before it joins the source, so a filter that comes back never shows in the wrong place or state.
+        if (args.OptionalBool("filterEnabled") is false)
+        {
+            Obs.obs_source_set_enabled(filter, false);
+        }
+
         Obs.obs_source_filter_add(source, filter);
+        if (args.OptionalNumber("filterIndex", 0, 8192) is { } index)
+        {
+            var count = (int)Obs.obs_source_filter_count(source);
+            Obs.obs_source_filter_set_index(source, filter, (nuint)FlipFilterIndex((int)index, count));
+        }
+
         return null;
     }
 

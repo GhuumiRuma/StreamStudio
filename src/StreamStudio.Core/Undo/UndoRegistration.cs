@@ -24,6 +24,7 @@ public static class UndoRegistration
         services.AddSingleton<IUndoHistory>(sp => sp.GetRequiredService<UndoHistory>());
         services.AddSingleton(sp => new EngineMap(() => sp.GetService<IObsStudio>()?.SessionGeneration ?? 0));
         services.AddSingleton<EngineChanges>();
+        services.AddSingleton<LayoutLibraryChanges>();
         services.AddSingleton<HistoryFileJanitor>();
         services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<HistoryFileJanitor>());
         services.AddSingleton<IHostedService, EngineSessionWatcher>();
