@@ -450,19 +450,12 @@ public sealed class EngineIdentityTests : IDisposable
         rig.Server.AddScene("Spare");
         await rig.Studio.RefreshAsync(ct);
 
-        var undone = await rig.History.UndoAsync(ct);
+        Done(await rig.History.UndoAsync(ct));
 
-        if (undone.Done)
-        {
-            var restored = rig.Scenes.Single(n => n != "Spare" && n.StartsWith("Spare", StringComparison.Ordinal));
-            Assert.Equal(["Side title"], BottomUp(rig.Server, restored));
-            Done(await rig.History.RedoAsync(ct));
-            Assert.DoesNotContain(restored, rig.Scenes);
-        }
-        else
-        {
-            Assert.NotNull(undone.Blocked);
-        }
+        var restored = rig.Scenes.Single(n => n != "Spare" && n.StartsWith("Spare", StringComparison.Ordinal));
+        Assert.Equal(["Side title"], BottomUp(rig.Server, restored));
+        Done(await rig.History.RedoAsync(ct));
+        Assert.DoesNotContain(restored, rig.Scenes);
 
         Assert.Contains("Spare", rig.Scenes);
         Assert.Empty(rig.Server.Scenes.Single(s => s.Name == "Spare").Items);
@@ -511,4 +504,105 @@ public sealed class EngineIdentityTests : IDisposable
         Done(await rig.History.RedoAsync(ct));
         Assert.Equal(["Late"], BottomUp(rig.Server, "Fresh"));
     }
-}
+
+    [Fact]
+    public async Task A_scene_shown_inside_a_group_is_not_deleted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(s =>
+        {
+            s.AddInput("Crew", "group", new JsonObject(), "Scene");
+            s.GroupMembers["Crew"] = ["Spare"];
+        });
+
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => rig.Changes.RemoveSceneAsync("Spare", ct));
+        Assert.Contains("Spare", rig.Scenes);
+    }
+
+    [Fact]
+    public async Task A_restore_that_finds_its_input_name_taken_is_refused_and_works_on_retry_once_the_name_is_free()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        await rig.Changes.RemoveSceneAsync("Spare", ct);
+        rig.Server.AddInput("Side title", "text_gdiplus_v3", new JsonObject { ["text"] = "hers" });
+        await rig.Studio.RefreshAsync(ct);
+
+        var refused = await rig.History.UndoAsync(ct);
+        Assert.False(refused.Done);
+        Assert.NotNull(refused.Blocked);
+        Assert.True(Assert.Single(rig.History.UndoItems).Available);
+        Assert.Equal("hers", (string?)rig.Server.Inputs["Side title"].Settings["text"]);
+        Assert.DoesNotContain("Spare", rig.Scenes);
+
+        rig.Server.Inputs.Remove("Side title");
+        await rig.Studio.RefreshAsync(ct);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(["Side title"], BottomUp(rig.Server, "Spare"));
+        Assert.Equal("Hi", (string?)rig.Server.Inputs["Side title"].Settings["text"]);
+    }
+
+    [Fact]
+    public async Task A_single_item_put_back_that_failed_halfway_is_finished_on_retry_not_refused_or_doubled()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        await rig.Changes.RemoveItemAsync("Scene", Find(rig.Studio, "Camera").Id, ct);
+
+        rig.Server.FailRequestTypeOnce = "SetSceneItemTransform";
+        var first = await rig.History.UndoAsync(ct);
+        Assert.False(first.Done);
+        Assert.True(Assert.Single(rig.History.UndoItems).Available);
+
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Single(BottomUp(rig.Server), n => n == "Camera");
+        Assert.True(Item(rig.Server, "Camera").Enabled);
+    }
+
+    [Fact]
+    public async Task Putting_an_item_back_waits_for_a_stale_picture_instead_of_greying()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        await rig.Changes.RemoveItemAsync("Scene", Find(rig.Studio, "Camera").Id, ct);
+        rig.Server.ChangeQuietly(() => rig.Server.AddInput("Camera", "dshow_input", new JsonObject(), "Spare"));
+        await rig.Studio.RefreshAsync(ct);
+        Assert.NotNull(rig.Studio.State.FindInput("Camera"));
+        rig.Server.ChangeQuietly(() => rig.Server.Scenes.Single(s => s.Name == "Spare").Items.RemoveAll(i => i.SourceName == "Camera"));
+        rig.Server.ChangeQuietly(() => rig.Server.Inputs.Remove("Camera"));
+
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Contains("Camera", BottomUp(rig.Server));
+    }
+
+    [Fact]
+    public async Task A_shared_source_renamed_after_its_scene_was_deleted_comes_back_under_its_new_name()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(s => s.AddSceneItem("Spare", "Camera"));
+        await rig.Changes.RemoveSceneAsync("Spare", ct);
+        var sceneEntry = rig.History.UndoItems.Single().Id;
+        await rig.Changes.RenameSourceAsync("Camera", "Cam B", ct);
+
+        Done(await rig.History.UndoEntryAsync(sceneEntry, ct));
+
+        Assert.Equal(["Side title", "Cam B"], BottomUp(rig.Server, "Spare"));
+        Assert.DoesNotContain("Camera", rig.Server.Inputs.Keys);
+    }
+
+    [Fact]
+    public async Task A_shared_source_that_was_removed_since_is_skipped_as_gone_and_never_swapped_for_whatever_has_its_name()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(s => s.AddSceneItem("Spare", "Camera"));
+        await rig.Changes.RemoveSceneAsync("Spare", ct);
+        var sceneEntry = rig.History.UndoItems.Single().Id;
+        await rig.Changes.RemoveItemAsync("Scene", Find(rig.Studio, "Camera").Id, ct);
+        rig.Server.AddInput("Camera", "text_gdiplus_v3", new JsonObject { ["text"] = "someone else" }, "Scene");
+        await rig.Studio.RefreshAsync(ct);
+
+        Done(await rig.History.UndoEntryAsync(sceneEntry, ct));
+
+        Assert.Equal(["Side title"], BottomUp(rig.Server, "Spare"));
+        Assert.Equal("someone else", (string?)rig.Server.Inputs["Camera"].Settings["text"]);
+    }}
