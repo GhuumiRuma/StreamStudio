@@ -69,7 +69,12 @@ public sealed class MaskNeedsTests
 
         Assert.True(MaskNeeds.NeedsSkinColour(MaskPlanes.Skin));
         Assert.True(MaskNeeds.NeedsSkinColour(MaskPlanes.UnderEye));
-        Assert.False(MaskNeeds.NeedsSkinColour(MaskPlanes.Blush | MaskPlanes.Lips));
+        Assert.True(MaskNeeds.NeedsSkinColour(MaskPlanes.Blush));
+        Assert.True(MaskNeeds.NeedsSkinColour(MaskPlanes.Contour | MaskPlanes.Lips));
+        Assert.True(MaskNeeds.NeedsSkinColour(MaskPlanes.Highlight));
+        Assert.False(MaskNeeds.NeedsSkinColour(MaskPlanes.Lips | MaskPlanes.Brows | MaskPlanes.Lid));
+        Assert.False(MaskNeeds.NeedsSkinColour(MaskPlanes.EyeWhites | MaskPlanes.EyeZone | MaskPlanes.Teeth));
+        Assert.False(MaskNeeds.NeedsSkinColour(MaskPlanes.None));
     }
 
     [Fact]

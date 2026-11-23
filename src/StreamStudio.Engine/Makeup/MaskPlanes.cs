@@ -76,8 +76,12 @@ internal static class MaskNeeds
     public static bool NeedsSkin(MaskPlanes planes) =>
         (planes & (MaskPlanes.Blush | MaskPlanes.Contour | MaskPlanes.Highlight | MaskPlanes.UnderEye)) != 0;
 
-    /// <summary>Whether the colour of the skin has to be read from the picture.</summary>
-    public static bool NeedsSkinColour(MaskPlanes planes) => (planes & (MaskPlanes.Skin | MaskPlanes.UnderEye)) != 0;
+    /// <summary>
+    /// Whether the colour of the skin has to be read from the picture. It does for the skin itself and for every plane
+    /// cut to it, because the video effect uses that colour, and how light it is, to tell skin from hair and to suit
+    /// the look to the skin. A stand-in colour could hide blush, contour and highlight on skin far from it.
+    /// </summary>
+    public static bool NeedsSkinColour(MaskPlanes planes) => (planes & MaskPlanes.Skin) != 0 || NeedsSkin(planes);
 }
 
 /// <summary>

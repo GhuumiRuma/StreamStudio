@@ -9,8 +9,9 @@ namespace StreamStudio.IntegrationTests.Shell;
 /// <summary>
 /// Opt-in check of the Makeup and touch-up editor in the real, built app (see <see cref="StudioAppTestBase"/>). It adds the
 /// effect to a picture and then uses it the way she would: ready-made and saved looks, each kind of control, Undo,
-/// comparing, the look's menu (Esc has to close the menu and leave the Effects window open), tracking, and coming back to
-/// the window to find everything as she left it. With STREAMSTUDIO_TEST_FACE_IMAGE set to a portrait, the picture is a real
+/// comparing, the look's menu (Esc has to close the menu and leave the Effects window open), tracking, the On and Off switch
+/// in the list of effects (the editor has to follow it, and closing must not undo it), and coming back to the window to
+/// find everything as she left it. With STREAMSTUDIO_TEST_FACE_IMAGE set to a portrait, the picture is a real
 /// face and the test also checks the preview really shows makeup; without it the picture has no face, so the effect has to
 /// leave it alone. Pictures of the editor go to STREAMSTUDIO_SHOTS_DIR.
 /// </summary>
@@ -80,6 +81,31 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
 
     private const string CompareIsScript = """
         text => (document.querySelector('.look-layout button.look-compare')?.textContent || '').trim() === text
+        """;
+
+    /// <summary>The On or Off switch on an effect's row in the list of effects (not the editor's own “Show without”), when it can be used.</summary>
+    private const string ListSwitchIsScript = """
+        ([name, text]) => {
+            const row = [...document.querySelectorAll('li.effects-row')].find(li => (li.querySelector('.effects-name')?.textContent || '').trim() === name);
+            const button = row?.querySelector('button.item-toggle');
+            return !!button && !button.disabled && (button.textContent || '').trim() === text;
+        }
+        """;
+
+    private const string ClickListSwitchScript = """
+        name => {
+            const row = [...document.querySelectorAll('li.effects-row')].find(li => (li.querySelector('.effects-name')?.textContent || '').trim() === name);
+            const button = row?.querySelector('button.item-toggle');
+            if (!button || button.disabled) return false;
+            button.click();
+            return true;
+        }
+        """;
+
+    /// <summary>The editor has no “Show without” and says the effect is switched off in the list.</summary>
+    private const string SwitchedOffNoteIsScript = """
+        text => !document.querySelector('.look-layout button.look-compare')
+            && [...document.querySelectorAll('.look-layout .look-side p.look-note')].some(el => (el.textContent || '').trim() === text)
         """;
 
     private const string NoProblemScript = """
@@ -393,6 +419,7 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         await CheckMyLooksAsync(ct);
         await CheckStartAgainAsync(ct);
         await CheckTrackingAsync(ct);
+        await CheckListSwitchAsync(ct);
         await CheckComingBackAsync(ct);
 
         foreach (var line in AppLogTail(400).Split('\n').Where(l => l.Contains("makeup", StringComparison.OrdinalIgnoreCase))) Log(line.Trim());
@@ -433,6 +460,14 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         await CloseDialogAsync(ct);
         await WaitUiAsync(QuickRowIsScript, "the makeup to still be on after Adjust", ct, new object[] { CameraItem, true, true });
         Log("“Adjust…” opens the makeup editor with Natural.");
+
+        await ClickAsync(ClickQuickAdjustScript, CameraItem, "open “Adjust…” again");
+        await WaitUiAsync(CompareIsScript, "“Adjust…” to open with the makeup on", ct, FaceLookWords.CompareOff);
+        await ClickEditorButtonAsync(FaceLookWords.CompareOff);
+        await WaitUiAsync(CompareIsScript, "the picture without makeup", ct, FaceLookWords.CompareOn);
+        await CloseDialogAsync(ct);
+        await WaitUiAsync(QuickRowIsScript, "the makeup to be on again after closing while shown without", ct, new object[] { CameraItem, true, true });
+        Log("Closing “Adjust…” while the picture is shown without makeup puts the makeup back, and the switch says so.");
 
         await ClickAsync(ClickQuickSwitchScript, CameraItem, "switch the camera's makeup off");
         await WaitUiAsync(QuickRowIsScript, "the makeup to be off but kept", ct, new object[] { CameraItem, false, true });
@@ -650,6 +685,35 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         await WaitUiAsync(WhoHintIsScript, "the note about the main face", ct, FaceLookWords.WhoHint(FaceLookWho.Main));
         await WaitUiAsync(NoProblemScript, "no problem to be shown", ct);
         Log("Tracking and “Who gets makeup” work.");
+    }
+
+    private async Task CheckListSwitchAsync(CancellationToken ct)
+    {
+        var name = FaceLookWords.Title;
+        await WaitUiAsync(ListSwitchIsScript, "the effect to be on in the list", ct, new object[] { name, "On" });
+
+        await ClickEditorButtonAsync(FaceLookWords.CompareOff);
+        await WaitUiAsync(CompareIsScript, "the picture without makeup", ct, FaceLookWords.CompareOn);
+        await WaitUiAsync(ListSwitchIsScript, "the list to show the effect off while comparing", ct, new object[] { name, "Off" });
+
+        await ClickAsync(ClickListSwitchScript, name, "switch the effect on in the list");
+        await WaitUiAsync(ListSwitchIsScript, "the list to show the effect on", ct, new object[] { name, "On" });
+        await WaitUiAsync(CompareIsScript, "the editor to follow the list and offer “Show without” again", ct, FaceLookWords.CompareOff);
+
+        await ClickAsync(ClickListSwitchScript, name, "switch the effect off in the list");
+        await WaitUiAsync(ListSwitchIsScript, "the list to show the effect off", ct, new object[] { name, "Off" });
+        await WaitUiAsync(SwitchedOffNoteIsScript, "the editor to say the effect is switched off in the list", ct, FaceLookWords.SwitchedOffInList);
+
+        await CloseDialogAsync(ct);
+        await OpenEffectsAsync(ct);
+        await WaitUiAsync("() => !!document.querySelector('.look-layout')", "the makeup editor again", ct);
+        await WaitUiAsync(ListSwitchIsScript, "the effect to still be off after closing", ct, new object[] { name, "Off" });
+        await WaitUiAsync(SwitchedOffNoteIsScript, "the editor to still say the effect is switched off", ct, FaceLookWords.SwitchedOffInList);
+
+        await ClickAsync(ClickListSwitchScript, name, "switch the effect back on in the list");
+        await WaitUiAsync(ListSwitchIsScript, "the list to show the effect on again", ct, new object[] { name, "On" });
+        await WaitUiAsync(CompareIsScript, "the editor to follow the list and offer “Show without” again", ct, FaceLookWords.CompareOff);
+        Log("The editor follows the On and Off switch in the list, and closing doesn't undo a switch made there.");
     }
 
     private async Task CheckComingBackAsync(CancellationToken ct)

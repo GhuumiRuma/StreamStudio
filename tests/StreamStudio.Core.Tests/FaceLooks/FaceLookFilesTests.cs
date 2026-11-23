@@ -133,4 +133,24 @@ public sealed class FaceLookFilesTests : IDisposable
         Assert.Equal(expected, suggested);
         Assert.Equal(-1, suggested.IndexOfAny(Path.GetInvalidFileNameChars()));
     }
+
+    [Theory]
+    [InlineData("CON", "My CON.json")]
+    [InlineData("nul", "My nul.json")]
+    [InlineData("Com1", "My Com1.json")]
+    [InlineData("LPT9", "My LPT9.json")]
+    [InlineData("COM\u00B2", "My COM\u00B2.json")]
+    [InlineData("con.txt", "My con.txt.json")]
+    [InlineData("NUL.tar.gz", "My NUL.tar.gz.json")]
+    [InlineData("CON...", "My CON.json")]
+    public void A_name_Windows_keeps_for_itself_gets_a_word_in_front(string name, string expected) =>
+        Assert.Equal(expected, FaceLookFiles.SuggestedFileName(new FaceLook { Name = name }));
+
+    [Theory]
+    [InlineData("CONSOLE")]
+    [InlineData("COM10")]
+    [InlineData("Aux1")]
+    [InlineData("My CON")]
+    public void A_name_that_only_looks_like_one_is_left_alone(string name) =>
+        Assert.Equal(name + ".json", FaceLookFiles.SuggestedFileName(new FaceLook { Name = name }));
 }

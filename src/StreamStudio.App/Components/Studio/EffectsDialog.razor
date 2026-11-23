@@ -62,7 +62,7 @@
                         }
                         @if (FaceLookFilter.IsMakeup(selected.Kind))
                         {
-                            <FaceLookEditor @key="selected.Name" SourceName="@(SourceName ?? "")" FilterName="@selected.Name"
+                            <FaceLookEditor @ref="_lookEditor" @key="selected.Name" SourceName="@(SourceName ?? "")" FilterName="@selected.Name"
                                             Settings="@selected.Settings" Enabled="@selected.Enabled"
                                             SettingsChanged="@(settings => OnLookSettings(selected.Name, settings))"
                                             EnabledChanged="@(enabled => OnLookEnabled(selected.Name, enabled))" />
@@ -94,6 +94,8 @@
     private bool _wasOpen;
     private bool _loading;
     private bool _busy;
+    private bool _closing;
+    private FaceLookEditor? _lookEditor;
     private string? _error;
     private string? _status;
 
@@ -430,5 +432,28 @@
         }
     }
 
-    private Task CloseAsync() => _busy ? Task.CompletedTask : OnClose.InvokeAsync();
+    // The makeup editor puts makeup back first if "Show without" left it off, so whatever reads the effect once this is closed
+    // (the Makeup switch on Go Live and Record) finds it as it really is, not as it was a moment ago.
+    private async Task CloseAsync()
+    {
+        if (_busy || _closing)
+        {
+            return;
+        }
+
+        _closing = true;
+        try
+        {
+            if (_lookEditor is { } editor)
+            {
+                await editor.RestoreAfterCompareAsync();
+            }
+
+            await OnClose.InvokeAsync();
+        }
+        finally
+        {
+            _closing = false;
+        }
+    }
 }

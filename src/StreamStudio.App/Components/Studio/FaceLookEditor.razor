@@ -191,6 +191,7 @@
     private bool _enabled = true;
     private bool _disabledByCompare;
     private bool _comparing;
+    private Task _comparison = Task.CompletedTask;
     private bool _disposed;
     private LatestValueSender<JsonObject>? _sender;
     private IObsPreviewFeed? _feed;
@@ -218,7 +219,7 @@
     /// <summary>The filter's settings when the editor opens. Later changes are ignored: this editor is the one changing them.</summary>
     [Parameter] public JsonElement Settings { get; set; }
 
-    /// <summary>Whether the filter is on in the list when the editor opens.</summary>
+    /// <summary>Whether the filter is on in the list. The editor follows a change made there while it is open.</summary>
     [Parameter] public bool Enabled { get; set; } = true;
 
     /// <summary>Called with every new set of settings, so the list around the editor can keep up without redrawing.</summary>
@@ -242,6 +243,18 @@
         RebuildSaved();
         _feed = Preview.OpenFeed(new ObsPreviewOptions(SourceName, Width: 640, Fps: 4, Quality: 75));
         RefreshActive();
+    }
+
+    protected override void OnParametersSet()
+    {
+        // The list of effects can switch this effect on or off while the editor is open, and that choice wins over "Show without":
+        // closing must not turn back on something that was just switched off there. The editor's own switches come back with
+        // the value it already holds (it sets _enabled before it reports them), so they are not taken for a change from outside.
+        if (!_comparing && Enabled != _enabled)
+        {
+            _enabled = Enabled;
+            _disabledByCompare = false;
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -857,14 +870,19 @@
         await SetEnabledAsync(_disabledByCompare);
     }
 
-    private async Task SetEnabledAsync(bool next)
+    private Task SetEnabledAsync(bool next)
     {
         if (_comparing)
         {
-            return;
+            return _comparison;
         }
 
         _comparing = true;
+        return _comparison = CompareAsync(next);
+    }
+
+    private async Task CompareAsync(bool next)
+    {
         try
         {
             await ObsStudio.SetSourceFilterEnabledAsync(SourceName, FilterName, next);
@@ -887,6 +905,40 @@
         }
     }
 
+    /// <summary>
+    /// Puts the effect back on if "Show without" left it off, once the newest settings have reached the engine. The effects
+    /// window calls this before it closes, so whatever reads the effect next (the Makeup switch on Go Live and Record) finds
+    /// it as it really is. It runs again when the editor goes away, so a comparison never leaves the effect off.
+    /// </summary>
+    public async Task RestoreAfterCompareAsync()
+    {
+        try
+        {
+            await _comparison;
+            if (_sender is not null)
+            {
+                await _sender.FlushAsync();
+            }
+
+            if (_disabledByCompare)
+            {
+                await ObsStudio.SetSourceFilterEnabledAsync(SourceName, FilterName, true);
+                _enabled = true;
+                _disabledByCompare = false;
+                EnabledChanged?.Invoke(true);
+            }
+        }
+        catch (Exception)
+        {
+            // The effect may have been removed or the engine stopped; there is nothing left to put back.
+        }
+
+        if (!_disposed)
+        {
+            StateHasChanged();
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_disposed)
@@ -897,22 +949,6 @@
         _disposed = true;
         Library.Changed -= OnLibraryChanged;
         _feed?.Dispose();
-        try
-        {
-            if (_sender is not null)
-            {
-                await _sender.FlushAsync();
-            }
-
-            if (_disabledByCompare)
-            {
-                await ObsStudio.SetSourceFilterEnabledAsync(SourceName, FilterName, true);
-                EnabledChanged?.Invoke(true);
-            }
-        }
-        catch (Exception)
-        {
-            // The effect may have been removed or the engine stopped; there is nothing left to put back.
-        }
+        await RestoreAfterCompareAsync();
     }
 }

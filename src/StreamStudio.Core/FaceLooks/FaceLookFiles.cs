@@ -14,6 +14,14 @@ public static class FaceLookFiles
     // Anything longer than three bytes for every character a look file may hold can't be one, so it isn't even read.
     private const long MaxBytes = 3L * FaceLook.MaxJsonLength + 3;
 
+    // Names Windows documents as reserved, with or without an extension after them: a file can't safely be saved under one.
+    private static readonly HashSet<string> DeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM\u00B9", "COM\u00B2", "COM\u00B3",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT\u00B9", "LPT\u00B2", "LPT\u00B3",
+    };
+
     /// <summary>
     /// Reads a look from a file. A look with no name of its own is named after the file. When it can't be read,
     /// <paramref name="problem"/> says why in plain words.
@@ -81,13 +89,28 @@ public static class FaceLookFiles
         File.WriteAllText(path, look.ToJson(indented: true), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
-    /// <summary>A file name to offer when saving a look: its name without anything Windows doesn't allow.</summary>
+    /// <summary>
+    /// A file name to offer when saving a look: its name without anything Windows doesn't allow. A name Windows keeps
+    /// for itself ("CON") gets "My " in front.
+    /// </summary>
     public static string SuggestedFileName(FaceLook look)
     {
         ArgumentNullException.ThrowIfNull(look);
         var invalid = Path.GetInvalidFileNameChars();
         var safe = new string(look.Name.Select(c => Array.IndexOf(invalid, c) >= 0 ? ' ' : c).ToArray());
         var name = string.Join(' ', safe.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).TrimEnd('.');
-        return (name.Length == 0 ? "My look" : name) + ".json";
+        if (name.Length == 0)
+        {
+            name = "My look";
+        }
+        else if (IsDeviceName(name))
+        {
+            name = "My " + name;
+        }
+
+        return name + ".json";
     }
+
+    // Only what comes before the first dot counts, and spaces before that dot don't: "CON.txt" and "CON .txt" are both "CON".
+    private static bool IsDeviceName(string name) => DeviceNames.Contains(name.Split('.', 2)[0].TrimEnd());
 }

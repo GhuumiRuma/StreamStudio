@@ -16,7 +16,9 @@ internal sealed class MakeupNotices(TimeProvider? time = null)
 
     public const string ModelsNotice = "Makeup and touch-up couldn't start looking for faces, so your picture is shown without it. Installing Stream Studio again should fix this.";
 
-    public const string ProblemNotice = "Makeup and touch-up ran into a problem, so your picture may be shown without it. Turning it off and on again in Effects may help.";
+    // The switch in Effects only turns the filter on and off. The filter and its face thread are kept, so one that has stopped
+    // stays stopped until Stream Studio is opened again and makes new ones.
+    public const string ProblemNotice = "Makeup and touch-up ran into a problem, so your picture may be shown without it. Quitting Stream Studio and opening it again may help.";
 
     // Errors the effect gets over by itself, or that she can't do anything about.
     private static readonly string[] Quiet =
