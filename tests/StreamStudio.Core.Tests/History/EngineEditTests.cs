@@ -207,6 +207,31 @@ public sealed class EngineEditTests : IDisposable
     }
 
     [Fact]
+    public async Task Undoing_an_effect_setting_that_was_at_its_default_puts_the_default_back()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        rig.Server.FilterDefaults["crop_filter"] = new JsonObject { ["left"] = 0 };
+
+        await rig.Changes.ChangeFormSettingsAsync("Cam", "Crop", new JsonObject { ["left"] = 50 }, "left", ct);
+        Assert.Equal(50, (int?)rig.Cam.Filters[2].Settings["left"]);
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(0, (int?)rig.Cam.Filters[2].Settings["left"]);
+        Done(await rig.History.RedoAsync(ct));
+        Assert.Equal(50, (int?)rig.Cam.Filters[2].Settings["left"]);
+    }
+
+    [Fact]
+    public async Task An_undo_that_would_change_nothing_does_not_report_success()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+
+        await rig.Changes.ChangeFormSettingsAsync("Cam", "Crop", new JsonObject { ["left"] = 50 }, "left", ct);
+        Assert.False((await rig.History.UndoAsync(ct)).Done);
+    }
+
+    [Fact]
     public async Task Undoing_a_monitoring_change_restores_the_exact_type_so_a_headphones_only_sound_never_reaches_the_stream()
     {
         var ct = TestContext.Current.CancellationToken;

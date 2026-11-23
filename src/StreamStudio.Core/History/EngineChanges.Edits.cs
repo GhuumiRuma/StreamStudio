@@ -78,11 +78,25 @@ public sealed partial class EngineChanges
         return _history.RunActionAsync(SourcesArea, description, async ct =>
         {
             var src = _map.Source(source);
+            var back = (JsonObject)undo.DeepClone();
+            // An effect lists only the settings that differ from its defaults, so a field never changed has no old value to
+            // come back to; its default is that value.
+            if (changes.Any(c => !back.ContainsKey(c.Key)) && await FindEffectAsync(src, effect, ct).ConfigureAwait(false) is { } existing)
+            {
+                var defaults = await _studio.GetSourceFilterDefaultSettingsAsync(existing.Kind, ct).ConfigureAwait(false);
+                if (defaults.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    foreach (var field in defaults.EnumerateObject().Where(f => changes.ContainsKey(f.Name) && !back.ContainsKey(f.Name)))
+                    {
+                        back[field.Name] = JsonNode.Parse(field.Value.GetRawText());
+                    }
+                }
+            }
+
             await _studio.SetSourceFilterSettingsAsync(source, effect, changes, ct).ConfigureAwait(false);
             var redo = (JsonObject)changes.DeepClone();
-            var back = (JsonObject)undo.DeepClone();
             _history.Record(Edit(description, SourcesArea,
-                c => SetEffectSettingsAsync(src, effect, back, c),
+                c => back.Count == 0 ? throw new HistoryCannotApplyException(HistoryWords.NothingToPutBack) : SetEffectSettingsAsync(src, effect, back, c),
                 c => SetEffectSettingsAsync(src, effect, redo, c),
                 MergeKeyFor("effect:" + effect, src, mergeKey)));
             return true;

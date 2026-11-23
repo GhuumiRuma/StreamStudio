@@ -175,6 +175,8 @@ public sealed partial class EngineChanges
         var kept = slot.Kept;
         var recipe = Current(slot, full, kept);
         var progress = slot.Progress ??= new ObsSceneRestore(recipe.Items.Count);
+        // A picture a refresh left behind must not refuse the name check below, so it is brought up to date first.
+        if (recipe.Items.Any(i => i.Input is not null)) await _studio.RefreshAsync(cancellationToken).ConfigureAwait(false);
         for (var k = 0; k < recipe.Items.Count; k++)
         {
             var item = recipe.Items[k];

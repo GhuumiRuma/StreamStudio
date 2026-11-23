@@ -79,6 +79,9 @@ internal sealed class FakeObsServer : IAsyncDisposable
     public int Port { get; private set; }
     public List<string> Requests { get; } = [];
     public List<(string Type, JsonElement Payload)> RequestLog { get; } = [];
+
+    /// <summary>What OBS reports as the defaults of each effect kind. Effect settings only list what differs from these.</summary>
+    public Dictionary<string, JsonObject> FilterDefaults { get; } = new(StringComparer.Ordinal);
     public IReadOnlyList<string> RequestTypes { get { lock (_gate) return RequestLog.Select(x => x.Type).ToArray(); } }
     public IReadOnlyList<int> Identifies { get { lock (_gate) return _identifies.ToArray(); } }
     public List<FakeScene> Scenes { get; } = [];
@@ -112,7 +115,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         "StartStream", "StopStream", "GetStudioModeEnabled", "SetStudioModeEnabled", "SetCurrentProgramScene", "CreateScene", "SetSceneName",
         "RemoveScene", "DuplicateSceneItem", "SetSceneItemEnabled", "SetSceneItemLocked", "SetSceneItemIndex", "RemoveSceneItem",
         "SetInputName", "GetSceneItemTransform", "SetSceneItemTransform", "GetInputKindList", "GetInputDefaultSettings",
-        "GetInputPropertiesListPropertyItems", "RemoveInput", "GetSourceFilterList", "CreateSourceFilter", "RemoveSourceFilter", "SetSourceFilterEnabled", "SetSourceFilterSettings", "SetSourceFilterIndex",
+        "GetInputPropertiesListPropertyItems", "RemoveInput", "GetSourceFilterList", "GetSourceFilterDefaultSettings", "CreateSourceFilter", "RemoveSourceFilter", "SetSourceFilterEnabled", "SetSourceFilterSettings", "SetSourceFilterIndex",
         "GetInputVolume", "SetInputVolume", "GetInputMute", "SetInputMute", "ToggleInputMute", "GetInputAudioMonitorType",
         "GetSceneItemBlendMode", "SetSceneItemBlendMode", "GetSceneItemExtras", "SetSceneItemExtras", "GetGroupSceneItemList", "GetSourceScreenshot", "GetRecordStatus", "GetReplayBufferStatus", "GetVirtualCamStatus", "GetSpecialInputs", "OpenInputPropertiesDialog"
     ];
@@ -541,6 +544,9 @@ internal sealed class FakeObsServer : IAsyncDisposable
             case "GetInputPropertiesListPropertyItems": response = PropertyItems(S(data, "propertyName")); break;
             case "GetSourceFilterList":
                 response = new JsonObject { ["filters"] = new JsonArray(FindInput(RequiredS(data, "sourceName")).Filters.Select(f => new JsonObject { ["filterName"] = f.Name, ["filterKind"] = f.Kind, ["filterIndex"] = FindInput(RequiredS(data, "sourceName")).Filters.IndexOf(f), ["filterEnabled"] = f.Enabled, ["filterSettings"] = f.Settings.DeepClone() }).ToArray<JsonNode>()) };
+                break;
+            case "GetSourceFilterDefaultSettings":
+                response = new JsonObject { ["defaultFilterSettings"] = FilterDefaults.TryGetValue(RequiredS(data, "filterKind"), out var defaults) ? defaults.DeepClone() : new JsonObject() };
                 break;
             case "CreateSourceFilter":
                 {

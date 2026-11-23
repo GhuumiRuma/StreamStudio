@@ -315,6 +315,7 @@ public sealed class EngineIdentityTests : IDisposable
         Assert.Equal(shown, BottomUp(rig.Server));
         Done(await rig.History.UndoAsync(ct));
         Assert.Equal(before, BottomUp(rig.Server));
+        await rig.Studio.RefreshAsync(ct);
         Assert.All(rig.Studio.State.FindScene("Scene")!.Items, i => Assert.True(i.Enabled));
     }
 
