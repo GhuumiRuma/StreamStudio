@@ -109,7 +109,7 @@ public partial class MainWindow : Window, IMainWindowController
             {
                 const int wmClose = 0x0010, wmSysCommand = 0x0112, scClose = 0xF060;
                 if (msg == wmClose || (msg == wmSysCommand && (wParam.ToInt64() & 0xFFF0) == scClose))
-                    _logger.LogInformation("The window was asked to close ({Message}); visible: {Visible}, enabled: {Enabled}.", msg == wmClose ? "close" : "system menu", IsVisible, IsEnabled);
+                    _logger.LogDebug("The window was asked to close ({Message}); visible: {Visible}, enabled: {Enabled}.", msg == wmClose ? "close" : "system menu", IsVisible, IsEnabled);
                 return 0;
             });
         }
