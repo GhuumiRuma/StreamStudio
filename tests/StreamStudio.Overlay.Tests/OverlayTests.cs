@@ -618,6 +618,7 @@ internal sealed class OverlayFixture : IDisposable
         LiveScene = new FakeLiveScene();
         Chat = new FakeChatFeed();
         Media = new FakeMediaLibrary();
+        Media.Add("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3", [1, 2, 3]);
         var builder = new WebHostBuilder()
             .ConfigureServices(services =>
             {

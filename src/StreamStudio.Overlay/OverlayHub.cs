@@ -32,6 +32,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
     private readonly ILiveSceneInfo? _liveScene;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<OverlayHub> _logger;
+    private readonly IMediaLibrary? _media;
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<Guid, SocketClient> _clients = new();
     private readonly ConcurrentDictionary<string, PendingSound> _pendingSounds = new(StringComparer.Ordinal);
@@ -66,8 +67,10 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
         IChatFeed chat,
         TimeProvider timeProvider,
         ILogger<OverlayHub> logger,
-        ILiveSceneInfo? liveScene = null)
+        ILiveSceneInfo? liveScene = null,
+        IMediaLibrary? media = null)
     {
+        _media = media;
         _stateProvider = stateProvider;
         _studioService = studioService;
         _settings = settings;
@@ -96,6 +99,17 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
     public string CurrentStateMessage => Volatile.Read(ref _currentState);
 
     public event EventHandler? Changed;
+
+    public event EventHandler? SoundFileMissing;
+
+    // A sound whose file has gone doesn't play; she is told, not left clicking a silent tile.
+    private bool FileIsMissing(string mediaId)
+    {
+        if (_media is null || _media.GetPath(mediaId) is { } path && File.Exists(path)) return false;
+        _logger.LogWarning("A sound was asked to play but its file is missing.");
+        SoundFileMissing?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -223,7 +237,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
     public void PlaySound(string soundId)
     {
         var sound = FindSound(soundId);
-        if (sound is null || string.IsNullOrWhiteSpace(sound.MediaId))
+        if (sound is null || string.IsNullOrWhiteSpace(sound.MediaId) || FileIsMissing(sound.MediaId))
         {
             return;
         }
@@ -244,7 +258,7 @@ internal sealed class OverlayHub : IStudioEvents, IConfirmedSoundPlayback, IOver
     public void PreviewSound(string soundId)
     {
         var sound = FindSound(soundId);
-        if (sound is null || string.IsNullOrWhiteSpace(sound.MediaId))
+        if (sound is null || string.IsNullOrWhiteSpace(sound.MediaId) || FileIsMissing(sound.MediaId))
         {
             return;
         }

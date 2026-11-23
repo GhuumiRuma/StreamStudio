@@ -14,4 +14,7 @@ public interface IOverlayFeed
 
     /// <summary>Adds a chat message to preview renderers only, so chat styling can be tested offline.</summary>
     void PublishSampleChat(StreamStudio.Core.Chat.ChatMessage message);
+
+    /// <summary>A sound was asked to play but its file is gone, so nothing played. The app tells her in plain words.</summary>
+    event EventHandler? SoundFileMissing;
 }

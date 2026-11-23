@@ -215,6 +215,27 @@ public sealed class OverlayAlertTests
     }
 
     [Fact]
+    public void A_sound_whose_file_is_missing_plays_nothing_and_tells_her()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Soundboards, s =>
+        {
+            s.SoundsOnStream = false;
+            s.Soundboards[0].Sounds.Add(new SoundItem { Id = "gone", MediaId = "cccccccccccccccccccccccccccccccc.mp3" });
+        });
+        var audio = new List<string>();
+        using var sub = fx.Feed.SubscribePreviewAudio(m => { lock (audio) audio.Add(m); return ValueTask.CompletedTask; });
+        var told = 0;
+        fx.Feed.SoundFileMissing += (_, _) => told++;
+
+        fx.Events.PlaySound("gone");
+        fx.Events.PreviewSound("gone");
+
+        Assert.Equal(2, told);
+        lock (audio) Assert.Empty(audio);
+    }
+
+    [Fact]
     public async Task Reward_sound_calls_started_once_it_is_sent_and_not_when_there_is_no_overlay()
     {
         using var fx = new OverlayFixture();
