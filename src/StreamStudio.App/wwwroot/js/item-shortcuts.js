@@ -4,10 +4,20 @@ const handlers = new WeakMap();
 
 function isTyping(target) {
   if (!target || !target.closest) { return false; }
-  return !!target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="menu"]');
+  return !!target.closest('input, textarea, select, fluent-text-field, fluent-text-area, fluent-number-field, fluent-select, fluent-combobox, [contenteditable=""], [contenteditable="true"], [role="menu"]');
 }
 
-function commandFor(e) {
+/** True when the key came from the card itself or its ⋯ button, never from a control inside it (a shortcut recorder, a field, a nested item). */
+export function shouldHandle(e, item) {
+  if (e.defaultPrevented || e.repeat) { return false; }
+  const origin = (e.composedPath && e.composedPath()[0]) || e.target;
+  if (origin === item) { return true; }
+  if (!origin || !origin.matches) { return false; }
+  if (isTyping(origin)) { return false; }
+  return origin.matches('.ss-item-menu-button') && origin.closest('[data-item-id]') === item;
+}
+
+export function commandFor(e) {
   if (e.key === 'F2' && !e.ctrlKey && !e.altKey) { return 'rename'; }
   if ((e.key === 'd' || e.key === 'D') && e.ctrlKey && !e.altKey && !e.shiftKey) { return 'duplicate'; }
   if (e.key === 'Delete' && !e.ctrlKey && !e.altKey) { return 'delete'; }
@@ -35,11 +45,8 @@ export function attach(button, dotNet) {
   if (!item) { return; }
   detach(button);
   const handler = (e) => {
-    if (e.defaultPrevented || isTyping(e.target)) { return; }
-    // A nested item (a row inside a card) handles its own keys.
-    if (e.target.closest && e.target.closest('[data-item-id]') !== item) { return; }
     const command = commandFor(e);
-    if (!command) { return; }
+    if (!command || !shouldHandle(e, item)) { return; }
     e.preventDefault();
     e.stopPropagation();
     if (command === 'rename' && rename(item)) { return; }
