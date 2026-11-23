@@ -218,6 +218,8 @@ public sealed class LoggingTests
         Assert.Contains("Shutdown cleanup completed", flushed);
 
         logger.LogInformation("a late line");
+        // Flush first: Dispose deliberately gives the writer only 500 ms, and this test is about order, not that cap.
+        Assert.True(await provider.GetRequiredService<ILogFlushService>().FlushAsync(TimeSpan.FromSeconds(10)));
         await provider.DisposeAsync();
         var final = ReadLogs(paths);
         Assert.Contains("Shutdown cleanup completed", final);

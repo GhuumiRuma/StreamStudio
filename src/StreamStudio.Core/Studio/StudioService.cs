@@ -103,11 +103,21 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
             _timer = null;
             if (!_dirty)
             {
-                return;
+                snapshot = null!;
             }
+            else
+            {
+                snapshot = _current;
+                _dirty = false;
+            }
+        }
 
-            snapshot = _current;
-            _dirty = false;
+        if (snapshot is null)
+        {
+            // A timer save may have taken the change and still be writing; wait for it so quitting cannot finish first.
+            await _saveGate.WaitAsync().ConfigureAwait(false);
+            _saveGate.Release();
+            return;
         }
 
         await SaveSnapshotAsync(snapshot).ConfigureAwait(false);

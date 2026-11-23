@@ -15,7 +15,7 @@ public sealed class Win32EngineProcessTests
         File.WriteAllText(script, "@echo off\r\nstart \"\" /b ping -n 8 127.0.0.1 >nul\r\nexit /b 7\r\n");
         using var launcher = new Win32EngineProcessLauncher();
         var started = Stopwatch.StartNew();
-        using var process = launcher.Start(new EngineLaunch(Environment.GetEnvironmentVariable("ComSpec")!, dir, ["/c", script]));
+        using var process = launcher.Start(new EngineLaunch(Environment.GetEnvironmentVariable("ComSpec")!, Path.GetTempPath(), ["/c", script]));
         try
         {
             await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
@@ -26,13 +26,8 @@ public sealed class Win32EngineProcessTests
         finally
         {
             process.Kill();
-            try
-            {
-                Directory.Delete(dir, true);
-            }
-            catch (IOException)
-            {
-            }
+            // The helper outlives the script but runs from the temp folder, so it does not keep this folder open.
+            Directory.Delete(dir, true);
         }
     }
 }

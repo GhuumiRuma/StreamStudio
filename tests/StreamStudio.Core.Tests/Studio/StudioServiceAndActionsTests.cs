@@ -42,6 +42,23 @@ public sealed class StudioServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Flush_waits_for_a_save_the_timer_already_started_so_quitting_cannot_beat_it()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        var gate = (SemaphoreSlim)typeof(StudioService).GetField("_saveGate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(service)!;
+        await gate.WaitAsync(TestContext.Current.CancellationToken);
+
+        // The change is already taken by a save that is still writing, so nothing is dirty.
+        var flush = service.FlushAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(flush.IsCompleted);
+
+        gate.Release();
+        await flush.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task Stale_confirmed_save_cannot_overwrite_a_newer_snapshot()
     {
         var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
