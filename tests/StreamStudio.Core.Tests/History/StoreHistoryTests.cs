@@ -34,7 +34,12 @@ public sealed class StoreHistoryTests : IDisposable
     {
         _studio.Dispose();
         _history.Dispose();
-        try { if (Directory.Exists(_root)) Directory.Delete(_root, true); } catch { }
+        // The final save can still be closing studio.json.tmp for a moment.
+        for (var attempt = 0; Directory.Exists(_root); attempt++)
+        {
+            try { Directory.Delete(_root, true); }
+            catch (IOException) when (attempt < 20) { Thread.Sleep(50); }
+        }
     }
 
     private Goal TheGoal => _studio.Current.Goals.Single();

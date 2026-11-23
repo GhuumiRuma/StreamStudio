@@ -46,13 +46,17 @@ public sealed class StreamRecordingTests
     public async Task Missing_capture_tools_surface_a_recording_failure_instead_of_claiming_to_record()
     {
         var root = Path.Combine(Path.GetTempPath(), "ss-stream-record-fail-" + Guid.NewGuid().ToString("N"));
-        var paths = AppPaths.ForRoot(root);
-        var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
-        var recorder = new StreamRecording(settings, new MissingTools(), paths, new SecretMasker(), NullLogger<StreamRecording>.Instance, launcher: new NoProcesses());
-        await recorder.StartAsync("rtmp://127.0.0.1/live?pass=not-real", CancellationToken.None);
-        Assert.Equal(StreamRecordingPhase.Failed, recorder.Status.Phase);
-        Assert.NotNull(recorder.Status.Problem);
-        Assert.Null(recorder.Status.FilePath);
+        try
+        {
+            var paths = AppPaths.ForRoot(root);
+            var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+            var recorder = new StreamRecording(settings, new MissingTools(), paths, new SecretMasker(), NullLogger<StreamRecording>.Instance, launcher: new NoProcesses());
+            await recorder.StartAsync("rtmp://127.0.0.1/live?pass=not-real", CancellationToken.None);
+            Assert.Equal(StreamRecordingPhase.Failed, recorder.Status.Phase);
+            Assert.NotNull(recorder.Status.Problem);
+            Assert.Null(recorder.Status.FilePath);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     [Theory]
