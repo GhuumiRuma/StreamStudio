@@ -411,7 +411,9 @@ public sealed partial class EngineChanges
         for (var i = 0; i < state.Copies.Count; i++)
         {
             var copy = state.Copies[i];
-            var at = copy.Item is null ? -1 : Array.IndexOf(share.OldIds, copy.Item.Id);
+            // Item numbers belong to a scene, so a copy is matched on (scene, old id), never the id alone.
+            var at = copy.Item is null ? -1 : Enumerable.Range(0, Math.Min(share.OldIds.Length, share.Removed.Count))
+                .FirstOrDefault(k => share.OldIds[k] == copy.Item.Id && string.Equals(share.Removed[k].SceneName, copy.Item.Scene.Name, StringComparison.Ordinal), -1);
             if (at >= 0 && at < share.Removed.Count) state.Copies[i] = copy with { Recipe = share.Removed[at] };
         }
 

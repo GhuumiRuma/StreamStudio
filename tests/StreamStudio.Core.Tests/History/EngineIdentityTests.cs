@@ -281,6 +281,31 @@ public sealed class EngineIdentityTests : IDisposable
     }
 
     [Fact]
+    public async Task Share_again_matches_copies_by_scene_and_item_number_because_two_scenes_often_use_the_same_number()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(s =>
+        {
+            s.AddScene("Third");
+            s.AddInput("Capture card", "dshow_input", new JsonObject { ["video_device_id"] = Device }, "Scene");
+            s.AddInput("Capture card 2", "dshow_input", new JsonObject { ["video_device_id"] = Device }, "Spare");
+            s.AddInput("Filler", "text_gdiplus_v3", new JsonObject { ["text"] = "x" }, "Third");
+            s.AddInput("Capture card 3", "dshow_input", new JsonObject { ["video_device_id"] = Device }, "Third");
+        });
+        Assert.Equal(Item(rig.Server, "Capture card 2", "Spare").Id, Item(rig.Server, "Capture card 3", "Third").Id);
+        var found = Assert.Single(await rig.Studio.FindDuplicateDevicesAsync(ct));
+        await rig.Changes.ShareDeviceAsync(found, found.KeepName, "Shared the capture card", ct);
+
+        Done(await rig.History.UndoAsync(ct));
+        rig.Server.Inputs["Capture card 3"].Muted = true;
+        Done(await rig.History.RedoAsync(ct));
+        Done(await rig.History.UndoAsync(ct));
+
+        Assert.False(rig.Server.Inputs["Capture card 2"].Muted);
+        Assert.True(rig.Server.Inputs["Capture card 3"].Muted);
+    }
+
+    [Fact]
     public async Task An_unshare_that_failed_halfway_puts_back_each_copy_once_when_tried_again()
     {
         var ct = TestContext.Current.CancellationToken;
