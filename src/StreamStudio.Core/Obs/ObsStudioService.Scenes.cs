@@ -157,7 +157,7 @@ internal sealed partial class ObsStudioService
             {
                 progress.ItemIds[i] = await RestoreItemCoreAsync(recipe.Items[i] with { SceneName = used }, setIndex: false, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is ObsException or TimeoutException or InvalidOperationException)
+            catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException or InvalidOperationException)
             {
                 _logger.LogInformation("Couldn't put one source back into the restored scene: {Message}", ex.Message);
                 first ??= ex;
