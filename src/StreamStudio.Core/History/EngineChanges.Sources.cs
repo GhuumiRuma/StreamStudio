@@ -235,6 +235,9 @@ public sealed partial class EngineChanges
         if (item.Id != 0) return;
         if (recipe.Input is null && recipe.Backup is null && item.Source.Removed) throw new HistoryCannotApplyException(Gone);
         // A picture a refresh left behind must not refuse (or wrongly allow) the put-back, so it is refreshed first.
+        // A source that has been deleted since is made again, never matched with a newer one of the same name.
+        var deleted = recipe.Input is null && recipe.Backup is not null && item.Source.Removed;
+        if (deleted) recipe = recipe with { Input = recipe.Backup, Backup = null };
         if (recipe.Input is not null) await _studio.RefreshAsync(cancellationToken).ConfigureAwait(false);
         if (recipe.Input is not null && hold.Progress.Id == 0 && NameInUse(item.Source.Name)) throw new HistoryBlockedException(HistoryWords.NameTaken(item.Source.Name));
         int now;

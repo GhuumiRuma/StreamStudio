@@ -635,4 +635,35 @@ public sealed class EngineIdentityTests : IDisposable
 
         Assert.Equal(["Side title"], BottomUp(rig.Server, "Spare"));
         Assert.Equal("someone else", (string?)rig.Server.Inputs["Camera"].Settings["text"]);
+    }
+
+    [Fact]
+    public async Task Putting_back_a_source_that_was_deleted_since_makes_it_again_when_its_name_is_free()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(s => s.AddSceneItem("Spare", "Camera"));
+        await rig.Changes.RemoveItemAsync("Scene", Find(rig.Studio, "Camera").Id, ct);
+        var first = rig.History.UndoItems.Single().Id;
+        await rig.Changes.RemoveItemAsync("Spare", Find(rig.Studio, "Camera", "Spare").Id, ct);
+
+        Done(await rig.History.UndoEntryAsync(first, ct));
+        Assert.Contains("Camera", BottomUp(rig.Server, "Scene"));
+        Assert.Contains("Camera", rig.Server.Inputs.Keys);
+    }
+
+    [Fact]
+    public async Task Putting_back_a_source_that_was_deleted_since_never_takes_over_a_newer_source_with_its_name()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(s => s.AddSceneItem("Spare", "Camera"));
+        await rig.Changes.RemoveItemAsync("Scene", Find(rig.Studio, "Camera").Id, ct);
+        var first = rig.History.UndoItems.Single().Id;
+        await rig.Changes.RemoveItemAsync("Spare", Find(rig.Studio, "Camera", "Spare").Id, ct);
+        Assert.DoesNotContain("Camera", rig.Server.Inputs.Keys);
+        rig.Server.AddInput("Camera", "dshow_input", new JsonObject { ["text"] = "newer" }, "Spare");
+        await rig.Studio.RefreshAsync(ct);
+
+        Assert.False((await rig.History.UndoEntryAsync(first, ct)).Done);
+        Assert.DoesNotContain("Camera", BottomUp(rig.Server, "Scene"));
+        Assert.Equal("newer", (string?)rig.Server.Inputs["Camera"].Settings["text"]);
     }}
