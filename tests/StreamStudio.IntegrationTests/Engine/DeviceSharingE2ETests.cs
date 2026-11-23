@@ -190,7 +190,7 @@ public sealed class DeviceSharingE2ETests
         if (!enabled) await controller.RequestAsync("SetSceneItemEnabled", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = id, ["sceneItemEnabled"] = false }, ct);
     }
 
-    private static async Task RunAsync(Func<ObsController, ObsStudioService, CancellationToken, Task> body)
+    internal static async Task RunAsync(Func<ObsController, ObsStudioService, CancellationToken, Task> body)
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("STREAMSTUDIO_INTEGRATION") == "1", "Set STREAMSTUDIO_INTEGRATION=1 to run the device sharing end-to-end test.");
         var obsZip = RequiredFile("STREAMSTUDIO_TEST_OBS_ZIP", "OBS-Studio-32.2.2-Windows-x64.zip");
