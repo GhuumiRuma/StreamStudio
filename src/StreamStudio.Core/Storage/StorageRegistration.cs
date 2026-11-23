@@ -7,6 +7,10 @@ using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 
+using Microsoft.Extensions.Logging;
+using StreamStudio.Core.History;
+using StreamStudio.Core.Relay;
+
 namespace StreamStudio.Core.Storage;
 
 public static class StorageRegistration
@@ -14,7 +18,11 @@ public static class StorageRegistration
     /// <summary>Registers settings, studio, saved layouts, saved looks, secret store, media library and "My recordings" services.</summary>
     public static IServiceCollection AddStreamStudioStorage(this IServiceCollection services)
     {
-        services.AddSingleton<SettingsService>();
+        services.AddSingleton(sp => new SettingsService(
+            sp.GetRequiredService<AppPaths>(),
+            sp.GetRequiredService<ILogger<SettingsService>>(),
+            sp.GetService<IUndoHistory>(),
+            () => sp.GetService<IRelayEngine>()?.Status.Phase == RelayPhase.Live));
         services.AddSingleton<ISettingsService>(sp => sp.GetRequiredService<SettingsService>());
 
         services.AddSingleton<StudioService>();

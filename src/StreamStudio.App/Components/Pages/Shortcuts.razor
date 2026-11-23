@@ -163,7 +163,7 @@
 
     private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
-    private void Set(Action<HotkeySettings> change) => Settings.Update(s => change(s.Hotkeys));
+    private void Set(Action<HotkeySettings> change) => Settings.Update(s => change(s.Hotkeys), HistoryWords.ChangedShortcut);
 
     public void Dispose()
     {

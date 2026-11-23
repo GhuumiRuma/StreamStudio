@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.History;
+using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Settings;
@@ -12,12 +13,17 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
     private readonly ILogger<SettingsService> _logger;
     private AppSettings _current;
 
-    private static readonly HashSet<string> Recorded = new(StringComparer.Ordinal) { "theme", "closeWindow", "closeToTray", "startWithWindows", "hotkeys", "editor", "sceneGroups", "streamRecording", "chatPanel" };
+    private static readonly HashSet<string> Recorded = new(StringComparer.Ordinal) { "theme", "closeWindow", "closeToTray", "startWithWindows", "hotkeys", "editor", "sceneGroups", "streamRecording", "chatPanel", "relay", "destinations", "videoEngine", "recorder", "problems", "firstRunCompleted" };
+
+    /// <summary>Choices that restart the relay or the video engine when they change, so undo and redo wait until the stream is over.</summary>
+    private static readonly string[][] Restarting = [["videoEngine"], ["relay", "ingestPort"], ["relay", "allowLanIngest"]];
+    private readonly Func<bool>? _isLive;
     private readonly IUndoHistory? _history;
 
-    public SettingsService(AppPaths paths, ILogger<SettingsService> logger, IUndoHistory? history = null)
+    public SettingsService(AppPaths paths, ILogger<SettingsService> logger, IUndoHistory? history = null, Func<bool>? isLive = null)
     {
         _history = history;
+        _isLive = isLive;
         _paths = paths;
         _logger = logger;
         var result = JsonFile.Load(paths.SettingsFile, CreateDefaultSettings, AppSettings.CurrentSchemaVersion, "settings", logger);
@@ -49,6 +55,11 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
 
     void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone)
     {
+        if (_isLive?.Invoke() == true && changes.Any(c => Restarting.Any(r => c.Path.Count >= r.Length && r.Zip(c.Path).All(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase)))))
+        {
+            throw new HistoryBlockedException(HistoryWords.StopTheStreamFirst);
+        }
+
         var skipped = 0;
         Commit(settings => PropertyChanges.Apply(settings, changes, undo, out skipped), null, null);
         leftAlone = skipped;

@@ -5,6 +5,7 @@
 @inject ISettingsService Settings
 @inject ISecretStore Secrets
 @inject ISecretMasker Masker
+@inject IUndoHistory History
 @inject IToolsManager Tools
 @inject IRelayEngine Relay
 @inject IObsController Obs
@@ -439,7 +440,9 @@
         var destination = Current.Destinations.First(d => d.Id == id);
         var parts = DestinationUrl.SplitPasted(value, destination.ServerUrl);
         var key = parts.Key ?? value;
+        var before = Secrets.Get(SecretNames.DestinationKey(id));
         _keys[id] = key;
+        using var group = History.BeginGroup("destinations", HistoryWords.ChangedStreamKey);
         Secrets.Set(SecretNames.DestinationKey(id), key);
         Settings.Update(s =>
         {
@@ -447,14 +450,29 @@
             if (!string.IsNullOrWhiteSpace(parts.Server)) d.ServerUrl = parts.Server;
             d.KeyUpdatedAt = string.IsNullOrWhiteSpace(key) ? null : TimeProvider.GetUtcNow();
         });
+        // The keys live in these two closures, in memory only. They never reach a log, a report or the list's words.
+        if (!string.Equals(before, key, StringComparison.Ordinal))
+        {
+            History.Record(new DelegateEntry(HistoryWords.ChangedStreamKey, "destinations",
+                _ => { SetKey(id, before); return Task.CompletedTask; },
+                _ => { SetKey(id, key); return Task.CompletedTask; }));
+        }
+
         return Task.CompletedTask;
     }
 
-    private void SetEnabled(string id, object? value) => Settings.Update(s => s.Destinations.First(d => d.Id == id).Enabled = value as bool? ?? string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase));
-    private void SetMode(string id, string? value) { if (Enum.TryParse<DestinationMode>(value, out var mode)) Settings.Update(s => s.Destinations.First(d => d.Id == id).Mode = mode); _ = DetectEncoderAsync(); }
-    private void SetServer(string id, string? value) => Settings.Update(s => s.Destinations.First(d => d.Id == id).ServerUrl = value?.Trim() ?? string.Empty);
-    private void SetDisplayName(string id, string? value) => Settings.Update(s => s.Destinations.First(d => d.Id == id).DisplayName = string.IsNullOrWhiteSpace(value) ? "Custom" : value.Trim());
-    private void ResetServer(string id) => Settings.Update(s => s.Destinations.First(d => d.Id == id).ServerUrl = id == DestinationSettings.TwitchId ? DestinationSettings.TwitchDefaultServer : DestinationSettings.YouTubeDefaultServer);
+    private void SetKey(string id, string? value)
+    {
+        Secrets.Set(SecretNames.DestinationKey(id), value);
+        _keys[id] = value;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void SetEnabled(string id, object? value) => Settings.Update(s => s.Destinations.First(d => d.Id == id).Enabled = value as bool? ?? string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase), HistoryWords.TurnedDestinationOnOff);
+    private void SetMode(string id, string? value) { if (Enum.TryParse<DestinationMode>(value, out var mode)) Settings.Update(s => s.Destinations.First(d => d.Id == id).Mode = mode, HistoryWords.ChangedDestination); _ = DetectEncoderAsync(); }
+    private void SetServer(string id, string? value) => Settings.Update(s => s.Destinations.First(d => d.Id == id).ServerUrl = value?.Trim() ?? string.Empty, HistoryWords.ChangedServer, "dest.server." + id);
+    private void SetDisplayName(string id, string? value) => Settings.Update(s => s.Destinations.First(d => d.Id == id).DisplayName = string.IsNullOrWhiteSpace(value) ? "Custom" : value.Trim(), HistoryWords.RenamedDestination, "dest.name." + id);
+    private void ResetServer(string id) => Settings.Update(s => s.Destinations.First(d => d.Id == id).ServerUrl = id == DestinationSettings.TwitchId ? DestinationSettings.TwitchDefaultServer : DestinationSettings.YouTubeDefaultServer, HistoryWords.ResetServer);
 
     private DestinationStatus? StatusFor(string id) => Relay.Status.Destinations.FirstOrDefault(d => d.Id == id);
     private string ChipText(DestinationSettings destination) => GoLivePresenter.DestinationChip(destination, StatusFor(destination.Id), TimeProvider, BuiltIn);

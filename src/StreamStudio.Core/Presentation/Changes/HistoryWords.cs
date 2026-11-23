@@ -117,6 +117,24 @@ public static class HistoryWords
     public static string ChangedVolume(string name) => $"Changed the volume of “{name}”";
 
     public const string PrivateLinkNotKept = "Undo can't bring back a private link. Paste it again.";
+    public const string ChangedTheme = "Changed the colour theme";
+    public const string ChangedCloseBehaviour = "Changed what closing the window does";
+    public const string ChangedVideoQuality = "Changed the video quality";
+    public const string ChangedVerticalLook = "Changed the phone-screen layout";
+    public const string ChangedEncoder = "Changed the video encoder";
+    public const string ChangedPort = "Changed the port";
+    public const string ChangedOtherPc = "Changed the other-PC setting";
+    public const string SwitchedVideoEngine = "Switched the video engine";
+    public const string ChangedSetting = "Changed a setting";
+    public const string ChangedRecordingSetting = "Changed a recording setting";
+    public const string ChangedShortcut = "Changed a shortcut";
+    public const string ChangedDestination = "Changed a stream destination";
+    public const string TurnedDestinationOnOff = "Turned a stream destination on or off";
+    public const string ChangedServer = "Changed a destination's server";
+    public const string ResetServer = "Put a destination's server back to normal";
+    public const string RenamedDestination = "Renamed a stream destination";
+    public const string ChangedStreamKey = "Changed a stream key";
+    public const string StopTheStreamFirst = "Stop the stream first, then try again.";
     public const string NothingToPutBack = "There's nothing to put back for this one.";
     public static string LetViewersHear(string name) => $"Let viewers hear “{name}” too";
     public static string HearInHeadphones(string name, bool on) => on ? $"Turned on hearing “{name}” in your headphones" : $"Turned off hearing “{name}” in your headphones";

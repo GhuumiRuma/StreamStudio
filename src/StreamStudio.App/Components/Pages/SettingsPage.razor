@@ -234,7 +234,7 @@
             if (kind == VideoEngineKind.OwnObs)
             {
                 if (!await StudioUi.ConfirmAsync(Dialogs, VideoEnginePresenter.SwitchToOwnObs(Live)) || Live) return;
-                Settings.Update(s => s.VideoEngine = VideoEngineKind.OwnObs);
+                Settings.Update(s => s.VideoEngine = VideoEngineKind.OwnObs, HistoryWords.SwitchedVideoEngine);
                 Toasts.ShowInfo(VideoEnginePresenter.SwitchedToOwnObs);
                 return;
             }
@@ -251,7 +251,7 @@
             {
                 s.VideoEngine = VideoEngineKind.BuiltIn;
                 s.BuiltInEngine.SetupOfferDismissed = true;
-            });
+            }, HistoryWords.SwitchedVideoEngine);
             Toasts.ShowSuccess(VideoEnginePresenter.Switched(engineHasScenes: true));
         }
         finally
@@ -302,31 +302,31 @@
         _message = result.Ok ? "Using the downloaded FFmpeg." : string.Join(" ", result.Problems);
     }
 
-    private void SetBitrate(string? value) { if (int.TryParse(value, out var kbps)) Settings.Update(s => s.Relay.ObsVideoBitrateKbps = Math.Clamp(kbps, 500, 20000)); }
-    private void SetVerticalPreset(string? value) { if (Enum.TryParse<VerticalPreset>(value, out var preset)) Settings.Update(s => s.Relay.VerticalPreset = preset); }
-    private void SetEncoder(string? value) { if (Enum.TryParse<EncoderPreference>(value, out var encoder)) Settings.Update(s => s.Relay.Encoder = encoder); _ = DetectAutoEncoderAsync(); }
-    private void SetTheme(string? value) { if (Enum.TryParse<ThemePreference>(value, out var theme)) Settings.Update(s => s.Theme = theme); }
-    private void SetCloseWindow(string? value) { if (Enum.TryParse<CloseWindowAction>(value, out var action)) Settings.Update(s => s.CloseWindow = action); }
+    private void SetBitrate(string? value) { if (int.TryParse(value, out var kbps)) Settings.Update(s => s.Relay.ObsVideoBitrateKbps = Math.Clamp(kbps, 500, 20000), HistoryWords.ChangedVideoQuality, "relay.bitrate"); }
+    private void SetVerticalPreset(string? value) { if (Enum.TryParse<VerticalPreset>(value, out var preset)) Settings.Update(s => s.Relay.VerticalPreset = preset, HistoryWords.ChangedVerticalLook); }
+    private void SetEncoder(string? value) { if (Enum.TryParse<EncoderPreference>(value, out var encoder)) Settings.Update(s => s.Relay.Encoder = encoder, HistoryWords.ChangedEncoder); _ = DetectAutoEncoderAsync(); }
+    private void SetTheme(string? value) { if (Enum.TryParse<ThemePreference>(value, out var theme)) Settings.Update(s => s.Theme = theme, HistoryWords.ChangedTheme); }
+    private void SetCloseWindow(string? value) { if (Enum.TryParse<CloseWindowAction>(value, out var action)) Settings.Update(s => s.CloseWindow = action, HistoryWords.ChangedCloseBehaviour); }
     private string CloseWindowHint => Settings.Current.CloseWindow switch
     {
         CloseWindowAction.Quit => "Closes Stream Studio and everything it started.",
         CloseWindowAction.Tray => "Shortcuts, alerts and overlays keep working. To quit, right-click the Stream Studio icon next to the clock and choose Quit.",
         _ => "Stream Studio asks the next time you close the window.",
     };
-    private void SetBool(Action<AppSettings> mutate) => Settings.Update(mutate);
+    private void SetBool(Action<AppSettings> mutate) => Settings.Update(mutate, HistoryWords.ChangedSetting);
     private static bool ToBool(object? value) => value as bool? ?? string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
 
     private async Task SetPortAsync(string? value)
     {
         if (!int.TryParse(value, out var port)) return;
-        Settings.Update(s => s.Relay.IngestPort = Math.Clamp(port, 1024, 65535));
+        Settings.Update(s => s.Relay.IngestPort = Math.Clamp(port, 1024, 65535), HistoryWords.ChangedPort, "relay.port");
         await RestartRelayIfSafeAsync(BuiltIn ? "Port saved." : "Port saved. OBS must use the new server.");
     }
 
     private async Task SetLanAsync(object? value)
     {
         _lanNameProblem = null;
-        Settings.Update(s => s.Relay.AllowLanIngest = ToBool(value));
+        Settings.Update(s => s.Relay.AllowLanIngest = ToBool(value), HistoryWords.ChangedOtherPc);
         await RestartRelayIfSafeAsync(Settings.Current.Relay.AllowLanIngest
             ? "OBS on another PC is allowed. If Windows asks, allow Stream Studio through the firewall."
             : "Only OBS on this PC can send to Stream Studio.");
@@ -342,7 +342,7 @@
         }
 
         _lanNameProblem = null;
-        Settings.Update(s => s.Relay.LanPublisherAddress = LanIngest.NormalizeName(value));
+        Settings.Update(s => s.Relay.LanPublisherAddress = LanIngest.NormalizeName(value), HistoryWords.ChangedOtherPc, "relay.lan");
     }
 
     private string LanNameHint => !LanIngest.ObsIsOnAnotherPc(Settings.Current)
@@ -372,7 +372,7 @@
 
     private void SetKeepDays(string? value)
     {
-        if (int.TryParse(value, out var days) && ProblemReportSettings.KeepDaysChoices.Contains(days)) Settings.Update(s => s.Problems.KeepDays = days);
+        if (int.TryParse(value, out var days) && ProblemReportSettings.KeepDaysChoices.Contains(days)) Settings.Update(s => s.Problems.KeepDays = days, HistoryWords.ChangedSetting);
     }
 
     private void DeleteReports() => _message = ProblemsWords.Deleted(Crashes.DeleteAll());
