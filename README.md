@@ -1046,6 +1046,14 @@ app), then click **Try again**. Stream Studio never closes other apps for you.
 If that app is TikTok LIVE Studio, show your camera there with the
 [camera window](#camera-window-share-your-camera-with-tiktok-live-studio) instead, so both apps have it.
 
+#### The same camera added twice
+
+If one camera or capture card was added as several sources (for example “Capture card” and “Capture card 2”), only one of them can use it, and the others say it's in use. Studio then says so plainly and offers **Share “Capture card” in every scene**. One click points every scene at that one source, keeps each picture's place, size, crop, order, whether it's shown, its blend mode and (in the built-in engine) its scale filter and TikTok arrangement, and removes the extra source. **Undo** puts everything back.
+
+Effects are never mixed. If the copies have different effects or settings, you pick whose set-up is kept (**Keep the set-up from “…”**); the others' effects are dropped, and Undo brings them back. A scene that shows both copies gets the shared source twice, and the new picture is in place before the old one goes, so viewers never see a gap. Nothing changes without your click, **Not now** is remembered for that camera, and it works in the built-in engine and with your own OBS.
+
+Limits: a camera that's inside a group isn't offered for sharing (the note says why). Show and hide transitions can't be read, so they aren't carried over. With your own OBS, the scale filter and the TikTok arrangement can't be read either, so they aren't carried over.
+
 ### Move and resize
 
 Turn on **Move and resize** above the picture, or pick something under **What's in this scene**. A
@@ -2332,7 +2340,8 @@ and alert names and messages, chat text and anything your camera saw are never w
 Open **Settings**, then **Help**, then **Problems and logs**:
 
 - **Save a note when something stops unexpectedly** switches the notes on or off.
-- **Keep notes and logs for** 7, 14 or 30 days. Older ones are deleted.
+- **Keep notes and logs for** 7, 14 or 30 days. Stream Studio never deletes a log less than 30 days old when it starts, then trims the notes, its logs and the video engine's logs to the number you picked.
+- **Write extra detail** adds more steps to the log (and to the video engine's log) to help find a problem. Keys are still hidden, and it all stays on this PC. Turn it off again when you're done: logs get bigger.
 - **Copy help info** copies a short summary (versions and recent log lines, keys hidden) to share when you ask for help.
 - **Open notes folder** and **Open log folder** show the files; **Delete all notes** removes the notes.
 - If the last time Stream Studio ended unexpectedly, a small message at the top says so, with **See help info** and **Dismiss**.

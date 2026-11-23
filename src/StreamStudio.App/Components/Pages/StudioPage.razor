@@ -421,10 +421,9 @@
     private void CheckDuplicatesIfNeeded()
     {
         var busy = string.Join('|', _state.SourceIssues.Where(i => i.Kind == ObsSourceIssue.CameraBusy).Select(i => i.SourceName).Order(StringComparer.Ordinal));
-        var first = !_duplicatesChecked && _state.Connected && _state.Scenes.Count > 0;
+        var first = !_duplicatesChecked && _state.Connected && _state.Scenes.Count > 0 && _state.Inputs.Count > 0;
         if (!first && (busy.Length == 0 || busy == _busySignature)) return;
         _busySignature = busy;
-        _duplicatesChecked |= first;
         _ = RefreshDuplicatesAsync();
     }
 
@@ -435,6 +434,7 @@
         try
         {
             var found = await ObsStudio.FindDuplicateDevicesAsync();
+            _duplicatesChecked = true;
             await InvokeAsync(() =>
             {
                 _duplicates = found;
