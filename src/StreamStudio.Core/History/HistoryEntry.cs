@@ -81,6 +81,9 @@ public abstract class HistoryEntry
     /// <summary>A plain reason this can't be undone (or redone) right now, or null.</summary>
     public virtual string? CannotApply(bool undo) => null;
 
+    /// <summary>A plain reason this can't be undone (or redone) right now, though it might later (for example, a scene on stream), or null.</summary>
+    public virtual string? Blocker(bool undo) => null;
+
     public abstract Task<HistoryStep> UndoAsync(CancellationToken cancellationToken);
 
     public abstract Task<HistoryStep> RedoAsync(CancellationToken cancellationToken);
@@ -101,18 +104,25 @@ public sealed class HistoryCannotApplyException(string plainReason, Exception? i
 {
 }
 
+/// <summary>A passing refusal with a plain reason (for example, viewers are seeing the scene): nothing is greyed, and she can try again.</summary>
+public sealed class HistoryBlockedException(string plainReason, Exception? inner = null) : Exception(plainReason, inner)
+{
+}
+
 /// <summary>An entry made of plain delegates, for areas that have not moved to property-level history yet.</summary>
 public sealed class DelegateEntry : HistoryEntry
 {
     private readonly Func<CancellationToken, Task> _undo;
     private readonly Func<CancellationToken, Task>? _redo;
     private readonly Action? _left;
+    private readonly Func<bool, string?>? _blocker;
     private readonly IReadOnlyCollection<string> _files;
 
-    public DelegateEntry(string description, string area, Func<CancellationToken, Task> undo, Func<CancellationToken, Task>? redo = null, IReadOnlyCollection<string>? files = null, Action? left = null)
+    public DelegateEntry(string description, string area, Func<CancellationToken, Task> undo, Func<CancellationToken, Task>? redo = null, IReadOnlyCollection<string>? files = null, Action? left = null, Func<bool, string?>? blocker = null)
         : base(description, area)
     {
         ArgumentNullException.ThrowIfNull(undo);
+        _blocker = blocker;
         _undo = undo;
         _redo = redo;
         _files = files ?? [];
@@ -122,6 +132,8 @@ public sealed class DelegateEntry : HistoryEntry
     public override IReadOnlyCollection<string> Files => _files;
 
     public override bool CanRedo => _redo is not null;
+
+    public override string? Blocker(bool undo) => _blocker?.Invoke(undo);
 
     public override async Task<HistoryStep> UndoAsync(CancellationToken cancellationToken)
     {
@@ -169,12 +181,20 @@ public sealed class GroupEntry : HistoryEntry
         return reasons.Length > 0 && reasons.All(r => r is not null) ? reasons[0] : null;
     }
 
+    public override string? Blocker(bool undo) => _children.Select(c => c.Blocker(undo)).FirstOrDefault(r => r is not null);
+
     public override Task<HistoryStep> UndoAsync(CancellationToken cancellationToken) => RunAsync(_children.Reverse(), undo: true, cancellationToken);
 
     public override Task<HistoryStep> RedoAsync(CancellationToken cancellationToken) => RunAsync(_children, undo: false, cancellationToken);
 
     private static async Task<HistoryStep> RunAsync(IEnumerable<HistoryEntry> children, bool undo, CancellationToken cancellationToken)
     {
+        // Every part has to be able to go ahead before any part runs, so a refusal never leaves the action half done.
+        foreach (var part in children)
+        {
+            if (part.CannotApply(undo) is null && part.Blocker(undo) is { } blocked) throw new HistoryBlockedException(blocked);
+        }
+
         var applied = 0;
         var cannot = 0;
         var notes = new List<string>();

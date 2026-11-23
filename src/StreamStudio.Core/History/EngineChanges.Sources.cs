@@ -17,13 +17,15 @@ public sealed partial class EngineChanges
     /// <summary>Takes something out of a scene. Undo puts it back where it was, as it was.</summary>
     public Task RemoveItemAsync(string scene, int itemId, CancellationToken cancellationToken = default)
     {
-        var description = Described(scene, HistoryWords.RemovedItem(SourceNameOf(scene, itemId)));
+        var item = ItemAt(scene, itemId);
+        var description = Described(scene, HistoryWords.RemovedItem(SourceNameOf(scene, itemId) ?? "it"));
         return _history.RunActionAsync(SourcesArea, description, async ct =>
         {
-            var recipe = await _studio.RemoveItemAsync(scene, itemId, ct).ConfigureAwait(false);
+            var held = new ItemHold();
+            await TakeOutAsync(item, held, ct).ConfigureAwait(false);
             _history.Record(Entry(description,
-                undo: async c => await PutBackAsync(scene, itemId, recipe, c).ConfigureAwait(false),
-                redo: async c => recipe = await _studio.RemoveItemAsync(_map.Name(scene), _map.ItemId(scene, itemId), c).ConfigureAwait(false),
+                undo: c => PutBackAsync(item, held, c),
+                redo: c => TakeOutAsync(item, held, c),
                 SourcesArea));
             return true;
         }, cancellationToken);
@@ -36,7 +38,7 @@ public sealed partial class EngineChanges
         return _history.RunActionAsync(SourcesArea, description, async ct =>
         {
             var id = await _studio.AddExistingSourceAsync(scene, sourceName, ct).ConfigureAwait(false);
-            if (id > 0) RecordAdded(description, scene, id);
+            if (id > 0) RecordAddedItems(description, [_map.Item(_map.Scene(scene), id, _map.Source(sourceName))], everywhere: false);
             return id;
         }, cancellationToken);
     }
@@ -55,8 +57,9 @@ public sealed partial class EngineChanges
         {
             var id = await _studio.AddSourceAsync(scene, source, draft, ct).ConfigureAwait(false);
             if (id <= 0) return id;
-            if (overlay) RecordAdded(description, scene, id);
-            else RecordAddedEverywhere(description, source.Name, scene, id);
+            var name = _studio.State.FindScene(scene)?.Items.FirstOrDefault(i => i.Id == id)?.SourceName ?? source.Name;
+            var src = overlay ? _map.Source(name) : _map.NewSource(name);
+            RecordAddedItems(description, [_map.Item(_map.Scene(scene), id, src)], everywhere: !overlay);
             return id;
         }, cancellationToken);
     }
@@ -67,43 +70,29 @@ public sealed partial class EngineChanges
         var description = HistoryWords.RenamedSource(sourceName, newName);
         return _history.RunActionAsync(SourcesArea, description, async ct =>
         {
+            var source = _map.Source(sourceName);
             await _studio.RenameSourceAsync(sourceName, newName, ct).ConfigureAwait(false);
-            _map.Renamed(sourceName, newName);
+            _map.RenameSource(source, newName);
             _history.Record(Entry(description,
-                undo: async c => await RenameSourceAsync_(newName, sourceName, c).ConfigureAwait(false),
-                redo: async c => await RenameSourceAsync_(sourceName, newName, c).ConfigureAwait(false),
+                undo: c => RenameSourceToAsync(source, sourceName, c),
+                redo: c => RenameSourceToAsync(source, newName, c),
                 SourcesArea));
             return true;
         }, cancellationToken);
     }
 
-    /// <summary>Puts the overlay on top of scenes that lack it. Undo takes it off again; redo puts it back on.</summary>
+    /// <summary>Puts the overlay on top of scenes that lack it. Undo takes off only what this added; redo puts it back on.</summary>
     public Task<ObsOverlayAddResult> AddOverlayAsync(IReadOnlyCollection<string> scenes, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(scenes);
         return _history.RunActionAsync(SourcesArea, HistoryWords.AddedOverlay(scenes.ToArray()), async ct =>
         {
             var result = await _studio.AddOverlayToScenesAsync(scenes, ct).ConfigureAwait(false);
-            var added = scenes.Where(s => !result.Failed.Contains(s)).ToArray();
-            if (result.Added > 0 && added.Length > 0)
+            if (result.Added > 0 && result.Items.Count > 0)
             {
-                var overlay = _studio.State.OverlaySourceName;
-                var description = HistoryWords.AddedOverlay(added);
-                var recipes = new List<ObsItemRecipe>();
-                _history.Record(Entry(description,
-                    undo: async c =>
-                    {
-                        // The engine's own numbering for the new items may not be in the local picture yet.
-                        await _studio.RefreshAsync(c).ConfigureAwait(false);
-                        recipes.Clear();
-                        foreach (var scene in added.Select(_map.Name))
-                        {
-                            var items = _studio.State.FindScene(scene)?.Items.Where(i => string.Equals(i.SourceName, overlay, StringComparison.Ordinal)).ToArray() ?? [];
-                            foreach (var item in items) recipes.Add(await _studio.RemoveItemAsync(scene, item.Id, c).ConfigureAwait(false));
-                        }
-                    },
-                    redo: async c => await _studio.AddOverlayToScenesAsync(added.Select(_map.Name).ToArray(), c).ConfigureAwait(false),
-                    SourcesArea));
+                var overlay = _map.Source(_studio.State.OverlaySourceName);
+                var items = result.Items.Select(i => _map.Item(_map.Scene(i.SceneName), i.ItemId, overlay)).ToArray();
+                RecordAddedItems(HistoryWords.AddedOverlay(result.Items.Select(i => i.SceneName).Distinct().ToArray()), items, everywhere: false);
             }
 
             return result;
@@ -115,108 +104,285 @@ public sealed partial class EngineChanges
         _history.RunActionAsync(SourcesArea, description, async ct =>
         {
             var fallback = await _studio.ShowGameAnotherWayAsync(game, instead, ct).ConfigureAwait(false);
+            var gameSource = _map.Source(fallback.GameSourceName);
+            var newSource = _map.NewSource(fallback.NewSourceName);
+            var places = fallback.Places.Select(p =>
+            {
+                var scene = _map.Scene(p.SceneName);
+                return new GamePlace(_map.Item(scene, p.GameItemId, gameSource), _map.Item(scene, p.NewItemId, newSource), p.GameWasEnabled);
+            }).ToList();
             _history.Record(Entry(description,
-                undo: async c => await _studio.PutGameBackAsync(fallback, c).ConfigureAwait(false),
-                redo: async c => fallback = await _studio.ShowGameAnotherWayAsync(_map.Name(game), instead, c).ConfigureAwait(false),
+                undo: c => PutGameBackAsync(gameSource, newSource, instead, places, c),
+                redo: c => ShowGameAgainAsync(gameSource, newSource, instead, places, c),
                 SourcesArea));
             return fallback;
         }, cancellationToken);
 
-    /// <summary>Makes two sources that use the same camera into one shared source. Undo unshares them.</summary>
+    /// <summary>Makes sources that use the same camera into one shared source. Undo unshares them.</summary>
     public Task<ObsDeviceShare> ShareDeviceAsync(ObsDuplicateDevice device, string keepName, string description, CancellationToken cancellationToken = default) =>
         _history.RunActionAsync(SourcesArea, description, async ct =>
         {
             var share = await _studio.ShareDeviceAsync(device, keepName, ct).ConfigureAwait(false);
+            var keep = _map.Source(share.KeepName);
+            var folded = device.AllNames.Where(n => !string.Equals(n, share.KeepName, StringComparison.Ordinal)).Select(_map.Source).ToArray();
+            var copies = new List<ShareCopy>();
+            for (var i = 0; i < share.Removed.Count; i++)
+            {
+                var recipe = share.Removed[i];
+                var id = i < share.OldIds.Length ? share.OldIds[i] : 0;
+                var source = _map.Source(recipe.SourceName);
+                var copy = id > 0 ? _map.Item(_map.Scene(recipe.SceneName), id, source) : null;
+                if (copy is not null) _map.ItemRemoved(copy);
+                copies.Add(new ShareCopy(recipe, copy, source));
+                if (recipe.Input is not null) _map.SourceRemoved(source);
+            }
+
+            var added = share.Added.Select(a => _map.Item(_map.Scene(a.SceneName), a.ItemId, keep)).ToList();
+            var state = new ShareState(keep, folded, copies, added, device);
             _history.Record(Entry(description,
-                undo: async c => await _studio.UnshareDeviceAsync(share, c).ConfigureAwait(false),
-                redo: async c => share = await _studio.ShareDeviceAsync(device, keepName, c).ConfigureAwait(false),
+                undo: c => UnshareAsync(state, c),
+                redo: c => ShareAgainAsync(state, c),
                 SourcesArea));
             return share;
         }, cancellationToken);
 
-    private Task SwitchAsync(string scene, int itemId, bool value, Func<string, string> words, Func<string, int, bool, CancellationToken, Task> apply, CancellationToken cancellationToken)
+    private ItemRef ItemAt(string scene, int itemId) =>
+        _map.Item(_map.Scene(scene), itemId, _map.Source(SourceNameOf(scene, itemId) ?? "it"));
+
+    private async Task SwitchAsync(string scene, int itemId, bool value, Func<string, string> words, Func<string, int, bool, CancellationToken, Task> apply, CancellationToken cancellationToken)
     {
-        var description = Described(scene, words(SourceNameOf(scene, itemId)));
-        return _history.RunActionAsync(SourcesArea, description, async ct =>
+        var sourceName = SourceNameOf(scene, itemId);
+        var description = Described(scene, words(sourceName ?? "it"));
+        await _history.RunActionAsync(SourcesArea, description, async ct =>
         {
+            var item = sourceName is null ? null : ItemAt(scene, itemId);
             await apply(scene, itemId, value, ct).ConfigureAwait(false);
+            if (item is null) return true;
             _history.Record(Entry(description,
-                undo: c => apply(_map.Name(scene), _map.ItemId(scene, itemId), !value, c),
-                redo: c => apply(_map.Name(scene), _map.ItemId(scene, itemId), value, c),
+                undo: async c =>
+                {
+                    var (at, id) = await ResolveAsync(item, c).ConfigureAwait(false);
+                    await apply(at, id, !value, c).ConfigureAwait(false);
+                },
+                redo: async c =>
+                {
+                    var (at, id) = await ResolveAsync(item, c).ConfigureAwait(false);
+                    await apply(at, id, value, c).ConfigureAwait(false);
+                },
                 SourcesArea));
             return true;
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
-    private void RecordAdded(string description, string scene, int itemId)
+    /// <summary>What was taken out of the engine when something was removed: the recipe to put it back.</summary>
+    private sealed class ItemHold
     {
-        ObsItemRecipe? recipe = null;
-        _history.Record(Entry(description,
-            undo: async c => recipe = await _studio.RemoveItemAsync(_map.Name(scene), _map.ItemId(scene, itemId), c).ConfigureAwait(false),
-            redo: async c =>
+        public ObsItemRecipe? Recipe { get; set; }
+    }
+
+    private sealed record Removal(ItemRef Item, ItemHold Hold);
+
+    private sealed record GamePlace(ItemRef Game, ItemRef Instead, bool GameWasEnabled);
+
+    private sealed record ShareCopy(ObsItemRecipe Recipe, ItemRef? Item, SourceRef Source);
+
+    private sealed record ShareState(SourceRef Keep, SourceRef[] Folded, List<ShareCopy> Copies, List<ItemRef> Added, ObsDuplicateDevice Device);
+
+    /// <summary>
+    /// Finds where an item is now. Before anything acts on an item the engine must still show the source this change expects at
+    /// that number; if it doesn't, the change is gone and never acts on whatever took its place.
+    /// </summary>
+    private async Task<(string Scene, int Id)> ResolveAsync(ItemRef item, CancellationToken cancellationToken)
+    {
+        if (item.Gone || item.Id == 0 || item.Scene.Removed || item.Source.Removed) throw new HistoryCannotApplyException(Gone);
+        if (!Shows(item))
+        {
+            await _studio.RefreshAsync(cancellationToken).ConfigureAwait(false);
+            if (!Shows(item))
             {
-                if (recipe is null) throw new HistoryCannotApplyException(Gone);
-                await PutBackAsync(scene, itemId, recipe, c).ConfigureAwait(false);
-            },
-            SourcesArea));
+                item.Gone = true;
+                throw new HistoryCannotApplyException(Gone);
+            }
+        }
+
+        return (item.Scene.Name, item.Id);
     }
 
-    private void RecordAddedEverywhere(string description, string sourceName, string scene, int itemId)
+    private bool Shows(ItemRef item) =>
+        !item.Gone && item.Id > 0 && !item.Scene.Removed &&
+        _studio.State.FindScene(item.Scene.Name)?.Items.Any(i => i.Id == item.Id && string.Equals(i.SourceName, item.Source.Name, StringComparison.Ordinal)) == true;
+
+    private async Task TakeOutAsync(ItemRef item, ItemHold hold, CancellationToken cancellationToken)
     {
-        var removed = new List<(string Scene, int Id, ObsItemRecipe Recipe)>();
+        var (scene, id) = await ResolveAsync(item, cancellationToken).ConfigureAwait(false);
+        var recipe = await _studio.RemoveItemAsync(scene, id, cancellationToken).ConfigureAwait(false);
+        _map.ItemRemoved(item);
+        if (recipe.Input is not null) _map.SourceRemoved(item.Source);
+        hold.Recipe = recipe;
+    }
+
+    private async Task PutBackAsync(ItemRef item, ItemHold hold, CancellationToken cancellationToken)
+    {
+        if (hold.Recipe is not { } recipe || item.Scene.Removed) throw new HistoryCannotApplyException(Gone);
+        if (item.Id != 0) return;
+        if (recipe.Input is not null && SourceNameInUse(item.Source.Name)) throw new HistoryCannotApplyException(HistoryWords.NameTaken(item.Source.Name));
+        var now = await _studio.RestoreItemAsync(Current(item, recipe), cancellationToken).ConfigureAwait(false);
+        _map.ItemRestored(item, now);
+        if (recipe.Input is not null) _map.SourceRestored(item.Source);
+    }
+
+    // The recipe names things as they were then; they may have been renamed since. A recipe that brings back its own input
+    // brings back that input, under the name it has now, and is never pointed at some other source.
+    private static ObsItemRecipe Current(ItemRef item, ObsItemRecipe recipe) => recipe with
+    {
+        SceneName = item.Scene.Name,
+        SourceName = item.Source.Name,
+        Input = recipe.Input is null ? null : recipe.Input with { Name = item.Source.Name },
+    };
+
+    private bool SourceNameInUse(string name) =>
+        _studio.State.Scenes.Any(s => s.Items.Any(i => string.Equals(i.SourceName, name, StringComparison.Ordinal)));
+
+    private void RecordAddedItems(string description, ItemRef[] added, bool everywhere)
+    {
+        var removed = new List<Removal>();
+        var source = added[0].Source;
         _history.Record(Entry(description,
             undo: async c =>
             {
-                removed.Clear();
-                await _studio.RefreshAsync(c).ConfigureAwait(false);
-                var name = _map.Name(sourceName);
-                var items = _studio.State.Scenes
-                    .SelectMany(s => s.Items.Where(i => string.Equals(i.SourceName, name, StringComparison.Ordinal)).Select(i => (Scene: s.Name, i.Id)))
-                    .ToList();
-                if (items.Count == 0) items.Add((_map.Name(scene), _map.ItemId(scene, itemId)));
-                foreach (var (at, id) in items)
+                // Items an earlier try already took out stay in the list; ones that were put back since are no longer taken out.
+                removed.RemoveAll(r => r.Item.Id != 0);
+                var items = added.ToList();
+                if (everywhere)
                 {
-                    removed.Add((at, id, await _studio.RemoveItemAsync(at, id, c).ConfigureAwait(false)));
+                    await _studio.RefreshAsync(c).ConfigureAwait(false);
+                    foreach (var scene in _studio.State.Scenes)
+                    {
+                        foreach (var i in scene.Items.Where(i => string.Equals(i.SourceName, source.Name, StringComparison.Ordinal)))
+                        {
+                            items.Add(_map.Item(_map.Scene(scene.Name), i.Id, source));
+                        }
+                    }
                 }
+
+                var any = removed.Count > 0;
+                foreach (var item in items.Distinct())
+                {
+                    if (removed.Any(r => ReferenceEquals(r.Item, item))) continue;
+                    if (!Shows(item))
+                    {
+                        await _studio.RefreshAsync(c).ConfigureAwait(false);
+                        if (!Shows(item)) continue;
+                    }
+
+                    var hold = new ItemHold();
+                    await TakeOutAsync(item, hold, c).ConfigureAwait(false);
+                    removed.Add(new Removal(item, hold));
+                    any = true;
+                }
+
+                if (!any) throw new HistoryCannotApplyException(Gone);
             },
             redo: async c =>
             {
                 if (removed.Count == 0) throw new HistoryCannotApplyException(Gone);
 
                 // The one that carries the source's own settings goes first; the rest then share it.
-                foreach (var (at, id, recipe) in removed.OrderBy(r => r.Recipe.Input is null))
+                foreach (var r in removed.OrderBy(r => r.Hold.Recipe?.Input is null))
                 {
-                    var now = await _studio.RestoreItemAsync(Current(recipe), c).ConfigureAwait(false);
-                    _map.ItemRecreated(at, id, now);
+                    await PutBackAsync(r.Item, r.Hold, c).ConfigureAwait(false);
                 }
             },
             SourcesArea));
     }
 
-    private async Task PutBackAsync(string scene, int itemId, ObsItemRecipe recipe, CancellationToken cancellationToken)
+    private async Task RenameSourceToAsync(SourceRef source, string to, CancellationToken cancellationToken)
     {
-        var was = _map.ItemId(scene, itemId);
-        var now = await _studio.RestoreItemAsync(Current(recipe), cancellationToken).ConfigureAwait(false);
-        _map.ItemRecreated(_map.Name(scene), was, now);
+        if (source.Removed) throw new HistoryCannotApplyException(Gone);
+        if (SourceNameInUse(to)) throw new HistoryCannotApplyException(HistoryWords.NameTaken(to));
+        await _studio.RenameSourceAsync(source.Name, to, cancellationToken).ConfigureAwait(false);
+        _map.RenameSource(source, to);
     }
 
-    // A recipe names its scene and source as they were then; they may have been renamed since.
-    private ObsItemRecipe Current(ObsItemRecipe recipe) => recipe with
+    private async Task PutGameBackAsync(SourceRef game, SourceRef instead, ObsNewSourceType type, List<GamePlace> places, CancellationToken cancellationToken)
     {
-        SceneName = _map.Name(recipe.SceneName),
-        SourceName = _map.Name(recipe.SourceName),
-        Input = recipe.Input is null ? null : recipe.Input with { Name = _map.Name(recipe.Input.Name) },
-    };
+        if (game.Removed || instead.Removed) throw new HistoryCannotApplyException(Gone);
+        var current = new List<ObsGameFallbackPlace>();
+        var live = new List<GamePlace>();
+        foreach (var place in places)
+        {
+            if (!Shows(place.Game) || !Shows(place.Instead)) continue;
+            current.Add(new ObsGameFallbackPlace(place.Game.Scene.Name, place.Game.Id, place.GameWasEnabled, place.Instead.Id));
+            live.Add(place);
+        }
 
-    private async Task RenameSourceAsync_(string from, string to, CancellationToken cancellationToken)
-    {
-        var current = _map.Name(from);
-        await _studio.RenameSourceAsync(current, to, cancellationToken).ConfigureAwait(false);
-        _map.Renamed(current, to);
+        if (current.Count == 0) throw new HistoryCannotApplyException(Gone);
+        await _studio.PutGameBackAsync(new ObsGameFallback(game.Name, instead.Name, type, current), cancellationToken).ConfigureAwait(false);
+        foreach (var place in live) _map.ItemRemoved(place.Instead);
+        _map.SourceRemoved(instead);
     }
 
-    private string SourceNameOf(string scene, int itemId) =>
-        _studio.State.FindScene(scene)?.Items.FirstOrDefault(i => i.Id == itemId)?.SourceName ?? "it";
+    private async Task ShowGameAgainAsync(SourceRef game, SourceRef instead, ObsNewSourceType type, List<GamePlace> places, CancellationToken cancellationToken)
+    {
+        if (game.Removed) throw new HistoryCannotApplyException(Gone);
+        var fallback = await _studio.ShowGameAnotherWayAsync(game.Name, type, cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(instead.Name, fallback.NewSourceName, StringComparison.Ordinal)) _map.RenameSource(instead, fallback.NewSourceName);
+        _map.SourceRestored(instead);
+        foreach (var place in places)
+        {
+            var again = fallback.Places.FirstOrDefault(p => string.Equals(p.SceneName, place.Instead.Scene.Name, StringComparison.Ordinal));
+            if (again is null) continue;
+            _map.ItemRestored(place.Instead, again.NewItemId);
+        }
+    }
+
+    private async Task UnshareAsync(ShareState state, CancellationToken cancellationToken)
+    {
+        if (state.Keep.Removed) throw new HistoryCannotApplyException(Gone);
+        var added = new List<(string SceneName, int ItemId)>();
+        foreach (var item in state.Added)
+        {
+            var (scene, id) = await ResolveAsync(item, cancellationToken).ConfigureAwait(false);
+            added.Add((scene, id));
+        }
+
+        var removed = state.Copies.Select(c => c.Recipe with
+        {
+            SceneName = c.Item?.Scene.Name ?? c.Recipe.SceneName,
+            SourceName = c.Source.Name,
+            Input = c.Recipe.Input is null ? null : c.Recipe.Input with { Name = c.Source.Name },
+        }).ToArray();
+        var share = new ObsDeviceShare(state.Keep.Name, removed, added);
+        await _studio.UnshareDeviceAsync(share, cancellationToken).ConfigureAwait(false);
+        foreach (var item in state.Added) _map.ItemRemoved(item);
+        for (var i = 0; i < state.Copies.Count; i++)
+        {
+            var copy = state.Copies[i];
+            if (copy.Item is not null && share.NewIds[i] > 0) _map.ItemRestored(copy.Item, share.NewIds[i]);
+            if (copy.Recipe.Input is not null) _map.SourceRestored(copy.Source);
+        }
+    }
+
+    private async Task ShareAgainAsync(ShareState state, CancellationToken cancellationToken)
+    {
+        if (state.Keep.Removed) throw new HistoryCannotApplyException(Gone);
+        var device = state.Device with { KeepName = state.Keep.Name, DuplicateNames = state.Folded.Select(s => s.Name).ToArray() };
+        var share = await _studio.ShareDeviceAsync(device, state.Keep.Name, cancellationToken).ConfigureAwait(false);
+        foreach (var copy in state.Copies)
+        {
+            if (copy.Item is not null) _map.ItemRemoved(copy.Item);
+            if (copy.Recipe.Input is not null) _map.SourceRemoved(copy.Source);
+        }
+
+        foreach (var item in state.Added)
+        {
+            var again = share.Added.FirstOrDefault(a => string.Equals(a.SceneName, item.Scene.Name, StringComparison.Ordinal));
+            if (again.SceneName is not null) _map.ItemRestored(item, again.ItemId);
+        }
+    }
+
+    private string? SourceNameOf(string scene, int itemId) =>
+        _studio.State.FindScene(scene)?.Items.FirstOrDefault(i => i.Id == itemId)?.SourceName;
 
     /// <summary>Says so when the change is to the scene viewers are watching right now.</summary>
     private string Described(string scene, string description) =>

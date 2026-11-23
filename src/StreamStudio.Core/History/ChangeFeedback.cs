@@ -85,7 +85,7 @@ public sealed class ChangeFeedback : IDisposable
                 // Try again goes back to the same change, never to a different one.
                 if (upTo is null && result.EntryId is { } failedId) retry = () => StepEntryAsync(failedId, undo);
                 var reason = result.StoppedAt is null ? null : HistoryWords.StoppedAt(result.StoppedAt, HistoryWords.CouldNotPutBack, result.Count);
-                Show(new ChangeNotice(reason ?? HistoryWords.CouldNot(undo, null), HistoryWords.TryAgain, () => retry!(), true, _time.GetUtcNow() + FailedFor, result.EntryId, undo));
+                Show(new ChangeNotice(reason ?? HistoryWords.CouldNot(undo, result.Blocked == HistoryWords.CouldNotPutBack ? null : result.Blocked), HistoryWords.TryAgain, () => retry!(), true, _time.GetUtcNow() + FailedFor, result.EntryId, undo));
             }
             else if (result.AlreadyDone)
             {

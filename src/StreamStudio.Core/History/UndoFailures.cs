@@ -30,5 +30,10 @@ public static class UndoFailures
         {
             throw new HistoryCannotApplyException(goneReason, ex);
         }
+        catch (InvalidOperationException ex) when (ex.GetType() == typeof(InvalidOperationException))
+        {
+            // The service refused in plain words (for example, viewers are seeing that scene).
+            throw new HistoryBlockedException(ex.Message, ex);
+        }
     }
 }

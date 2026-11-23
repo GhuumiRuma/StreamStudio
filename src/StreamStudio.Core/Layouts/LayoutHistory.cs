@@ -301,6 +301,7 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
         if (clean is null) return;
 
         var entry = new LayoutEntry(this, clean) { MergeKey = mergeKey is null ? null : $"layout:{step.SceneName}:{step.Picture}:{mergeKey}" };
+        Bind(entry, clean);
         lock (_gate)
         {
             if (!_names.ContainsKey(step.Target))
@@ -374,10 +375,45 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
     }
 
     private bool Matches(HistoryEntry entry, LayoutTarget target) =>
-        entry is LayoutEntry le && le.Step.Picture == target.Picture && string.Equals(SceneNow(le.Step.SceneName), target.SceneName, StringComparison.Ordinal);
+        entry is LayoutEntry { Scene.Removed: false } le && le.Step.Picture == target.Picture && string.Equals(le.Scene.Name, target.SceneName, StringComparison.Ordinal)
+        || entry is LayoutEntry { Scene: null } plain && plain.Step.Picture == target.Picture && string.Equals(plain.Step.SceneName, target.SceneName, StringComparison.Ordinal);
 
-    /// <summary>The name a scene has now, when an earlier entry renamed it.</summary>
-    private string SceneNow(string sceneName) => _map?.Name(sceneName) ?? sceneName;
+    /// <summary>
+    /// Ties a step to the scene and items it is about, so it follows renames and put-backs and never lands on a different
+    /// scene or item that took the name or number.
+    /// </summary>
+    private void Bind(LayoutEntry entry, LayoutStep step)
+    {
+        if (_map is null) return;
+        var scene = _map.Scene(step.SceneName);
+        var state = _studio.State.FindScene(step.SceneName);
+        var names = step.Before.Concat(step.After).GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First().SourceName);
+        var ids = step.Before.Concat(step.After).Select(i => i.Id)
+            .Concat(step.OrderBefore ?? []).Concat(step.OrderAfter ?? []).Distinct();
+        var items = new Dictionary<int, ItemRef>();
+        foreach (var id in ids)
+        {
+            var name = names.GetValueOrDefault(id) ?? state?.Items.FirstOrDefault(i => i.Id == id)?.SourceName;
+            if (name is not null) items[id] = _map.Item(scene, id, _map.Source(name));
+        }
+
+        entry.Scene = scene;
+        entry.Items = items;
+    }
+
+    /// <summary>The step as things are now: ids and source names follow the references; items that can never be found again are left out.</summary>
+    private static LayoutStep Followed(LayoutStep step, LayoutEntry entry)
+    {
+        IReadOnlyList<LayoutItemState> Items(IReadOnlyList<LayoutItemState> list) => list
+            .Where(i => !entry.Items.TryGetValue(i.Id, out var r) || (!r.Gone && r.Id > 0))
+            .Select(i => entry.Items.TryGetValue(i.Id, out var r) ? i with { Id = r.Id, SourceName = r.Source.Name } : i)
+            .ToArray();
+        IReadOnlyList<int>? Order(IReadOnlyList<int>? list) => list?
+            .Where(id => !entry.Items.TryGetValue(id, out var r) || (!r.Gone && r.Id > 0))
+            .Select(id => entry.Items.TryGetValue(id, out var r) ? r.Id : id)
+            .ToArray();
+        return step with { Before = Items(step.Before), After = Items(step.After), OrderBefore = Order(step.OrderBefore), OrderAfter = Order(step.OrderAfter) };
+    }
 
     private async Task<bool> StepAsync(LayoutTarget target, bool undo, CancellationToken cancellationToken)
     {
@@ -390,17 +426,11 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
     private async Task<HistoryStep> ReplayAsync(LayoutEntry entry, bool undo, CancellationToken cancellationToken)
     {
         var step = entry.Step;
-        var target = new LayoutTarget(SceneNow(step.SceneName), step.Picture);
-        if (_map is not null)
+        var target = new LayoutTarget(entry.Scene?.Name ?? step.SceneName, step.Picture);
+        if (entry.Scene is { } scene)
         {
-            // Items an earlier entry put back have new ids: follow them.
-            step = step with
-            {
-                Before = Remapped(step.Before, step.SceneName),
-                After = Remapped(step.After, step.SceneName),
-                OrderBefore = step.OrderBefore?.Select(id => _map.ItemId(step.SceneName, id)).ToArray(),
-                OrderAfter = step.OrderAfter?.Select(id => _map.ItemId(step.SceneName, id)).ToArray(),
-            };
+            if (scene.Removed) return HistoryStep.Cannot("That scene isn't there any more.");
+            step = Followed(step, entry);
         }
 
         var plan = target.Picture == LayoutPicture.TikTok
@@ -428,9 +458,6 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
 
         return HistoryStep.Done;
     }
-
-    private IReadOnlyList<LayoutItemState> Remapped(IReadOnlyList<LayoutItemState> items, string sceneName) =>
-        items.Select(i => i with { Id = _map!.ItemId(sceneName, i.Id) }).ToArray();
 
     private StepPlan Plan(string sceneName, IReadOnlyList<LayoutItemState> targets, IReadOnlyList<int>? order)
     {
@@ -665,6 +692,10 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
 
         public LayoutStep Step { get; set; }
 
+        public SceneRef? Scene { get; set; }
+
+        public Dictionary<int, ItemRef> Items { get; set; } = [];
+
         public override bool UsesEngine => true;
 
         public override Task<HistoryStep> UndoAsync(CancellationToken cancellationToken) => _owner.ReplayAsync(this, undo: true, cancellationToken);
@@ -677,6 +708,7 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
             var merged = Clean(Merge(Step, other.Step));
             if (merged is null) return EntryMerge.Cancelled;
             Step = merged;
+            foreach (var (id, item) in other.Items) Items.TryAdd(id, item);
             Rename(merged.Description);
             return EntryMerge.Merged;
         }

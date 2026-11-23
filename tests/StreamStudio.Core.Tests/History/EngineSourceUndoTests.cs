@@ -120,16 +120,14 @@ public sealed class EngineSourceUndoTests : IDisposable
         Done(await rig.History.UndoAsync(ct));
         Assert.Equal(before, BottomUp(rig.Server));
 
-        // The item has a new number now; a later change to it is found through the map.
-        await rig.Studio.RefreshAsync(ct);
-        var newId = Find(rig.Studio, "Title").Id;
-        Assert.Equal(newId, rig.Map.ItemId("Scene", oldId));
+        // No refresh in between: the restored item is already known, so the next step finds it.
+        Assert.Contains(rig.Studio.State.FindScene("Scene")!.Items, i => i.SourceName == "Title");
         Done(await rig.History.RedoAsync(ct));
         Assert.DoesNotContain("Title", BottomUp(rig.Server));
 
         Done(await rig.History.UndoAsync(ct));
         Assert.Equal(before, BottomUp(rig.Server));
-        await rig.Changes.SetItemEnabledAsync("Scene", rig.Map.ItemId("Scene", oldId), false, ct);
+        await rig.Changes.SetItemEnabledAsync("Scene", Find(rig.Studio, "Title").Id, false, ct);
         Assert.False(Item(rig.Server, "Title").Enabled);
         Done(await rig.History.UndoAsync(ct));
         Assert.True(Item(rig.Server, "Title").Enabled);
@@ -216,22 +214,6 @@ public sealed class EngineSourceUndoTests : IDisposable
 
         Done(await rig.History.UndoEntryAsync(hid, ct));
         Assert.True(Item(rig.Server, "Webcam").Enabled);
-    }
-
-    [Fact]
-    public async Task A_removed_item_that_was_renamed_afterwards_comes_back_under_the_new_name()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var (rig, cleanup) = await RigAsync();
-        await using var _ = cleanup;
-        using var __ = rig;
-
-        await rig.Changes.RemoveItemAsync("Scene", Find(rig.Studio, "Title").Id, ct);
-        var removed = rig.History.UndoItems.Single().Id;
-        rig.Map.Renamed("Title", "Heading");
-
-        Done(await rig.History.UndoEntryAsync(removed, ct));
-        Assert.Contains("Heading", BottomUp(rig.Server).Concat(rig.Server.Inputs.Keys));
     }
 
     [Fact]

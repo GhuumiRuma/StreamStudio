@@ -101,6 +101,8 @@ public static class HistoryWords
     public static string RenamedSource(string from, string to) => $"Renamed “{from}” to “{to}”";
 
     /// <summary>Marks a change to something viewers are watching right now.</summary>
+    public static string NameTaken(string name) => $"Something else is called “{name}” now, so this can't be put back.";
+
     public static string OnStream(string description) => $"{description} (on stream)";
 
     public static string AddedSounds(int count) => count == 1 ? "Added a sound" : $"Added {count} sounds";

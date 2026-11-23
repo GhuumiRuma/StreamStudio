@@ -396,6 +396,10 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                     {
                         step = HistoryStep.Cannot(ex.Message);
                     }
+                    catch (HistoryBlockedException ex)
+                    {
+                        return new HistoryResult(false, entry.Description, notes, ex.Message, Failed: true, EntryId: entry.Id);
+                    }
                     catch (Exception ex)
                     {
                         // A passing failure (a timeout, a dropped connection) leaves the change available so she can try again.

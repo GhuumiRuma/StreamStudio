@@ -7,9 +7,11 @@ namespace StreamStudio.Core.History;
 
 /// <summary>
 /// Changes to scenes, items and sources in the video engine, each recorded as one entry with a real undo and a real redo.
-/// Names and item ids are looked up through <see cref="EngineMap"/> when an entry is replayed, so an entry still finds its
-/// scene after a later rename, and its item after an earlier entry put it back under a new id. Switching the scene viewers
-/// see and selecting a scene are live controls and never come through here.
+/// An entry holds <see cref="SceneRef"/>, <see cref="SourceRef"/> and <see cref="ItemRef"/> objects from <see cref="EngineMap"/>
+/// rather than names and numbers, so it still finds its scene after a later rename, its item after an earlier entry put it
+/// back under a new number, and never mistakes a new thing that took an old name for the old one. Before an entry acts on an item
+/// it checks that the item at that number still shows the source it expects; if not, the entry is gone and greys out.
+/// Switching the scene viewers see and selecting a scene are live controls and never come through here.
 /// </summary>
 public sealed partial class EngineChanges
 {
@@ -21,7 +23,6 @@ public sealed partial class EngineChanges
     private readonly EngineMap _map;
     private readonly IStudioService? _texts;
     private readonly ISettingsService? _settings;
-    private readonly Dictionary<string, IReadOnlyList<ObsSceneItem>> _ids = new(StringComparer.Ordinal);
 
     public EngineChanges(IObsStudio studio, IUndoHistory history, EngineMap map, IStudioService? texts = null, ISettingsService? settings = null)
     {
@@ -37,28 +38,27 @@ public sealed partial class EngineChanges
 
     public EngineMap Map => _map;
 
+    internal static string Gone => "What this changed isn’t there any more.";
+
     /// <summary>Adds a scene. Returns the name it got.</summary>
     public Task<string> AddSceneAsync(string name, bool includeOverlay, CancellationToken cancellationToken = default) =>
         _history.RunActionAsync(ScenesArea, HistoryWords.AddedScene(name), async ct =>
         {
             var created = await _studio.AddSceneAsync(name, includeOverlay, ct).ConfigureAwait(false);
-            _map.Appeared(created);
-            var at = created;
+            var slot = new SceneSlot(_map.NewScene(created));
             _history.Record(Entry(HistoryWords.AddedScene(created),
-                undo: async c => await _studio.RemoveSceneAsync(_map.Name(at), c).ConfigureAwait(false),
-                redo: async c =>
-                {
-                    var again = await _studio.AddSceneAsync(_map.Name(at), includeOverlay, c).ConfigureAwait(false);
-                    _map.Renamed(at, again);
-                }));
+                undo: c => RemoveSlotAsync(slot, initial: false, c),
+                redo: c => RestoreSlotAsync(slot, c),
+                blocker: undo => undo ? OnStream(slot.Ref) : null));
             return created;
         }, cancellationToken);
 
     public Task RenameSceneAsync(string name, string newName, CancellationToken cancellationToken = default) =>
         _history.RunActionAsync(ScenesArea, HistoryWords.RenamedScene(name, newName), async ct =>
         {
+            var scene = _map.Scene(name);
             await _studio.RenameSceneAsync(name, newName, ct).ConfigureAwait(false);
-            _map.Renamed(name, newName);
+            _map.RenameScene(scene, newName);
             _settings?.Update(s =>
             {
                 foreach (var group in s.SceneGroups)
@@ -68,8 +68,8 @@ public sealed partial class EngineChanges
                 }
             });
             _history.Record(Entry(HistoryWords.RenamedScene(name, newName),
-                undo: async c => await RenameBackAsync(newName, name, c).ConfigureAwait(false),
-                redo: async c => await RenameBackAsync(name, newName, c).ConfigureAwait(false)));
+                undo: c => RenameSceneBackAsync(scene, name, c),
+                redo: c => RenameSceneBackAsync(scene, newName, c)));
             return true;
         }, cancellationToken);
 
@@ -78,16 +78,11 @@ public sealed partial class EngineChanges
         _history.RunActionAsync(ScenesArea, HistoryWords.DuplicatedScene(name), async ct =>
         {
             var copy = await _studio.DuplicateSceneAsync(name, newName, ct).ConfigureAwait(false);
-            _map.Appeared(copy);
-            var at = copy;
-            ObsSceneRecipe? recipe = null;
+            var slot = new SceneSlot(_map.NewScene(copy));
             _history.Record(Entry(HistoryWords.DuplicatedScene(name),
-                undo: async c => recipe = await RemoveRememberingAsync(_map.Name(at), c).ConfigureAwait(false),
-                redo: async c =>
-                {
-                    if (recipe is null) throw new HistoryCannotApplyException(Gone);
-                    await RestoreRememberingAsync(recipe, c).ConfigureAwait(false);
-                }));
+                undo: c => RemoveSlotAsync(slot, initial: false, c),
+                redo: c => RestoreSlotAsync(slot, c),
+                blocker: undo => undo ? OnStream(slot.Ref) : null));
             if (_texts is not null && SceneVisibility.IsUsed(_texts.Current, name))
             {
                 _texts.Update(StudioAreas.Texts, s => SceneVisibility.CopyScene(s, name, copy));
@@ -100,50 +95,87 @@ public sealed partial class EngineChanges
     public Task RemoveSceneAsync(string name, CancellationToken cancellationToken = default) =>
         _history.RunActionAsync(ScenesArea, HistoryWords.DeletedScene(name), async ct =>
         {
-            var recipe = await RemoveRememberingAsync(name, ct).ConfigureAwait(false);
+            var slot = new SceneSlot(_map.Scene(name));
+            await RemoveSlotAsync(slot, initial: true, ct).ConfigureAwait(false);
             _history.Record(Entry(HistoryWords.DeletedScene(name),
-                undo: async c => await RestoreRememberingAsync(recipe, c).ConfigureAwait(false),
-                redo: async c => recipe = await RemoveRememberingAsync(_map.Name(recipe.Name), c).ConfigureAwait(false)));
+                undo: c => RestoreSlotAsync(slot, c),
+                redo: c => RemoveSlotAsync(slot, initial: false, c),
+                blocker: undo => undo ? null : OnStream(slot.Ref)));
             return true;
         }, cancellationToken);
 
-    internal static string Gone => "What this changed isn’t there any more.";
+    internal DelegateEntry Entry(string description, Func<CancellationToken, Task> undo, Func<CancellationToken, Task> redo, string area = ScenesArea, Func<bool, string?>? blocker = null) =>
+        new(description, area, c => UndoFailures.RunAsync(() => undo(c), Gone), c => UndoFailures.RunAsync(() => redo(c), Gone), blocker: blocker) { UsesEngine = true };
 
-    internal DelegateEntry Entry(string description, Func<CancellationToken, Task> undo, Func<CancellationToken, Task> redo, string area = ScenesArea) =>
-        new(description, area, c => UndoFailures.RunAsync(() => undo(c), Gone), c => UndoFailures.RunAsync(() => redo(c), Gone)) { UsesEngine = true };
+    /// <summary>The plain reason a scene can't be deleted while viewers are watching it, or null.</summary>
+    private string? OnStream(SceneRef scene) =>
+        !scene.Removed && string.Equals(_studio.State.ProgramScene, scene.Name, StringComparison.Ordinal) ? ObsStudioService.SceneOnStream : null;
 
-    private async Task RenameBackAsync(string from, string to, CancellationToken cancellationToken)
+    private bool NameInUse(string name) =>
+        _studio.State.Scenes.Any(s => s.Items.Any(i => string.Equals(i.SourceName, name, StringComparison.Ordinal)));
+
+    private async Task RenameSceneBackAsync(SceneRef scene, string to, CancellationToken cancellationToken)
     {
-        var current = _map.Name(from);
-        await _studio.RenameSceneAsync(current, to, cancellationToken).ConfigureAwait(false);
-        _map.Renamed(current, to);
+        if (scene.Removed) throw new HistoryCannotApplyException(Gone);
+        if (_studio.State.FindScene(to) is not null) throw new HistoryCannotApplyException(HistoryWords.NameTaken(to));
+        await _studio.RenameSceneAsync(scene.Name, to, cancellationToken).ConfigureAwait(false);
+        _map.RenameScene(scene, to);
     }
 
-    /// <summary>Deletes a scene and remembers which ids its items had, so the ones restored later can be found.</summary>
-    private async Task<ObsSceneRecipe> RemoveRememberingAsync(string name, CancellationToken cancellationToken)
+    /// <summary>A deleted scene: its recipe, its items' references (bottom first) and how far putting it back has got.</summary>
+    private sealed class SceneSlot(SceneRef scene)
     {
-        var items = _studio.State.FindScene(name)?.Items ?? [];
-        var recipe = await _studio.RemoveSceneAsync(name, cancellationToken).ConfigureAwait(false);
-        lock (_ids) _ids[recipe.Name] = items;
-        return recipe;
+        public SceneRef Ref { get; } = scene;
+
+        public ObsSceneRecipe? Recipe { get; set; }
+
+        public ItemRef[] Items { get; set; } = [];
+
+        public ObsSceneRestore? Progress { get; set; }
+
+        /// <summary>The sources the scene's deletion took out of the engine with it.</summary>
+        public SourceRef[] Own { get; set; } = [];
     }
 
-    private async Task RestoreRememberingAsync(ObsSceneRecipe recipe, CancellationToken cancellationToken)
-    {
-        await _studio.RestoreSceneAsync(recipe, cancellationToken).ConfigureAwait(false);
-        _map.Appeared(recipe.Name);
-        IReadOnlyList<ObsSceneItem>? before;
-        lock (_ids) _ids.Remove(recipe.Name, out before);
-        if (before is null || _studio.State.FindScene(recipe.Name) is not { } scene) return;
+    private ItemRef[] ItemsOf(SceneRef scene, ObsScene? state) =>
+        state?.Items.Where(i => !i.IsGroup).OrderBy(i => i.Index).Select(i => _map.Item(scene, i.Id, _map.Source(i.SourceName))).ToArray() ?? [];
 
-        // The restored scene numbers its items afresh: match each old item to the new one showing the same source, in order.
-        var taken = new HashSet<int>();
-        foreach (var old in before.OrderBy(i => i.Index))
+    private async Task RemoveSlotAsync(SceneSlot slot, bool initial, CancellationToken cancellationToken)
+    {
+        if (slot.Ref.Removed) throw new HistoryCannotApplyException(Gone);
+        var state = _studio.State.FindScene(slot.Ref.Name);
+        if (state is null && !initial) throw new HistoryCannotApplyException(Gone);
+        var items = ItemsOf(slot.Ref, state);
+        var recipe = await _studio.RemoveSceneAsync(slot.Ref.Name, cancellationToken).ConfigureAwait(false);
+        _map.SceneRemoved(slot.Ref);
+        var own = recipe.Items.Where(i => i.Input is not null).Select(i => _map.Source(i.Input!.Name)).Distinct().ToArray();
+        foreach (var source in own) _map.SourceRemoved(source);
+        slot.Recipe = recipe;
+        slot.Items = items;
+        slot.Own = own;
+        slot.Progress = new ObsSceneRestore(recipe.Items.Count);
+    }
+
+    private async Task RestoreSlotAsync(SceneSlot slot, CancellationToken cancellationToken)
+    {
+        if (slot.Recipe is not { } recipe || slot.Progress is not { } progress) throw new HistoryCannotApplyException(Gone);
+        foreach (var source in slot.Own)
         {
-            var match = scene.Items.OrderBy(i => i.Index).FirstOrDefault(i => !taken.Contains(i.Id) && string.Equals(i.SourceName, old.SourceName, StringComparison.Ordinal));
-            if (match is null) continue;
-            taken.Add(match.Id);
-            _map.ItemRecreated(recipe.Name, old.Id, match.Id);
+            if (NameInUse(source.Name)) throw new HistoryCannotApplyException(HistoryWords.NameTaken(source.Name));
         }
+
+        var used = await _studio.RestoreSceneAsync(Current(slot, recipe), progress, cancellationToken).ConfigureAwait(false);
+        _map.SceneRestored(slot.Ref, used);
+        foreach (var source in slot.Own) _map.SourceRestored(source);
+        var now = _studio.State.FindScene(used)?.Items.Where(i => !i.IsGroup).OrderBy(i => i.Index).ToArray() ?? [];
+        _map.ItemsRestored(slot.Ref, slot.Items, now);
+        slot.Recipe = null;
+    }
+
+    // The recipe names things as they were when the scene went; a source may have been renamed since (before it went, never after).
+    private static ObsSceneRecipe Current(SceneSlot slot, ObsSceneRecipe recipe)
+    {
+        var names = slot.Items.GroupBy(i => i.Source).ToDictionary(g => g.Key.Name, g => g.Key.Name, StringComparer.Ordinal);
+        return recipe with { Name = slot.Ref.Name, Items = recipe.Items.Select(i => i with { SceneName = slot.Ref.Name, SourceName = names.GetValueOrDefault(i.SourceName, i.SourceName) }).ToArray() };
     }
 }

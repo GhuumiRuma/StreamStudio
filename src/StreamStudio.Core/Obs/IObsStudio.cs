@@ -59,6 +59,12 @@ public interface IObsStudio
     Task<ObsSceneRecipe> RemoveSceneAsync(string sceneName, CancellationToken cancellationToken = default);
     Task RestoreSceneAsync(ObsSceneRecipe recipe, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Puts a deleted scene back, keeping in <paramref name="progress"/> what it got done, so trying again carries on with the
+    /// half-restored scene. Returns the name it ended up with (a new one when another scene took the old name).
+    /// </summary>
+    Task<string> RestoreSceneAsync(ObsSceneRecipe recipe, ObsSceneRestore progress, CancellationToken cancellationToken = default);
+
     // Items in a scene
     Task SetItemEnabledAsync(string sceneName, int itemId, bool enabled, CancellationToken cancellationToken = default);
     Task SetItemLockedAsync(string sceneName, int itemId, bool locked, CancellationToken cancellationToken = default);

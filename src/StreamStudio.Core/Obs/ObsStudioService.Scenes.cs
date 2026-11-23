@@ -6,6 +6,9 @@ namespace StreamStudio.Core.Obs;
 
 internal sealed partial class ObsStudioService
 {
+    /// <summary>The plain reason a scene viewers are watching can't be deleted.</summary>
+    internal const string SceneOnStream = "Viewers are seeing this scene right now. Switch to another scene first, then delete it.";
+
     public async Task SwitchToSceneAsync(string sceneName, CancellationToken cancellationToken = default)
     {
         RequireConnected();
@@ -109,7 +112,7 @@ internal sealed partial class ObsStudioService
         if (state.Scenes.Count <= 1) throw new InvalidOperationException("You need at least one scene, so this one can't be deleted.");
         if (string.Equals(state.ProgramScene, sceneName, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("Viewers are seeing this scene right now. Switch to another scene first, then delete it.");
+            throw new InvalidOperationException(SceneOnStream);
         }
 
         var recipe = await CaptureSceneAsync(state, scene, cancellationToken).ConfigureAwait(false);

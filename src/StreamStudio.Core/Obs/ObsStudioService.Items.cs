@@ -151,9 +151,16 @@ internal sealed partial class ObsStudioService
             var scene = s.FindScene(recipe.SceneName);
             if (scene is null || scene.Items.Any(i => i.Id == id)) return s;
             var input = s.FindInput(recipe.SourceName);
+            if (input is null && recipe.Input is { } own)
+            {
+                var unversioned = ObsSources.Unversioned(own.Kind);
+                input = new ObsInputInfo(own.Name, own.Kind, unversioned, ObsSources.KindOf(unversioned, own.Name, s.OverlaySourceName));
+                s = s with { Inputs = s.Inputs.Append(input).ToArray() };
+            }
+
             var added = new ObsSceneItem(id, recipe.SourceName, input?.Kind, input?.SourceKind ?? ObsSourceKind.Other, Math.Max(0, recipe.Index), recipe.Enabled, recipe.Locked, false, recipe.Transform);
             var shifted = scene.Items.Select(i => i.Index >= added.Index ? i with { Index = i.Index + 1 } : i).Append(added).OrderByDescending(i => i.Index).ToArray();
-            return s with { Scenes = s.Scenes.Select(x => ReferenceEquals(x, scene) ? scene with { Items = shifted } : x).ToArray() };
+            return s with { Scenes = s.Scenes.Select(x => x.Name == scene.Name ? scene with { Items = shifted } : x).ToArray() };
         });
         ScheduleRefresh();
         return id;
