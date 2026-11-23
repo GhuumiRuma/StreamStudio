@@ -359,6 +359,7 @@ internal sealed class FakeTwitchApiServer : IAsyncDisposable
             "streams" => StreamsLocked(call),
             "channels" => ChannelsLocked(call),
             "update" => UpdateLocked(call),
+            "rewards" => RewardsLocked(call),
             "eventsub" => SubscribeLocked(call),
             _ => RefuseLocked(endpoint, StatusCodes.Status404NotFound, [$"Twitch has no {call.Method} {call.Path}"]),
         };
@@ -373,6 +374,7 @@ internal sealed class FakeTwitchApiServer : IAsyncDisposable
         ("GET", "/helix/streams") => "streams",
         ("GET", "/helix/channels") => "channels",
         ("PATCH", "/helix/channels") => "update",
+        ("GET", "/helix/channel_points/custom_rewards") => "rewards",
         ("POST", "/helix/eventsub/subscriptions") => "eventsub",
         _ => "unknown",
     };
@@ -497,6 +499,13 @@ internal sealed class FakeTwitchApiServer : IAsyncDisposable
         if (HelixRefusalLocked("streams", call, "?user_id=" + UserId, takesBody: false) is { } refused) return refused;
         var data = _streamListed ? new JsonArray(StreamItemLocked()) : new JsonArray();
         return Reply(StatusCodes.Status200OK, new JsonObject { ["data"] = data, ["pagination"] = new JsonObject() }, rateLimit: true);
+    }
+
+    /// <summary>GET /helix/channel_points/custom_rewards?broadcaster_id=&amp;only_manageable_rewards=true: she has made no rewards here.</summary>
+    private Answer RewardsLocked(Call call)
+    {
+        if (HelixRefusalLocked("rewards", call, "?broadcaster_id=" + UserId + "&only_manageable_rewards=true", takesBody: false) is { } refused) return refused;
+        return Reply(StatusCodes.Status200OK, new JsonObject { ["data"] = new JsonArray() }, rateLimit: true);
     }
 
     /// <summary>GET /helix/channels?broadcaster_id=: her channel, whether she's live or not.</summary>
