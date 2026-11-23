@@ -63,16 +63,23 @@ internal sealed partial class ObsStudioService
     public async Task CreateSourceFilterAsync(string sourceName, string filterName, string filterKind, JsonObject? settings, int index, bool enabled, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        await _obs.RequestAsync("CreateSourceFilter", new JsonObject
+        // OBS itself ignores the place and on/off sent with CreateSourceFilter, so they follow as one batch: made, switched off, put in place, switched on.
+        var requests = new List<ObsBatchRequest>
         {
-            ["sourceName"] = sourceName,
-            ["filterName"] = filterName,
-            ["filterKind"] = filterKind,
-            ["filterSettings"] = settings?.DeepClone() ?? new JsonObject(),
-            ["filterEnabled"] = enabled,
-            ["filterIndex"] = Math.Max(0, index),
-        }, cancellationToken).ConfigureAwait(false);
+            new("CreateSourceFilter", new JsonObject
+            {
+                ["sourceName"] = sourceName,
+                ["filterName"] = filterName,
+                ["filterKind"] = filterKind,
+                ["filterSettings"] = settings?.DeepClone() ?? new JsonObject(),
+            }),
+        };
+        if (!enabled) requests.Add(new ObsBatchRequest("SetSourceFilterEnabled", new JsonObject { ["sourceName"] = sourceName, ["filterName"] = filterName, ["filterEnabled"] = false }));
+        requests.Add(new ObsBatchRequest("SetSourceFilterIndex", new JsonObject { ["sourceName"] = sourceName, ["filterName"] = filterName, ["filterIndex"] = Math.Max(0, index) }));
+        var results = await _obs.RequestBatchAsync(requests, true, cancellationToken).ConfigureAwait(false);
         ScheduleRefresh();
+        var failed = results.FirstOrDefault(r => !r.Success);
+        if (failed is not null || results.Count < requests.Count) throw new InvalidOperationException("The effect could not be put back.");
     }
 
     public async Task SetSourceFilterSettingsAsync(string sourceName, string filterName, JsonObject settings, CancellationToken cancellationToken = default)

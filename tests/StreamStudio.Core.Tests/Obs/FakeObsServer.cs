@@ -546,8 +546,8 @@ internal sealed class FakeObsServer : IAsyncDisposable
                 {
                     var input = FindInput(RequiredS(data, "sourceName"));
                     var made = new FakeFilter(RequiredS(data, "filterName"), RequiredS(data, "filterKind"), data.TryGetProperty("filterSettings", out var fs) ? JsonNode.Parse(fs.GetRawText())!.AsObject() : new JsonObject());
-                    made.Enabled = B(data, "filterEnabled") ?? true;
-                    input.Filters.Insert(Math.Min(I(data, "filterIndex") ?? input.Filters.Count, input.Filters.Count), made);
+                    // Like obs-websocket 5.x, which takes no place or on/off with the creation: it joins at the end, switched on.
+                    input.Filters.Add(made);
                     break;
                 }
             case "SetSourceFilterSettings":

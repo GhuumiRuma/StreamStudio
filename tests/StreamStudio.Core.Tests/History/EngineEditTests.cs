@@ -119,7 +119,9 @@ public sealed class EngineEditTests : IDisposable
         Assert.Equal(["Blur", "Key", "Crop"], Names(rig.Cam));
         Assert.Equal(400, (int?)rig.Cam.Filters[1].Settings["similarity"]);
         Assert.False(rig.Cam.Filters[1].Enabled);
-        Assert.Empty(rig.Server.Payloads("SetSourceFilterIndex"));
+        // The fake, like OBS, ignores place and on/off on creation, so they must have been sent after it, in order.
+        var sent = rig.Server.RequestTypes.Where(t => t is "CreateSourceFilter" or "SetSourceFilterEnabled" or "SetSourceFilterIndex").ToArray();
+        Assert.Equal(["CreateSourceFilter", "SetSourceFilterEnabled", "SetSourceFilterIndex"], sent);
 
         Done(await rig.History.RedoAsync(ct));
         Assert.Equal(["Blur", "Crop"], Names(rig.Cam));
