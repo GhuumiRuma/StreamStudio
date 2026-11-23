@@ -124,6 +124,9 @@ internal sealed partial class ObsStudioService
 
         var recipe = await CaptureSceneAsync(state, scene, cancellationToken).ConfigureAwait(false);
         await _obs.RequestAsync("RemoveScene", new JsonObject { ["sceneName"] = sceneName }, cancellationToken).ConfigureAwait(false);
+        // Every input was captured; only those OBS really deleted with the scene stay in the recipe.
+        var gone = await GoneInputsAsync(recipe.Items.Where(i => i.Input is not null).Select(i => i.SourceName).ToArray(), cancellationToken).ConfigureAwait(false);
+        recipe = recipe with { Items = recipe.Items.Select(i => i.Input is not null && !gone.Contains(i.SourceName) ? i with { Input = null } : i).ToArray() };
         // Kept for any refresh still reading: one that listed the scene before it went must not bring it back.
         // OBS deletes the inputs only this scene used, so a restore straight after must create them again.
         var deleted = recipe.Items.Where(i => i.Input is not null).Select(i => i.SourceName).ToHashSet(StringComparer.Ordinal);
@@ -237,7 +240,7 @@ internal sealed partial class ObsStudioService
     {
         var bottomFirst = scene.Items.OrderBy(i => i.Index).ToArray();
         var orphans = bottomFirst
-            .Where(i => !i.IsGroup && state.FindInput(i.SourceName) is not null && state.UsageCount(i.SourceName) <= scene.Items.Count(x => x.SourceName == i.SourceName))
+            .Where(i => !i.IsGroup)
             .Select(i => i.SourceName)
             .Distinct(StringComparer.Ordinal)
             .ToArray();

@@ -234,6 +234,8 @@ public sealed partial class EngineChanges
         if (hold.Recipe is not { } recipe || item.Scene.Removed) throw new HistoryCannotApplyException(Gone);
         if (item.Id != 0) return;
         if (recipe.Input is null && item.Source.Removed) throw new HistoryCannotApplyException(Gone);
+        // A picture a refresh left behind must not refuse (or wrongly allow) the put-back, so it is refreshed first.
+        if (recipe.Input is not null) await _studio.RefreshAsync(cancellationToken).ConfigureAwait(false);
         if (recipe.Input is not null && hold.Progress.Id == 0 && NameInUse(item.Source.Name)) throw new HistoryBlockedException(HistoryWords.NameTaken(item.Source.Name));
         var now = await _studio.RestoreItemAsync(Current(item, recipe), hold.Progress, cancellationToken).ConfigureAwait(false);
         hold.Progress = new ObsItemRestore();

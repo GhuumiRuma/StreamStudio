@@ -115,14 +115,13 @@ internal sealed partial class ObsStudioService
         }
 
         if (item is null) throw new ObsGoneException("That source isn't in this scene any more.");
-        ObsInputRecipe? input = null;
-        if (WillDeleteInput(state, item.SourceName))
-        {
-            input = (await CaptureInputsAsync([item.SourceName], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(item.SourceName);
-        }
-
-        var recipe = await CaptureItemSettingsAsync(new ObsItemRecipe(sceneName, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, input), itemId, cancellationToken).ConfigureAwait(false);
+        // Whether OBS deletes the source with its last item is never worked out from this picture, which may be behind:
+        // the source is always captured first, and kept only when OBS says it is gone afterwards.
+        ObsInputRecipe? captured = item.IsGroup ? null : (await CaptureInputsAsync([item.SourceName], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(item.SourceName);
+        var recipe = await CaptureItemSettingsAsync(new ObsItemRecipe(sceneName, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, null), itemId, cancellationToken).ConfigureAwait(false);
         await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId }, cancellationToken).ConfigureAwait(false);
+        var input = captured is not null && (await GoneInputsAsync([item.SourceName], cancellationToken).ConfigureAwait(false)).Contains(item.SourceName) ? captured : null;
+        recipe = recipe with { Input = input };
         // Announced so a refresh that read before the removal can't bring the item back, and the source OBS deleted
         // with it is gone from here too: an undo straight after must create it again.
         Announce(s =>
@@ -134,6 +133,20 @@ internal sealed partial class ObsStudioService
         });
         ScheduleRefresh();
         return recipe;
+    }
+
+    /// <summary>Which of these inputs OBS no longer has (asked of OBS, not worked out from the local picture).</summary>
+    private async Task<HashSet<string>> GoneInputsAsync(IReadOnlyList<string> names, CancellationToken cancellationToken)
+    {
+        var gone = new HashSet<string>(StringComparer.Ordinal);
+        if (names.Count == 0) return gone;
+        var results = await _obs.RequestBatchAsync(names.Select(n => new ObsBatchRequest("GetInputSettings", new JsonObject { ["inputName"] = n })).ToArray(), false, cancellationToken).ConfigureAwait(false);
+        for (var i = 0; i < names.Count && i < results.Count; i++)
+        {
+            if (!results[i].Success) gone.Add(names[i]);
+        }
+
+        return gone;
     }
 
     /// <summary>True when removing this scene item makes OBS delete the source itself (it isn't used anywhere else).</summary>

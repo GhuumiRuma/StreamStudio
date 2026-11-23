@@ -134,6 +134,44 @@ public sealed class EngineSourceUndoTests : IDisposable
     }
 
     [Fact]
+    public async Task Removing_the_last_item_of_a_source_keeps_its_settings_even_when_the_local_picture_thinks_it_is_used_elsewhere()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (rig, cleanup) = await RigAsync();
+        await using var _ = cleanup;
+        using var __ = rig;
+        rig.Server.Inputs["Title"].Settings["text"] = "Keep me";
+        rig.Server.AddSceneItem("Spare", "Title");
+        await rig.Studio.RefreshAsync(ct);
+        rig.Server.ChangeQuietly(() => rig.Server.Scenes.Single(s => s.Name == "Spare").Items.RemoveAll(i => i.SourceName == "Title"));
+
+        await rig.Changes.RemoveItemAsync("Scene", Find(rig.Studio, "Title").Id, ct);
+        Assert.DoesNotContain("Title", rig.Server.Inputs.Keys);
+
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal("Keep me", (string?)rig.Server.Inputs["Title"].Settings["text"]);
+    }
+
+    [Fact]
+    public async Task Removing_a_scene_keeps_the_settings_of_an_input_the_local_picture_thinks_is_used_elsewhere()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (rig, cleanup) = await RigAsync();
+        await using var _ = cleanup;
+        using var __ = rig;
+        rig.Server.Inputs["Side title"].Settings["text"] = "Keep me";
+        rig.Server.AddSceneItem("Scene", "Side title");
+        await rig.Studio.RefreshAsync(ct);
+        rig.Server.ChangeQuietly(() => rig.Server.Scenes.Single(s => s.Name == "Scene").Items.RemoveAll(i => i.SourceName == "Side title"));
+
+        await rig.Changes.RemoveSceneAsync("Spare", ct);
+        Assert.DoesNotContain("Side title", rig.Server.Inputs.Keys);
+
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal("Keep me", (string?)rig.Server.Inputs["Side title"].Settings["text"]);
+    }
+
+    [Fact]
     public async Task Adding_an_existing_source_can_be_undone_and_redone()
     {
         var ct = TestContext.Current.CancellationToken;

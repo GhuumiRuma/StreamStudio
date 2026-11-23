@@ -88,14 +88,10 @@ internal sealed partial class ObsStudioService
                     if (item.Enabled) await _obs.RequestAsync("SetSceneItemEnabled", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = newId, ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false);
 
                     // The last item of a copy takes the copy itself with it, so keep enough to bring it back.
-                    remaining[other]--;
-                    if (remaining[other] <= 0)
-                    {
-                        var input = (await CaptureInputsAsync([other], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(other);
-                        recipe = recipe with { Input = input };
-                    }
-
+                    // The last item of a copy takes the copy itself with it; OBS is asked, not the local picture.
+                    var captured = (await CaptureInputsAsync([other], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(other);
                     await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = item.Id }, cancellationToken).ConfigureAwait(false);
+                    if (captured is not null && (await GoneInputsAsync([other], cancellationToken).ConfigureAwait(false)).Contains(other)) recipe = recipe with { Input = captured };
                     removed.Add(recipe);
                     oldIds.Add(item.Id);
                 }
