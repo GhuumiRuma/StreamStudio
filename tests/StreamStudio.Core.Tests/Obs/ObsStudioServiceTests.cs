@@ -911,16 +911,21 @@ public sealed class ObsStudioServiceTests : IDisposable
         using var studio = CreateStudio(controller);
         await studio.RefreshAsync(TestContext.Current.CancellationToken);
 
-        studio.SelectScene(await studio.AddSceneAsync("New", includeOverlay: false, TestContext.Current.CancellationToken));
+        var added = await studio.AddSceneAsync("New", includeOverlay: false, TestContext.Current.CancellationToken);
+        await EventuallyAsync(() => studio.State.Scenes.Any(s => s.Name == added));
+        studio.SelectScene(added);
         Assert.Equal("New", studio.State.SelectedScene);
         Assert.False(studio.State.FollowProgram);
 
-        studio.SelectScene(await studio.DuplicateSceneAsync("Spare", "Copy", TestContext.Current.CancellationToken));
+        var duplicated = await studio.DuplicateSceneAsync("Spare", "Copy", TestContext.Current.CancellationToken);
+        await EventuallyAsync(() => studio.State.Scenes.Any(s => s.Name == duplicated));
+        studio.SelectScene(duplicated);
         Assert.Equal("Copy", studio.State.SelectedScene);
 
         var recipe = await studio.RemoveSceneAsync("Copy", TestContext.Current.CancellationToken);
         Assert.Null(studio.State.SelectedScene);
         await studio.RestoreSceneAsync(recipe, TestContext.Current.CancellationToken);
+        await EventuallyAsync(() => studio.State.Scenes.Any(s => s.Name == "Copy"));
         studio.SelectScene("Copy");
         Assert.Equal("Copy", studio.State.SelectedScene);
     }
