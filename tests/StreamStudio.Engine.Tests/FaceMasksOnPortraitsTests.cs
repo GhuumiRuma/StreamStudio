@@ -21,12 +21,12 @@ public sealed class FaceMasksOnPortraitsTests(ITestOutputHelper output)
     ];
 
     [Theory]
-    [InlineData("moghbeli")]
-    [InlineData("kim")]
-    [InlineData("jemison")]
-    [InlineData("adenot")]
-    [InlineData("rubio")]
-    [InlineData("melroy")]
+    [InlineData("portrait-1")]
+    [InlineData("portrait-2")]
+    [InlineData("portrait-3")]
+    [InlineData("portrait-4")]
+    [InlineData("portrait-5")]
+    [InlineData("portrait-6")]
     public void The_parts_of_a_real_face_land_where_they_belong(string name)
     {
         var (picture, points, masks) = Prepare(name);

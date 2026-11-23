@@ -37,10 +37,10 @@ public sealed class FaceModelsTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("moghbeli")]
-    [InlineData("kim")]
-    [InlineData("jemison")]
-    [InlineData("adenot")]
+    [InlineData("portrait-1")]
+    [InlineData("portrait-2")]
+    [InlineData("portrait-3")]
+    [InlineData("portrait-4")]
     public void On_the_full_picture_the_ports_agree_with_the_reference(string name)
     {
         var (folder, reference) = Reference.Open(name);
@@ -67,10 +67,10 @@ public sealed class FaceModelsTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("moghbeli")]
-    [InlineData("kim")]
-    [InlineData("jemison")]
-    [InlineData("adenot")]
+    [InlineData("portrait-1")]
+    [InlineData("portrait-2")]
+    [InlineData("portrait-3")]
+    [InlineData("portrait-4")]
     public void On_the_smaller_picture_the_filter_reads_the_points_stay_put(string name)
     {
         var (folder, reference) = Reference.Open(name);
@@ -98,10 +98,10 @@ public sealed class FaceModelsTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("moghbeli")]
-    [InlineData("kim")]
-    [InlineData("jemison")]
-    [InlineData("adenot")]
+    [InlineData("portrait-1")]
+    [InlineData("portrait-2")]
+    [InlineData("portrait-3")]
+    [InlineData("portrait-4")]
     public void Searching_where_the_mesh_says_the_face_will_be_finds_the_same_points_as_the_reference(string name)
     {
         var (folder, reference) = Reference.Open(name);
@@ -120,10 +120,10 @@ public sealed class FaceModelsTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("moghbeli")]
-    [InlineData("kim")]
-    [InlineData("jemison")]
-    [InlineData("adenot")]
+    [InlineData("portrait-1")]
+    [InlineData("portrait-2")]
+    [InlineData("portrait-3")]
+    [InlineData("portrait-4")]
     public void The_tracker_finds_the_face_in_a_portrait_and_follows_it_as_it_slides_across_the_picture(string name)
     {
         var (folder, reference) = Reference.Open(name);
@@ -178,9 +178,9 @@ public sealed class FaceModelsTests(ITestOutputHelper output)
     [Fact]
     public void Time_taken_by_the_models()
     {
-        var (folder, reference) = Reference.Open("moghbeli");
+        var (folder, reference) = Reference.Open("portrait-1");
         using var models = FaceModels.Load();
-        var image = Reference.Image(folder, "moghbeli", "tap");
+        var image = Reference.Image(folder, "portrait-1", "tap");
         var detector = new OrtFaceDetector(models.Detector);
         var landmarker = new OrtFaceLandmarker(models.Landmarker);
         var points = new float[FaceLandmarkLayout.Length];
