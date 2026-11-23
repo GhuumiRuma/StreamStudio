@@ -40,12 +40,23 @@ public sealed partial class EngineChanges
             }
 
             var back = (JsonObject)undo.DeepClone();
+            // A private link is never kept in history: undo would otherwise blank the page, and redo would hold the link itself.
+            var hadPrivateLink = WithoutPrivateLink(back) | WithoutPrivateLink(redo);
             _history.Record(Edit(description, SourcesArea,
-                c => SetInputSettingsAsync(src, back, c),
-                c => SetInputSettingsAsync(src, redo, c),
+                c => back.Count == 0 && hadPrivateLink ? throw new HistoryCannotApplyException(HistoryWords.PrivateLinkNotKept) : SetInputSettingsAsync(src, back, c),
+                c => redo.Count == 0 && hadPrivateLink ? throw new HistoryCannotApplyException(HistoryWords.PrivateLinkNotKept) : SetInputSettingsAsync(src, redo, c),
                 MergeKeyFor("settings", src, mergeKey)));
             return true;
         }, cancellationToken);
+    }
+
+    private static bool WithoutPrivateLink(JsonObject settings)
+    {
+        if (settings["url"] is not JsonValue value || !value.TryGetValue<string>(out var url)) return false;
+        if (url.Length > 0 && !global::StreamStudio.Engine.Contracts.Secrets.WebAddressSecrets.IsPrivateUrl(url)) return false;
+        settings.Remove("url");
+        settings.Remove("is_local_file");
+        return true;
     }
 
     /// <summary>Saves a settings form for a source or one of its effects, taking its own snapshot first. Edits to the same field in a row become one entry.</summary>

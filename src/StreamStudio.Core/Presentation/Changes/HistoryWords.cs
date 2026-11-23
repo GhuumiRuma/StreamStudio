@@ -116,6 +116,7 @@ public static class HistoryWords
 
     public static string ChangedVolume(string name) => $"Changed the volume of “{name}”";
 
+    public const string PrivateLinkNotKept = "Undo can't bring back a private link. Paste it again.";
     public const string NothingToPutBack = "There's nothing to put back for this one.";
     public static string LetViewersHear(string name) => $"Let viewers hear “{name}” too";
     public static string HearInHeadphones(string name, bool on) => on ? $"Turned on hearing “{name}” in your headphones" : $"Turned off hearing “{name}” in your headphones";

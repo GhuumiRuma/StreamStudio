@@ -88,6 +88,22 @@ public sealed class EngineEditTests : IDisposable
     }
 
     [Fact]
+    public async Task Undoing_a_private_link_edit_never_blanks_the_page_and_the_link_is_not_kept()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        rig.Cam.Settings["url"] = "";
+        const string link = "https://example.com/widget?token=abc123secret";
+        await rig.Changes.ChangeInputSettingsAsync("Cam", new JsonObject { ["url"] = link }, new JsonObject { ["url"] = "" }, cancellationToken: ct);
+        Assert.Equal(link, (string?)rig.Cam.Settings["url"]);
+
+        var undone = await rig.History.UndoAsync(ct);
+        Assert.False(undone.Done);
+        Assert.Equal(link, (string?)rig.Cam.Settings["url"]);
+        Assert.DoesNotContain("abc123secret", string.Join("|", rig.History.UndoItems.Concat(rig.History.RedoItems).Select(i => i.ToString())), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Typing_in_one_field_becomes_one_entry_that_undoes_to_the_first_value()
     {
         var ct = TestContext.Current.CancellationToken;
