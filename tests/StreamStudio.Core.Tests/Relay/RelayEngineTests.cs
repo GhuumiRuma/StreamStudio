@@ -408,6 +408,27 @@ public sealed class RelayEngineTests
     }
 
     [Fact]
+    public async Task EncoderDetection_StartedBeforeAChange_DoesNotLeaveItsAnswerBehind()
+    {
+        var fx = RelayTestFixture.Create(RelayTestFixture.DefaultSettings(s => s.Relay.Encoder = EncoderPreference.Auto));
+        fx.Launcher.EncoderProbeExitCodes["h264_nvenc"] = 0;
+        fx.Launcher.HoldProbes = true;
+        var stale = fx.Engine.DetectVerticalEncoderAsync(TestContext.Current.CancellationToken);
+        await fx.WaitForAsync(() => fx.Launcher.ProbeProcesses.Any());
+        var held = fx.Launcher.ProbeProcesses[0];
+
+        fx.Launcher.HoldProbes = false;
+        fx.Settings.Update(s => s.Relay.Encoder = EncoderPreference.Qsv);
+        await fx.WaitForAsync(() => fx.Launcher.ProbeProcesses.Any(p => p.Arguments.Contains("h264_qsv")));
+        held.TriggerExit(0);
+        Assert.Equal("h264_nvenc", (await stale).Encoder);
+
+        var now = await fx.Engine.DetectVerticalEncoderAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("libx264", now.Encoder);
+    }
+
+    [Fact]
     public async Task EncoderDetection_ProbesWithAFrameGraphicsCardsAccept_AndPicksNvencFirst()
     {
         var fx = RelayTestFixture.Create(RelayTestFixture.DefaultSettings(s => s.Relay.Encoder = EncoderPreference.Auto));
@@ -723,6 +744,7 @@ internal sealed class ScriptedProcessLauncher : IProcessLauncher
     public Exception? ThrowForMediaMtx { get; set; }
     public Exception? ThrowForDestination { get; set; }
     public Dictionary<string, int> EncoderProbeExitCodes { get; } = new(StringComparer.Ordinal);
+    public volatile bool HoldProbes;
     public List<FakeChildProcess> Processes
     {
         get
@@ -747,7 +769,7 @@ internal sealed class ScriptedProcessLauncher : IProcessLauncher
         if (kind == FakeProcessKind.Probe)
         {
             var encoder = args.SkipWhile(a => a != "-c:v").Skip(1).FirstOrDefault() ?? "libx264";
-            process.TriggerExit(EncoderProbeExitCodes.GetValueOrDefault(encoder, encoder == "libx264" ? 0 : 1));
+            if (!HoldProbes) process.TriggerExit(EncoderProbeExitCodes.GetValueOrDefault(encoder, encoder == "libx264" ? 0 : 1));
         }
         return process;
     }

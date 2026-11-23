@@ -311,9 +311,16 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         var candidates = preference == EncoderPreference.Auto ? ["h264_nvenc", "h264_qsv", "h264_amf", "libx264"] : new[] { EncoderName(preference), "libx264" }.Distinct(StringComparer.Ordinal).ToArray();
         foreach (var candidate in candidates)
         {
-            if (await ProbeEncoderAsync(candidate, cancellationToken).ConfigureAwait(false)) return _cachedEncoder = DescribeEncoder(candidate, preference != EncoderPreference.Auto && candidate == "libx264");
+            if (await ProbeEncoderAsync(candidate, cancellationToken).ConfigureAwait(false)) return Remember(preference, DescribeEncoder(candidate, preference != EncoderPreference.Auto && candidate == "libx264"));
         }
-        return _cachedEncoder = DescribeEncoder("libx264", true);
+        return Remember(preference, DescribeEncoder("libx264", true));
+    }
+
+    // A detection that started before the preference changed must not leave its answer behind.
+    private EncoderInfo Remember(EncoderPreference preference, EncoderInfo found)
+    {
+        if (preference == _settings.Current.Relay.Encoder) _cachedEncoder = found;
+        return found;
     }
 
     public BandwidthEstimate EstimateBandwidth(AppSettings settings)
