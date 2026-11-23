@@ -134,6 +134,13 @@ public static class HistoryWords
     public const string ResetServer = "Put a destination's server back to normal";
     public const string RenamedDestination = "Renamed a stream destination";
     public const string ChangedStreamKey = "Changed a stream key";
+    public static string DeletedReward(string name) => $"Deleted the reward “{name}”";
+    public const string RewardNotMade = "Couldn't make that reward again. Check Twitch is connected and try again.";
+    public static string DeletedClip(string name) => $"Deleted the clip “{name}”";
+    public const string ClipNameTaken = "Another file now has that clip's name. Move or rename it, then try again.";
+    public const string ClipGone = "That clip isn't in the trash any more.";
+    public const string ClipBusy = "The clip is being used by another program. Close it and try again.";
+    public const string ChangedStreamRecording = "Changed how streams are recorded";
     public const string StopTheStreamFirst = "Stop the stream first, then try again.";
     public const string NothingToPutBack = "There's nothing to put back for this one.";
     public static string LetViewersHear(string name) => $"Let viewers hear “{name}” too";

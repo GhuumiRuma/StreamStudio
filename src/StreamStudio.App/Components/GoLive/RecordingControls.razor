@@ -6,6 +6,7 @@
 @inject IVoiceClips Voice
 @inject IRelayEngine Relay
 @inject IOfflineRecording Offline
+@inject ClipChanges Clips
 
 <div class="recording-controls">
     <div class="recording-actions">
@@ -82,7 +83,11 @@
     }
     @if (Recording.Status.LastClipPath is not null && !Recording.Status.MakingClip)
     {
-        <span role="status">Clip saved in Videos / Stream Studio / Clips</span>
+        <span role="status">@(_deletedClip == Recording.Status.LastClipPath ? "Clip deleted. You can bring it back with Undo." : "Clip saved in Videos / Stream Studio / Clips")</span>
+        @if (_deletedClip != Recording.Status.LastClipPath)
+        {
+            <FluentButton Appearance="Appearance.Stealth" data-testid="delete-clip" OnClick="DeleteClip">Delete this clip</FluentButton>
+        }
     }
     @if (Recording.Status.StorageWarning is { } storageWarning)
     {
@@ -100,6 +105,7 @@
 
 @code {
     private string? _problem;
+    private string? _deletedClip;
     private string? _cleanupDaysError;
     private string? _maxStorageError;
     private bool Live => Relay.Status.Phase == RelayPhase.Live
@@ -123,12 +129,12 @@
         Offline.Changed += OnChanged;
     }
 
-    private void SetRecording(ChangeEventArgs e) => Settings.Update(s => s.StreamRecording.AutoRecord = e.Value is true);
+    private void SetRecording(ChangeEventArgs e) => Settings.Update(s => s.StreamRecording.AutoRecord = e.Value is true, HistoryWords.ChangedStreamRecording);
     private void SetCleanup(ChangeEventArgs e)
     {
         _cleanupDaysError = null;
         _maxStorageError = null;
-        Settings.Update(s => s.StreamRecording.AutoCleanup = e.Value is true);
+        Settings.Update(s => s.StreamRecording.AutoCleanup = e.Value is true, HistoryWords.ChangedStreamRecording);
     }
     private void SetCleanupDays(ChangeEventArgs e)
     {
@@ -138,7 +144,7 @@
             return;
         }
         _cleanupDaysError = null;
-        Settings.Update(s => s.StreamRecording.CleanupAgeDays = value);
+        Settings.Update(s => s.StreamRecording.CleanupAgeDays = value, HistoryWords.ChangedStreamRecording, "recording.days");
     }
     private void SetMaxStorage(ChangeEventArgs e)
     {
@@ -148,13 +154,20 @@
             return;
         }
         _maxStorageError = null;
-        Settings.Update(s => s.StreamRecording.MaxStorageGb = value);
+        Settings.Update(s => s.StreamRecording.MaxStorageGb = value, HistoryWords.ChangedStreamRecording, "recording.gb");
     }
-    private void SetVoice(ChangeEventArgs e) => Settings.Update(s => s.StreamRecording.VoiceClips = e.Value is true);
+    private void SetVoice(ChangeEventArgs e) => Settings.Update(s => s.StreamRecording.VoiceClips = e.Value is true, HistoryWords.ChangedStreamRecording);
     private static bool TryWhole(object? value, int min, int max, out int result) =>
         int.TryParse(value?.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out result)
         && result >= min
         && result <= max;
+    private void DeleteClip()
+    {
+        var path = Recording.Status.LastClipPath;
+        if (path is null) return;
+        if (Clips.Delete(path)) { _deletedClip = path; _problem = null; }
+        else _problem = "That clip couldn't be deleted. It may already be gone or in use.";
+    }
     private async Task SaveClipAsync()
     {
         _problem = null;

@@ -1,4 +1,5 @@
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Presentation.Studio;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Tools;
@@ -17,6 +18,21 @@ public sealed record VerticalEncoderNote(string Text, bool IsWarning);
 
 public static class GoLivePresenter
 {
+    public static ConfirmView ConfirmGoLive(bool builtIn) => new(
+        "Go live?",
+        builtIn ? "Everyone watching your turned-on platforms will see your stream right away." : "Your turned-on platforms will start showing what OBS sends right away.",
+        "Go live");
+
+    public static ConfirmView ConfirmStop(bool builtIn) => new(
+        "Stop streaming?",
+        builtIn ? "Your platforms will go offline." : "Stop streaming in OBS? Your platforms will go offline.",
+        "Stop streaming");
+
+    public static ConfirmView ConfirmNewKey(bool builtIn) => new(
+        builtIn ? "Make a new link key?" : "Regenerate the OBS stream key?",
+        builtIn ? "Anything using the old one stops working until you update it." : "OBS must be updated afterwards.",
+        builtIn ? "Make a new key" : "Regenerate key");
+
     public static readonly string[] DestinationOrder =
     [
         DestinationSettings.TwitchId,

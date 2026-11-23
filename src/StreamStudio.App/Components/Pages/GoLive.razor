@@ -498,13 +498,7 @@
 
             if (IsLive)
             {
-                var confirmation = await Dialogs.ShowConfirmationAsync(
-                    BuiltIn ? "Stop streaming? Your platforms will go offline." : "Stop streaming in OBS? Your platforms will go offline.",
-                    "Stop streaming",
-                    "Cancel",
-                    "Stop streaming?");
-                var result = await confirmation.Result;
-                if (result.Cancelled)
+                if (!await StudioUi.ConfirmAsync(Dialogs, GoLivePresenter.ConfirmStop(BuiltIn)))
                 {
                     return;
                 }
@@ -513,6 +507,11 @@
             }
             else
             {
+                if (!await StudioUi.ConfirmAsync(Dialogs, GoLivePresenter.ConfirmGoLive(BuiltIn)))
+                {
+                    return;
+                }
+
                 await Obs.StartStreamingAsync();
             }
         }
@@ -551,13 +550,7 @@
     private async Task RegenerateKeyAsync()
     {
         if (Relay.Status.Phase == RelayPhase.Live) return;
-        var confirmation = await Dialogs.ShowConfirmationAsync(
-            "Regenerate the OBS stream key? OBS must be updated afterwards.",
-            "Regenerate key",
-            "Cancel",
-            "Regenerate OBS stream key?");
-        var result = await confirmation.Result;
-        if (result.Cancelled) return;
+        if (!await StudioUi.ConfirmAsync(Dialogs, GoLivePresenter.ConfirmNewKey(BuiltIn))) return;
         await Relay.RegeneratePublishKeyAsync();
         _offerObsUpdate = Obs.Status.State == ObsConnectionState.Connected;
     }

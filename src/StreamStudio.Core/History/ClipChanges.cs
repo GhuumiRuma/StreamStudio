@@ -1,0 +1,70 @@
+using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Presentation.Changes;
+
+namespace StreamStudio.Core.History;
+
+/// <summary>
+/// Deleting a saved stream clip as one undoable change. The clip moves into a trash folder next to it, so undo gets the very
+/// same file back. It is deleted for good only once no undo or redo entry needs it.
+/// </summary>
+public sealed class ClipChanges(IUndoHistory history, ILogger<ClipChanges> logger)
+{
+    public const string Area = "clips";
+    public const string FilePrefix = "clip:";
+    public const string TrashFolderName = ".trash";
+
+    /// <summary>Moves the clip to the trash. Returns false when the file isn't there or can't be moved.</summary>
+    public bool Delete(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
+        var folder = Path.GetDirectoryName(path)!;
+        var trashId = Guid.NewGuid().ToString("N");
+        var trashFolder = Path.Combine(folder, TrashFolderName);
+        var trashPath = Path.Combine(trashFolder, trashId + Path.GetExtension(path));
+        try
+        {
+            Directory.CreateDirectory(trashFolder);
+            File.Move(path, trashPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Couldn't move a clip to the trash.");
+            return false;
+        }
+
+        history.Record(new DelegateEntry(HistoryWords.DeletedClip(Path.GetFileNameWithoutExtension(path)), Area,
+            ct => PutBack(trashPath, path),
+            ct => Trash(path, trashPath),
+            files: [FilePrefix + trashId],
+            left: () => Discard(trashId, trashPath)));
+        return true;
+    }
+
+    private static Task PutBack(string trashPath, string path)
+    {
+        if (File.Exists(path)) throw new HistoryBlockedException(HistoryWords.ClipNameTaken);
+        if (!File.Exists(trashPath)) throw new HistoryCannotApplyException(HistoryWords.ClipGone);
+        try { File.Move(trashPath, path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new HistoryBlockedException(HistoryWords.ClipBusy); }
+        return Task.CompletedTask;
+    }
+
+    private static Task Trash(string path, string trashPath)
+    {
+        if (File.Exists(trashPath)) return Task.CompletedTask;
+        if (!File.Exists(path)) throw new HistoryCannotApplyException(HistoryWords.ClipGone);
+        try { File.Move(path, trashPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new HistoryBlockedException(HistoryWords.ClipBusy); }
+        return Task.CompletedTask;
+    }
+
+    private void Discard(string trashId, string trashPath)
+    {
+        if (history.IsFileReferenced(FilePrefix + trashId)) return;
+        try { File.Delete(trashPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogDebug(ex, "A deleted clip is still in the trash folder; it is removed later.");
+        }
+    }
+}

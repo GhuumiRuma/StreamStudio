@@ -27,6 +27,7 @@ public static class UndoRegistration
         services.AddSingleton<LayoutLibraryChanges>();
         services.AddSingleton<FaceLookLibraryChanges>();
         services.AddSingleton<RecordingLibraryChanges>();
+        services.AddSingleton<ClipChanges>();
         services.AddSingleton<HistoryFileJanitor>();
         services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<HistoryFileJanitor>());
         services.AddSingleton<IHostedService, EngineSessionWatcher>();
