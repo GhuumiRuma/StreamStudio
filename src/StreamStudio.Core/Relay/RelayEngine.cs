@@ -382,9 +382,9 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
                     SetStatus(BuildOfflineStatus(RelayPhase.WaitingForObs, null), force: true);
                     Changed?.Invoke(this, EventArgs.Empty);
                 }
-                else if (LanIngest.IsWanted(_settings.Current) != _lanRunning)
+                else if (LanIngest.IsWanted(_settings.Current) != _lanRunning || _settings.Current.Relay.IngestPort != _lanPort)
                 {
-                    // "Allow OBS on another PC" (or the video engine) changed: while nothing is arriving, the relay
+                    // "Allow OBS on another PC" (or the video engine, or the port) changed: while nothing is arriving, the relay
                     // starts again listening the new way. This loop ends first, so nothing can go live in between.
                     RestartForLanChange(generation);
                     break;

@@ -215,6 +215,21 @@ public sealed class RelayLanIngestEngineTests
     }
 
     [Fact]
+    public async Task ChangingThePort_WhileNothingArrives_RestartsTheRelayOnTheNewPort()
+    {
+        var fx = RelayTestFixture.Create(settings: RelayTestFixture.DefaultSettings(), lan: new FakeLan());
+        var port = fx.Settings.Current.Relay.IngestPort;
+        await fx.Engine.StartAsync(TestContext.Current.CancellationToken);
+        Assert.Equal($"127.0.0.1:{port}", RtmpAddress(ReadConfig(fx)));
+
+        fx.Settings.Update(s => s.Relay.IngestPort = port + 5);
+        await fx.WaitForMediaMtxCountAsync(2);
+        await fx.WaitForAsync(() => fx.Engine.Status.Phase == RelayPhase.WaitingForObs);
+
+        Assert.Equal($"127.0.0.1:{port + 5}", RtmpAddress(ReadConfig(fx)));
+    }
+
+    [Fact]
     public async Task TurningTheSettingOn_WhileHerPictureArrives_WaitsUntilItStops()
     {
         var lan = new FakeLan();
