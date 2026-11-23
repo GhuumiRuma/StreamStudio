@@ -264,6 +264,33 @@ public sealed class EngineIdentityTests : IDisposable
     }
 
     [Fact]
+    public async Task The_same_game_twice_in_one_scene_gets_each_stand_in_back_in_its_own_spot_through_undo_redo_undo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(s =>
+        {
+            s.AddInput("Game", "game_capture", new JsonObject { ["capture_mode"] = "window", ["window"] = "Some game:Win:game.exe" }, "Scene");
+            s.AddSceneItem("Scene", "Game");
+        });
+        await rig.Server.EmitEventAsync("StreamStudioSourceIssue", new JsonObject { ["sourceName"] = "Game", ["kind"] = ObsSourceIssue.GameBlocked });
+        await UntilAsync(() => rig.Studio.State.SourceIssues.Count == 1);
+        var before = BottomUp(rig.Server);
+        Assert.Equal(2, before.Count(n => n == "Game"));
+
+        await rig.Changes.ShowGameAnotherWayAsync("Game", ObsNewSourceType.Screen, "Showed the game another way", ct);
+        var shown = BottomUp(rig.Server);
+        Assert.Equal(2, shown.Count(n => n.Contains("whole screen", StringComparison.Ordinal)));
+
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(before, BottomUp(rig.Server));
+        Done(await rig.History.RedoAsync(ct));
+        Assert.Equal(shown, BottomUp(rig.Server));
+        Done(await rig.History.UndoAsync(ct));
+        Assert.Equal(before, BottomUp(rig.Server));
+        Assert.All(rig.Studio.State.FindScene("Scene")!.Items, i => Assert.True(i.Enabled));
+    }
+
+    [Fact]
     public async Task A_scene_restore_that_failed_halfway_is_finished_on_retry_not_made_again_under_another_name()
     {
         var ct = TestContext.Current.CancellationToken;

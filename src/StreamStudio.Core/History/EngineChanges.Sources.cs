@@ -312,11 +312,16 @@ public sealed partial class EngineChanges
         if (game.Removed || instead.Removed) throw new HistoryCannotApplyException(Gone);
         var current = new List<ObsGameFallbackPlace>();
         var live = new List<GamePlace>();
-        foreach (var place in places)
+        // A picture read a moment ago may not show the stand-ins yet: look once more before giving up.
+        for (var attempt = 0; attempt < 2 && live.Count == 0; attempt++)
         {
-            if (!Shows(place.Game) || !Shows(place.Instead)) continue;
-            current.Add(new ObsGameFallbackPlace(place.Game.Scene.Name, place.Game.Id, place.GameWasEnabled, place.Instead.Id));
-            live.Add(place);
+            if (attempt == 1) await _studio.RefreshAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var place in places)
+            {
+                if (!Shows(place.Game) || !Shows(place.Instead)) continue;
+                current.Add(new ObsGameFallbackPlace(place.Game.Scene.Name, place.Game.Id, place.GameWasEnabled, place.Instead.Id));
+                live.Add(place);
+            }
         }
 
         if (current.Count == 0) throw new HistoryCannotApplyException(Gone);
@@ -333,7 +338,7 @@ public sealed partial class EngineChanges
         _map.SourceRestored(instead);
         foreach (var place in places)
         {
-            var again = fallback.Places.FirstOrDefault(p => string.Equals(p.SceneName, place.Instead.Scene.Name, StringComparison.Ordinal));
+            var again = fallback.Places.FirstOrDefault(p => p.GameItemId == place.Game.Id && string.Equals(p.SceneName, place.Game.Scene.Name, StringComparison.Ordinal));
             if (again is null) continue;
             _map.ItemRestored(place.Instead, again.NewItemId);
         }
@@ -377,10 +382,14 @@ public sealed partial class EngineChanges
             if (copy.Recipe.Input is not null) _map.SourceRemoved(copy.Source);
         }
 
+        // Several shared items in one scene are matched in order, each result used once.
+        var left = share.Added.ToList();
         foreach (var item in state.Added)
         {
-            var again = share.Added.FirstOrDefault(a => string.Equals(a.SceneName, item.Scene.Name, StringComparison.Ordinal));
-            if (again.SceneName is not null) _map.ItemRestored(item, again.ItemId);
+            var at = left.FindIndex(a => string.Equals(a.SceneName, item.Scene.Name, StringComparison.Ordinal));
+            if (at < 0) continue;
+            _map.ItemRestored(item, left[at].ItemId);
+            left.RemoveAt(at);
         }
     }
 
