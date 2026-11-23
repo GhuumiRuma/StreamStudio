@@ -368,6 +368,28 @@ public sealed class ObsStudioServiceTests : IDisposable
         Assert.DoesNotContain("Good Camera", studio.State.MissingCameras);
     }
 
+    [Fact]
+    public async Task TheOverlayIsInNewDuplicatedAndRenamedScenesSoOnStreamSoundsKeepPlaying()
+    {
+        await using var server = await FakeObsServer.StartAsync(overlay: true, configure: s =>
+        {
+            s.AddInput("Camera", "dshow_input", new JsonObject { ["video_device_id"] = "device-1" }, "Scene");
+            s.AddSceneItem("Scene", FakeObsServer.OverlayName);
+        });
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        await studio.AddSceneAsync("Fresh", includeOverlay: true, TestContext.Current.CancellationToken);
+        await studio.DuplicateSceneAsync("Scene", "Copy", TestContext.Current.CancellationToken);
+        await studio.RenameSceneAsync("Fresh", "Renamed", TestContext.Current.CancellationToken);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(studio.State.ScenesMissingOverlay);
+        Assert.Contains(studio.State.Scenes, s => s.Name == "Renamed" && s.Contains(FakeObsServer.OverlayName));
+        Assert.Contains(studio.State.Scenes, s => s.Name == "Copy" && s.Contains(FakeObsServer.OverlayName));
+    }
+
     [Theory]
     [InlineData(FakeObsServer.Obs29Version, FakeObsServer.WebSocket52Version)]
     [InlineData(FakeObsServer.CurrentObsVersion, FakeObsServer.CurrentWebSocketVersion)]
