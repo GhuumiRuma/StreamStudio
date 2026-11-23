@@ -451,11 +451,10 @@
             d.KeyUpdatedAt = string.IsNullOrWhiteSpace(key) ? null : TimeProvider.GetUtcNow();
         });
         // The keys live in these two closures, in memory only. They never reach a log, a report or the list's words.
-        if (!string.Equals(before, key, StringComparison.Ordinal))
+        var entry = StreamKeyChange.Entry(id, before, key, SetKey);
+        if (entry is not null)
         {
-            History.Record(new DelegateEntry(HistoryWords.ChangedStreamKey, "destinations",
-                _ => { SetKey(id, before); return Task.CompletedTask; },
-                _ => { SetKey(id, key); return Task.CompletedTask; }));
+            History.Record(entry);
         }
 
         return Task.CompletedTask;
