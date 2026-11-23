@@ -49,7 +49,15 @@ internal sealed partial class ObsStudioService
         var name = ValidateNewName(newName, sceneName);
         if (string.Equals(name, sceneName, StringComparison.Ordinal)) return;
         await _obs.RequestAsync("SetSceneName", new JsonObject { ["sceneName"] = sceneName, ["newSceneName"] = name }, cancellationToken).ConfigureAwait(false);
-        Update(s => string.Equals(s.SelectedScene, sceneName, StringComparison.Ordinal) ? s with { SelectedScene = name } : s);
+        // Announced, not just updated: a refresh that read before the rename must not bring the old name back, and
+        // the next change (undoing this rename, say) must see the new name straight away.
+        Announce(s => s with
+        {
+            Scenes = s.Scenes.Select(x => string.Equals(x.Name, sceneName, StringComparison.Ordinal) ? x with { Name = name } : x).ToArray(),
+            SelectedScene = string.Equals(s.SelectedScene, sceneName, StringComparison.Ordinal) ? name : s.SelectedScene,
+            ProgramScene = string.Equals(s.ProgramScene, sceneName, StringComparison.Ordinal) ? name : s.ProgramScene,
+            PreviewScene = string.Equals(s.PreviewScene, sceneName, StringComparison.Ordinal) ? name : s.PreviewScene,
+        });
         ScheduleRefresh();
     }
 
@@ -102,8 +110,11 @@ internal sealed partial class ObsStudioService
         var recipe = await CaptureSceneAsync(state, scene, cancellationToken).ConfigureAwait(false);
         await _obs.RequestAsync("RemoveScene", new JsonObject { ["sceneName"] = sceneName }, cancellationToken).ConfigureAwait(false);
         // Kept for any refresh still reading: one that listed the scene before it went must not bring it back.
+        // OBS deletes the inputs only this scene used, so a restore straight after must create them again.
+        var deleted = recipe.Items.Where(i => i.Input is not null).Select(i => i.SourceName).ToHashSet(StringComparer.Ordinal);
         Announce(s => s with
         {
+            Inputs = s.Inputs.Where(x => !deleted.Contains(x.Name)).ToArray(),
             Scenes = s.Scenes.Where(x => !string.Equals(x.Name, sceneName, StringComparison.Ordinal)).ToArray(),
             SelectedScene = string.Equals(s.SelectedScene, sceneName, StringComparison.Ordinal) ? null : s.SelectedScene,
             FollowProgram = string.Equals(s.SelectedScene, sceneName, StringComparison.Ordinal) || s.FollowProgram,

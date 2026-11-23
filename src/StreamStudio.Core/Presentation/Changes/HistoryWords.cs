@@ -48,6 +48,8 @@ public static class HistoryWords
         "alerts" => "Alerts",
         "settings" => "Settings",
         "layout" => "Layout",
+        "scenes" => "Scenes",
+        "sources" => "Sources",
         _ => "Other",
     };
 
@@ -73,6 +75,17 @@ public static class HistoryWords
     public static string Changed(string description) => description;
 
     public static string Moved(string name, bool up) => $"Moved “{name}” {(up ? "up" : "down")}";
+
+    public static string AddedScene(string name) => $"Added the scene “{name}”";
+
+    public static string RenamedScene(string from, string to) => $"Renamed the scene “{from}” to “{to}”";
+
+    public static string DuplicatedScene(string name) => $"Duplicated the scene “{name}”";
+
+    public static string DeletedScene(string name) => $"Deleted the scene “{name}”";
+
+    /// <summary>Marks a change to something viewers are watching right now.</summary>
+    public static string OnStream(string description) => $"{description} (on stream)";
 
     public static string AddedSounds(int count) => count == 1 ? "Added a sound" : $"Added {count} sounds";
 

@@ -156,6 +156,7 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
     private readonly IObsStudio _studio;
     private readonly ILogger<LayoutHistory> _logger;
     private readonly ITikTokLayout? _tiktok;
+    private readonly EngineMap? _map;
     private HashSet<string> _sourceNames = new(StringComparer.Ordinal);
 
     // The scenes renames were last followed in; null to check every scene again at the next studio change.
@@ -167,8 +168,9 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
     /// Layout steps are entries in the one global <paramref name="history"/>, which owns their order, merging and limit.
     /// Without one, the layout keeps a private history (so it works on its own).
     /// </summary>
-    public LayoutHistory(IObsStudio studio, TimeProvider time, ILogger<LayoutHistory> logger, ITikTokLayout? tiktok = null, IUndoHistory? history = null)
+    public LayoutHistory(IObsStudio studio, TimeProvider time, ILogger<LayoutHistory> logger, ITikTokLayout? tiktok = null, IUndoHistory? history = null, EngineMap? map = null)
     {
+        _map = map;
         _studio = studio;
         _logger = logger;
         _tiktok = tiktok;
@@ -371,7 +373,11 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
         return names;
     }
 
-    private static bool Matches(HistoryEntry entry, LayoutTarget target) => entry is LayoutEntry le && le.Step.Target == target;
+    private bool Matches(HistoryEntry entry, LayoutTarget target) =>
+        entry is LayoutEntry le && le.Step.Picture == target.Picture && string.Equals(SceneNow(le.Step.SceneName), target.SceneName, StringComparison.Ordinal);
+
+    /// <summary>The name a scene has now, when an earlier entry renamed it.</summary>
+    private string SceneNow(string sceneName) => _map?.Name(sceneName) ?? sceneName;
 
     private async Task<bool> StepAsync(LayoutTarget target, bool undo, CancellationToken cancellationToken)
     {
@@ -384,7 +390,19 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
     private async Task<HistoryStep> ReplayAsync(LayoutEntry entry, bool undo, CancellationToken cancellationToken)
     {
         var step = entry.Step;
-        var target = step.Target;
+        var target = new LayoutTarget(SceneNow(step.SceneName), step.Picture);
+        if (_map is not null)
+        {
+            // Items an earlier entry put back have new ids: follow them.
+            step = step with
+            {
+                Before = Remapped(step.Before, step.SceneName),
+                After = Remapped(step.After, step.SceneName),
+                OrderBefore = step.OrderBefore?.Select(id => _map.ItemId(step.SceneName, id)).ToArray(),
+                OrderAfter = step.OrderAfter?.Select(id => _map.ItemId(step.SceneName, id)).ToArray(),
+            };
+        }
+
         var plan = target.Picture == LayoutPicture.TikTok
             ? await PlanTikTokAsync(target.SceneName, undo ? step.Before : step.After, cancellationToken).ConfigureAwait(false)
             : Plan(target.SceneName, undo ? step.Before : step.After, undo ? step.OrderBefore : step.OrderAfter);
@@ -410,6 +428,9 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
 
         return HistoryStep.Done;
     }
+
+    private IReadOnlyList<LayoutItemState> Remapped(IReadOnlyList<LayoutItemState> items, string sceneName) =>
+        items.Select(i => i with { Id = _map!.ItemId(sceneName, i.Id) }).ToArray();
 
     private StepPlan Plan(string sceneName, IReadOnlyList<LayoutItemState> targets, IReadOnlyList<int>? order)
     {
@@ -505,7 +526,8 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
         }
 
         if (clear) _history.RemoveWhere(x => x is LayoutEntry le && ReferenceEquals(le.Owner, this));
-        else if (gone.Count > 0) _history.RemoveWhere(x => x is LayoutEntry le && ReferenceEquals(le.Owner, this) && gone.Contains(le.Step.Target));
+        // With the engine map, a deleted scene's steps stay: undoing the delete brings the scene back and they apply again.
+        else if (gone.Count > 0 && _map is null) _history.RemoveWhere(x => x is LayoutEntry le && ReferenceEquals(le.Owner, this) && gone.Contains(le.Step.Target));
     }
 
     /// <summary>
