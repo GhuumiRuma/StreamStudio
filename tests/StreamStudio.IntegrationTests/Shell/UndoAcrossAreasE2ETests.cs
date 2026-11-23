@@ -25,7 +25,7 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
             async Task Open(string path, string title)
             {
                 await NavigateAsync(path);
-                await WaitForAsync($"() => document.title.includes({System.Text.Json.JsonSerializer.Serialize(title)})", TimeSpan.FromSeconds(30), $"the {title} page", ct);
+                await WaitForAsync($"() => location.pathname === {System.Text.Json.JsonSerializer.Serialize(path)}", TimeSpan.FromSeconds(30), $"the {title} page", ct);
             }
 
             async Task ClickOnce(string text, string expected)
@@ -76,6 +76,60 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
             await Page.Keyboard.PressAsync("Control+Z");
             Assert.Contains("Undo: Added a goal (Ctrl+Z)", await Page.EvaluateAsync<string>(UndoTitle));
             Assert.Equal("", await Page.EvaluateAsync<string>("() => document.getElementById('e2e-typing').value"));
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact(Timeout = 600000)]
+    public async Task RecentChangesAndTheItemMenuWorkWithTheKeyboard()
+    {
+        await RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test undo in the real app.", () =>
+        {
+            WriteSettings(s => s.VideoEngine = VideoEngineKind.OwnObs);
+        }, async ct =>
+        {
+            async Task Click(string text) =>
+                await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(30), text, ct, new object?[] { null, text, false });
+
+            async Task ExpectTitle(string script, string contains, string what) =>
+                await WaitForAsync($"() => ({script})().includes({System.Text.Json.JsonSerializer.Serialize(contains)})", TimeSpan.FromSeconds(15), what, ct);
+
+            const string Cards = "() => document.querySelectorAll('article[data-item-id]').length";
+            const string FirstTitle = "() => document.querySelector('article[data-item-id] input[data-item-rename]')?.value ?? ''";
+
+            await NavigateAsync("/goals");
+            await WaitForAsync("() => location.pathname === '/goals'", TimeSpan.FromSeconds(30), "the Goals page", ct);
+            await Click("Add Follower goal");
+            await ExpectTitle(UndoTitle, "Added a goal", "the first goal");
+            await Click("Add Sub goal");
+            await WaitForAsync($"() => ({Cards})() === 2", TimeSpan.FromSeconds(15), "two goals", ct);
+            Assert.Equal("Follower goal", await Page.EvaluateAsync<string>(FirstTitle));
+
+            // Alt+Up on the focused second card moves it up; one entry.
+            await Page.EvaluateAsync("() => document.querySelectorAll('article[data-item-id]')[1].focus()");
+            await Page.Keyboard.PressAsync("Alt+ArrowUp");
+            await ExpectTitle(UndoTitle, "Undo: Moved “Sub goal” up (Ctrl+Z)", "the move in the Undo button");
+            Assert.Equal("Sub goal", await Page.EvaluateAsync<string>(FirstTitle));
+
+            // Typing in a field never triggers the shortcuts: Delete only edits the text.
+            await Page.Locator("article[data-item-id] input[data-item-rename]").First.ClickAsync();
+            await Page.Keyboard.PressAsync("Delete");
+            Assert.Equal(2, await Page.EvaluateAsync<int>(Cards));
+
+            // The menu offers the same commands.
+            await Page.Locator("[data-testid=item-menu-button]").First.ClickAsync();
+            await WaitForAsync("() => !!document.querySelector('.ss-menu:popover-open [data-menu-item]')", TimeSpan.FromSeconds(10), "the item menu", ct);
+            await ShootAsync("undo-item-menu", ct);
+            await Page.Keyboard.PressAsync("Escape");
+
+            // The Recent changes list names every change; "Undo up to here" takes back several at once.
+            await Page.Locator("[data-testid=recent-changes-button]").ClickAsync();
+            var lines = Page.Locator("[role=menu][aria-label='Recent changes'] [data-menu-item]");
+            await WaitForAsync("() => document.querySelectorAll(\"[role=menu][aria-label='Recent changes'] [data-menu-item]\").length >= 3", TimeSpan.FromSeconds(10), "the recent changes", ct);
+            await ShootAsync("undo-recent-changes", ct);
+            await lines.Nth(2).ClickAsync();
+            await ExpectTitle(UndoTitle, "nothing to undo", "everything taken back");
+            await WaitForAsync($"() => ({Cards})() === 0", TimeSpan.FromSeconds(15), "no goals", ct);
+            await ShootAsync("undo-after-up-to-here", ct, settle: "[data-testid=change-bar]");
         }, TestContext.Current.CancellationToken);
     }
 }
