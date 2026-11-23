@@ -5,7 +5,7 @@ namespace StreamStudio.Engine.Makeup;
 /// <summary>
 /// Looks at one small picture and works out what the video effect needs to draw a look on the faces in it: it follows the
 /// faces, draws their masks into the shared pictures, and keeps a little of what it has learnt about each face from one
-/// look to the next (the colour of the skin, and how fast the face moves).
+/// look to the next (the colour of the skin, and how fast the face moves and tilts).
 /// </summary>
 /// <remarks>Use it from one thread only. It never touches the graphics, so it can run anywhere.</remarks>
 internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landmarker)
@@ -25,6 +25,9 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
 
     // No face moves faster than this many of its own widths a second.
     private const float FastestFaceWidths = 3;
+
+    // No head tilts faster than this, in radians a second (about 340 degrees).
+    private const float FastestSpin = 6f;
 
     private const float Faintest = 0.001f;
 
@@ -108,9 +111,9 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
                 luma = memory.Luma;
             }
 
-            var velocity = Follow(memory, cell, capturedAt);
+            var (velocity, spin) = Follow(memory, cell, capturedAt);
             atlas.Write(kept, _masks, settings.Needs);
-            _entries[kept] = new FaceEntry(face.Id, kept, cell, face.Visible, skin, luma, velocity);
+            _entries[kept] = new FaceEntry(face.Id, kept, cell, face.Visible, skin, luma, velocity, spin);
             kept++;
         }
 
@@ -184,17 +187,20 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
         memory.SkinAt = now;
     }
 
-    // How fast the middle of the face is moving, in pixels of the small picture a second, a little smoothed.
-    private static Vector2 Follow(Memory memory, FaceCell cell, double now)
+    // How fast the middle of the face is moving, in pixels of the small picture a second, and how fast the head is
+    // tilting, in radians a second, both a little smoothed.
+    private static (Vector2 Velocity, float Spin) Follow(Memory memory, FaceCell cell, double now)
     {
         var centre = new Vector2(cell.CentreX, cell.CentreY);
         if (!memory.HasCentre || now - memory.CentreAt > LongestGap)
         {
             memory.HasCentre = true;
             memory.Velocity = Vector2.Zero;
+            memory.Spin = 0f;
             memory.Centre = centre;
+            memory.Roll = cell.Roll;
             memory.CentreAt = now;
-            return Vector2.Zero;
+            return (Vector2.Zero, 0f);
         }
 
         var gap = now - memory.CentreAt;
@@ -209,12 +215,16 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
                 velocity *= most / speed;
             }
 
+            // The shortest way round, so a head that goes past straight up in the picture isn't taken to spin.
+            var turned = MathF.IEEERemainder(cell.Roll - memory.Roll, MathF.Tau) / (float)gap;
+            memory.Spin = Math.Clamp(memory.Spin * 0.6f + turned * 0.4f, -FastestSpin, FastestSpin);
             memory.Velocity = velocity;
             memory.Centre = centre;
+            memory.Roll = cell.Roll;
             memory.CentreAt = now;
         }
 
-        return memory.Velocity;
+        return (memory.Velocity, memory.Spin);
     }
 
     // Lets go of what was remembered about the faces the tracking no longer holds.
@@ -245,7 +255,9 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
         public double SkinAt;
         public bool HasCentre;
         public Vector2 Centre;
+        public float Roll;
         public double CentreAt;
         public Vector2 Velocity;
+        public float Spin;
     }
 }

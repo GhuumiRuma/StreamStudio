@@ -200,6 +200,7 @@ public static class FaceLookSchema
             [
                 Colour("color", "Colour", "The colour of the highlight.", "#FFF0D9"),
                 Strength("opacity", "Strength", "How strong the highlight is.", 0.25),
+                Amount("softness", "Softness", "How softly the highlight fades into the skin around it.", 0.6),
             ]),
             ("lips", "Lipstick", "Colour on the lips.", FaceLookGroup.Makeup,
             [

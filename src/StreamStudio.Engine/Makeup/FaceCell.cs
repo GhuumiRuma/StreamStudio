@@ -82,9 +82,10 @@ internal readonly record struct FaceCell(float CentreX, float CentreY, float Rol
     /// <param name="shiftX">How far to move the cell, in pixels of the small picture, to catch up with a moving face.</param>
     /// <param name="shiftY">The same, down.</param>
     /// <param name="fade">How strongly to draw the face, 0 to 1.</param>
-    public void WriteRows(Span<float> rows, float frameScaleX, float frameScaleY, float shiftX, float shiftY, float fade)
+    /// <param name="turn">How far to turn the cell, in radians, to catch up with a head that is tilting.</param>
+    public void WriteRows(Span<float> rows, float frameScaleX, float frameScaleY, float shiftX, float shiftY, float fade, float turn = 0f)
     {
-        var (sin, cos) = MathF.SinCos(Roll);
+        var (sin, cos) = MathF.SinCos(Roll + turn);
         var centreX = CentreX + shiftX;
         var centreY = CentreY + shiftY;
         rows[0] = cos / (frameScaleX * Width);

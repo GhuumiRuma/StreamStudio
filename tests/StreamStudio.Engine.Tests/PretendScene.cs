@@ -94,7 +94,7 @@ internal sealed class PretendScene : IFaceDetector, IFaceLandmarker
             var bounds = FaceGeometry.Bounds(mesh);
             var fit = 1.5f * Math.Max(bounds.Width, bounds.Height);
             var apart = MathF.Sqrt(Square(roi.CentreX - bounds.CentreX) + Square(roi.CentreY - bounds.CentreY));
-            var tilt = MathF.Abs(roi.Roll - person.Roll);
+            var tilt = MathF.Abs(MathF.IEEERemainder(roi.Roll - person.Roll, MathF.Tau));
 
             // The real model copes with a patch that is a little off, but not one that is far off.
             if (apart > 0.2f * roi.Side || tilt > 0.25f || roi.Side < 0.7f * fit || roi.Side > 1.4f * fit)

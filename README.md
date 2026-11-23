@@ -995,8 +995,9 @@ never tries to work out who anyone is.
   **Eyes** (**Brighten whites**, **Sharpen**), **Whiten teeth** and **Skin warmth** (**Cooler to
   warmer**).
 - **Makeup** (tick the ones you want): **Foundation** (**Colour**, **Coverage**), **Blush**
-  (**Colour**, **Strength**, **Size**, **Height**), **Contour** and **Highlight** (**Colour**,
-  **Strength**), **Lipstick** (**Colour**, **Strength**, **Finish**: **Matte**, **Satin**, **Gloss** or
+  (**Colour**, **Strength**, **Size**, **Height**), **Contour** (**Colour**, **Strength**),
+  **Highlight** (**Colour**, **Strength**, **Softness**: how gently it fades into the skin around it),
+  **Lipstick** (**Colour**, **Strength**, **Finish**: **Matte**, **Satin**, **Gloss** or
   **Metallic**, then **Shine** and **Lip liner**), **Eyeshadow** (**Lid colour**, **Crease colour**,
   **Strength**, **Sparkle**, **Reach**), **Eyeliner** (**Colour**, **Strength**, **Thickness**,
   **Wing**), **Lashes** (**Colour**, **Strength**, **Length**) and **Eyebrows** (**Colour**,
@@ -1004,7 +1005,10 @@ never tries to work out who anyone is.
 - **Following your face** (a part you open) has **Keep it steady** (higher stops the makeup wobbling
   when you hold still, lower follows quick head movements more closely) and **How often it looks for
   your face** (4 to 30 times a second, 20 to start with: lower goes easier on your PC, higher keeps
-  up better when you move around a lot).
+  up better when you move around a lot). Blinks, small moves of your eyes, brows and lips and the
+  start of a head movement are followed closely even with **Keep it steady** turned right up, and the
+  eyes most closely of all. When your head tilts, the makeup tilts with it between one look and the
+  next.
 - **My looks:** **Save this look…** keeps your settings under a name (up to 100 looks). Click one to
   use it, or use its menu to **Rename…** or **Delete** it. **Save this look to a file…** and **Open a
   look from a file…** share a look as a small `.json` file.
@@ -1019,6 +1023,8 @@ Good to know:
 - It doesn't know what's in front of your face, so a cup, a hand or a microphone over your lips can
   pick up lipstick colour.
 - It works on ordinary (SDR) pictures.
+- It looks at the picture before it draws, so makeup can trail a little behind a very quick move, like a
+  fast head turn or a blink.
 - It uses some of your PC's power while a face is in view (very little when there isn't one). If your
   stream or recording stutters, lower **How often it looks for your face**.
 

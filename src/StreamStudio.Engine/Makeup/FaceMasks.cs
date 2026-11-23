@@ -223,12 +223,12 @@ internal sealed class FaceMasks
     private static float Square(float v) => v * v;
 
     // Keeps only what lies on the skin, so makeup never lands on the eyes, lips or brows.
-    private void CutToSkin(float[] plane)
+    private void CutToSkin(float[] plane, float gain = 1f)
     {
         var skin = Plane(MaskPlanes.Skin);
         for (var i = 0; i < plane.Length; i++)
         {
-            plane[i] *= skin[i];
+            plane[i] = Math.Min(plane[i] * skin[i] * gain, 1f);
         }
     }
 
@@ -736,6 +736,7 @@ internal sealed class FaceMasks
         var contour = Has(build, MaskPlanes.Contour) ? Plane(MaskPlanes.Contour) : null;
         var highlight = Has(build, MaskPlanes.Highlight) ? Plane(MaskPlanes.Highlight) : null;
         var fw = FaceWidth;
+        var soft = Math.Clamp(shape.HighlightSoftness, 0f, 1f);
         var jawLength = FaceRegions.JawRight.Length;
         Span<Vector2> jaw = stackalloc Vector2[jawLength];
         Span<float> jawHalf = stackalloc float[jawLength];
@@ -787,21 +788,24 @@ internal sealed class FaceMasks
 
             if (highlight is not null)
             {
+                // Bigger as it gets softer, so the blur at the end spreads it rather than wearing it away.
+                var grow = 1f + 0.8f * soft;
                 var bone = eyeCorner + (ear - eyeCorner) * 0.55f + new Vector2(0f, 0.06f * fw);
                 var tilt = 15f * MathF.PI / 180f;
-                Blob(highlight, bone, new Vector2(side.Outward * MathF.Cos(tilt), -MathF.Sin(tilt)), 0.09f * fw, 0.045f * fw, 1f);
+                Blob(highlight, bone, new Vector2(side.Outward * MathF.Cos(tilt), -MathF.Sin(tilt)), 0.09f * fw * grow, 0.045f * fw * grow, 1f);
             }
         }
 
         if (highlight is not null)
         {
+            var grow = 1f + 0.8f * soft;
             var bridge = At(FaceRegions.NoseBridge);
             var tip = At(FaceRegions.NoseTip);
             Span<Vector2> nose = [Vector2.Lerp(bridge, tip, 0.1f), Vector2.Lerp(bridge, tip, 0.8f)];
-            Stripe(highlight, nose, 0.015f * fw, 1f);
-            Blob(highlight, Vector2.Lerp(At(FaceRegions.Forehead), bridge, 0.4f), Vector2.UnitX, 0.16f * fw, 0.08f * fw, 0.6f);
-            Blob(highlight, Vector2.Lerp(At(FaceRegions.Chin), At(FaceRegions.LowerLipBottom), 0.3f), Vector2.UnitX, 0.07f * fw, 0.04f * fw, 0.7f);
-            Blob(highlight, At(FaceRegions.UpperLipTop) + s_up * (0.03f * fw), Vector2.UnitX, 0.05f * fw, 0.02f * fw, 0.6f);
+            Stripe(highlight, nose, (0.015f + 0.03f * soft) * fw, 1f);
+            Blob(highlight, Vector2.Lerp(At(FaceRegions.Forehead), bridge, 0.4f), Vector2.UnitX, 0.16f * fw * grow, 0.08f * fw * grow, 0.6f);
+            Blob(highlight, Vector2.Lerp(At(FaceRegions.Chin), At(FaceRegions.LowerLipBottom), 0.3f), Vector2.UnitX, 0.07f * fw * grow, 0.04f * fw * grow, 0.7f);
+            Blob(highlight, At(FaceRegions.UpperLipTop) + s_up * (0.03f * fw), Vector2.UnitX, 0.05f * fw * grow, 0.02f * fw * grow, 0.6f);
         }
 
         if (blush is not null)
@@ -817,8 +821,9 @@ internal sealed class FaceMasks
 
         if (highlight is not null)
         {
-            Soften(highlight, 0.008f);
-            CutToSkin(highlight);
+            // Spreading the shapes thins them out, so a softer highlight is also lifted to keep its glow.
+            Soften(highlight, 0.008f + 0.05f * soft);
+            CutToSkin(highlight, 1f + 0.7f * soft);
         }
     }
 }

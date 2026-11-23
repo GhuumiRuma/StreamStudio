@@ -4,7 +4,7 @@ namespace StreamStudio.Engine.Makeup;
 
 /// <summary>
 /// Turns the faces of the latest look at the picture into the numbers the video effect reads them from, each time the
-/// picture is drawn. It brings a face in and out gently, and moves it along a little the way it was going, so the makeup
+/// picture is drawn. It brings a face in and out gently, and moves and tilts it a little the way it was going, so the makeup
 /// follows a face that is moving between one look and the next.
 /// </summary>
 /// <remarks>Graphics thread only.</remarks>
@@ -27,6 +27,9 @@ internal sealed class FaceUniforms
 
     // And never by more than this much of the width of the face.
     private const float FarthestMove = 0.25f;
+
+    // A look is only turned on by this much, in radians (about nine degrees), however fast the head was tilting.
+    private const float FarthestTurn = 0.15f;
 
     // Too faint to be worth drawing.
     private const float Faintest = 0.001f;
@@ -76,8 +79,9 @@ internal sealed class FaceUniforms
                     move *= farthest / length;
                 }
 
+                var turn = Math.Clamp(face.Spin * age, -FarthestTurn, FarthestTurn);
                 var at = floats.Slice(count * FloatsPerFace, FloatsPerFace);
-                face.Cell.WriteRows(at, scaleX, scaleY, move.X, move.Y, fade.Value);
+                face.Cell.WriteRows(at, scaleX, scaleY, move.X, move.Y, fade.Value, turn);
                 var place = MaskAtlas.RectOf(frame.AtlasColumns, face.Slot);
                 at[8] = place.X;
                 at[9] = place.Y;

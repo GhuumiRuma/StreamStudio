@@ -23,7 +23,7 @@ public sealed class FaceLookTests
         "makeup.foundation: color coverage",
         "makeup.blush: color opacity size lift",
         "makeup.contour: color opacity",
-        "makeup.highlight: color opacity",
+        "makeup.highlight: color opacity softness",
         "makeup.lips: color opacity finish gloss liner",
         "makeup.eyeshadow: color color2 opacity shimmer spread",
         "makeup.eyeliner: color opacity thickness wing",
@@ -277,7 +277,7 @@ public sealed class FaceLookTests
         string[] unscaled =
         [
             "smoothing.texture", "blush.size", "blush.lift", "eyeshadow.spread",
-            "eyeliner.thickness", "eyeliner.wing", "lashes.length", "brows.thickness",
+            "eyeliner.thickness", "eyeliner.wing", "lashes.length", "brows.thickness", "highlight.softness",
         ];
 
         var plain = FaceLookSchema.Features

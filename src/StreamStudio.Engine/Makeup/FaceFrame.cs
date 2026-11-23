@@ -10,7 +10,8 @@ namespace StreamStudio.Engine.Makeup;
 /// <param name="Skin">The colour of the skin, from 0 to 1 each of red, green and blue.</param>
 /// <param name="Luma">How light the skin is, from 0 to 1.</param>
 /// <param name="Velocity">How fast the face is moving, in pixels of the small picture a second.</param>
-internal readonly record struct FaceEntry(int Id, int Slot, FaceCell Cell, float Visible, Vector3 Skin, float Luma, Vector2 Velocity);
+/// <param name="Spin">How fast the head is tilting, in radians a second, positive when it tilts clockwise on screen.</param>
+internal readonly record struct FaceEntry(int Id, int Slot, FaceCell Cell, float Visible, Vector3 Skin, float Luma, Vector2 Velocity, float Spin = 0f);
 
 /// <summary>
 /// One look at the picture, as the face thread hands it to the graphics thread: where the faces were, and which cell of

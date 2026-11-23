@@ -88,6 +88,7 @@ public sealed class MaskNeedsTests
         look.SetNumber("eyeliner", "wing", 0.55d);
         look.SetNumber("lashes", "length", 0.66d);
         look.SetNumber("brows", "thickness", 0.77d);
+        look.SetNumber("highlight", "softness", 0.88d);
 
         var shape = FaceShape.From(look);
 
@@ -98,5 +99,6 @@ public sealed class MaskNeedsTests
         Assert.Equal(0.55f, shape.LinerWing, 0.0001f);
         Assert.Equal(0.66f, shape.LashLength, 0.0001f);
         Assert.Equal(0.77f, shape.BrowThickness, 0.0001f);
+        Assert.Equal(0.88f, shape.HighlightSoftness, 0.0001f);
     }
 }

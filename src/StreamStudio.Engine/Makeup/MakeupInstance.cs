@@ -67,7 +67,7 @@ internal sealed unsafe class MakeupInstance : IDisposable
     private int _stagedHeight;
     private int _stagedSourceWidth;
     private int _stagedSourceHeight;
-    private double _nextLook;
+    private readonly LookSchedule _schedule = new();
 
     // What this draw is about, worked out by Prepare.
     private int _width;
@@ -197,6 +197,7 @@ internal sealed unsafe class MakeupInstance : IDisposable
         }
 
         _now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        _schedule.Picture(_now);
         ReadTap(settings);
         TakeFaces();
 
@@ -210,10 +211,10 @@ internal sealed unsafe class MakeupInstance : IDisposable
 
         if (Interlocked.Exchange(ref _forceLook, 0) != 0)
         {
-            _nextLook = 0;
+            _schedule.Restart();
         }
 
-        _lookDue = !_staged && _now >= _nextLook;
+        _lookDue = !_staged && _schedule.IsDue;
         return _count > 0 || _lookDue;
     }
 
@@ -276,7 +277,7 @@ internal sealed unsafe class MakeupInstance : IDisposable
     // Draws the picture, as it is before the look goes on, into the small one that the face thread is given.
     private void TakeTap(MakeupSettings settings)
     {
-        _nextLook = _now + (_latest.Faces.Count > 0 ? settings.Interval : IdleInterval);
+        _schedule.Took(_latest.Faces.Count > 0 ? settings.Interval : IdleInterval);
 
         Obs.gs_texrender_reset(_texrender);
         if (!Obs.gs_texrender_begin_with_color_space(_texrender, (uint)_tapWidth, (uint)_tapHeight, GsColorSpace.Srgb))
