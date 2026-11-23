@@ -80,6 +80,36 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
     }
 
     [Fact(Timeout = 600000)]
+    public async Task SettingsChoicesUndoAndRedoFromTheHeader()
+    {
+        await RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test undo in the real app.", () =>
+        {
+            WriteSettings(s => s.VideoEngine = VideoEngineKind.OwnObs);
+        }, async ct =>
+        {
+            async Task ExpectTitle(string script, string contains, string what) =>
+                await WaitForAsync($"() => ({script})().includes({System.Text.Json.JsonSerializer.Serialize(contains)})", TimeSpan.FromSeconds(15), what, ct);
+
+            await NavigateAsync("/settings");
+            await WaitForAsync("() => !!document.querySelector('#theme')", TimeSpan.FromSeconds(30), "the settings page", ct);
+
+            await Page.Locator("#theme").SelectOptionAsync("Dark");
+            await ExpectTitle(UndoTitle, "Undo: Changed the colour theme (Ctrl+Z)", "the theme change");
+            await Page.Locator("#close-window").SelectOptionAsync("Tray");
+            await ExpectTitle(UndoTitle, "Undo: Changed what closing the window does (Ctrl+Z)", "the close change");
+            await ShootAsync("undo-settings-change-bar", ct, settle: "[data-testid=change-bar]");
+
+            Assert.True(await Page.EvaluateAsync<bool>("() => { document.querySelector('[data-testid=undo-button]').click(); return true; }"));
+            await ExpectTitle(UndoTitle, "Undo: Changed the colour theme (Ctrl+Z)", "the theme change next");
+            Assert.True(await Page.EvaluateAsync<bool>("() => { document.querySelector('[data-testid=undo-button]').click(); return true; }"));
+            await WaitForAsync("() => document.querySelector('#theme').value === 'System'", TimeSpan.FromSeconds(15), "the theme back to System", ct);
+
+            Assert.True(await Page.EvaluateAsync<bool>("() => { document.querySelector('[data-testid=redo-button]').click(); return true; }"));
+            await WaitForAsync("() => document.querySelector('#theme').value === 'Dark'", TimeSpan.FromSeconds(15), "the theme Dark again", ct);
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact(Timeout = 600000)]
     public async Task OneEditUndoAndRedoInEveryConvertedArea()
     {
         await RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test undo in the real app.", () =>
