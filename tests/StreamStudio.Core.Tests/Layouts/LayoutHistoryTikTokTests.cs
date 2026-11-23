@@ -221,6 +221,7 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
         await studio.RemoveItemAsync("Scene", camera.Id, ct);
         await WaitUntilAsync(() => !studio.State.FindScene("Scene")!.Contains("Camera"), ct);
 
+        Assert.False(await history.UndoAsync(TikTokScene, ct));
         Assert.True(await history.UndoAsync(TikTokScene, ct));
         Assert.Null(tiktok.PlaceOf("Scene", title.Id));
         Assert.Null(history.PeekUndo(TikTokScene));
@@ -228,7 +229,7 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedTikTokUndoGreysTheStepInsteadOfBlockingOlderOnes()
+    public async Task FailedTikTokUndoKeepsTheStepForARetry()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await StartAsync();
@@ -242,8 +243,11 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
         tiktok.FailNextApply(new InvalidOperationException("The video engine didn't answer. Try again in a moment."));
         Assert.False(await history.UndoAsync(TikTokScene, ct));
 
-        Assert.Null(history.PeekUndo(TikTokScene));
+        Assert.NotNull(history.PeekUndo(TikTokScene));
         Assert.NotNull(tiktok.PlaceOf("Scene", camera.Id));
+
+        Assert.True(await history.UndoAsync(TikTokScene, ct));
+        Assert.Null(tiktok.PlaceOf("Scene", camera.Id));
     }
 
     [Fact]

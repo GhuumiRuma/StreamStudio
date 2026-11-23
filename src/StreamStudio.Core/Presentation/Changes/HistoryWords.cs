@@ -12,6 +12,7 @@ public static class HistoryWords
     public const string Busy = "Wait a moment, something is still being changed.";
     public const string TryAgain = "Try again";
     public const string Dismiss = "Dismiss";
+    public const string CouldNotPutBack = "That change could not be put back this time.";
 
     /// <summary>The tooltip for the Undo button: what it would take back, or why the next change can't be undone.</summary>
     public static string UndoTip(HistoryItem? next, bool busy)
@@ -31,6 +32,13 @@ public static class HistoryWords
 
     /// <summary>The note shown after a change is made.</summary>
     public static string Changed(string description) => description;
+
+    /// <summary>The note after Undo or Redo worked, with a way to go back.</summary>
+    public static string Stepped(bool undo, string description) => $"{(undo ? "Undone" : "Redone")}: {description}";
+
+    /// <summary>The note when a change can't be undone or redone for a lasting reason.</summary>
+    public static string CannotBecause(bool undo, string? description, string reason) =>
+        string.IsNullOrWhiteSpace(description) ? reason : $"Can't {(undo ? "undo" : "redo")} “{description}”: {reason}";
 
     /// <summary>The note shown when Undo or Redo couldn't put something back.</summary>
     public static string CouldNot(bool undo, string? reason) =>

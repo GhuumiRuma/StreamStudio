@@ -34,7 +34,7 @@ public sealed class ChangeFeedbackTests
     }
 
     [Fact]
-    public async Task Undo_and_redo_do_not_show_the_note_again()
+    public async Task Undo_and_redo_show_a_quiet_note_that_goes_the_other_way()
     {
         using var history = CreateHistory();
         using var feedback = new ChangeFeedback(history, _time);
@@ -42,10 +42,12 @@ public sealed class ChangeFeedbackTests
         Assert.NotNull(feedback.Current);
 
         await feedback.StepAsync(true, TestContext.Current.CancellationToken);
-        Assert.Null(feedback.Current);
+        Assert.Equal("Undone: Changed a goal", feedback.Current?.Message);
+        Assert.Equal("Redo", feedback.Current?.ActionLabel);
         await feedback.StepAsync(false, TestContext.Current.CancellationToken);
 
-        Assert.Null(feedback.Current);
+        Assert.Equal("Redone: Changed a goal", feedback.Current?.Message);
+        Assert.Equal("Undo", feedback.Current?.ActionLabel);
     }
 
     [Fact]
@@ -74,7 +76,9 @@ public sealed class ChangeFeedbackTests
         var notice = feedback.Current;
         Assert.NotNull(notice);
         Assert.False(string.IsNullOrWhiteSpace(notice.Message));
-        Assert.False(history.UndoItems[0].Available);
+        Assert.True(notice.IsFailure);
+        Assert.NotNull(notice.Action);
+        Assert.True(history.UndoItems[0].Available);
     }
     [Fact]
     public void Tooltips_name_the_change_or_the_reason_and_stay_plain()

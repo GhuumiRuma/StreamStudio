@@ -187,7 +187,8 @@ public sealed class LayoutHistoryTests : IDisposable
         await MoveAsync(studio, history, "Camera", 100, ct);
         await studio.RemoveItemAsync("Scene", Find(studio, "Camera").Id, ct);
 
-        // The camera's step has nothing left to move, so Ctrl+Z goes straight to the title's.
+        // The camera's step has nothing left to move: it greys out, and the next press takes the title's.
+        Assert.False(await history.UndoAsync("Scene", ct));
         Assert.True(await history.UndoAsync("Scene", ct));
         Assert.Equal(0, X(server, "Title"));
         Assert.Null(history.PeekUndo("Scene"));
@@ -302,7 +303,7 @@ public sealed class LayoutHistoryTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedUndoGreysTheStepWithAReasonInsteadOfBlockingOlderOnes()
+    public async Task FailedUndoKeepsTheStepForARetry()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await StartAsync();
@@ -313,8 +314,13 @@ public sealed class LayoutHistoryTests : IDisposable
         await MoveAsync(studio, history, "Camera", 100, ct);
         server.FailRequestType = "SetSceneItemTransform";
         Assert.False(await history.UndoAsync("Scene", ct));
-        Assert.Null(history.PeekUndo("Scene"));
         Assert.Equal(100, X(server, "Camera"));
+
+        // A passing failure keeps the step available for a retry.
+        Assert.NotNull(history.PeekUndo("Scene"));
+        server.FailRequestType = null;
+        Assert.True(await history.UndoAsync("Scene", ct));
+        Assert.Equal(0, X(server, "Camera"));
     }
 
     [Fact]

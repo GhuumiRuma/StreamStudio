@@ -99,7 +99,7 @@ public sealed class HistoryReviewFixesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_failing_async_undo_is_greyed_with_its_reason_and_the_next_undo_reaches_older_entries()
+    public async Task A_lasting_reason_greys_the_entry_undoes_nothing_else_and_the_next_press_reaches_older_entries()
     {
         using var history = CreateHistory();
         var log = new List<string>();
@@ -110,12 +110,17 @@ public sealed class HistoryReviewFixesTests : IDisposable
         Assert.Equal("OBS says no.", first.Blocked);
         Assert.Contains(history.UndoItems, i => i.UnavailableReason == "OBS says no.");
 
-        // The stuck one is skipped, so older entries stay reachable.
+        // One press, one change: nothing older was undone by that press.
+        Assert.Empty(log);
+        Assert.False(first.Failed);
+
+        // The next press skips the greyed one and takes the older one.
+        Assert.True((await history.UndoAsync(TestContext.Current.CancellationToken)).Done);
         Assert.Equal(["undo Older"], log);
     }
 
     [Fact]
-    public async Task A_step_that_throws_anything_is_greyed_not_left_on_top_forever()
+    public async Task A_step_that_throws_anything_stays_available_and_undoes_nothing_else()
     {
         using var history = CreateHistory();
         var log = new List<string>();
@@ -123,9 +128,27 @@ public sealed class HistoryReviewFixesTests : IDisposable
         history.Record(new DelegateEntry("Newer", "test", _ => throw new InvalidOperationException("boom")));
 
         var result = await history.UndoAsync(TestContext.Current.CancellationToken);
+        Assert.True(result.Failed);
         Assert.NotNull(result.Blocked);
-        Assert.Contains(history.UndoItems, i => i.UnavailableReason is not null);
-        Assert.Equal(["undo Older"], log);
+        Assert.DoesNotContain(history.UndoItems, i => i.UnavailableReason is not null);
+        Assert.Empty(log);
+    }
+
+    [Fact]
+    public async Task Undo_up_to_stops_at_the_first_failure()
+    {
+        using var history = CreateHistory();
+        var log = new List<string>();
+        history.Record(Entry("Oldest", log));
+        history.Record(new DelegateEntry("Middle", "test", _ => throw new InvalidOperationException("boom")));
+        history.Record(Entry("Newest", log));
+        var oldest = history.UndoItems.Single(i => i.Description == "Oldest");
+
+        var result = await history.UndoUpToAsync(oldest.Id, TestContext.Current.CancellationToken);
+
+        Assert.True(result.Failed);
+        Assert.Equal(["undo Newest"], log);
+        Assert.Contains(history.UndoItems, i => i.Description == "Oldest");
     }
 
     // ---- undo up to here ----

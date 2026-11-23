@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Presentation.Changes;
 
 namespace StreamStudio.Core.History;
 
@@ -135,6 +136,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
             var count = 0;
             string? blocked = null;
             string? last = null;
+            var failed = false;
             while (ContainsUndo(entryId))
             {
                 if (LockedReason(entryId) is { } why)
@@ -147,6 +149,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                 if (!result.Done)
                 {
                     blocked = result.Blocked;
+                    failed = result.Failed;
                     break;
                 }
 
@@ -155,7 +158,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                 if (result.Notes is not null) notes.AddRange(result.Notes.Where(n => !notes.Contains(n)));
             }
 
-            return new HistoryResult(count > 0, last, notes, blocked);
+            return new HistoryResult(count > 0, last, notes, blocked, failed);
         }, cancellationToken);
 
     /// <summary>Why the target can't be undone, once everything newer than it that can be undone has been.</summary>
@@ -229,6 +232,15 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
         Leave(removed, undone: false);
         RaiseChanged();
     }
+
+    /// <summary>Tells listeners (the header, the change bar) when the engine session changed, so changes that went stale show as greyed at once.</summary>
+    public void EngineSessionMayHaveChanged()
+    {
+        var now = _engineSession();
+        if (Interlocked.Exchange(ref _lastEngineSession, now) != now) RaiseChanged();
+    }
+
+    private long _lastEngineSession;
 
     public void InvalidateEngineEntries()
     {
@@ -348,19 +360,23 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                     {
                         throw;
                     }
+                    catch (HistoryCannotApplyException ex)
+                    {
+                        step = HistoryStep.Cannot(ex.Message);
+                    }
                     catch (Exception ex)
                     {
+                        // A passing failure (a timeout, a dropped connection) leaves the change available so she can try again.
                         _logger.LogWarning(ex, "A step in the history failed.");
-                        step = HistoryStep.Cannot(ex is HistoryCannotApplyException ? ex.Message : "That change could not be put back.");
+                        return new HistoryResult(false, entry.Description, notes, blocked ?? HistoryWords.CouldNotPutBack, Failed: true);
                     }
 
                     if (step.Outcome == HistoryOutcome.CannotApply)
                     {
+                        // A lasting reason: grey it, say why, and change nothing else in this press.
                         lock (_lock) entry.Stuck = step.Note ?? "What this changed isn't there any more.";
-                        blocked ??= entry.Stuck;
                         RaiseChanged();
-                        if (once) return new HistoryResult(false, null, notes, blocked);
-                        continue;
+                        return new HistoryResult(false, entry.Description, notes, entry.Stuck);
                     }
 
                     var leftForGood = false;
