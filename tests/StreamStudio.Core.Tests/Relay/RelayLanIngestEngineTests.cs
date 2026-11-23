@@ -57,7 +57,9 @@ public sealed class RelayLanIngestEngineTests
         Assert.Equal([.. ThisPcOnly, "192.168.1.30/32"], LiveIps(ReadConfig(fx)));
         Assert.Single(fx.Launcher.MediaMtxProcesses);
         Assert.False(fx.Launcher.MediaMtxProcesses[0].HasExited);
-        Assert.Equal(["GAMING-PC"], lan.Lookups);
+        // The waits move the fake clock on, so on a busy machine the 30-second lookup can run too: count only that it looked up this name.
+        Assert.NotEmpty(lan.Lookups);
+        Assert.All(lan.Lookups, name => Assert.Equal("GAMING-PC", name));
     }
 
     [Fact]
@@ -70,6 +72,8 @@ public sealed class RelayLanIngestEngineTests
         await fx.WaitForAsync(() => fx.Engine.LanStatus.OtherPcFound);
         Assert.Equal([.. ThisPcOnly, "192.168.1.30/32"], LiveIps(ReadConfig(fx)));
 
+        // The waits above move the fake clock 50 ms per check, so on a busy machine 30 s may already have passed and the periodic lookup already run.
+        var before = lan.Lookups.Count;
         lan.SetName("GAMING-PC", "192.168.1.31");
         fx.Time.Advance(RelayEngine.LanLookupInterval);
         // The clock stays still while the lookup finishes: moving it on meanwhile can run out the engine's own 5-second limit
@@ -78,7 +82,7 @@ public sealed class RelayLanIngestEngineTests
 
         // The old address can't send any more.
         Assert.Equal([.. ThisPcOnly, "192.168.1.31/32"], LiveIps(ReadConfig(fx)));
-        Assert.Equal(2, lan.Lookups.Count);
+        Assert.Equal(before + 1, lan.Lookups.Count);
         Assert.Single(fx.Launcher.MediaMtxProcesses);
         Assert.Equal(LanIngest.FoundMessage, fx.Engine.LanStatus.Message);
     }
