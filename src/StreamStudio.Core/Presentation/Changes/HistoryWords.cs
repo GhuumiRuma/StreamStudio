@@ -92,6 +92,12 @@ public static class HistoryWords
         (count > 0 ? $"{(count == 1 ? "Undid 1 change" : $"Undid {count} changes")}. " : "") +
         (string.IsNullOrWhiteSpace(description) ? reason : $"Stopped at “{description}”: {reason}");
 
+    public static string SkippedOne(string description, string reason) => $"“{description}”: {reason}";
+
+    /// <summary>The words after "Undo up to here" left some changes as they were.</summary>
+    public static string Skipped(IReadOnlyList<string> skipped) =>
+        (skipped.Count == 1 ? "1 change couldn’t be undone: " : $"{skipped.Count} changes couldn’t be undone: ") + string.Join("; ", skipped);
+
     public static string UndoneMany(int count) => count == 1 ? "Undid 1 change" : $"Undid {count} changes";
 
     public static string CouldNot(bool undo, string? reason) =>

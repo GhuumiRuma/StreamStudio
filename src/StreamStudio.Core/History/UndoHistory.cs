@@ -142,6 +142,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
             }
 
             var notes = new List<string>();
+            var skipped = new List<string>();
             var count = 0;
             string? last = null;
             foreach (var id in ids)
@@ -155,17 +156,22 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
                 }
 
                 if (entry is null) continue;
-                if (reason is not null) return new HistoryResult(count > 0, last, notes, reason, false, id, false, count, entry.Description);
+                // A change that can no longer apply is left as it is, the way the header skips it.
+                if (reason is not null)
+                {
+                    skipped.Add(HistoryWords.SkippedOne(entry.Description, reason));
+                    continue;
+                }
 
                 var result = await StepAsync(undo: true, e => e.Id == id, ct).ConfigureAwait(false);
-                if (result.Failed || (!result.Done && !result.AlreadyDone)) return new HistoryResult(count > 0, last, notes, result.Blocked, result.Failed, id, false, count, entry.Description);
+                if (result.Failed || (!result.Done && !result.AlreadyDone)) return new HistoryResult(count > 0, last, notes, result.Blocked, result.Failed, id, false, count, entry.Description, skipped);
                 if (!result.Done) continue;
                 count++;
                 last = result.Description;
                 if (result.Notes is not null) notes.AddRange(result.Notes.Where(n => !notes.Contains(n)));
             }
 
-            return new HistoryResult(count > 0, last, notes, null, false, null, false, count);
+            return new HistoryResult(count > 0, last, notes, null, false, null, false, count, null, skipped);
         }, cancellationToken);
     public HistoryEntry? FindUndo(Func<HistoryEntry, bool> match)
     {

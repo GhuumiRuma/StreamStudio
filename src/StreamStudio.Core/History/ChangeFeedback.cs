@@ -104,6 +104,7 @@ public sealed class ChangeFeedback : IDisposable
                     if (gone.Count > 0) _history.RemoveWhere(e => gone.Contains(e.Id));
                 }
 
+                if (result.Blocked is null && result.Skipped is { Count: > 0 } left) Show(new ChangeNotice(HistoryWords.Skipped(left), null, null, false, _time.GetUtcNow() + ChangedFor));
                 if (result.Blocked is { } reason) Show(new ChangeNotice(HistoryWords.CannotBecause(undo, result.Description, reason), null, null, false, _time.GetUtcNow() + ChangedFor));
             }
             else
@@ -112,6 +113,7 @@ public sealed class ChangeFeedback : IDisposable
                 var next = (undo ? _history.RedoItems : _history.UndoItems).FirstOrDefault(i => i.Description == description);
                 var message = upTo is not null && result.Count > 1 ? HistoryWords.UndoneMany(result.Count) : HistoryWords.Stepped(undo, description);
                 if (result.NoteText is { } note) message += " " + note;
+                if (result.Skipped is { Count: > 0 } left) message += " " + HistoryWords.Skipped(left);
                 if (upTo is not null || next is null) Show(new ChangeNotice(message, null, null, false, _time.GetUtcNow() + ChangedFor));
                 else
                 {

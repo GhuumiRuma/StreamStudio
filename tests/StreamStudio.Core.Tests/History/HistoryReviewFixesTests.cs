@@ -154,7 +154,7 @@ public sealed class HistoryReviewFixesTests : IDisposable
     // ---- undo up to here ----
 
     [Fact]
-    public async Task Undo_up_to_a_greyed_entry_stops_without_undoing_older_ones()
+    public async Task Undo_up_to_a_greyed_entry_skips_it_and_never_undoes_older_ones()
     {
         using var history = CreateHistory();
         var log = new List<string>();
@@ -170,7 +170,8 @@ public sealed class HistoryReviewFixesTests : IDisposable
         var result = await history.UndoUpToAsync(stuck.Id, TestContext.Current.CancellationToken);
 
         Assert.Equal(["undo Newest"], log);
-        Assert.Equal("Not possible.", result.Blocked);
+        Assert.Null(result.Blocked);
+        Assert.Contains("Not possible.", Assert.Single(result.Skipped!));
         Assert.Contains(history.UndoItems, i => i.Description == "Oldest");
     }
 
