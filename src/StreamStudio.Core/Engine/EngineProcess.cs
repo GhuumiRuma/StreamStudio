@@ -159,7 +159,25 @@ internal sealed partial class Win32EngineProcess(Process process, ErrorLines? er
         }
     }
 
-    public Task WaitForExitAsync(CancellationToken cancellationToken) => process.WaitForExitAsync(cancellationToken);
+    // Process.WaitForExitAsync also waits for the error pipe to close, and helpers libobs starts (the file muxer) inherit
+    // it and outlive the engine, so wait on the process itself.
+    public Task WaitForExitAsync(CancellationToken cancellationToken)
+    {
+        if (process.HasExited)
+        {
+            return Task.CompletedTask;
+        }
+
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        process.Exited += (_, _) => exited.TrySetResult();
+        process.EnableRaisingEvents = true;
+        if (process.HasExited)
+        {
+            exited.TrySetResult();
+        }
+
+        return exited.Task.WaitAsync(cancellationToken);
+    }
 
     public void Kill()
     {

@@ -790,7 +790,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         Volatile.Write(ref _current, null);
         var reason = running.Channel.Completion.IsCompletedSuccessfully ? running.Channel.Completion.Result : null;
         var code = await WaitForExitCodeAsync(running.Process, _options.ExitWait).ConfigureAwait(false);
-        if (code is null)
+        if (code is null && !running.Process.HasExited)
         {
             running.Process.Kill();
         }

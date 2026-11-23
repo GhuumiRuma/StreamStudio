@@ -35,6 +35,30 @@ internal static unsafe partial class Win32
     public static partial nint GetCurrentProcess();
 
     [LibraryImport("kernel32.dll")]
+    public static partial nint GetStdHandle(int standardHandle);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetHandleInformation(nint handle, uint mask, uint flags);
+
+    /// <summary>
+    /// Stops helpers libobs starts (the file muxer) from inheriting the app's pipes: they outlive the engine, and an inherited
+    /// error pipe would keep the app waiting on it after the engine is gone.
+    /// </summary>
+    public static void MakeStandardHandlesPrivate()
+    {
+        const uint HandleFlagInherit = 1;
+        foreach (var which in new[] { -10, -11, -12 })
+        {
+            var handle = GetStdHandle(which);
+            if (handle != 0 && handle != -1)
+            {
+                SetHandleInformation(handle, HandleFlagInherit, 0);
+            }
+        }
+    }
+
+    [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool TerminateProcess(nint process, uint exitCode);
 
