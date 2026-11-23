@@ -49,15 +49,16 @@ public sealed class EngineEditTests : IDisposable
         }
     }
 
-    private async Task<Rig> RigAsync()
+    private async Task<Rig> RigAsync(bool herObs = false, string keyKind = "chroma_key_filter_v2")
     {
         var server = await StartAsync(s =>
         {
+            if (herObs) s.BecomeHerObs();
             s.AddScene("Main");
             s.AddInput("Mic", "wasapi_input_capture", new JsonObject(), "Main").SetVolume(-10);
             var cam = s.AddInput("Cam", "dshow_input", new JsonObject { ["res"] = "1280x720", ["label"] = "a" }, "Main");
             cam.Filters.Add(new FakeObsServer.FakeFilter("Blur", "blur_filter", new JsonObject { ["size"] = 3 }));
-            cam.Filters.Add(new FakeObsServer.FakeFilter("Key", "chroma_key_filter_v2", new JsonObject { ["similarity"] = 400 }));
+            cam.Filters.Add(new FakeObsServer.FakeFilter("Key", keyKind, new JsonObject { ["similarity"] = 400 }));
             cam.Filters.Add(new FakeObsServer.FakeFilter("Crop", "crop_filter", new JsonObject()));
         });
         var controller = await ObsTestFactory.ConnectedControllerAsync(server);
@@ -139,7 +140,7 @@ public sealed class EngineEditTests : IDisposable
     public async Task Removing_an_effect_puts_it_back_at_its_place_with_its_settings_and_redo_removes_it_again()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var rig = await RigAsync();
+        await using var rig = await RigAsync(herObs: true);
         rig.Cam.Filters[1].Enabled = false;
 
         await rig.Changes.RemoveEffectAsync("Cam", "Key", ct);
@@ -160,13 +161,50 @@ public sealed class EngineEditTests : IDisposable
 
         Done(await rig.History.RedoAsync(ct));
         Assert.Equal(["Blur", "Crop"], Names(rig.Cam));
+        Assert.Contains("CreateSourceFilter", rig.Server.OneFrameTypes);
+    }
+
+    [Fact]
+    public async Task An_effect_that_loads_a_model_is_made_on_its_own_and_only_then_placed_in_one_frame()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync(herObs: true, keyKind: "nvidia_greenscreen_filter");
+        rig.Cam.Filters[1].Enabled = false;
+        await rig.Changes.RemoveEffectAsync("Cam", "Key", ct);
+
+        rig.Server.ClearRequests();
+        rig.Server.OneFrameTypes.Clear();
+        Done(await rig.History.UndoAsync(ct));
+
+        Assert.Equal(["Blur", "Key", "Crop"], Names(rig.Cam));
+        Assert.False(rig.Cam.Filters[1].Enabled);
+        Assert.DoesNotContain("CreateSourceFilter", rig.Server.OneFrameTypes);
+        Assert.Contains("SetSourceFilterIndex", rig.Server.OneFrameTypes);
+    }
+
+    [Fact]
+    public async Task The_built_in_engine_gets_the_place_and_on_off_with_one_plain_create()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var rig = await RigAsync();
+        rig.Cam.Filters[1].Enabled = false;
+        await rig.Changes.RemoveEffectAsync("Cam", "Key", ct);
+
+        rig.Server.ClearRequests();
+        rig.Server.OneFrameTypes.Clear();
+        Done(await rig.History.UndoAsync(ct));
+
+        Assert.Equal(["Blur", "Key", "Crop"], Names(rig.Cam));
+        Assert.False(rig.Cam.Filters[1].Enabled);
+        Assert.Empty(rig.Server.OneFrameTypes);
+        Assert.DoesNotContain("SetSourceFilterIndex", rig.Server.RequestTypes);
     }
 
     [Fact]
     public async Task An_effect_put_back_that_stops_halfway_is_taken_off_again_so_a_retry_is_not_refused()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var rig = await RigAsync();
+        await using var rig = await RigAsync(herObs: true);
         await rig.Changes.RemoveEffectAsync("Cam", "Key", ct);
 
         rig.Server.FailRequestType = "SetSourceFilterIndex";

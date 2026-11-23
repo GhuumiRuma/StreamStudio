@@ -80,6 +80,12 @@ internal sealed class FakeObsServer : IAsyncDisposable
     public List<string> Requests { get; } = [];
     public List<(string Type, JsonElement Payload)> RequestLog { get; } = [];
 
+    /// <summary>The request types that ran inside a one-frame (executionType 1) batch, in order.</summary>
+    public List<string> OneFrameTypes { get; } = [];
+
+    /// <summary>Makes this look like OBS itself: no engine-only requests, so the place and on/off sent with a new effect are ignored.</summary>
+    public void BecomeHerObs() => _availableRequests.ExceptWith(["GetSceneItemExtras", "SetSceneItemExtras"]);
+
     /// <summary>What OBS reports as the defaults of each effect kind. Effect settings only list what differs from these.</summary>
     public Dictionary<string, JsonObject> FilterDefaults { get; } = new(StringComparer.Ordinal);
     public IReadOnlyList<string> RequestTypes { get { lock (_gate) return RequestLog.Select(x => x.Type).ToArray(); } }
@@ -355,6 +361,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
                 var d = doc.RootElement.GetProperty("d");
                 var id = d.GetProperty("requestId").GetString()!;
                 var halt = d.TryGetProperty("haltOnFailure", out var h) && h.GetBoolean();
+                var oneFrame = d.TryGetProperty("executionType", out var exec) && exec.GetInt32() == 1;
                 var results = new JsonArray();
                 var types = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var request in d.GetProperty("requests").EnumerateArray())
@@ -363,7 +370,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
                     var rid = request.GetProperty("requestId").GetString()!;
                     var payload = request.GetProperty("requestData").Clone();
                     types.Add(type);
-                    lock (_gate) { Requests.Add(type); RequestLog.Add((type, payload)); }
+                    lock (_gate) { Requests.Add(type); RequestLog.Add((type, payload)); if (oneFrame) OneFrameTypes.Add(type); }
                     var (ok, code, comment, data) = HandleRequest(type, payload);
                     var item = new JsonObject { ["requestType"] = type, ["requestId"] = rid, ["requestStatus"] = Status(ok, code, comment) };
                     if (data is not null) item["responseData"] = data;
@@ -579,7 +586,13 @@ internal sealed class FakeObsServer : IAsyncDisposable
                     var input = FindInput(RequiredS(data, "sourceName"));
                     var made = new FakeFilter(RequiredS(data, "filterName"), RequiredS(data, "filterKind"), data.TryGetProperty("filterSettings", out var fs) ? JsonNode.Parse(fs.GetRawText())!.AsObject() : new JsonObject());
                     // Like obs-websocket 5.x, which takes no place or on/off with the creation: it joins at the end, switched on.
-                    input.Filters.Add(made);
+                    // The built-in engine (which advertises the extras requests) honours both.
+                    if (_availableRequests.Contains("SetSceneItemExtras"))
+                    {
+                        made.Enabled = B(data, "filterEnabled") ?? true;
+                        input.Filters.Insert(Math.Clamp(I(data, "filterIndex") ?? input.Filters.Count, 0, input.Filters.Count), made);
+                    }
+                    else input.Filters.Add(made);
                     break;
                 }
             case "SetSourceFilterSettings":
