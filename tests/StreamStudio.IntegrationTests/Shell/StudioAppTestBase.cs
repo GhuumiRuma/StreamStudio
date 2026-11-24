@@ -771,16 +771,23 @@ public abstract class StudioAppTestBase
         }
     }
 
-    /// <summary>The last lines of the app's newest log, for failure messages.</summary>
+    /// <summary>The last lines of the app's own newest log and of the engine's newest log, for failure messages.</summary>
     protected string AppLogTail(int lines)
     {
         try
         {
             var logs = new DirectoryInfo(_paths.LogsDir);
-            var newest = logs.Exists ? logs.GetFiles().OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault() : null;
-            if (newest is null) return "(Stream Studio hasn't written a log yet.)";
-            var all = QuitPathsFixture.ReadShared(newest.FullName).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            return $"Last lines of {newest.Name}:\n" + string.Join('\n', all.TakeLast(lines));
+            if (!logs.Exists) return "(Stream Studio hasn't written a log yet.)";
+            var parts = new List<string>();
+            foreach (var prefix in new[] { "streamstudio-", "engine-" })
+            {
+                var newest = logs.GetFiles(prefix + "*.log").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+                if (newest is null) continue;
+                var all = QuitPathsFixture.ReadShared(newest.FullName).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                parts.Add($"Last lines of {newest.Name}:\n" + string.Join('\n', all.TakeLast(lines)));
+            }
+
+            return parts.Count == 0 ? "(Stream Studio hasn't written a log yet.)" : string.Join("\n", parts);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
