@@ -67,6 +67,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private bool _apiFailureLogged;
     private ITimer? _trailingStatusTimer;
     private bool _trailingStatusPending;
+    private int _statusVersion;
     private EncoderPreference _cachedEncoderPreference;
     private EncoderInfo? _cachedEncoder;
     private string? _lastMediaMtxLine;
@@ -610,9 +611,12 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     }
     private void UpdateIngest(IngestInfo ingest)
     {
-        var warnings = WarningsForIngest(ingest, _settings.Current);
-        var destinations = BuildDestinationStatuses();
-        SetStatus(s => s with { Ingest = ingest, Warnings = warnings, Destinations = destinations }, force: false);
+        PublishComputed(() =>
+        {
+            var warnings = WarningsForIngest(ingest, _settings.Current);
+            var destinations = BuildDestinationStatuses();
+            return s => s with { Ingest = ingest, Warnings = warnings, Destinations = destinations };
+        });
     }
 
     private IReadOnlyList<string> WarningsForIngest(IngestInfo ingest, AppSettings settings)
@@ -668,20 +672,40 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
 
     private void PublishStatus()
     {
-        var ingest = Status.Ingest;
-        var destinations = BuildDestinationStatuses();
-        var warnings = ingest is null ? null : WarningsForIngest(ingest, _settings.Current);
-        SetStatus(s => s with { Destinations = destinations, Warnings = warnings ?? s.Warnings }, force: false);
+        PublishComputed(() =>
+        {
+            var ingest = Status.Ingest;
+            var destinations = BuildDestinationStatuses();
+            var warnings = ingest is null ? null : WarningsForIngest(ingest, _settings.Current);
+            return s => s with { Destinations = destinations, Warnings = warnings ?? s.Warnings };
+        });
     }
 
     private void SetStatus(RelayStatus status, bool force) => SetStatus(_ => status, force);
 
+    /// <summary>
+    /// Works out a change from the current picture, then applies it only if no other status change landed meanwhile,
+    /// so a slow publish can't put an old destination list back after a stop. After a few tries it applies anyway.
+    /// </summary>
+    private void PublishComputed(Func<Func<RelayStatus, RelayStatus>> compute)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            int version;
+            lock (_gate) version = _statusVersion;
+            var change = compute();
+            if (SetStatus(change, force: false, attempt < 2 ? version : null)) return;
+        }
+    }
+
     // Changes that keep part of the old status are applied under the lock, so a request, timer or event can't overwrite each other.
-    private void SetStatus(Func<RelayStatus, RelayStatus> change, bool force)
+    private bool SetStatus(Func<RelayStatus, RelayStatus> change, bool force, int? expectedVersion = null)
     {
         var raiseNow = false;
         lock (_gate)
         {
+            if (expectedVersion is { } expected && expected != _statusVersion) return false;
+            _statusVersion++;
             Status = change(Status);
             var now = _time.GetUtcNow();
             if (force || now - _lastRaised >= TimeSpan.FromMilliseconds(250))
@@ -703,6 +727,8 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         {
             StatusChanged?.Invoke(this, EventArgs.Empty);
         }
+
+        return true;
     }
 
     private void FireTrailingStatusChanged()
