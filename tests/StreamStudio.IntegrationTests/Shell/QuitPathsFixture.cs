@@ -678,7 +678,7 @@ public sealed partial class QuitPathsFixture : IAsyncLifetime
                 var processId = process.Id;
                 if (processId <= 4 || processId == self || counted.Contains(processId) || allowed?.Contains(processId) == true) continue;
                 var identity = Win32ProcessInspector.Instance.Identify(processId);
-                if (identity is null || !folders.Any(folder => ProcessIdentity.IsUnder(identity.ExecutablePath, folder))) continue;
+                if (identity is null || !folders.Any(folder => PathGuard.IsUnder(identity.ExecutablePath, folder))) continue;
                 left.Add($"{identity.ExecutablePath} (process {processId})");
             }
         }

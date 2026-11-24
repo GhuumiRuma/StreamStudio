@@ -183,7 +183,7 @@ public sealed class HelperSweepTests
     [InlineData(HerObs, false)]
     public void OnlyProgramsInsideStreamStudiosFoldersCount(string path, bool expected)
     {
-        Assert.Equal(expected, OwnFolders.Any(folder => ProcessIdentity.IsUnder(path, folder)));
+        Assert.Equal(expected, OwnFolders.Any(folder => PathGuard.IsUnder(path, folder)));
     }
 
     private sealed class FakeInspector(params ProcessIdentity[] running) : IProcessInspector

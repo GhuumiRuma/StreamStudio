@@ -291,7 +291,7 @@ public sealed class HelperProcesses : IDisposable
 
                 // Only programs in Stream Studio's own folders could ever be ended by the next start, so only they are listed.
                 var own = OwnFolders;
-                members.RemoveAll(m => !own.Any(folder => ProcessIdentity.IsUnder(m.ExecutablePath, folder)));
+                members.RemoveAll(m => !own.Any(folder => PathGuard.IsUnder(m.ExecutablePath, folder)));
                 if (members.Count == 0)
                 {
                     DeleteMarker();
