@@ -104,14 +104,14 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
             Directory.CreateDirectory(_paths.StreamRecordingsDir);
             var file = Path.Combine(_paths.StreamRecordingsDir, $"Video-{DateTime.Now:yyyy-MM-dd-HHmmss}-{Guid.NewGuid():N}.mp4");
             Set(new(StreamRecordingPhase.Starting, file));
-            var voices = new JsonArray(OfflineRecordingVoices.Names(_audio?.State).Select(n => (JsonNode?)JsonValue.Create(n)).ToArray());
-            var answer = await _connection.RequestAsync("EngineStartRecording", new JsonObject { ["path"] = file, ["voiceSources"] = voices }, cancellationToken).ConfigureAwait(false);
-            var voiceTrack = answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("voiceTrack", out var voice) && voice.ValueKind == JsonValueKind.True;
-            Set(Status with { VoiceTrack = voiceTrack });
-            SaveDetails();
             _lastLength = TimeSpan.Zero;
             _lastGrowth = _time.GetTimestamp();
             _stalled = false;
+            var voices = new JsonArray(OfflineRecordingVoices.Names(_audio?.State).Select(n => (JsonNode?)JsonValue.Create(n)).ToArray());
+            var answer = await _connection.RequestAsync("EngineStartRecording", new JsonObject { ["path"] = file, ["voiceSources"] = voices }, cancellationToken).ConfigureAwait(false);
+            var voiceTrack = answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("voiceTrack", out var voice) && voice.ValueKind == JsonValueKind.True;
+            Update(s => s with { VoiceTrack = voiceTrack });
+            SaveDetails();
             _ticker.Change(TickInterval, TickInterval);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
@@ -129,7 +129,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         {
             if (Status.Phase is not (StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Failed))
                 throw new InvalidOperationException("There is no recording to stop.");
-            Set(Status with { Phase = StreamRecordingPhase.Finishing });
+            Update(s => s with { Phase = StreamRecordingPhase.Finishing });
             await _connection.RequestAsync("EngineStopRecording", cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
@@ -157,7 +157,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
         {
             _logger.LogWarning(ex, "Could not pause or resume offline recording");
-            Set(Status with { Problem = paused ? "The recording couldn't pause. It's still recording." : "The recording couldn't resume. Try again." });
+            Update(s => s with { Problem = paused ? "The recording couldn't pause. It's still recording." : "The recording couldn't resume. Try again." });
         }
         finally { _gate.Release(); }
     }
@@ -171,8 +171,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
             var answer = await _connection.RequestAsync("GetRecordStatus", cancellationToken: cancellationToken).ConfigureAwait(false);
             Apply(answer);
             var at = Status.Elapsed;
-            var marks = Status.MarkList.Append(at).Order().ToArray();
-            Set(Status with { Marks = marks });
+            Update(s => s with { Marks = s.MarkList.Append(at).Order().ToArray() });
             SaveDetails();
             return at;
         }
@@ -206,6 +205,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         var now = _time.GetTimestamp();
         if (status.Phase != StreamRecordingPhase.Recording || status.Paused)
         {
+            if (_stalled) _logger.LogInformation("The recording's length stopped being watched while it was paused or stopped ({Length:0.0} s)", _lastLength.TotalSeconds);
             _lastLength = status.Elapsed;
             _lastGrowth = now;
             _stalled = false;
@@ -230,13 +230,17 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
     private void Apply(JsonElement answer)
     {
         if (answer.ValueKind != JsonValueKind.Object) return;
-        if (answer.TryGetProperty("outputPath", out var path) && path.ValueKind == JsonValueKind.String && path.GetString() != Status.FilePath) return;
-        var status = Status;
-        if (answer.TryGetProperty("outputDuration", out var duration) && duration.TryGetDouble(out var ms) && double.IsFinite(ms) && ms >= 0)
-            status = status with { Elapsed = TimeSpan.FromMilliseconds(ms) };
-        if (answer.TryGetProperty("outputPaused", out var paused) && paused.ValueKind is JsonValueKind.True or JsonValueKind.False)
-            status = status with { Paused = paused.ValueKind == JsonValueKind.True };
-        Set(status);
+        var hasPath = answer.TryGetProperty("outputPath", out var path) && path.ValueKind == JsonValueKind.String;
+        var answeredPath = hasPath ? path.GetString() : null;
+        Update(status =>
+        {
+            if (hasPath && answeredPath != status.FilePath) return status;
+            if (answer.TryGetProperty("outputDuration", out var duration) && duration.TryGetDouble(out var ms) && double.IsFinite(ms) && ms >= 0)
+                status = status with { Elapsed = TimeSpan.FromMilliseconds(ms) };
+            if (answer.TryGetProperty("outputPaused", out var paused) && paused.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                status = status with { Paused = paused.ValueKind == JsonValueKind.True };
+            return status;
+        });
     }
 
     private void SaveDetails()
@@ -253,32 +257,36 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
     {
         if (e.EventType != "RecordStateChanged") return;
         var data = e.EventData;
-        if (!_obs.Status.BuiltInEngine || Status.FilePath is not { } path
-            || !data.TryGetProperty("outputPath", out var eventPath)
-            || eventPath.GetString() != path) return;
+        if (!_obs.Status.BuiltInEngine || !data.TryGetProperty("outputPath", out var eventPath)) return;
+        var path = eventPath.GetString();
         if (!data.TryGetProperty("outputActive", out var active)) return;
         if (active.ValueKind == JsonValueKind.True)
         {
             var paused = data.TryGetProperty("outputPaused", out var p) && p.ValueKind == JsonValueKind.True;
-            Set(Status with { Phase = Status.Phase == StreamRecordingPhase.Finishing ? StreamRecordingPhase.Finishing : StreamRecordingPhase.Recording, Paused = paused, Problem = null });
+            Update(s => s.FilePath is null || s.FilePath != path ? s
+                : s with { Phase = s.Phase == StreamRecordingPhase.Finishing ? StreamRecordingPhase.Finishing : StreamRecordingPhase.Recording, Paused = paused, Problem = null });
         }
         else if (active.ValueKind == JsonValueKind.False)
         {
-            _ticker.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             var success = data.TryGetProperty("success", out var result) && result.ValueKind == JsonValueKind.True;
-            Set(Status with
+            var mine = false;
+            Update(s =>
             {
-                Phase = success ? StreamRecordingPhase.Idle : StreamRecordingPhase.Failed,
-                Paused = false,
-                Problem = success ? null : "Recording stopped unexpectedly. Check free space; footage already saved is kept.",
+                mine = s.FilePath is not null && s.FilePath == path;
+                return !mine ? s : s with
+                {
+                    Phase = success ? StreamRecordingPhase.Idle : StreamRecordingPhase.Failed,
+                    Paused = false,
+                    Problem = success ? null : "Recording stopped unexpectedly. Check free space; footage already saved is kept.",
+                };
             });
+            if (mine) _ticker.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
     }
 
     private void OnDisconnected(object? sender, EventArgs e)
     {
-        if (Status.Active)
-            Set(Status with { Phase = StreamRecordingPhase.Failed, Problem = "The video engine disconnected. Footage already saved is kept." });
+        Update(s => s.Active ? s with { Phase = StreamRecordingPhase.Failed, Problem = "The video engine disconnected. Footage already saved is kept." } : s);
     }
 
     private void OnConnected(object? sender, EventArgs e)
@@ -298,7 +306,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
                     && response.TryGetProperty("outputPath", out var path) && path.ValueKind == JsonValueKind.String
                     && path.GetString() == Status.FilePath)
                 {
-                    Set(Status with { Phase = StreamRecordingPhase.Recording, Problem = problem });
+                    Update(s => s with { Phase = StreamRecordingPhase.Recording, Problem = problem });
                     Apply(response);
                     _ticker.Change(TickInterval, TickInterval);
                     return;
@@ -311,12 +319,24 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         }
 
         _ticker.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        Set(Status with { Phase = StreamRecordingPhase.Failed, Paused = false, Problem = problem });
+        Update(s => s with { Phase = StreamRecordingPhase.Failed, Paused = false, Problem = problem });
     }
 
-    private void Set(OfflineRecordingStatus status)
+    private void Set(OfflineRecordingStatus status) => Update(_ => status);
+
+    /// <summary>
+    /// Every change goes through here: engine events arrive on the receive thread and request answers resume on the
+    /// thread pool, so a change read, built and written in separate steps could undo another one.
+    /// </summary>
+    private void Update(Func<OfflineRecordingStatus, OfflineRecordingStatus> change)
     {
-        lock (_statusGate) { if (_status == status) return; _status = status; }
+        lock (_statusGate)
+        {
+            var next = change(_status);
+            if (_status == next) return;
+            _status = next;
+        }
+
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

@@ -608,7 +608,12 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
             _destinationStartErrors[snapshot.Id] = new DestinationStatus(snapshot.Id, snapshot.DisplayName, snapshot.Kind, snapshot.Mode, DestinationPhase.Stopped, null, null, null, 0, null, error, null, false, null);
         }
     }
-    private void UpdateIngest(IngestInfo ingest) => SetStatus(Status with { Ingest = ingest, Warnings = WarningsForIngest(ingest, _settings.Current), Destinations = BuildDestinationStatuses() }, force: false);
+    private void UpdateIngest(IngestInfo ingest)
+    {
+        var warnings = WarningsForIngest(ingest, _settings.Current);
+        var destinations = BuildDestinationStatuses();
+        SetStatus(s => s with { Ingest = ingest, Warnings = warnings, Destinations = destinations }, force: false);
+    }
 
     private IReadOnlyList<string> WarningsForIngest(IngestInfo ingest, AppSettings settings)
     {
@@ -664,15 +669,20 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private void PublishStatus()
     {
         var ingest = Status.Ingest;
-        SetStatus(Status with { Destinations = BuildDestinationStatuses(), Warnings = ingest is null ? Status.Warnings : WarningsForIngest(ingest, _settings.Current) }, force: false);
+        var destinations = BuildDestinationStatuses();
+        var warnings = ingest is null ? null : WarningsForIngest(ingest, _settings.Current);
+        SetStatus(s => s with { Destinations = destinations, Warnings = warnings ?? s.Warnings }, force: false);
     }
 
-    private void SetStatus(RelayStatus status, bool force)
+    private void SetStatus(RelayStatus status, bool force) => SetStatus(_ => status, force);
+
+    // Changes that keep part of the old status are applied under the lock, so a request, timer or event can't overwrite each other.
+    private void SetStatus(Func<RelayStatus, RelayStatus> change, bool force)
     {
         var raiseNow = false;
         lock (_gate)
         {
-            Status = status;
+            Status = change(Status);
             var now = _time.GetUtcNow();
             if (force || now - _lastRaised >= TimeSpan.FromMilliseconds(250))
             {
