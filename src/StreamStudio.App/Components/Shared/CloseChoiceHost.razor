@@ -1,10 +1,10 @@
 @* What the window's X does: asked once after the update (quit, or keep running in the tray), and every time
    while live. Rendered once, in MainLayout; MainWindow asks through CloseQuestions. *@
 @using StreamStudio.Core.Shell
-@implements IAsyncDisposable
+@implements IDisposable
 @inject CloseQuestions Questions
 @inject ISettingsService Settings
-@inject IJSRuntime JS
+@inject IUiInterop Ui
 @inject ILogger<CloseChoiceHost> Logger
 
 @if (_question is { } question)
@@ -47,7 +47,6 @@
 
 @code {
     private IDisposable? _lease;
-    private IJSObjectReference? _ui;
     private CloseQuestion? _question;
     private bool _remember = true;
     private bool _focusPending;
@@ -102,8 +101,7 @@
         await Task.Delay(60);
         try
         {
-            _ui ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
-            await _ui.InvokeVoidAsync("focusElement", _question?.Step == CloseButtonStep.AskLive ? "#close-choice-tray" : "#close-choice-quit");
+            await Ui.FocusAsync(_question?.Step == CloseButtonStep.AskLive ? "#close-choice-tray" : "#close-choice-quit");
         }
         catch (Exception ex) when (ex is JSDisconnectedException or JSException or ObjectDisposedException or TaskCanceledException)
         {
@@ -116,19 +114,9 @@
 
     private void Cancel() => Questions.Answer(CloseButtonAnswer.Cancel, remember: false);
 
-    public async ValueTask DisposeAsync()
+    public void Dispose()
     {
         Questions.Changed -= OnChanged;
         _lease?.Dispose();
-        if (_ui is not null)
-        {
-            try
-            {
-                await _ui.DisposeAsync();
-            }
-            catch (Exception ex) when (ex is JSDisconnectedException or JSException)
-            {
-            }
-        }
     }
 }
