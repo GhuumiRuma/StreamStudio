@@ -372,14 +372,14 @@
             item.Box.Z = StageItems.NextZ(state);
             state.Texts.Add(item);
             _selected = new StageItemRef(StageItemKind.Text, item.Id);
-        }, "Added a text");
+        }, HistoryWords.AddedText);
     }
 
     private void SelectText(string id) => _selected = new StageItemRef(StageItemKind.Text, id);
-    private void UpdateText(string id, Action<TextItem> mutate, string description = "Changed a text", string? field = null) => Studio.Update(StudioAreas.Texts, state => { var item = state.Texts.FirstOrDefault(t => t.Id == id); if (item is not null) mutate(item); }, description, field is null ? null : $"text:{id}:{field}");
-    private Task SetHotkey(string id, string? value) { UpdateText(id, t => t.Hotkey = value, "Changed a text's shortcut"); return Task.CompletedTask; }
+    private void UpdateText(string id, Action<TextItem> mutate, string description = HistoryWords.ChangedText, string? field = null) => Studio.Update(StudioAreas.Texts, state => { var item = state.Texts.FirstOrDefault(t => t.Id == id); if (item is not null) mutate(item); }, description, field is null ? null : $"text:{id}:{field}");
+    private Task SetHotkey(string id, string? value) { UpdateText(id, t => t.Hotkey = value, HistoryWords.ChangedTextShortcut); return Task.CompletedTask; }
     private void ToggleText(string id) => Studio.Update(StudioAreas.Texts, state => StudioActions.ToggleText(state, id, Clock.GetUtcNow()));
-    private void SetShownIn(string id, string scene, bool shown) => UpdateText(id, t => SceneVisibility.Set(t, scene, shown, _sceneNames), shown ? "Showed a text in a scene" : "Took a text out of a scene");
+    private void SetShownIn(string id, string scene, bool shown) => UpdateText(id, t => SceneVisibility.Set(t, scene, shown, _sceneNames), shown ? HistoryWords.ShowedTextInScene : HistoryWords.TookTextOutOfScene);
     private void ShowInScene(string id) { if (ViewScene is { } scene) SetShownIn(id, scene, true); }
     private void RemoveFromScene(string id) { if (ViewScene is { } scene) SetShownIn(id, scene, false); }
 
@@ -399,7 +399,7 @@
             copy.Box.Z = StageItems.NextZ(state);
             state.Texts.Add(copy);
             _selected = new StageItemRef(StageItemKind.Text, copy.Id);
-        }, "Copied a text");
+        }, HistoryWords.CopiedText);
     }
 
     private void ItemCommand(string id, string command)
@@ -425,7 +425,7 @@
         var name = snapshot.Texts[index].Name;
         // Taking it off the stream is a live change, kept out of the history so undoing the delete never puts it back on stream.
         if (snapshot.Texts[index].Visible) Studio.Update(StudioAreas.Texts, state => { if (state.Texts.FirstOrDefault(t => t.Id == id) is { } shown) { shown.Visible = false; shown.ShownAt = null; } });
-        Studio.Update(StudioAreas.Texts, state => state.Texts.RemoveAll(t => t.Id == id), $"Deleted “{name}”");
+        Studio.Update(StudioAreas.Texts, state => state.Texts.RemoveAll(t => t.Id == id), HistoryWords.Deleted(name));
         if (_selected?.Id == id) _selected = null;
     }
 

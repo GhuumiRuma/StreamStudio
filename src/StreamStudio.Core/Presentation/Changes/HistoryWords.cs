@@ -29,6 +29,86 @@ public static class HistoryWords
     public const string MovedItemIntoSafeArea = "Moved an item into the vertical safe area";
     public const string ResizedOrMovedItem = "Resized or moved an item";
     public const string AddedSocialLink = "Added a social link";
+    public const string ChangedAlerts = "Changed alerts";
+    public const string ChangedAlert = "Changed an alert";
+    public const string ChangedChatOverlay = "Changed the chat overlay";
+    public const string AddedGoal = "Added a goal";
+    public const string ChangedGoal = "Changed a goal";
+    public const string CopiedGoal = "Copied a goal";
+    public const string ChangedScreen = "Changed a screen";
+    public const string AddedScreen = "Added a screen";
+    public const string BroughtBackStandardScreens = "Brought back the standard screens";
+    public const string CopiedScreen = "Copied a screen";
+    public const string ChangedScreenBackground = "Changed a screen's background";
+    public const string ChangedScreenMusic = "Changed a screen's music";
+    public const string AddedTimerToScreen = "Added a timer to a screen";
+    public const string ChangedScreenTimer = "Changed a screen's timer";
+    public const string TurnedSoundRewardsOn = "Turned sound rewards on";
+    public const string TurnedSoundRewardsOff = "Turned sound rewards off";
+    public const string ChangedStickersRewardShows = "Changed the stickers a reward shows";
+    public const string RenamedSound = "Renamed a sound";
+    public const string ChangedSoundEmoji = "Changed a sound’s emoji";
+    public const string MovedSoundToAnotherGroup = "Moved a sound to another group";
+    public const string ChangedSoundColour = "Changed a sound’s colour";
+    public const string ChangedSoundVolume = "Changed a sound’s volume";
+    public const string ChangedSoundShortcut = "Changed a sound’s shortcut";
+    public const string ChangedStickersSoundShows = "Changed the stickers a sound shows";
+    public const string RenamedSoundboard = "Renamed a soundboard";
+    public const string AddedGroup = "Added a group";
+    public const string ChangedGroup = "Changed a group";
+    public const string RenamedGroup = "Renamed a group";
+    public const string TurnedSoundsOnStreamOn = "Turned sounds on stream on";
+    public const string TurnedSoundsOnStreamOff = "Turned sounds on stream off";
+    public const string ChangedSoundFile = "Changed a sound's file";
+    public const string MovedSoundboard = "Moved a soundboard";
+    public const string MovedSoundToAnotherSoundboard = "Moved a sound to another soundboard";
+    public const string CopiedSound = "Copied a sound";
+    public const string MadeSticker = "Made a sticker";
+    public const string RenamedSticker = "Renamed a sticker";
+    public const string ChangedStickerAnimation = "Changed a sticker’s animation";
+    public const string ChangedStickerSeeThroughLevel = "Changed a sticker’s see-through level";
+    public const string ChangedWhetherStickerKeepsItsShape = "Changed whether a sticker keeps its shape";
+    public const string ChangedStickerShortcut = "Changed a sticker’s shortcut";
+    public const string ChangedStickerFile = "Changed a sticker's file";
+    public const string ChangedWhenStickerHidesItself = "Changed when a sticker hides itself";
+    public const string CopiedSticker = "Copied a sticker";
+    public const string CopiedStickerGroup = "Copied a sticker group";
+    public const string ChangedStickerGroup = "Changed a sticker group";
+    public const string AddedStickerToGroup = "Added a sticker to a group";
+    public const string TookStickerOutOfGroup = "Took a sticker out of a group";
+    public const string AddedText = "Added a text";
+    public const string ChangedText = "Changed a text";
+    public const string ChangedTextShortcut = "Changed a text's shortcut";
+    public const string ShowedTextInScene = "Showed a text in a scene";
+    public const string TookTextOutOfScene = "Took a text out of a scene";
+    public const string CopiedText = "Copied a text";
+    public const string AddedTimer = "Added a timer";
+    public const string ChangedTimer = "Changed a timer";
+    public const string ChangedTimerLength = "Changed a timer's length";
+    public const string ChangedWhenTimerEnds = "Changed when a timer ends";
+    public const string ChangedTimerEndSound = "Changed a timer's end sound";
+    public const string CopiedTimer = "Copied a timer";
+    public const string BroughtItemForward = "Brought an item forward";
+    public const string SentItemBack = "Sent an item back";
+    public const string ChangedSocialLink = "Changed a social link";
+    public static string Reset(string name) => $"Reset “{name}”";
+    public static string Deleted(string name) => $"Deleted “{name}”";
+    public static string DeletedGroup(string name) => $"Deleted group “{name}”";
+    public static string Removed(string name) => $"Removed {name}";
+    public static string AddedTheGroup(string name) => $"Added the group “{name}”";
+    public static string RenamedGroupTo(string name) => $"Renamed the group to “{name}”";
+    public static string DeletedTheGroup(string name) => $"Deleted the group “{name}”";
+    public static string TookOutOfGroup(string name) => $"Took “{name}” out of a group";
+    public static string PutInGroup(string name) => $"Put “{name}” in a group";
+    public static string CropSource(string name) => $"Crop “{name}”";
+
+    /// <summary>What a drag on the arrange picture did: "crop", "resize", or anything else (a move).</summary>
+    public static string DragStep(string mode, string subject) => mode switch
+    {
+        "crop" => $"Crop {subject}",
+        "resize" => $"Resize {subject}",
+        _ => $"Move {subject}",
+    };
 
     /// <summary>The tooltip for the Undo button: what it would take back, or why the next change can't be undone.</summary>
     public static string UndoTip(HistoryItem? next, bool busy)

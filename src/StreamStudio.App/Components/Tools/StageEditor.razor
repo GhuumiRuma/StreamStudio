@@ -268,7 +268,7 @@
     private void MoveLayer(int steps)
     {
         if (Selected is not { } item) return;
-        Studio.Update(StudioAreas.All, s => StageItems.MoveLayer(s, item, steps), steps > 0 ? "Brought an item forward" : "Sent an item back");
+        Studio.Update(StudioAreas.All, s => StageItems.MoveLayer(s, item, steps), steps > 0 ? HistoryWords.BroughtItemForward : HistoryWords.SentItemBack);
     }
 
     private void MoveIntoSafeZone()
@@ -306,7 +306,7 @@
     private void SetStickerLockAspect(bool value)
     {
         if (Selected is not { Kind: StageItemKind.Sticker } selected) return;
-        Studio.Update(StudioAreas.Stickers, s => { var sticker = s.Stickers.FirstOrDefault(x => x.Id == selected.Id); if (sticker is not null) sticker.LockAspect = value; }, "Changed whether a sticker keeps its shape");
+        Studio.Update(StudioAreas.Stickers, s => { var sticker = s.Stickers.FirstOrDefault(x => x.Id == selected.Id); if (sticker is not null) sticker.LockAspect = value; }, HistoryWords.ChangedWhetherStickerKeepsItsShape);
     }
 
     private string BoxStyle(StageItem item)

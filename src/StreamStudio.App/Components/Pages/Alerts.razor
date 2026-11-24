@@ -240,10 +240,10 @@
     private static string SoundLabel(SoundItem sound) =>
         string.IsNullOrWhiteSpace(sound.Emoji) ? sound.Name : sound.Emoji + " " + sound.Name;
 
-    private void Update(Action<AlertSettings> mutate, string description = "Changed alerts", string? field = null) => Studio.Update(StudioAreas.Alerts, state => mutate(state.Alerts ??= new AlertSettings()), description, field is null ? null : $"alerts:{field}");
+    private void Update(Action<AlertSettings> mutate, string description = HistoryWords.ChangedAlerts, string? field = null) => Studio.Update(StudioAreas.Alerts, state => mutate(state.Alerts ??= new AlertSettings()), description, field is null ? null : $"alerts:{field}");
 
     private const string VolumeField = "volume";
-    private void UpdateRule(AlertKind kind, Action<AlertRule> mutate, string description = "Changed an alert", string? field = null) => Studio.Update(StudioAreas.Alerts, state =>
+    private void UpdateRule(AlertKind kind, Action<AlertRule> mutate, string description = HistoryWords.ChangedAlert, string? field = null) => Studio.Update(StudioAreas.Alerts, state =>
     {
         if ((state.Alerts ??= new AlertSettings()).Rule(kind) is { } rule) mutate(rule);
     }, description, field is null ? null : $"alert:{kind}:{field}");

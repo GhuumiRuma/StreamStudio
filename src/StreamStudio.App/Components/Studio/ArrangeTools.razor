@@ -818,7 +818,7 @@
     private void RecordCrop(CropSession crop)
     {
         if (crop.Version == crop.RecordedVersion) return;
-        var description = $"Crop “{crop.RecordedFrom.SourceName}”";
+        var description = HistoryWords.CropSource(crop.RecordedFrom.SourceName);
         var following = crop.Following ? new HashSet<int> { crop.ItemId } : null;
         History.Record(
             LayoutStep.Moved(crop.SceneName, description, [crop.RecordedFrom], [new ObsItemTransform(crop.ItemId, crop.Last)], following) with { Picture = crop.Picture },

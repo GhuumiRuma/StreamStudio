@@ -182,7 +182,7 @@
     private void OnMessage(object? sender, ChatMessage e) => _redraw?.Request();
     private void OnDelete(object? sender, ChatDeletion e) => _redraw?.Request();
 
-    private void UpdateChat(Action<ChatOverlaySettings> mutate, string description = "Changed the chat overlay", string? field = null) => Studio.Update(StudioAreas.Chat, state => mutate(state.Chat), description, field is null ? null : $"chat:{field}");
+    private void UpdateChat(Action<ChatOverlaySettings> mutate, string description = HistoryWords.ChangedChatOverlay, string? field = null) => Studio.Update(StudioAreas.Chat, state => mutate(state.Chat), description, field is null ? null : $"chat:{field}");
 
     private void CommitChannel(ChangeEventArgs e)
     {

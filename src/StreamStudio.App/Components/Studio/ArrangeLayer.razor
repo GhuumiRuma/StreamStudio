@@ -466,13 +466,7 @@
         }
 
         var items = drag.Start.Values.ToList();
-        var verb = drag.Mode switch
-        {
-            "crop" => "Crop",
-            "resize" => "Resize",
-            _ => "Move",
-        };
-        var description = $"{verb} {ArrangePresenter.Subject(items)}";
+        var description = HistoryWords.DragStep(drag.Mode, ArrangePresenter.Subject(items));
         History.Record(LayoutStep.Moved(drag.SceneName, description, items, moved, drag.Following) with { Picture = drag.Picture });
         _liveText = description;
         _ = SettleAsync(drag);

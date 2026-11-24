@@ -172,7 +172,7 @@
     private void SetEnabled(ChangeEventArgs args)
     {
         var enabled = args.Value is true;
-        Studio.Update(StudioAreas.Alerts, state => state.Alerts.SoundRewardsEnabled = enabled, enabled ? "Turned sound rewards on" : "Turned sound rewards off");
+        Studio.Update(StudioAreas.Alerts, state => state.Alerts.SoundRewardsEnabled = enabled, enabled ? HistoryWords.TurnedSoundRewardsOn : HistoryWords.TurnedSoundRewardsOff);
         if (enabled && Account.Status.Connection == ChannelConnection.Connected && Account.Scopes?.Contains(TwitchScopes.ManageRedemptions) == true)
             _ = Refresh();
     }
@@ -232,7 +232,7 @@
         Studio.Update(StudioAreas.Alerts, state =>
         {
             foreach (var reward in state.Alerts.SoundRewards.Where(r => r?.RewardId == id)) reward.Stickers = copy;
-        }, "Changed the stickers a reward shows");
+        }, HistoryWords.ChangedStickersRewardShows);
     }
 
     private async Task ImportSound(IReadOnlyList<string> paths)
