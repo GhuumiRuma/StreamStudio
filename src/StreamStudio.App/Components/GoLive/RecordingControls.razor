@@ -13,7 +13,7 @@
     <div class="recording-actions">
         @if (Offline.Status.Active)
         {
-            <span role="status"><strong>@StreamStudio.Core.Presentation.Recording.RecordWords.Headline(Offline.Status)</strong> · @StreamStudio.Core.Presentation.Recording.RecordWords.Clock(Offline.Status.Elapsed)</span>
+            <span role="status"><strong>@StreamStudio.Core.Presentation.Recording.RecordWords.Headline(Offline.Status)</strong> · @StreamStudio.Core.Presentation.DurationText.Clock(Offline.Status.Elapsed)</span>
             <a href="/record">Open Record</a>
         }
         else
