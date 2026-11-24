@@ -392,6 +392,7 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
                 await again.WaitForExitAsync(TimeSpan.FromSeconds(30), ct);
                 Assert.Equal(0, again.Process.ExitCode);
             }
+            await app.WaitForWindowAsync(TimeSpan.FromSeconds(15), ct);
 
             // Cancel: nothing changes.
             await app.CloseWithXAsync();

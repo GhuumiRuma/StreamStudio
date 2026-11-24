@@ -167,9 +167,12 @@ public sealed class OverlayAlertTests
     public async Task Multiple_stream_overlays_route_each_reward_to_the_oldest_eligible_connection_only()
     {
         using var fx = new OverlayFixture();
+        // The hub gives each overlay its place in line when it registers, which is after the socket
+        // is accepted. Waiting for the first to register fixes the order under load.
         using var first = await Connect(fx);
-        using var second = await Connect(fx);
         await Send(first, """{"type":"hello","obs":true}""");
+        await UntilAsync(() => fx.Hub.ObsClientCount == 1);
+        using var second = await Connect(fx);
         await Send(second, """{"type":"hello","obs":true}""");
         await UntilAsync(() => fx.Hub.ObsClientCount == 2);
 
