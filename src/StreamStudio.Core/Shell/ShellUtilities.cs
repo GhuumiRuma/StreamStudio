@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Shell;
 
@@ -453,15 +454,7 @@ public static class RunKeyCommand
             var space = text.IndexOf(' ');
             exe = space < 0 ? text : text[..space];
         }
-        try
-        {
-            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installRoot)) + Path.DirectorySeparatorChar;
-            return Path.GetFullPath(exe).StartsWith(root, StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return false;
-        }
+        return PathGuard.IsUnder(exe, installRoot);
     }
 }
 
