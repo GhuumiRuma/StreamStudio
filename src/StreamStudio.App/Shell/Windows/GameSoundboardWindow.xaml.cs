@@ -6,13 +6,12 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
-using StreamStudio.App.Shell;
 using StreamStudio.Core.Presentation.Sounds;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
 using StreamStudio.Core.Sounds;
 
-namespace StreamStudio.App;
+namespace StreamStudio.App.Shell.Windows;
 
 /// <summary>
 /// The pop-out soundboard (0.10.0): her sound buttons in a small window on top of her game. A click plays the sound the

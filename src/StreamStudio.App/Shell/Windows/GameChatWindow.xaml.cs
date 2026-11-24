@@ -11,13 +11,12 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
-using StreamStudio.App.Shell;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Presentation.Chat;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
 
-namespace StreamStudio.App;
+namespace StreamStudio.App.Shell.Windows;
 
 /// <summary>
 /// The chat window she puts over her game: Twitch chat as plain words on a see-through background, always on top.
