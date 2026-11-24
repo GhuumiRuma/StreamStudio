@@ -82,7 +82,7 @@
     });
 
     private void Add(string network, string handle) =>
-        Studio.Update(StudioAreas.Socials, state => state.Socials.Add(new SocialLink { Network = network, Handle = handle.Trim() }), "Added a social link");
+        Studio.Update(StudioAreas.Socials, state => state.Socials.Add(new SocialLink { Network = network, Handle = handle.Trim() }), HistoryWords.AddedSocialLink);
 
     private void AddTyped()
     {

@@ -14,6 +14,22 @@ public static class HistoryWords
     public const string Dismiss = "Dismiss";
     public const string CouldNotPutBack = "That change could not be put back this time.";
 
+    // What the Recent changes list says for edits made on the pages.
+    public const string MovedChatOverlay = "Moved the chat overlay";
+    public const string AddedToGoal = "Added to a goal";
+    public const string ChangedGoalProgress = "Changed a goal's progress";
+    public const string MovedGoal = "Moved a goal";
+    public const string AddedSoundboard = "Added a soundboard";
+    public const string ChangedMainVolume = "Changed the main volume";
+    public const string AddedStickerGroup = "Added a sticker group";
+    public const string MovedText = "Moved a text";
+    public const string MovedTimer = "Moved a timer";
+    public const string MovedOrResizedItem = "Moved or resized an item";
+    public const string MovedItem = "Moved an item";
+    public const string MovedItemIntoSafeArea = "Moved an item into the vertical safe area";
+    public const string ResizedOrMovedItem = "Resized or moved an item";
+    public const string AddedSocialLink = "Added a social link";
+
     /// <summary>The tooltip for the Undo button: what it would take back, or why the next change can't be undone.</summary>
     public static string UndoTip(HistoryItem? next, bool busy)
     {

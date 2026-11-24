@@ -175,8 +175,8 @@
         if (goal is not null) mutate(goal);
     }, description, field is null ? null : $"goal:{id}:{field}");
 
-    private void AddProgress(string id, double amount) => Studio.Update(StudioAreas.Goals, state => StudioActions.AddToGoal(state, id, amount), "Added to a goal");
-    private void SetProgress(string id, double value) => Studio.Update(StudioAreas.Goals, state => StudioActions.SetGoal(state, id, value), "Changed a goal's progress");
+    private void AddProgress(string id, double amount) => Studio.Update(StudioAreas.Goals, state => StudioActions.AddToGoal(state, id, amount), HistoryWords.AddedToGoal);
+    private void SetProgress(string id, double value) => Studio.Update(StudioAreas.Goals, state => StudioActions.SetGoal(state, id, value), HistoryWords.ChangedGoalProgress);
     private void ApplyAdd(string id) => AddProgress(id, Amount(id));
     private void ApplySet(string id) => SetProgress(id, SetValue(id));
 
@@ -251,7 +251,7 @@
         UpdateGoal(id, g => g.CelebrationSoundMediaId = result.MediaId);
     }
 
-    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), "Moved a goal", $"box:{kind}:{id}");
+    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), HistoryWords.MovedGoal, $"box:{kind}:{id}");
 
     private async Task AddOnEnter(KeyboardEventArgs e, string id)
     {

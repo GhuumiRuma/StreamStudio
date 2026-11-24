@@ -237,7 +237,7 @@
     }
 
     private Task DeleteFromStage(StageItemRef item) { if (item.Kind == StageItemKind.Timer) DeleteTimer(item.Id); return Task.CompletedTask; }
-    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), "Moved a timer", $"box:{kind}:{id}");
+    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), HistoryWords.MovedTimer, $"box:{kind}:{id}");
     private static string KindDescription(StreamTimer timer) => timer.Kind switch { TimerKind.Countdown => "Counts down from a duration.", TimerKind.CountdownTo => timer.TargetTime is null ? "Choose an end time." : $"Ends {timer.TargetTime.Value.LocalDateTime:g}.", TimerKind.Stopwatch => "Counts up until you pause or reset.", TimerKind.StreamUptime => "Starts when you go live.", _ => string.Empty };
     private static ChipKind TimerChip(StreamTimer timer, DateTimeOffset now) => TimerMath.IsDone(timer, now) ? ChipKind.Live : timer.State switch { TimerRunState.Running => ChipKind.Busy, TimerRunState.Paused => ChipKind.Warning, _ => ChipKind.Neutral };
     private static string DurationText(long ms) => TimeSpan.FromMilliseconds(ms).TotalHours >= 1 ? TimeSpan.FromMilliseconds(ms).ToString(@"h\:mm\:ss") : TimeSpan.FromMilliseconds(ms).ToString(@"m\:ss");

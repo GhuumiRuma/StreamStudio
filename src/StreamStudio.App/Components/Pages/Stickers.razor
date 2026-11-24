@@ -252,7 +252,7 @@
         Selected = null;
     }
 
-    private void AddGroup() => Studio.Update(StudioAreas.Stickers, s => s.StickerGroups.Add(new StickerGroup { Name = SelectedSticker is { } st ? st.Name + " group" : "New group", StickerIds = SelectedSticker is { } sticker ? [sticker.Id] : [] }), "Added a sticker group");
+    private void AddGroup() => Studio.Update(StudioAreas.Stickers, s => s.StickerGroups.Add(new StickerGroup { Name = SelectedSticker is { } st ? st.Name + " group" : "New group", StickerIds = SelectedSticker is { } sticker ? [sticker.Id] : [] }), HistoryWords.AddedStickerGroup);
     private void UpdateGroup(string id, Action<StickerGroup> mutate, string description = "Changed a sticker group", string? field = null) => Studio.Update(StudioAreas.Stickers, s => { var group = s.StickerGroups.FirstOrDefault(g => g.Id == id); if (group is not null) mutate(group); }, description, field is null ? null : $"sticker-group:{id}:{field}");
     private void ToggleGroupSticker(string groupId, string stickerId, bool include) => UpdateGroup(groupId, g => { if (include && !g.StickerIds.Contains(stickerId)) g.StickerIds.Add(stickerId); if (!include) g.StickerIds.RemoveAll(x => x == stickerId); }, include ? "Added a sticker to a group" : "Took a sticker out of a group");
     private void ShowGroup(string id) => Studio.Update(StudioAreas.Stickers, s => StudioActions.ShowStickerGroup(s, id, TimeProvider.GetUtcNow()));

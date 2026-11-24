@@ -184,7 +184,7 @@
 
     private void TogglePopOut() => PopOut.Toggle();
     private void ToggleTest() { if (SoundKeyService.State.Testing) SoundKeyService.StopTest(); else SoundKeyService.StartTest(); }
-    private void EnsureBoard() { if (State.Soundboards.Count == 0) Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.Add(new SoundboardModel { Name = "My sounds" }), "Added a soundboard"); }
+    private void EnsureBoard() { if (State.Soundboards.Count == 0) Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.Add(new SoundboardModel { Name = "My sounds" }), HistoryWords.AddedSoundboard); }
     private void SelectBoard(string id) => _selectedBoardId = id;
     private void AddBoard() => Studio.Update(StudioAreas.Soundboards, s => { var b = new SoundboardModel { Name = "New board" }; s.Soundboards.Add(b); _selectedBoardId = b.Id; }, "Added a soundboard");
     private void RenameBoard(string id, string? name) => Studio.Update(StudioAreas.Soundboards, s => { var b = s.Soundboards.FirstOrDefault(x => x.Id == id); if (b is not null) b.Name = string.IsNullOrWhiteSpace(name) ? "Soundboard" : name.Trim(); }, "Renamed a soundboard", $"board-name:{id}");
@@ -200,7 +200,7 @@
         _editingGroupId = null;
     }
     private void SetSoundsOnStream(bool value) => Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = value, value ? "Turned sounds on stream on" : "Turned sounds on stream off");
-    private void SetMasterVolume(object? value) => Studio.Update(StudioAreas.Soundboards, s => s.MasterVolume = Math.Clamp(ReadDouble(value, s.MasterVolume), 0, 1), "Changed the main volume", "master-volume");
+    private void SetMasterVolume(object? value) => Studio.Update(StudioAreas.Soundboards, s => s.MasterVolume = Math.Clamp(ReadDouble(value, s.MasterVolume), 0, 1), HistoryWords.ChangedMainVolume, "master-volume");
     private void StopAll() => Events.StopAllSounds();
     private void Play(string id) { _playing = id; Events.PlaySound(id); _ = Task.Delay(350).ContinueWith(_ => InvokeAsync(() => { if (_playing == id) _playing = null; StateHasChanged(); })); }
     private void Preview(string id) => Events.PreviewSound(id);

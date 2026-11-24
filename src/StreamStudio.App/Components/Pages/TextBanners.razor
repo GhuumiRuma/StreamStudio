@@ -430,7 +430,7 @@
     }
 
     private Task DeleteFromStage(StageItemRef item) { if (item.Kind == StageItemKind.Text) DeleteText(item.Id); return Task.CompletedTask; }
-    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), "Moved a text", $"box:{kind}:{id}");
+    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), HistoryWords.MovedText, $"box:{kind}:{id}");
 
     private static string KindName(TextKind kind) => kind switch
     {
