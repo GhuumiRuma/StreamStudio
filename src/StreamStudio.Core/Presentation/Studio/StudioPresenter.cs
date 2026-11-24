@@ -93,7 +93,7 @@ public static class StudioPresenter
             {
                 var total = Math.Max(active.Count, live.Count);
                 var since = live.Select(d => d.LiveSince).Where(d => d is not null).Select(d => d!.Value).DefaultIfEmpty(relay.LiveSince ?? default).Min();
-                var uptime = since == default ? null : FormatDuration(timeProvider.GetUtcNow() - since);
+                var uptime = since == default ? null : DurationText.Clock(timeProvider.GetUtcNow() - since);
                 return new NavPillView($"● Live on {live.Count} of {total}", uptime, "live", "/", $"Live on {live.Count} of {total} platform{Plural(total)}. Open Go Live.");
             }
 
@@ -725,14 +725,6 @@ public static class StudioPresenter
 
     /// <summary>Whether OBS runs on this PC, so Stream Studio can open, close and change its files.</summary>
     public static bool IsLocalObs(string? host) => ObsProcessManager.IsLocalHost(host);
-
-    public static string FormatDuration(TimeSpan elapsed)
-    {
-        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
-        return elapsed.TotalHours >= 1
-            ? string.Create(CultureInfo.InvariantCulture, $"{(int)elapsed.TotalHours}:{elapsed.Minutes:00}:{elapsed.Seconds:00}")
-            : string.Create(CultureInfo.InvariantCulture, $"{elapsed.Minutes}:{elapsed.Seconds:00}");
-    }
 
     private static bool IsActive(DestinationStatus destination) => destination.Phase is not DestinationPhase.Off and not DestinationPhase.Stopped;
 
