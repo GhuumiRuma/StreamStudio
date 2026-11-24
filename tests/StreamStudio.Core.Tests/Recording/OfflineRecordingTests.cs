@@ -2,10 +2,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Obs;
 
 namespace StreamStudio.Core.Tests.Recording;
@@ -92,6 +94,37 @@ public sealed class OfflineRecordingTests
 
             await recording.ToggleAsync();
             Assert.Equal("EngineStopRecording", connection.Requests.Last().Type);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task A_length_that_stops_growing_is_logged_once_and_again_when_it_grows()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-offline-" + Guid.NewGuid().ToString("N"));
+        var connection = new FakeConnection();
+        var time = new FakeTimeProvider();
+        var log = new CaptureLogger<OfflineRecording>();
+        using var recording = new OfflineRecording(connection, new FakeController(), new TestRelay(), AppPaths.ForRoot(root), log, null, time);
+        try
+        {
+            var milliseconds = 4_000;
+            connection.Answer = (type, _) => type == "GetRecordStatus"
+                ? new { outputPath = recording.Status.FilePath, outputDuration = milliseconds, outputPaused = false }
+                : new { };
+            await recording.StartAsync();
+            connection.Emit(recording.Status.FilePath!, true, true);
+
+            for (var i = 0; i < 9; i++) time.Advance(TimeSpan.FromSeconds(1));
+            Assert.DoesNotContain(log.Messages, m => m.StartsWith("Warning", StringComparison.Ordinal));
+
+            for (var i = 0; i < 8; i++) time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Single(log.Messages, m => m.StartsWith("Warning", StringComparison.Ordinal));
+
+            milliseconds = 25_000;
+            time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Single(log.Messages, m => m.Contains("growing again", StringComparison.Ordinal));
+            Assert.Single(log.Messages, m => m.StartsWith("Warning", StringComparison.Ordinal));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }

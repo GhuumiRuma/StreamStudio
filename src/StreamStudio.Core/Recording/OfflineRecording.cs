@@ -52,17 +52,24 @@ public static class OfflineRecordingVoices
 internal sealed class OfflineRecording : IOfflineRecording, IDisposable
 {
     private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
+
+    // A recording whose length stands still this long while it should be growing is worth a line in the log.
+    private static readonly TimeSpan StallAfter = TimeSpan.FromSeconds(10);
     private readonly IObsConnection _connection;
     private readonly IObsController _obs;
     private readonly IRelayEngine _relay;
     private readonly IObsAudio? _audio;
     private readonly AppPaths _paths;
     private readonly ILogger<OfflineRecording> _logger;
+    private readonly TimeProvider _time;
     private readonly ITimer _ticker;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _statusGate = new();
     private OfflineRecordingStatus _status = new();
     private int _ticking;
+    private TimeSpan _lastLength;
+    private long _lastGrowth;
+    private bool _stalled;
 
     public OfflineRecording(IObsConnection connection, IObsController obs, IRelayEngine relay, AppPaths paths, ILogger<OfflineRecording> logger, IObsAudio? audio = null, TimeProvider? time = null)
     {
@@ -72,7 +79,8 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         _audio = audio;
         _paths = paths;
         _logger = logger;
-        _ticker = (time ?? TimeProvider.System).CreateTimer(_ => _ = TickAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _time = time ?? TimeProvider.System;
+        _ticker = _time.CreateTimer(_ => _ = TickAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _connection.EventReceived += OnEvent;
         _connection.Disconnected += OnDisconnected;
         _connection.Connected += OnConnected;
@@ -101,6 +109,9 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
             var voiceTrack = answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("voiceTrack", out var voice) && voice.ValueKind == JsonValueKind.True;
             Set(Status with { VoiceTrack = voiceTrack });
             SaveDetails();
+            _lastLength = TimeSpan.Zero;
+            _lastGrowth = _time.GetTimestamp();
+            _stalled = false;
             _ticker.Change(TickInterval, TickInterval);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
@@ -181,7 +192,38 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         {
             _logger.LogDebug(ex, "Could not read the recording's length");
         }
-        finally { Volatile.Write(ref _ticking, 0); }
+        finally
+        {
+            WatchLength();
+            Volatile.Write(ref _ticking, 0);
+        }
+    }
+
+    /// <summary>Logs once when the length stops growing while recording, and once when it grows again. Nothing changes on screen.</summary>
+    private void WatchLength()
+    {
+        var status = Status;
+        var now = _time.GetTimestamp();
+        if (status.Phase != StreamRecordingPhase.Recording || status.Paused)
+        {
+            _lastLength = status.Elapsed;
+            _lastGrowth = now;
+            _stalled = false;
+            return;
+        }
+
+        if (status.Elapsed > _lastLength)
+        {
+            if (_stalled) _logger.LogInformation("The recording's length is growing again ({Length:0.0} s)", status.Elapsed.TotalSeconds);
+            _stalled = false;
+            _lastLength = status.Elapsed;
+            _lastGrowth = now;
+        }
+        else if (!_stalled && _time.GetElapsedTime(_lastGrowth, now) >= StallAfter)
+        {
+            _stalled = true;
+            _logger.LogWarning("The recording's length hasn't grown for {Seconds:0} s (stuck at {Length:0.0} s)", _time.GetElapsedTime(_lastGrowth, now).TotalSeconds, _lastLength.TotalSeconds);
+        }
     }
 
     /// <summary>Takes the length and paused state from the engine's answer, when it's about this recording.</summary>
