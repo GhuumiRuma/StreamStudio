@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using StreamStudio.Core.Presentation.GoLive;
 using StreamStudio.Core.Presentation.Obs;
 
 namespace StreamStudio.Core.Presentation;
@@ -13,6 +14,7 @@ public static class PresentationRegistration
     {
         services.AddSingleton<ITwitchFixOffer, TwitchFixOffer>();
         services.AddTransient<TwitchFixModel>();
+        services.AddTransient<GoLiveModel>();
         return services;
     }
 }

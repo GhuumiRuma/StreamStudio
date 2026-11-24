@@ -42,6 +42,7 @@ public sealed partial class BuiltInObsWordingGuardTests
         @"StreamStudio.App\Components\Widgets\OverlayHint.razor",
         @"StreamStudio.Core\Presentation\Engine\VideoEnginePresenter.cs",
         @"StreamStudio.Core\Presentation\GoLive\GoLivePresenter.cs",
+        @"StreamStudio.Core\Presentation\GoLive\GoLiveWords.cs",
         @"StreamStudio.Core\Presentation\Settings\DiagnosticsBuilder.cs",
         @"StreamStudio.Core\Presentation\Shortcuts\ShortcutsPresenter.cs",
         @"StreamStudio.Core\Presentation\Studio\StudioPresenter.cs",
