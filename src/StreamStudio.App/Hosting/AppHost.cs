@@ -11,6 +11,7 @@ using StreamStudio.Core.Engine;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Platforms;
+using StreamStudio.Core.Presentation;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
@@ -65,6 +66,7 @@ public static class AppHost
         builder.Services.AddStreamStudioAlerts();
         builder.Services.AddStreamStudioShell();
         builder.Services.AddStreamStudioUndo();
+        builder.Services.AddStreamStudioPresentation();
 
         builder.Services.AddWpfBlazorWebView();
         builder.Services.AddFluentUIComponents();

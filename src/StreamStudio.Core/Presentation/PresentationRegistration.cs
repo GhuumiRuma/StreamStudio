@@ -1,0 +1,18 @@
+using Microsoft.Extensions.DependencyInjection;
+using StreamStudio.Core.Presentation.Obs;
+
+namespace StreamStudio.Core.Presentation;
+
+/// <summary>
+/// Registers the page models. A model is transient, one per component, and is disposed with it (a component that
+/// derives from <c>OwningComponentBase&lt;TModel&gt;</c> owns it); what must outlive a component lives in a singleton.
+/// </summary>
+public static class PresentationRegistration
+{
+    public static IServiceCollection AddStreamStudioPresentation(this IServiceCollection services)
+    {
+        services.AddSingleton<ITwitchFixOffer, TwitchFixOffer>();
+        services.AddTransient<TwitchFixModel>();
+        return services;
+    }
+}

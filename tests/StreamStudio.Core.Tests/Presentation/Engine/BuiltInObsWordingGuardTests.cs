@@ -12,6 +12,7 @@ public sealed partial class BuiltInObsWordingGuardTests
         @"StreamStudio.App\Components\Studio\TwitchFixCard.razor",
         @"StreamStudio.App\Components\Obs\",
         @"StreamStudio.Core\Presentation\Obs\ObsPagePresenter.cs",
+        @"StreamStudio.Core\Presentation\Obs\TwitchFixWords.cs",
     ];
 
     private static readonly string[] ModeGatedOrImportFiles =
