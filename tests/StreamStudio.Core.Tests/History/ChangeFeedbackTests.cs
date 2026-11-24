@@ -197,32 +197,6 @@ public sealed class ChangeFeedbackTests
     }
 
     [Fact]
-    public async Task The_old_bars_Undo_that_fails_shows_a_reason_instead_of_nothing()
-    {
-        using var history = CreateHistory();
-        using var feedback = new ChangeFeedback(history, _time);
-        using var undo = new UndoService(_time, NullLogger<UndoService>.Instance, history, feedback);
-        undo.OfferAsync("Deleted “Webcam”", () => throw new InvalidOperationException("no"));
-
-        Assert.True(undo.UndoLatest());
-        for (var i = 0; i < 100 && feedback.Current is not { IsFailure: true }; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
-
-        Assert.True(feedback.Current?.IsFailure);
-    }
-
-    [Fact]
-    public void Old_style_offers_are_left_to_their_own_bar()
-    {
-        using var history = CreateHistory();
-        using var feedback = new ChangeFeedback(history, _time);
-        using var undo = new UndoService(_time, NullLogger<UndoService>.Instance, history);
-
-        undo.OfferAsync("Deleted “Webcam”", () => Task.CompletedTask);
-
-        Assert.Null(feedback.Current);
-    }
-
-    [Fact]
     public async Task A_step_that_cannot_be_undone_says_why_in_a_quiet_note()
     {
         using var history = CreateHistory();

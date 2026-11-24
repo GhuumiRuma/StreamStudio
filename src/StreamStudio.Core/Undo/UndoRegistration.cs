@@ -10,8 +10,7 @@ namespace StreamStudio.Core.Undo;
 public static class UndoRegistration
 {
     /// <summary>
-    /// Registers the one undo history (<see cref="IUndoHistory"/>), its file clean-up, and <see cref="IUndoService"/>
-    /// (the app-wide "Deleted. Undo" bar, now a front for the history).
+    /// Registers the one undo history (<see cref="IUndoHistory"/>), its file clean-up and the change bar.
     /// </summary>
     public static IServiceCollection AddStreamStudioUndo(this IServiceCollection services)
     {
@@ -33,8 +32,6 @@ public static class UndoRegistration
         services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<HistoryFileJanitor>());
         services.AddSingleton<IHostedService, EngineSessionWatcher>();
         services.AddSingleton<ChangeFeedback>();
-        services.AddSingleton<UndoService>();
-        services.AddSingleton<IUndoService>(sp => sp.GetRequiredService<UndoService>());
         return services;
     }
 }
