@@ -4,7 +4,7 @@
 @implements IDisposable
 @inject IEngineSupervisor Engine
 @inject ISettingsService Settings
-@inject IJSRuntime JS
+@inject IUiInterop Ui
 @inject ILogger<EngineNoticeBanner> Logger
 
 @if (Settings.Current.UsesBuiltInEngine())
@@ -66,8 +66,7 @@
         // The button goes away with the messages, so keep her place on the page.
         try
         {
-            await using var ui = await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
-            await ui.InvokeVoidAsync("focusElement", "#main-content");
+            await Ui.FocusAsync("#main-content");
         }
         catch (JSDisconnectedException)
         {
