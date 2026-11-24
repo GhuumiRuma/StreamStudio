@@ -111,6 +111,23 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
     /// </summary>
     private Task RefreshAfterChangeAsync(CancellationToken cancellationToken) => RefreshCoreAsync(cancellationToken);
 
+    /// <summary>
+    /// Like <see cref="RefreshAfterChangeAsync"/> for a change that already worked: the picture is current when it returns,
+    /// but a refresh that fails or is cancelled never makes the finished change look failed (a normal refresh follows).
+    /// </summary>
+    private async Task CatchUpAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Couldn't read OBS again right after a change.");
+            ScheduleRefresh();
+        }
+    }
+
     private void OnConnected(object? sender, EventArgs e)
     {
         Interlocked.Increment(ref _sessionStamp);

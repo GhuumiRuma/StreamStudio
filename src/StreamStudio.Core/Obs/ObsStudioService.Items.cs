@@ -202,7 +202,9 @@ internal sealed partial class ObsStudioService
         RequireConnected();
         if (string.Equals(sourceName, State.OverlaySourceName, StringComparison.Ordinal))
         {
-            return await AddOverlayItemAsync(sceneName, true, cancellationToken).ConfigureAwait(false);
+            var overlayItem = await AddOverlayItemAsync(sceneName, true, cancellationToken).ConfigureAwait(false);
+            await CatchUpAsync(cancellationToken).ConfigureAwait(false);
+            return overlayItem;
         }
 
         // A shared source goes where it is in another scene (a camera stays in its corner), just under the overlay. It's
@@ -236,7 +238,7 @@ internal sealed partial class ObsStudioService
             await _obs.RequestAsync("SetSceneItemEnabled", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false);
         }
 
-        ScheduleRefresh();
+        await CatchUpAsync(cancellationToken).ConfigureAwait(false);
         return itemId;
     }
 
@@ -355,7 +357,7 @@ internal sealed partial class ObsStudioService
             Confirm(s => PutInOrder(s, sceneName, order));
         }
 
-        ScheduleRefresh();
+        await CatchUpAsync(cancellationToken).ConfigureAwait(false);
         if (failure is not null)
         {
             throw new ObsRequestException(failure.RequestType, failure.Code, failure.Comment);
@@ -558,7 +560,9 @@ internal sealed partial class ObsStudioService
         if (source.Type == ObsNewSourceType.Overlay)
         {
             if (draft is not null) await CancelDraftAsync(draft, cancellationToken).ConfigureAwait(false);
-            return await AddOverlayItemAsync(sceneName, State.OverlayExists, cancellationToken).ConfigureAwait(false);
+            var overlayItem = await AddOverlayItemAsync(sceneName, State.OverlayExists, cancellationToken).ConfigureAwait(false);
+            await CatchUpAsync(cancellationToken).ConfigureAwait(false);
+            return overlayItem;
         }
 
         var state = State;
@@ -642,7 +646,7 @@ internal sealed partial class ObsStudioService
             lock (_gate) _checkedCameras.Remove(name);
         }
 
-        ScheduleRefresh();
+        await CatchUpAsync(cancellationToken).ConfigureAwait(false);
         return itemId;
     }
 
@@ -776,7 +780,7 @@ internal sealed partial class ObsStudioService
             }
         }
 
-        ScheduleRefresh();
+        await CatchUpAsync(cancellationToken).ConfigureAwait(false);
         return new ObsOverlayAddResult(added, failed) { Items = placed };
     }
 
@@ -818,7 +822,6 @@ internal sealed partial class ObsStudioService
             await _obs.RequestAsync("SetSceneItemLocked", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemLocked"] = true }, cancellationToken).ConfigureAwait(false);
         }
 
-        ScheduleRefresh();
         return itemId;
     }
 

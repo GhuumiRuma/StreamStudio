@@ -135,7 +135,7 @@ internal sealed partial class ObsStudioService
         // Hidden game sources stop trying to get into the game, so the problem is over.
         RemoveSourceIssue(gameSourceName, ObsSourceIssue.GameBlocked);
         AnnounceStandIns(name, kind, places);
-        ScheduleRefresh();
+        await CatchUpAsync(cancellationToken).ConfigureAwait(false);
         return new ObsGameFallback(gameSourceName, name, instead, places);
     }
 
@@ -256,6 +256,6 @@ internal sealed partial class ObsStudioService
             _logger.LogInformation("Couldn't tidy up after a game swap that didn't finish: {Message}", ex.Message);
         }
 
-        ScheduleRefresh();
+        await CatchUpAsync(CancellationToken.None).ConfigureAwait(false);
     }
 }
