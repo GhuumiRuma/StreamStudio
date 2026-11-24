@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 
@@ -295,7 +295,7 @@ internal sealed partial class ObsStudioService
 
             // Only the first copy recreates a deleted input; later copies reference it.
             var input = restored.Add(item.SourceName) ? inputs.GetValueOrDefault(item.SourceName) : null;
-            items.Add(await CaptureItemSettingsAsync(new ObsItemRecipe(scene.Name, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, input), item.Id, cancellationToken).ConfigureAwait(false));
+            items.Add(await CaptureItemSettingsAsync(new ObsItemRecipe(scene.Name, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, input) { ItemId = item.Id }, item.Id, cancellationToken).ConfigureAwait(false));
         }
 
         return new ObsSceneRecipe(scene.Name, items, skipped);

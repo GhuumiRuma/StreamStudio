@@ -1,4 +1,4 @@
-﻿using StreamStudio.Core.Obs;
+using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
@@ -145,17 +145,13 @@ public sealed partial class EngineChanges
         public SourceRef[] Own { get; set; } = [];
     }
 
-    private ItemRef[] ItemsOf(SceneRef scene, ObsScene? state) =>
-        state?.Items.Where(i => !i.IsGroup).OrderBy(i => i.Index).Select(i => _map.Item(scene, i.Id, _map.Source(i.SourceName))).ToArray() ?? [];
-
     private async Task RemoveSlotAsync(SceneSlot slot, bool initial, CancellationToken cancellationToken)
     {
         if (slot.Ref.Removed) throw new HistoryCannotApplyException(Gone);
-        await _studio.RefreshAsync(cancellationToken).ConfigureAwait(false);
-        var state = _studio.State.FindScene(slot.Ref.Name);
-        if (state is null && !initial) throw new HistoryCannotApplyException(Gone);
-        var items = ItemsOf(slot.Ref, state);
+        // One read: the recipe is captured from a fresh picture and carries each item's id, so the references below are for exactly
+        // the items it holds. A scene that isn't there any more is refused by the engine and shown as gone.
         var recipe = await _studio.RemoveSceneAsync(slot.Ref.Name, cancellationToken).ConfigureAwait(false);
+        var items = recipe.Items.Select(i => _map.Item(slot.Ref, i.ItemId, _map.Source(i.SourceName))).ToArray();
         _map.SceneRemoved(slot.Ref);
         var own = recipe.Items.Where(i => i.Input is not null).Select(i => _map.Source(i.Input!.Name)).Distinct().ToArray();
         foreach (var source in own) _map.SourceRemoved(source);

@@ -307,6 +307,9 @@ public sealed record ObsItemRecipe(
     /// moment and delete it right after. At put-back it is reused if still there, and made again from this if not.
     /// </summary>
     public ObsInputRecipe? Backup { get; init; }
+
+    /// <summary>The item's id in the scene it was captured from; 0 when it isn't known.</summary>
+    public int ItemId { get; init; }
 }
 
 /// <summary>An input's kind, settings, filters and audio, captured before OBS deletes it.</summary>
