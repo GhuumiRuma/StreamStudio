@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Relay.Native;
 using StreamStudio.Core.Storage;
@@ -304,9 +305,7 @@ public sealed class HelperProcesses : IDisposable
                 }
 
                 Directory.CreateDirectory(_paths.RuntimeDir);
-                var temp = MarkerPath + ".tmp";
-                File.WriteAllText(temp, json);
-                File.Move(temp, MarkerPath, overwrite: true);
+                AtomicFile.WriteText(MarkerPath, json, new UTF8Encoding(false));
                 _written = json;
             }
         }
