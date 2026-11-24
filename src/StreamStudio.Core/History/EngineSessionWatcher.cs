@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 
 namespace StreamStudio.Core.History;

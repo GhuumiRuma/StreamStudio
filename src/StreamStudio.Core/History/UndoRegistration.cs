@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 
 namespace StreamStudio.Core.History;
