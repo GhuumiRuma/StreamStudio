@@ -9,6 +9,7 @@ using StreamStudio.Core.Chat;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Sounds;
 
 namespace StreamStudio.App.Hosting;

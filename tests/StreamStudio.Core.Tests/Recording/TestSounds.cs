@@ -1,5 +1,6 @@
 using System.Text;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
 
 namespace StreamStudio.Core.Tests.Recording;
 

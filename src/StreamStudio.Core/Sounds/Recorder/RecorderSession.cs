@@ -1,9 +1,10 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Presentation.Recording;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
 
-namespace StreamStudio.Core.Recording;
+namespace StreamStudio.Core.Sounds.Recorder;
 
 /// <summary>Where the recorder is: choosing what to listen to, recording, trimming what it heard, saving, or finished.</summary>
 public enum RecorderPhase

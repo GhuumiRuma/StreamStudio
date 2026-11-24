@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
+using StreamStudio.Core.Recording;
 
-namespace StreamStudio.Core.Recording;
+namespace StreamStudio.Core.Sounds.Recorder;
 
 /// <summary>How a device hands over its sound: how often, how many channels, and what each sample looks like.</summary>
 /// <param name="IsFloat">The samples are 32-bit decimals (what Windows' own mixer uses); otherwise they are whole numbers of <paramref name="BitsPerSample"/> bits.</param>

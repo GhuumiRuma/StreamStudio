@@ -1,8 +1,10 @@
 using StreamStudio.Core.Presentation.Recording;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Sounds.Recorder;
+using StreamStudio.Core.Tests.Recording;
 
-namespace StreamStudio.Core.Tests.Recording;
+namespace StreamStudio.Core.Tests.Sounds.Recorder;
 
 /// <summary>Which devices the recorder listens to, and what it says when it can't.</summary>
 public sealed class RecorderSessionDeviceTests

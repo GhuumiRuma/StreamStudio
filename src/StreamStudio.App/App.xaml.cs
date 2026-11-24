@@ -17,6 +17,7 @@ using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Sounds;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;

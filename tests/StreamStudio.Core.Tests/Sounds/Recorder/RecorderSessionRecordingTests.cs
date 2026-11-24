@@ -1,8 +1,10 @@
 using StreamStudio.Core.Presentation.Recording;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Sounds.Recorder;
+using StreamStudio.Core.Tests.Recording;
 
-namespace StreamStudio.Core.Tests.Recording;
+namespace StreamStudio.Core.Tests.Sounds.Recorder;
 
 /// <summary>What the recorder keeps while it records: both sources mixed, each in its right place in time.</summary>
 public sealed class RecorderSessionRecordingTests

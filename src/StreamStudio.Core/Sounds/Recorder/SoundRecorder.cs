@@ -1,8 +1,9 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 
-namespace StreamStudio.Core.Recording;
+namespace StreamStudio.Core.Sounds.Recorder;
 
 /// <summary>
 /// Records a sound for the page she's on (0.13.0): the small recorder window opens, she records, trims and saves, and the

@@ -1,8 +1,9 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
-namespace StreamStudio.Core.Recording;
+namespace StreamStudio.Core.Sounds.Recorder;
 
 /// <summary>
 /// Brings the sounds that are already on her soundboards into My recordings (0.14.0), so every Record area can use them.

@@ -3,11 +3,13 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Engine;
+using StreamStudio.Core.Tests.Recording;
 
-namespace StreamStudio.Core.Tests.Recording;
+namespace StreamStudio.Core.Tests.Sounds.Recorder;
 
 /// <summary>
 /// Bringing the sounds already on her soundboards into My recordings: soundboards saved by 0.13.0 are read as they are,

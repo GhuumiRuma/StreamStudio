@@ -1,8 +1,10 @@
 using System.Text;
 using StreamStudio.Core.Presentation.Recording;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
+using StreamStudio.Core.Tests.Recording;
 
-namespace StreamStudio.Core.Tests.Recording;
+namespace StreamStudio.Core.Tests.Sounds.Recorder;
 
 /// <summary>What she can do with a recording once it's made: trim it, listen, name it, save it, record again or throw it away.</summary>
 public sealed class RecorderSessionReviewTests

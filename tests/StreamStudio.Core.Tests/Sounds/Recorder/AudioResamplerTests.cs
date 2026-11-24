@@ -1,6 +1,8 @@
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
+using StreamStudio.Core.Tests.Recording;
 
-namespace StreamStudio.Core.Tests.Recording;
+namespace StreamStudio.Core.Tests.Sounds.Recorder;
 
 /// <summary>
 /// Sound from any device comes out at 48,000 a second without being bent: the same loudness, at the same moments, with

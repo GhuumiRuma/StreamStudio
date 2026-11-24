@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
+using StreamStudio.Core.Recording;
 
-namespace StreamStudio.Core.Recording;
+namespace StreamStudio.Core.Sounds.Recorder;
 
 /// <summary>
 /// Writes a recording as a WAV file: 48,000 a second, stereo, 16 bits. Every player reads it, and so does the media

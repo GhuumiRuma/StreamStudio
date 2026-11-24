@@ -1,10 +1,12 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Engine;
+using StreamStudio.Core.Tests.Recording;
 
-namespace StreamStudio.Core.Tests.Recording;
+namespace StreamStudio.Core.Tests.Sounds.Recorder;
 
 /// <summary>The recorder as a page uses it: ask for a sound, get a file back or nothing.</summary>
 public sealed class SoundRecorderTests : IDisposable

@@ -1,10 +1,12 @@
 using System.Buffers.Binary;
 using System.Text;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Recording;
 
-namespace StreamStudio.Core.Tests.Recording;
+namespace StreamStudio.Core.Tests.Sounds.Recorder;
 
 /// <summary>The file that gets saved: a plain 48,000 stereo 16-bit WAV, trimmed, faded at the ends and never distorted.</summary>
 public sealed class WavFileTests

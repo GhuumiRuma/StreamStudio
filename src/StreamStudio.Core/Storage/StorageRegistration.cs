@@ -6,6 +6,7 @@ using StreamStudio.Core.Recording;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Studio;
 
 using Microsoft.Extensions.Logging;

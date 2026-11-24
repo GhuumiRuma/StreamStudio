@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core;
 using StreamStudio.Core.Presentation.Recording;
 using StreamStudio.Core.Recording;
