@@ -22,9 +22,6 @@ namespace StreamStudio.App.Shell.Windows;
 /// </summary>
 internal sealed partial class GameSoundboardWindow : Window
 {
-    /// <summary>How often the mouse is followed while she drags or resizes (only then).</summary>
-    private static readonly TimeSpan DragPoll = TimeSpan.FromMilliseconds(15);
-
     /// <summary>How long a sound's button lights up after she clicks it.</summary>
     private static readonly TimeSpan PlayingLength = TimeSpan.FromMilliseconds(350);
 
@@ -40,7 +37,7 @@ internal sealed partial class GameSoundboardWindow : Window
     private readonly SoundboardWindowModel _model;
     private readonly ISettingsService _settings;
     private readonly ILogger _logger;
-    private readonly DispatcherTimer _dragTimer;
+    private readonly PopOutWindowBehavior _pop;
     private readonly DispatcherTimer _playingTimer;
     private readonly DispatcherTimer _countdownTimer;
     private readonly Dictionary<string, (Brush Fill, Brush Border)> _shades = new(StringComparer.Ordinal);
@@ -56,7 +53,6 @@ internal sealed partial class GameSoundboardWindow : Window
     private int _activations;
     private int _plays;
     private ActivationRefusals? _refusals;
-    private Drag? _drag;
     private SoundboardWindowView? _shown;
     private Button? _playing;
 
@@ -78,23 +74,25 @@ internal sealed partial class GameSoundboardWindow : Window
         AutomationProperties.SetName(StopAllButton, SoundboardWindowPresenter.StopAllName);
         AutomationProperties.SetName(CloseButton, SoundboardWindowPresenter.CloseName);
         _model.Changed += OnModelChanged;
-        _dragTimer = new DispatcherTimer(DispatcherPriority.Input, Dispatcher) { Interval = DragPoll };
-        _dragTimer.Tick += OnDragTick;
+        _pop = new PopOutWindowBehavior(
+            Root,
+            Dispatcher,
+            () => _hwnd,
+            () => _closed,
+            new PopOutWindowKind(
+                "soundboard window",
+                WindowPlacementMath.SoundboardWindowMinWidth,
+                WindowPlacementMath.SoundboardWindowMinHeight,
+                WindowPlacementMath.SoundboardWindow,
+                s => s.Current.SoundboardWindow.Placement,
+                (s, placement) => s.Update(x => x.SoundboardWindow.Placement = placement)),
+            settings,
+            logger);
         _playingTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = PlayingLength };
         _playingTimer.Tick += OnPlayingTick;
         _countdownTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = CountdownTick };
         _countdownTimer.Tick += OnCountdownTick;
         SourceInitialized += OnSourceInitialized;
-    }
-
-    [Flags]
-    private enum ResizeEdges
-    {
-        None = 0,
-        Left = 1,
-        Top = 2,
-        Right = 4,
-        Bottom = 8,
     }
 
     /// <summary>She pressed the close button.</summary>
@@ -126,7 +124,7 @@ internal sealed partial class GameSoundboardWindow : Window
     {
         _hwnd = new WindowInteropHelper(this).EnsureHandle();
         CaptureExclusion = ChatWindowNative.KeepOutOfCaptures(_hwnd);
-        var spot = MoveToSavedSpot();
+        var spot = _pop.MoveToSavedSpot();
         Render();
         Show();
 
@@ -170,7 +168,7 @@ internal sealed partial class GameSoundboardWindow : Window
 
         // A button let go over the game doesn't always reach this window (it's never the active one), so WPF can
         // think the scroll bar is still held. Let go of it once the mouse is back.
-        if (_drag is null && Mouse.Captured is Visual captured && IsAncestorOf(captured) && !ChatWindowNative.IsPrimaryButtonDown())
+        if (!_pop.IsDragging && Mouse.Captured is Visual captured && IsAncestorOf(captured) && !ChatWindowNative.IsPrimaryButtonDown())
         {
             Mouse.Capture(null);
         }
@@ -179,8 +177,7 @@ internal sealed partial class GameSoundboardWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
-        EndDrag(save: false);
-        _dragTimer.Stop();
+        _pop.Stop();
         _playingTimer.Stop();
         _countdownTimer.Stop();
         _model.Changed -= OnModelChanged;
@@ -231,35 +228,6 @@ internal sealed partial class GameSoundboardWindow : Window
         }
 
         return 0;
-    }
-
-    /// <summary>Puts the window where she left it, fully on one screen, in that screen's pixels.</summary>
-    private (int Left, int Top, int Width, int Height) MoveToSavedSpot()
-    {
-        var screens = ChatWindowNative.Screens();
-        var bounds = screens.Select(s => s.Bounds).ToList();
-        var spot = WindowPlacementMath.SoundboardWindow(_settings.Current.SoundboardWindow.Placement, bounds, screens.Count > 0 ? screens[0].Scale : 1);
-        var screen = screens.MaxBy(s => Overlap(spot, s.Bounds));
-        if (screen is not null)
-        {
-            spot = WindowPlacementMath.FitInside(
-                new WindowPlacement
-                {
-                    Left = spot.Left,
-                    Top = spot.Top,
-                    Width = Math.Max(spot.Width, Math.Ceiling(WindowPlacementMath.SoundboardWindowMinWidth * screen.Scale)),
-                    Height = Math.Max(spot.Height, Math.Ceiling(WindowPlacementMath.SoundboardWindowMinHeight * screen.Scale)),
-                },
-                screen.Bounds);
-        }
-
-        var place = Round(spot);
-
-        // Twice: moving onto a screen with other scaling makes WPF resize the window for it, and the second puts it
-        // exactly where it was.
-        ChatWindowNative.Place(_hwnd, place.Left, place.Top, place.Width, place.Height);
-        ChatWindowNative.Place(_hwnd, place.Left, place.Top, place.Width, place.Height);
-        return place;
     }
 
     private void OnModelChanged(object? sender, EventArgs e) => QueueRender();
@@ -543,258 +511,9 @@ internal sealed partial class GameSoundboardWindow : Window
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => CloseClicked?.Invoke(this, EventArgs.Empty);
 
-    private void OnRootMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (_closed || _hwnd == 0 || _drag is not null) return;
-        var edges = (e.OriginalSource as FrameworkElement)?.Tag is string tag && Enum.TryParse<ResizeEdges>(tag, out var parsed)
-            ? parsed
-            : ResizeEdges.None;
-        BeginDrag(edges, PressPoint(e));
-        e.Handled = true;
-    }
+    private void OnRootMouseDown(object sender, MouseButtonEventArgs e) => _pop.OnRootMouseDown(e);
 
-    /// <summary>
-    /// Where she pressed the button, in screen pixels. WPF gives the spot from the press itself, not where the mouse
-    /// is now, which may be further along if she was quick or the window was busy.
-    /// </summary>
-    private ChatWindowNative.NativePoint PressPoint(MouseButtonEventArgs e)
-    {
-        try
-        {
-            if (PresentationSource.FromVisual(Root) is not null)
-            {
-                var point = Root.PointToScreen(e.GetPosition(Root));
-                return new ChatWindowNative.NativePoint { X = (int)Math.Round(point.X), Y = (int)Math.Round(point.Y) };
-            }
-        }
-        catch (InvalidOperationException)
-        {
-        }
+    private void OnRootMouseMove(object sender, MouseEventArgs e) => _pop.OnRootMouseMove();
 
-        return ChatWindowNative.Cursor();
-    }
-
-    private void OnRootMouseMove(object sender, MouseEventArgs e)
-    {
-        if (_drag is not null) Track();
-    }
-
-    private void OnRootMouseUp(object sender, MouseButtonEventArgs e)
-    {
-        if (_drag is null) return;
-        EndDrag(save: true);
-        e.Handled = true;
-    }
-
-    private void OnDragTick(object? sender, EventArgs e) => Track();
-
-    private void BeginDrag(ResizeEdges edges, ChatWindowNative.NativePoint press)
-    {
-        var rect = ChatWindowNative.WindowRect(_hwnd);
-        if (rect.Width <= 0 || rect.Height <= 0) return;
-        var screens = ChatWindowNative.Screens();
-        var (fractionX, fractionY) = ChatWindowDrag.Grab(press.X, press.Y, rect.Left, rect.Top, rect.Width, rect.Height);
-        _drag = new Drag(
-            edges,
-            press,
-            rect,
-            fractionX,
-            fractionY,
-            screens,
-            ScreenAt(screens, rect.Left + rect.Width / 2.0, rect.Top + rect.Height / 2.0));
-        Root.CaptureMouse();
-        _dragTimer.Start();
-    }
-
-    /// <summary>
-    /// Follows the mouse while she drags or resizes. The window is moved by hand because it never becomes the active
-    /// window, and Windows' own dragging would make it active (taking the keyboard from the game).
-    /// </summary>
-    private void Track()
-    {
-        if (_drag is not { } drag || _closed) return;
-        if (!ChatWindowNative.IsPrimaryButtonDown())
-        {
-            EndDrag(save: true);
-            return;
-        }
-
-        FollowMouse(drag);
-    }
-
-    private void FollowMouse(Drag drag)
-    {
-        var cursor = ChatWindowNative.Cursor();
-        var rect = ChatWindowNative.WindowRect(_hwnd);
-        if (rect.Width <= 0 || rect.Height <= 0) return;
-        if (drag.Edges == ResizeEdges.None)
-        {
-            MoveUnder(drag, cursor, rect);
-        }
-        else
-        {
-            Resize(drag, cursor, rect);
-        }
-    }
-
-    /// <summary>
-    /// Keeps the spot she grabbed under the mouse. Its middle stays on the screen under the mouse, so Windows doesn't
-    /// flip its scaling back and forth.
-    /// </summary>
-    private void MoveUnder(Drag drag, ChatWindowNative.NativePoint cursor, ChatWindowNative.NativeRect rect)
-    {
-        var screen = ScreenAt(drag.Screens, cursor.X, cursor.Y)?.Bounds;
-        var (left, top) = ChatWindowDrag.Follow(cursor.X, cursor.Y, drag.FractionX, drag.FractionY, rect.Width, rect.Height, screen);
-        if (left == rect.Left && top == rect.Top) return;
-        var dpi = ChatWindowNative.Dpi(_hwnd);
-        ChatWindowNative.Move(_hwnd, left, top);
-        var newDpi = ChatWindowNative.Dpi(_hwnd);
-        if (dpi == newDpi || dpi == 0 || newDpi == 0) return;
-
-        // It moved onto a screen with other scaling, so it was resized for that screen wherever Windows suggested. Put it
-        // back under the mouse straight away, so where it ends up doesn't depend on how fast the mouse moved.
-        var width = ChatWindowDrag.Rescale(rect.Width, dpi, newDpi);
-        var height = ChatWindowDrag.Rescale(rect.Height, dpi, newDpi);
-        (left, top) = ChatWindowDrag.Follow(cursor.X, cursor.Y, drag.FractionX, drag.FractionY, width, height, screen);
-        var now = ChatWindowNative.WindowRect(_hwnd);
-        if (now.Left != left || now.Top != top || now.Width != width || now.Height != height)
-        {
-            ChatWindowNative.MoveAndSize(_hwnd, left, top, width, height);
-        }
-    }
-
-    /// <summary>Moves the edges she grabbed.</summary>
-    private void Resize(Drag drag, ChatWindowNative.NativePoint cursor, ChatWindowNative.NativeRect rect)
-    {
-        var start = drag.StartRect;
-        var dx = cursor.X - drag.Start.X;
-        var dy = cursor.Y - drag.Start.Y;
-        var scale = ChatWindowNative.Scale(_hwnd);
-        var minWidth = (int)Math.Ceiling(WindowPlacementMath.SoundboardWindowMinWidth * scale);
-        var minHeight = (int)Math.Ceiling(WindowPlacementMath.SoundboardWindowMinHeight * scale);
-        int l = start.Left, t = start.Top, r = start.Right, btm = start.Bottom;
-        var bounds = drag.StartScreen?.Bounds;
-
-        // Resizing stays on the screen it started on, so its scaling doesn't change under her hand.
-        if (drag.Edges.HasFlag(ResizeEdges.Left))
-        {
-            l = Math.Min(start.Left + dx, r - minWidth);
-            if (bounds is not null) l = Math.Max(l, (int)Math.Ceiling(bounds.Left));
-        }
-
-        if (drag.Edges.HasFlag(ResizeEdges.Right))
-        {
-            r = Math.Max(start.Right + dx, l + minWidth);
-            if (bounds is not null) r = Math.Min(r, (int)Math.Floor(bounds.Right));
-        }
-
-        if (drag.Edges.HasFlag(ResizeEdges.Top))
-        {
-            t = Math.Min(start.Top + dy, btm - minHeight);
-            if (bounds is not null) t = Math.Max(t, (int)Math.Ceiling(bounds.Top));
-        }
-
-        if (drag.Edges.HasFlag(ResizeEdges.Bottom))
-        {
-            btm = Math.Max(start.Bottom + dy, t + minHeight);
-            if (bounds is not null) btm = Math.Min(btm, (int)Math.Floor(bounds.Bottom));
-        }
-
-        if (l != rect.Left || t != rect.Top || r != rect.Right || btm != rect.Bottom)
-        {
-            ChatWindowNative.MoveAndSize(_hwnd, l, t, r - l, btm - t);
-        }
-    }
-
-    private void EndDrag(bool save)
-    {
-        if (_drag is not { } drag) return;
-        _drag = null;
-        _dragTimer.Stop();
-        if (Root.IsMouseCaptured) Root.ReleaseMouseCapture();
-        if (!save || _closed || _hwnd == 0) return;
-
-        // Where the mouse is now: the timer can see the button let go before the last moves of the mouse were followed.
-        FollowMouse(drag);
-        KeepOnScreen();
-        SavePlacement();
-    }
-
-    /// <summary>After a drag the window rests fully on one screen: the one most of it is on.</summary>
-    private void KeepOnScreen()
-    {
-        var rect = ChatWindowNative.WindowRect(_hwnd);
-        var screens = ChatWindowNative.Screens();
-        if (screens.Count == 0 || rect.Width <= 0 || rect.Height <= 0) return;
-        var spot = Round(WindowPlacementMath.SoundboardWindow(Placement(rect), screens.Select(s => s.Bounds).ToList(), screens[0].Scale));
-        if (spot.Left != rect.Left || spot.Top != rect.Top || spot.Width != rect.Width || spot.Height != rect.Height)
-        {
-            ChatWindowNative.MoveAndSize(_hwnd, spot.Left, spot.Top, spot.Width, spot.Height);
-        }
-    }
-
-    private void SavePlacement()
-    {
-        var rect = ChatWindowNative.WindowRect(_hwnd);
-        if (rect.Width <= 0 || rect.Height <= 0) return;
-        if (_settings.Current.SoundboardWindow.Placement is { } saved
-            && saved.Left == rect.Left && saved.Top == rect.Top && saved.Width == rect.Width && saved.Height == rect.Height)
-        {
-            return;
-        }
-
-        try
-        {
-            _settings.Update(s => s.SoundboardWindow.Placement = Placement(rect));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Couldn't remember where the soundboard window is");
-        }
-    }
-
-    private static WindowPlacement Placement(ChatWindowNative.NativeRect rect) =>
-        new() { Left = rect.Left, Top = rect.Top, Width = rect.Width, Height = rect.Height };
-
-    private static (int Left, int Top, int Width, int Height) Round(WindowPlacement placement) =>
-        ((int)Math.Round(placement.Left), (int)Math.Round(placement.Top), (int)Math.Round(placement.Width), (int)Math.Round(placement.Height));
-
-    private static double Overlap(WindowPlacement placement, ScreenBounds screen)
-    {
-        var width = Math.Min(placement.Left + placement.Width, screen.Right) - Math.Max(placement.Left, screen.Left);
-        var height = Math.Min(placement.Top + placement.Height, screen.Bottom) - Math.Max(placement.Top, screen.Top);
-        return width > 0 && height > 0 ? width * height : 0;
-    }
-
-    /// <summary>The screen under a point, or the nearest one when the point is in a gap between screens.</summary>
-    private static ScreenInfo? ScreenAt(IReadOnlyList<ScreenInfo> screens, double x, double y)
-    {
-        ScreenInfo? nearest = null;
-        var best = double.MaxValue;
-        foreach (var screen in screens)
-        {
-            var b = screen.Bounds;
-            var dx = x < b.Left ? b.Left - x : x >= b.Right ? x - b.Right + 1 : 0;
-            var dy = y < b.Top ? b.Top - y : y >= b.Bottom ? y - b.Bottom + 1 : 0;
-            var distance = dx * dx + dy * dy;
-            if (distance == 0) return screen;
-            if (distance < best)
-            {
-                best = distance;
-                nearest = screen;
-            }
-        }
-
-        return nearest;
-    }
-
-    /// <summary>A drag in progress: which edges move (none for moving it), and where it started, in screen pixels.</summary>
-    private sealed record Drag(
-        ResizeEdges Edges,
-        ChatWindowNative.NativePoint Start,
-        ChatWindowNative.NativeRect StartRect,
-        double FractionX,
-        double FractionY,
-        IReadOnlyList<ScreenInfo> Screens,
-        ScreenInfo? StartScreen);
+    private void OnRootMouseUp(object sender, MouseButtonEventArgs e) => _pop.OnRootMouseUp(e);
 }
