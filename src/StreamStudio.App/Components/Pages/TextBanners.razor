@@ -144,14 +144,10 @@
 
                         <div class="form-grid">
                             <label>Kind
-                                <select class="ss-input" value="@text.Kind" @onchange="e => UpdateText(text.Id, t => t.Kind = EnumValue<TextKind>(e, t.Kind))">
-                                    @foreach (var kind in Enum.GetValues<TextKind>()) { <option value="@kind">@KindName(kind)</option> }
-                                </select>
+                                <EnumSelect TEnum="TextKind" Value="text.Kind" Label="KindName" ValueChanged="kind => UpdateText(text.Id, t => t.Kind = kind)" />
                             </label>
                             <label>Animation
-                                <select class="ss-input" value="@text.Animation" @onchange="e => UpdateText(text.Id, t => t.Animation = EnumValue<ShowAnimation>(e, t.Animation))">
-                                    @foreach (var animation in Enum.GetValues<ShowAnimation>()) { <option value="@animation">@animation</option> }
-                                </select>
+                                <EnumSelect TEnum="ShowAnimation" Value="text.Animation" ValueChanged="animation => UpdateText(text.Id, t => t.Animation = animation)" />
                             </label>
                             <label title="Shows for this many seconds when viewers switch to its scene, then hides. 0 keeps it up the whole time.">Only at scene start (seconds) <input class="ss-input" type="number" min="0" value="@(text.SceneIntroSeconds ?? 0)" @onchange="e => UpdateText(text.Id, t => t.SceneIntroSeconds = IntOrNull(e))" /></label>
                             <label>Auto-hide seconds <input class="ss-input" type="number" min="0" value="@(text.AutoHideSeconds ?? 0)" @onchange="e => UpdateText(text.Id, t => t.AutoHideSeconds = IntOrNull(e))" /></label>

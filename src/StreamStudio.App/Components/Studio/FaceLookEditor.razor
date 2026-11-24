@@ -130,12 +130,7 @@
             @Slider("strength", FaceLookWords.StrengthLabel, ToPercent(_look.Intensity), 0, 100, FaceLookWords.Percent(_look.Intensity), ChangeStrength, hint: FaceLookWords.StrengthHint)
             <div class="look-field">
                 <label class="look-label" for="@Id("who")">@FaceLookWords.WhoLabel</label>
-                <select id="@Id("who")" class="ss-input" aria-describedby="@Id("who-note")" @bind:get="_look.Who.ToString()" @bind:set="ChangeWho">
-                    @foreach (var who in Enum.GetValues<FaceLookWho>())
-                    {
-                        <option value="@who.ToString()">@FaceLookWords.WhoName(who)</option>
-                    }
-                </select>
+                <EnumSelect TEnum="FaceLookWho" id="@Id("who")" aria-describedby="@Id("who-note")" Value="_look.Who" Label="FaceLookWords.WhoName" ValueChanged="ChangeWho" />
                 <span class="ss-field-hint" id="@Id("who-note")">@FaceLookWords.WhoHint(_look.Who)</span>
             </div>
         </section>
@@ -441,13 +436,11 @@
         Edited("rate");
     }
 
-    private void ChangeWho(string? value)
+    private void ChangeWho(FaceLookWho who)
     {
-        if (Enum.TryParse(value, out FaceLookWho who) && Enum.IsDefined(who))
-        {
-            _look.Who = who;
-            Edited("who");
-        }
+        if (!Enum.IsDefined(who)) return;
+        _look.Who = who;
+        Edited("who");
     }
 
     private void ToggleFeature(FaceLookFeature feature, bool on)

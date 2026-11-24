@@ -102,9 +102,7 @@
                                 <label>Unit <input class="ss-input" value="@goal.Unit" @onchange="e => UpdateGoal(goal.Id, g => g.Unit = Value(e, null))" /></label>
                             }
                             <label>Style
-                                <select class="ss-input" value="@goal.Style" @onchange="e => UpdateGoal(goal.Id, g => g.Style = EnumValue<GoalStyle>(e, g.Style))">
-                                    @foreach (var style in Enum.GetValues<GoalStyle>()) { <option value="@style">@style</option> }
-                                </select>
+                                <EnumSelect TEnum="GoalStyle" Value="goal.Style" ValueChanged="style => UpdateGoal(goal.Id, g => g.Style = style)" />
                             </label>
                             <label>Colour <input class="ss-input color" type="color" value="@goal.Color" @onchange="e => UpdateGoal(goal.Id, g => g.Color = Value(e, g.Color))" /></label>
                             <label>Celebration sound
@@ -267,7 +265,6 @@
     private static string? EmptyToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
     private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
     private static double Number(ChangeEventArgs e, double fallback, double min = double.MinValue) => double.TryParse(e.Value?.ToString(), out var value) ? Math.Max(min, value) : fallback;
-    private static T EnumValue<T>(ChangeEventArgs e, T fallback) where T : struct, Enum => Enum.TryParse<T>(e.Value?.ToString(), out var value) ? value : fallback;
 
 
 

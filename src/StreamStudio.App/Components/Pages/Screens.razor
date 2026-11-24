@@ -68,7 +68,7 @@
                 <label>Subtitle <input class="ss-input" value="@edit.Subtitle" @onchange="e => UpdateScreen(edit.Id, s => s.Subtitle = e.Value?.ToString())" /></label>
                 <label>Title size <input type="number" class="ss-input" min="32" max="180" value="@edit.TitleStyle.FontSize" @onchange="e => UpdateScreen(edit.Id, s => s.TitleStyle.FontSize = ReadDouble(e.Value, s.TitleStyle.FontSize))" /></label>
                 <label>Title colour <input type="color" value="@edit.TitleStyle.Color" @onchange="e => UpdateScreen(edit.Id, s => s.TitleStyle.Color = e.Value?.ToString() ?? s.TitleStyle.Color)" /></label>
-                <label>Background <select class="ss-input" value="@edit.Background.Kind" @onchange="e => UpdateScreen(edit.Id, s => s.Background.Kind = Enum.Parse<BackgroundKind>(e.Value?.ToString() ?? nameof(BackgroundKind.Gradient)))">@foreach (var kind in Enum.GetValues<BackgroundKind>()) { <option value="@kind">@kind</option> }</select></label>
+                <label>Background <EnumSelect TEnum="BackgroundKind" Value="edit.Background.Kind" ValueChanged="kind => UpdateScreen(edit.Id, s => s.Background.Kind = kind)" /></label>
                 <label>Colour 1 <input type="color" value="@edit.Background.Color1" @onchange="e => UpdateScreen(edit.Id, s => s.Background.Color1 = e.Value?.ToString() ?? s.Background.Color1)" /></label>
                 <label>Colour 2 <input type="color" value="@edit.Background.Color2" @onchange="e => UpdateScreen(edit.Id, s => s.Background.Color2 = e.Value?.ToString() ?? s.Background.Color2)" /></label>
             </div>
