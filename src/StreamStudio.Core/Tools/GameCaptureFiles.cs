@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
+using StreamStudio.Core.Storage;
 using StreamStudio.Engine.Contracts.GameCapture;
 
 namespace StreamStudio.Core.Tools;
@@ -112,24 +113,10 @@ internal static class GameCaptureFiles
             }
             finally
             {
-                TryDelete(temp);
+                AtomicFile.TryDelete(temp);
             }
         }
 
         return written;
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
     }
 }
