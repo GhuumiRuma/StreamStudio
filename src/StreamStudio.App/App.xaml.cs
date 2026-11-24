@@ -53,6 +53,7 @@ public partial class App : Application
     private readonly ToolDataMigrationResult? _toolsCheck;
     private readonly List<string> _quitSteps = [];
     private readonly ExitWatchdog _exitWatchdog;
+    private readonly CrashReportHooks _crashHooks;
     private WebApplication? _host;
     private ILogger<App>? _logger;
     private HelperProcesses? _helpers;
@@ -63,7 +64,6 @@ public partial class App : Application
     private bool _signingOut;
     private bool _hostStopped;
     private bool _fatalStartup;
-    private DateTimeOffset _lastUiExceptionDialog = DateTimeOffset.MinValue;
 
     public App() : this([], SingleInstanceSignals.Unnamed(), AppPaths.FromEnvironment()) { }
 
@@ -74,6 +74,7 @@ public partial class App : Application
         _paths = paths;
         _crashes = CrashReportWriter.CreateStandalone(paths);
         _marker = new SessionMarker(paths);
+        _crashHooks = new CrashReportHooks(_crashes, _marker, Dispatcher, () => MainWindow, () => _fatalStartup || _quitting);
         _toolsCheck = toolsCheck;
         _exitWatchdog = new ExitWatchdog(OnQuitStuck, ex => _logger?.LogWarning(ex, "The quit timer's last step failed."));
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -85,9 +86,8 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        DispatcherUnhandledException += OnDispatcherUnhandledException;
-        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
-        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        DispatcherUnhandledException += _crashHooks.OnDispatcherUnhandledException;
+        _crashHooks.Install();
         SessionEnding += OnSessionEnding;
 
         try
@@ -102,7 +102,8 @@ public partial class App : Application
 #endif
             _host = AppHost.Build(_args, _paths, _crashes);
             _logger = _host.Services.GetService<ILogger<App>>();
-            AttachCrashReports(_host.Services);
+            _crashHooks.Logger = _logger;
+            _crashHooks.Attach(_host.Services);
             if (_logger is not null)
             {
                 _stallLog = WindowStallLog.Start(Dispatcher, _logger);
@@ -927,103 +928,6 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private void AttachCrashReports(IServiceProvider services)
-    {
-        try
-        {
-            var settings = services.GetRequiredService<ISettingsService>();
-            _crashes.Attach(
-                services.GetRequiredService<ISecretMasker>(),
-                services.GetRequiredService<ILogHistory>(),
-                () => new CrashReportOptions(settings.Current.Problems.KeepReports, settings.Current.Problems.KeepDaysOrDefault));
-            services.GetService<PreviousRunNotice>()?.Set(_marker.PreviousRunEndedUnexpectedly);
-            if (_logger is not null)
-            {
-                AppEvents.AppStarted(_logger, System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "unknown");
-                if (_marker.PreviousRunEndedUnexpectedly) AppEvents.PreviousRunEndedUnexpectedly(_logger);
-            }
-            var retention = services.GetService<ILogRetention>();
-            retention?.Apply(settings.Current.Problems.KeepDaysOrDefault);
-            if (retention is not null) retention.Detailed = settings.Current.Problems.DetailedLog;
-            var lastDays = settings.Current.Problems.KeepDaysOrDefault;
-            settings.Changed += (_, _) =>
-            {
-                if (retention is not null) retention.Detailed = settings.Current.Problems.DetailedLog;
-                var days = settings.Current.Problems.KeepDaysOrDefault;
-                if (days == lastDays) return;
-                lastDays = days;
-                retention?.Apply(days);
-                _crashes.Prune();
-            };
-            _crashes.SetContext("Video engine", settings.Current.UsesBuiltInEngine() ? "built in" : "own OBS");
-            var crashes = _crashes;
-            _ = Task.Run(() => { var cards = GraphicsCards.Read(); if (cards.Count > 0) crashes.SetContext("Graphics", string.Join("; ", cards)); });
-            try { _crashes.SetContext("WebView2", Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString()); }
-            catch (Exception ex) { _logger?.LogDebug(ex, "Could not read the WebView2 version"); }
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Problem reports will have fewer details this run");
-        }
-    }
-
-    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
-    {
-        e.Handled = true;
-        if (IsPageTeardownError(e.Exception))
-        {
-            // Components disposed after a page reload can't reach their old JS objects. Nothing is broken.
-            _logger?.LogDebug(e.Exception, "Ignored a JS clean-up error after the page reloaded");
-            return;
-        }
-        _crashes.Write("window", e.Exception);
-
-        _logger?.LogError(e.Exception, "Unhandled UI exception");
-
-        // A test copy only logs it: a message box plays a Windows sound, which could be heard on a live stream.
-        if (_fatalStartup || _quitting || SingleInstanceSignals.IsTestCopy)
-        {
-            return;
-        }
-
-        var now = DateTimeOffset.UtcNow;
-        if (now - _lastUiExceptionDialog >= TimeSpan.FromSeconds(30))
-        {
-            _lastUiExceptionDialog = now;
-            // Show it after this handler returns and owned by the main window, so the WebView isn't blocked mid-dispatch.
-            Dispatcher.BeginInvoke(() =>
-            {
-                const string message = "Something went wrong, but Stream Studio can keep running. Try that action again.";
-                if (MainWindow is { IsVisible: true } owner)
-                {
-                    MessageBox.Show(owner, message, "Stream Studio", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-                else
-                {
-                    MessageBox.Show(message, "Stream Studio", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-            });
-        }
-    }
-
-    internal static bool IsPageTeardownError(Exception exception)
-    {
-        switch (exception)
-        {
-            case System.Reflection.TargetInvocationException { InnerException: { } inner }:
-                return IsPageTeardownError(inner);
-            case AggregateException aggregate:
-                var inners = aggregate.Flatten().InnerExceptions;
-                return inners.Count > 0 && inners.All(IsPageTeardownError);
-            case Microsoft.JSInterop.JSDisconnectedException:
-                return true;
-            case Microsoft.JSInterop.JSException js:
-                return js.Message.Contains("does not exist (has it been disposed?)", StringComparison.Ordinal);
-            default:
-                return false;
-        }
-    }
-
     private void ShowFatalStartupDialog(Exception exception)
     {
         if (SingleInstanceSignals.IsTestCopy)
@@ -1034,20 +938,6 @@ public partial class App : Application
 
         var message = $"Stream Studio couldn't start.\n\nLogs: {_paths.LogsDir}";
         MessageBox.Show(message, "Stream Studio couldn't start", MessageBoxButton.OK, MessageBoxImage.Error, MessageBoxResult.OK, MessageBoxOptions.DefaultDesktopOnly);
-    }
-
-    private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
-    {
-        _logger?.LogError(e.Exception, "Unhandled background exception");
-        _crashes.Write("background task", e.Exception);
-        e.SetObserved();
-    }
-
-    private void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
-    {
-        // The report first: a failing log provider can throw out of the log call and the report would never be written.
-        _crashes.Write(CrashReportWriter.FatalSource, e.ExceptionObject as Exception);
-        _logger?.LogCritical(e.ExceptionObject as Exception, "Fatal app exception");
     }
 
     /// <summary>
