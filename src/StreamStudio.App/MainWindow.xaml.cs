@@ -26,11 +26,13 @@ public partial class MainWindow : Window, IMainWindowController
     private static readonly TimeSpan PageCleanupWait = TimeSpan.FromMilliseconds(250);
 
 
-    private readonly IServiceProvider _services;
     private readonly AppPaths _paths;
     private readonly ISettingsService _settings;
     private readonly IRelayEngine _relay;
     private readonly IObsController? _obs;
+    private readonly IOfflineRecording? _recording;
+    private readonly IEnginePreview? _enginePreview;
+    private readonly TrayIconService? _tray;
     private readonly FileDropService _dropService;
     private readonly WpfAppVisibility? _visibility;
     private readonly CloseQuestions _closeQuestions;
@@ -42,19 +44,33 @@ public partial class MainWindow : Window, IMainWindowController
 
     public bool IsForeground => IsActive;
 
-    public MainWindow(IServiceProvider services)
+    /// <param name="services">The window's page (BlazorWebView) resolves its own components from these.</param>
+    internal MainWindow(
+        IServiceProvider services,
+        AppPaths paths,
+        ISettingsService settings,
+        IRelayEngine relay,
+        IFileDropService dropService,
+        CloseQuestions closeQuestions,
+        ILogger<MainWindow> logger,
+        IObsController? obs = null,
+        WpfAppVisibility? visibility = null,
+        IOfflineRecording? recording = null,
+        IEnginePreview? enginePreview = null,
+        TrayIconService? tray = null)
     {
-        _services = services;
-        _paths = services.GetRequiredService<AppPaths>();
-        _settings = services.GetRequiredService<ISettingsService>();
-        _relay = services.GetRequiredService<IRelayEngine>();
-        _obs = services.GetService<IObsController>();
-        _dropService = (FileDropService)services.GetRequiredService<IFileDropService>();
-        _visibility = services.GetService<WpfAppVisibility>();
-        _closeQuestions = services.GetRequiredService<CloseQuestions>();
-        _logger = services.GetRequiredService<ILogger<MainWindow>>();
+        _paths = paths;
+        _settings = settings;
+        _relay = relay;
+        _obs = obs;
+        _recording = recording;
+        _enginePreview = enginePreview;
+        _tray = tray;
+        _dropService = (FileDropService)dropService;
+        _visibility = visibility;
+        _closeQuestions = closeQuestions;
+        _logger = logger;
         _currentTheme = _settings.Current.Theme;
-        var settings = _settings;
         Components.Studio.StudioUi.BuiltInEngine = () => settings.Current.UsesBuiltInEngine();
         InitializeComponent();
         RestorePlacement();
@@ -201,7 +217,7 @@ public partial class MainWindow : Window, IMainWindowController
         if (!_settings.Current.CloseToTrayHintShown)
         {
             _settings.Update(s => s.CloseToTrayHintShown = true);
-            _services.GetService<TrayIconService>()?.ShowBalloon("Stream Studio is still running", "Right-click the tray icon to quit.");
+            _tray?.ShowBalloon("Stream Studio is still running", "Right-click the tray icon to quit.");
         }
     }
 
@@ -223,7 +239,7 @@ public partial class MainWindow : Window, IMainWindowController
 
     private Task QuitAsync(bool endStream)
     {
-        var recording = _services.GetService<IOfflineRecording>()?.Status.Phase;
+        var recording = _recording?.Status.Phase;
         if (recording is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing)
         {
             var answer = MessageBox.Show("Your recording will stop and be saved when Stream Studio closes.", "Stop recording and quit?", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
@@ -308,7 +324,7 @@ public partial class MainWindow : Window, IMainWindowController
 #endif
         _guard?.Attach(core);
         e.WebView.WebMessageReceived += OnWebMessageReceived;
-        if (_services.GetService<IEnginePreview>() is { } preview)
+        if (_enginePreview is { } preview)
         {
             _previewBridge = new WebViewPreviewBridge(preview, _logger);
             _previewBridge.Attach(core);

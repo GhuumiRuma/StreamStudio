@@ -134,7 +134,7 @@ public partial class App : Application
                 return;
             }
 
-            var window = new MainWindow(_host.Services);
+            var window = _host.Services.GetRequiredService<MainWindow>();
             MainWindow = window;
             WatchOtherCopies();
             if (!_args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase)))
