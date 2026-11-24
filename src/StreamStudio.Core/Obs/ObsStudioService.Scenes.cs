@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 
@@ -126,6 +126,8 @@ internal sealed partial class ObsStudioService
     public async Task<ObsSceneRecipe> RemoveSceneAsync(string sceneName, CancellationToken cancellationToken = default)
     {
         RequireConnected();
+        // What was just added may not be read yet; a scene is captured whole, so it must be up to date first.
+        await RefreshAsync(cancellationToken).ConfigureAwait(false);
         var state = State;
         var scene = state.FindScene(sceneName) ?? throw new ObsGoneException("That scene isn't in OBS any more.");
         if (state.Scenes.Any(s => !ReferenceEquals(s, scene) && s.Items.Any(i => string.Equals(i.SourceName, sceneName, StringComparison.Ordinal))))

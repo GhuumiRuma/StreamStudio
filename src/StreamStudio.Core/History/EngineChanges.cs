@@ -1,4 +1,4 @@
-using StreamStudio.Core.Obs;
+﻿using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
@@ -151,6 +151,7 @@ public sealed partial class EngineChanges
     private async Task RemoveSlotAsync(SceneSlot slot, bool initial, CancellationToken cancellationToken)
     {
         if (slot.Ref.Removed) throw new HistoryCannotApplyException(Gone);
+        await _studio.RefreshAsync(cancellationToken).ConfigureAwait(false);
         var state = _studio.State.FindScene(slot.Ref.Name);
         if (state is null && !initial) throw new HistoryCannotApplyException(Gone);
         var items = ItemsOf(slot.Ref, state);
