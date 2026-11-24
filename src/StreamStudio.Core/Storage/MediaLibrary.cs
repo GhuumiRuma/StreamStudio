@@ -115,9 +115,8 @@ internal sealed class MediaLibrary(AppPaths paths, ILogger<MediaLibrary> logger)
     public string? GetPath(string? mediaId)
     {
         if (!MediaIds.IsValid(mediaId)) return null;
-        var root = Path.GetFullPath(paths.MediaDir) + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(Path.Combine(paths.MediaDir, mediaId!));
-        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return null;
+        if (!PathGuard.IsUnder(path, paths.MediaDir) || !File.Exists(path)) return null;
         return path;
     }
 
