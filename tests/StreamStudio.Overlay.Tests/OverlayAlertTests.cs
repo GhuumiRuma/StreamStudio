@@ -4,7 +4,7 @@ using System.Text.Json;
 using StreamStudio.Core.Alerts;
 using StreamStudio.Core.Studio;
 
-namespace StreamStudio.Overlay.Tests.Overlay;
+namespace StreamStudio.Overlay.Tests;
 
 /// <summary>
 /// Alerts on the overlay (0.12.0): the popup goes to the stream page and the in-app preview; the sound goes where
