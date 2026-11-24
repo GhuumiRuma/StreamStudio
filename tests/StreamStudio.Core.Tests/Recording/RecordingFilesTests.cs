@@ -258,25 +258,4 @@ public sealed class RecordingFilesTests : IDisposable
 
         Assert.Equal("mine", File.ReadAllText(destination));
     }
-
-    [Fact]
-    public void Clearing_away_a_file_never_throws()
-    {
-        var file = Path.Combine(_folder, "gone.bin");
-        var locked = Path.Combine(_folder, "locked.bin");
-        File.WriteAllText(file, "x");
-        File.WriteAllText(locked, "x");
-
-        RecordingFiles.TryDelete(null);
-        RecordingFiles.TryDelete(Path.Combine(_folder, "never-was.bin"));
-        RecordingFiles.TryDelete(Path.Combine(_folder, "no-such-folder", "never-was.bin"));
-        RecordingFiles.TryDelete(file);
-        using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
-        {
-            RecordingFiles.TryDelete(locked);
-        }
-
-        Assert.False(File.Exists(file));
-        Assert.True(File.Exists(locked));
-    }
 }

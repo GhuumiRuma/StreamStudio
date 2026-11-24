@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Recording;
 
@@ -164,22 +165,6 @@ internal static class RecordingFiles
     {
         using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         return Convert.ToHexStringLower(SHA256.HashData(source));
-    }
-
-    public static void TryDelete(string? path)
-    {
-        if (path is null)
-        {
-            return;
-        }
-
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
     }
 
     public static bool IsDiskFull(Exception ex) =>

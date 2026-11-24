@@ -112,7 +112,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                     {
                         foreach (var file in Directory.Exists(TrashDir) ? Directory.GetFiles(TrashDir, id + ".*") : [])
                         {
-                            RecordingFiles.TryDelete(file);
+                            AtomicFile.TryDelete(file);
                         }
                     }
                 }
@@ -240,7 +240,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
             }
             finally
             {
-                RecordingFiles.TryDelete(temp);
+                AtomicFile.TryDelete(temp);
             }
 
             var entry = new Entry
@@ -261,7 +261,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
             {
                 if (_entries.Count >= MaxRecordings)
                 {
-                    RecordingFiles.TryDelete(master);
+                    AtomicFile.TryDelete(master);
                     return RecordingResult.Failure(RecordingProblem.LibraryFull);
                 }
 
@@ -270,7 +270,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                 if (!TrySaveIndexLocked(out var problem))
                 {
                     _entries.Remove(entry);
-                    RecordingFiles.TryDelete(master);
+                    AtomicFile.TryDelete(master);
                     return RecordingResult.Failure(problem);
                 }
 
@@ -732,7 +732,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                 {
                     for (var i = room; i < created.Count; i++)
                     {
-                        RecordingFiles.TryDelete(RecordingFiles.MasterPath(_paths.RecordingLibraryDir, created[i].Id, created[i].Format));
+                        AtomicFile.TryDelete(RecordingFiles.MasterPath(_paths.RecordingLibraryDir, created[i].Id, created[i].Format));
                     }
 
                     skipped += created.Count - room;
@@ -761,7 +761,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                         _entries.RemoveRange(start, created.Count);
                         foreach (var entry in created)
                         {
-                            RecordingFiles.TryDelete(RecordingFiles.MasterPath(_paths.RecordingLibraryDir, entry.Id, entry.Format));
+                            AtomicFile.TryDelete(RecordingFiles.MasterPath(_paths.RecordingLibraryDir, entry.Id, entry.Format));
                         }
 
                         skipped += created.Count;
@@ -865,7 +865,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
         }
         finally
         {
-            RecordingFiles.TryDelete(temp);
+            AtomicFile.TryDelete(temp);
         }
     }
 
@@ -1041,7 +1041,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
             var extension = Path.GetExtension(fileName).ToLowerInvariant();
             if (extension == ".tmp")
             {
-                RecordingFiles.TryDelete(file);
+                AtomicFile.TryDelete(file);
                 continue;
             }
 
