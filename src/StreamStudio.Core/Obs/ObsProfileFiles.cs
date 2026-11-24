@@ -174,9 +174,7 @@ internal static class ObsProfileFiles
     /// <summary>Writes a file atomically (a temporary file, then a swap).</summary>
     public static void WriteAtomically(string path, string text)
     {
-        var temp = path + ".streamstudio.tmp";
-        File.WriteAllText(temp, text, new UTF8Encoding(false));
-        File.Move(temp, path, overwrite: true);
+        AtomicFile.WriteText(path, text, new UTF8Encoding(false), ".streamstudio.tmp");
     }
 }
 
