@@ -461,7 +461,7 @@ internal sealed class ToolsManager : IToolsManager
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            TryDelete(partial);
+            AtomicFile.TryDelete(partial);
             throw;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException)
@@ -470,7 +470,7 @@ internal sealed class ToolsManager : IToolsManager
         }
         finally
         {
-            TryDelete(partial);
+            AtomicFile.TryDelete(partial);
         }
     }
 
@@ -700,7 +700,7 @@ internal sealed class ToolsManager : IToolsManager
         }
         finally
         {
-            TryDelete(partial);
+            AtomicFile.TryDelete(partial);
         }
     }
 
@@ -979,11 +979,6 @@ internal sealed class ToolsManager : IToolsManager
     {
         _snapshot = snapshot;
         Changed?.Invoke(this, EventArgs.Empty);
-    }
-
-    private static void TryDelete(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); } catch { }
     }
 }
 
