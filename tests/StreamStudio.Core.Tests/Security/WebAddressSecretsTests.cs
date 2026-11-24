@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 using StreamStudio.Core.Tests.Engine.Import;
 using StreamStudio.Engine.Contracts.Secrets;
 
-namespace StreamStudio.Core.Tests.Secrets;
+namespace StreamStudio.Core.Tests.Security;
 
 public sealed class WebAddressSecretsTests
 {

@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Storage;
 
-namespace StreamStudio.Core.Tests.Secrets;
+namespace StreamStudio.Core.Tests.Security;
 
 public sealed class SecretStoreRegressionTests : IDisposable
 {

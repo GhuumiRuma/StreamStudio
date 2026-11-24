@@ -1,6 +1,6 @@
 using StreamStudio.Engine.Contracts.Sources;
 
-namespace StreamStudio.Core.Tests.Secrets;
+namespace StreamStudio.Core.Tests.Security;
 
 public sealed class WebPageSourcesTests
 {
