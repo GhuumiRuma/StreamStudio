@@ -221,22 +221,4 @@ public sealed class GoLiveModelTests
         public StubInterface RecordingStub { get; }
         public GoLiveModel Model { get; }
     }
-
-    private sealed class RecordingSettings : ISettingsService
-    {
-        public AppSettings Current { get; } = new() { FirstRunCompleted = true };
-        public List<string?> Descriptions { get; } = [];
-        public string? LoadWarning => null;
-        public event EventHandler? Changed;
-        public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
-        public AppSettings Update(Action<AppSettings> mutate) => Update(mutate, null, null);
-
-        public AppSettings Update(Action<AppSettings> mutate, string? description, string? mergeKey = null)
-        {
-            mutate(Current);
-            Descriptions.Add(description);
-            Changed?.Invoke(this, EventArgs.Empty);
-            return Current;
-        }
-    }
 }

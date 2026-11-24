@@ -44,6 +44,7 @@ public sealed partial class BuiltInObsWordingGuardTests
         @"StreamStudio.Core\Presentation\GoLive\GoLivePresenter.cs",
         @"StreamStudio.Core\Presentation\GoLive\GoLiveWords.cs",
         @"StreamStudio.Core\Presentation\Settings\DiagnosticsBuilder.cs",
+        @"StreamStudio.Core\Presentation\Settings\SettingsPageWords.cs",
         @"StreamStudio.Core\Presentation\Shortcuts\ShortcutsPresenter.cs",
         @"StreamStudio.Core\Presentation\Studio\StudioPresenter.cs",
     ];
