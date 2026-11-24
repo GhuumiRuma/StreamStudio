@@ -1,17 +1,18 @@
 using System.Buffers.Binary;
 using System.Text;
+using StreamStudio.Core.Audio;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Recording;
 
-namespace StreamStudio.Core.Tests.Sounds.Recorder;
+namespace StreamStudio.Core.Tests.Audio;
 
 /// <summary>The file that gets saved: a plain 48,000 stereo 16-bit WAV, trimmed, faded at the ends and never distorted.</summary>
 public sealed class WavFileTests
 {
-    private const int Rate = RecordingTimeline.Rate;
+    private const int Rate = AudioResampler.OutputRate;
 
     [Fact]
     public void The_header_describes_a_48000_stereo_16_bit_file_of_exactly_the_right_size()

@@ -1,6 +1,8 @@
+using StreamStudio.Core.Audio;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Tests.Recording;
 
-namespace StreamStudio.Core.Tests.Recording;
+namespace StreamStudio.Core.Tests.Audio;
 
 /// <summary>The picture she trims by: how loud each part of a recording is.</summary>
 public sealed class WaveformTests

@@ -1,4 +1,5 @@
 using System.Text;
+using StreamStudio.Core.Audio;
 using StreamStudio.Core.Presentation.Recording;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds.Recorder;

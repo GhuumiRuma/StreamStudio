@@ -1,6 +1,5 @@
-using StreamStudio.Core.Recording;
 
-namespace StreamStudio.Core.Sounds.Recorder;
+namespace StreamStudio.Core.Audio;
 
 /// <summary>
 /// Turns stereo sound at any rate into stereo at 48,000 a second as it comes in, in pieces of any size. It filters the

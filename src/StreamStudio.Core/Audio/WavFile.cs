@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
-using StreamStudio.Core.Recording;
 
-namespace StreamStudio.Core.Sounds.Recorder;
+namespace StreamStudio.Core.Audio;
 
 /// <summary>
 /// Writes a recording as a WAV file: 48,000 a second, stereo, 16 bits. Every player reads it, and so does the media
@@ -11,7 +10,7 @@ public static class WavFile
 {
     public const int HeaderBytes = 44;
 
-    private const int Rate = RecordingTimeline.Rate;
+    private const int Rate = AudioResampler.OutputRate;
     private const int ChunkFrames = 16384;
 
     /// <summary>The two ends fade over this many frames (4 ms), so a cut never clicks.</summary>

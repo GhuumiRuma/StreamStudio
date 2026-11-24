@@ -1,7 +1,8 @@
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds.Recorder;
+using StreamStudio.Core.Tests.Recording;
 
-namespace StreamStudio.Core.Tests.Recording;
+namespace StreamStudio.Core.Tests.Sounds.Recorder;
 
 /// <summary>What a device hands over (any rate, any number of channels, any sample size) becomes plain stereo decimals.</summary>
 public sealed class AudioConverterTests
