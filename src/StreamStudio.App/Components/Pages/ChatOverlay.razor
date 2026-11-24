@@ -29,7 +29,7 @@
 <div class="tools-page widgets-page">
     @if (Chat.Enabled)
     {
-        <PositionButtons Current="@CurrentPosition(Chat.Box)" OnPlace="@(pos => PlaceChat(pos))" />
+        <PositionButtons Current="@StagePlacement.CurrentPosition(Chat.Box)" OnPlace="@(pos => PlaceChat(pos))" />
         <StageEditor EditableKinds="@ChatKinds" @bind-Selected="_selected" Class="widgets-stage" />
     }
     else
@@ -228,15 +228,6 @@
     }
 
 
-    private static StagePosition? CurrentPosition(LayoutBox box)
-    {
-        foreach (var position in Enum.GetValues<StagePosition>())
-        {
-            var placed = StagePlacement.Place(box, position);
-            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
-        }
-        return null;
-    }
 
     public void Dispose()
     {

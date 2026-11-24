@@ -91,7 +91,7 @@
         </div>
         <div class="ss-stack alerts-where">
             <div class="ss-field-label">Where popups show</div>
-            <PositionButtons Current="@CurrentPosition(alerts.Box)" OnPlace="Place" />
+            <PositionButtons Current="@StagePlacement.CurrentPosition(alerts.Box)" OnPlace="Place" />
             <div class="ss-field-hint">@AlertsWords.PopupWhereNote</div>
         </div>
     </section>
@@ -322,17 +322,6 @@
         Navigation.NavigateTo("/twitch");
     }
 
-    private static StagePosition? CurrentPosition(LayoutBox? box)
-    {
-        if (box is null) return null;
-        foreach (var position in Enum.GetValues<StagePosition>())
-        {
-            var placed = StagePlacement.Place(box, position);
-            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
-        }
-
-        return null;
-    }
 
     private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
 

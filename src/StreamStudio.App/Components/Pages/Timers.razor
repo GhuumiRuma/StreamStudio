@@ -120,7 +120,7 @@
                         <DropZone ZoneId="@($"timer-audio-{timer.Id}")" Title="Drop an end sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportEndSound(timer.Id, paths))" />
                         @if (_problems.TryGetValue(timer.Id, out var problem)) { <div class="ss-problem">@problem</div> }
                         <div class="ss-row compact-row">
-                            <PositionButtons Current="@CurrentPosition(timer.Box)" OnPlace="@(pos => Place(StageItemKind.Timer, timer.Id, timer.Box, pos))" />
+                            <PositionButtons Current="@StagePlacement.CurrentPosition(timer.Box)" OnPlace="@(pos => Place(StageItemKind.Timer, timer.Id, timer.Box, pos))" />
                             <FluentButton OnClick="@(() => DuplicateTimer(timer.Id))">Duplicate</FluentButton>
                             <FluentButton Appearance="Appearance.Outline" OnClick="@(() => DeleteTimer(timer.Id))">Delete</FluentButton>
                         </div>
@@ -255,15 +255,6 @@
     }
 
 
-    private static StagePosition? CurrentPosition(LayoutBox box)
-    {
-        foreach (var position in Enum.GetValues<StagePosition>())
-        {
-            var placed = StagePlacement.Place(box, position);
-            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
-        }
-        return null;
-    }
 
     public void Dispose()
     {

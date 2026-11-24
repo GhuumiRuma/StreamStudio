@@ -177,6 +177,16 @@ public sealed class StagePlacementTests
     }
 
     [Fact]
+    public void CurrentPositionNamesThePresetABoxSitsAtAndNothingForAHandPlacedBox()
+    {
+        var box = new LayoutBox { Width = 200, Height = 100 };
+        Assert.Equal(StagePosition.BottomRight, StagePlacement.CurrentPosition(StagePlacement.Place(box, StagePosition.BottomRight)));
+        Assert.Equal(StagePosition.TopLeft, StagePlacement.CurrentPosition(new LayoutBox { X = 40.5, Y = 39.6, Width = 200, Height = 100 }));
+        Assert.Null(StagePlacement.CurrentPosition(new LayoutBox { X = 300, Y = 300, Width = 200, Height = 100 }));
+        Assert.Null(StagePlacement.CurrentPosition(null));
+    }
+
+    [Fact]
     public void ClampKeepsTheBoxOnStageAndShrinksOversizedBoxesProportionally()
     {
         var moved = StagePlacement.Clamp(new LayoutBox { X = -50, Y = 1000, Width = 200, Height = 100 });

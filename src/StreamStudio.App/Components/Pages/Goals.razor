@@ -126,7 +126,7 @@
                         }
 
                         <div class="ss-row compact-row">
-                            <PositionButtons Current="@CurrentPosition(goal.Box)" OnPlace="@(pos => Place(StageItemKind.Goal, goal.Id, goal.Box, pos))" />
+                            <PositionButtons Current="@StagePlacement.CurrentPosition(goal.Box)" OnPlace="@(pos => Place(StageItemKind.Goal, goal.Id, goal.Box, pos))" />
                             <FluentButton OnClick="@(() => StudioEvents.Celebrate(goal.Id))">Play celebration</FluentButton>
                             <FluentButton OnClick="@(() => ResetGoal(goal.Id))">Reset</FluentButton>
                             <FluentButton OnClick="@(() => DuplicateGoal(goal.Id))">Duplicate</FluentButton>
@@ -270,15 +270,6 @@
     private static T EnumValue<T>(ChangeEventArgs e, T fallback) where T : struct, Enum => Enum.TryParse<T>(e.Value?.ToString(), out var value) ? value : fallback;
 
 
-    private static StagePosition? CurrentPosition(LayoutBox box)
-    {
-        foreach (var position in Enum.GetValues<StagePosition>())
-        {
-            var placed = StagePlacement.Place(box, position);
-            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
-        }
-        return null;
-    }
 
     public void Dispose()
     {

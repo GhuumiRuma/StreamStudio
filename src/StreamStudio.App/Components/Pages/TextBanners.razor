@@ -228,7 +228,7 @@
                         <HotkeyRecorder BindingId="@($"text:{text.Id}")" Label="Global shortcut" Value="@text.Hotkey" ValueChanged="@(value => SetHotkey(text.Id, value))" />
 
                         <div class="ss-row compact-row">
-                            <PositionButtons Current="@CurrentPosition(text.Box)" OnPlace="@(pos => Place(StageItemKind.Text, text.Id, text.Box, pos))" />
+                            <PositionButtons Current="@StagePlacement.CurrentPosition(text.Box)" OnPlace="@(pos => Place(StageItemKind.Text, text.Id, text.Box, pos))" />
                             <FluentButton Appearance="@(text.Visible ? Appearance.Neutral : Appearance.Accent)" OnClick="@(() => ToggleText(text.Id))">@(text.Visible ? "Hide" : "Show")</FluentButton>
                             @if (ViewScene is not null)
                             {
@@ -469,15 +469,6 @@
     }
     private static T EnumValue<T>(ChangeEventArgs e, T fallback) where T : struct, Enum => Enum.TryParse<T>(e.Value?.ToString(), out var value) ? value : fallback;
 
-    private static StagePosition? CurrentPosition(LayoutBox box)
-    {
-        foreach (var position in Enum.GetValues<StagePosition>())
-        {
-            var placed = StagePlacement.Place(box, position);
-            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
-        }
-        return null;
-    }
 
     public void Dispose()
     {
