@@ -132,6 +132,8 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
         StudioState snapshot;
         lock (_gate)
         {
+            // After dispose nothing may be written: the answer is "not saved", so callers keep what they would have removed.
+            if (_disposed) return false;
             _timer?.Dispose();
             _timer = null;
             snapshot = _current;

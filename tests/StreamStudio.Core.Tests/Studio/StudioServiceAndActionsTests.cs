@@ -42,6 +42,18 @@ public sealed class StudioServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Confirmed_save_after_dispose_says_no_and_writes_nothing()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        service.Dispose();
+        if (File.Exists(paths.StudioFile)) File.Delete(paths.StudioFile);
+
+        Assert.False(await service.FlushAndConfirmAsync());
+        Assert.False(File.Exists(paths.StudioFile));
+    }
+
+    [Fact]
     public async Task Flush_waits_for_a_save_the_timer_already_started_so_quitting_cannot_beat_it()
     {
         var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();

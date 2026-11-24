@@ -21,6 +21,7 @@ internal sealed class HistoryFileJanitor : IHostedService
     private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
     private bool _running;
     private bool _again;
+    private Task _loop = Task.CompletedTask;
 
     public HistoryFileJanitor(IUndoHistory history, IStudioService studio, IMediaLibrary media, ILogger<HistoryFileJanitor> logger)
     {
@@ -39,7 +40,11 @@ internal sealed class HistoryFileJanitor : IHostedService
     public Task StopAsync(CancellationToken cancellationToken)
     {
         _history.FilesReleased -= OnReleased;
-        return Task.CompletedTask;
+
+        // A pass that is still running finishes (or the caller gives up) before shutdown goes on, so it cannot write after the studio is closed.
+        Task running;
+        lock (_lock) running = _loop;
+        return running.WaitAsync(cancellationToken);
     }
 
     /// <summary>Runs one clean-up pass now (used by the event, and by tests).</summary>
@@ -97,7 +102,7 @@ internal sealed class HistoryFileJanitor : IHostedService
 
         // The sweep is its own work: it must not inherit this step's place in the queue or its action group.
         using var _ = ExecutionContext.SuppressFlow();
-        Task.Run(async () =>
+        var loop = Task.Run(async () =>
         {
             while (true)
             {
@@ -122,5 +127,6 @@ internal sealed class HistoryFileJanitor : IHostedService
                 }
             }
         });
+        lock (_lock) _loop = loop;
     }
 }
