@@ -1,8 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Relay;
 
-namespace StreamStudio.Core.Relay;
+namespace StreamStudio.Core.Shell;
 
 /// <summary>What is running that a settings change or an undo must not interrupt.</summary>
 public enum StudioBusy { Nothing, Streaming, Recording }

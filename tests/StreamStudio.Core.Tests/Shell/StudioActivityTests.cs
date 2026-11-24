@@ -1,8 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
+using StreamStudio.Core.Shell;
 
-namespace StreamStudio.Core.Tests.Relay;
+namespace StreamStudio.Core.Tests.Shell;
 
 public sealed class StudioActivityTests
 {
