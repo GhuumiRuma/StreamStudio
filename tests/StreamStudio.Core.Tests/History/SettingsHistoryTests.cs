@@ -7,7 +7,6 @@ using StreamStudio.Core.Relay;
 using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
-using StreamStudio.Core.Undo;
 
 namespace StreamStudio.Core.Tests.History;
 

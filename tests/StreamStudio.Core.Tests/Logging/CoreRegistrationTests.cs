@@ -9,7 +9,7 @@ using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
-using StreamStudio.Core.Undo;
+using StreamStudio.Core.History;
 
 namespace StreamStudio.Core.Tests.Logging;
 

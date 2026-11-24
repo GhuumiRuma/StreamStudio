@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 
-namespace StreamStudio.Core.Undo;
+namespace StreamStudio.Core.History;
 
 public static class UndoRegistration
 {

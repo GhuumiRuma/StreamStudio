@@ -4,7 +4,6 @@ using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Studio;
 using StreamStudio.Core.Storage;
-using StreamStudio.Core.Undo;
 using Icons = Microsoft.FluentUI.AspNetCore.Components.Icons;
 
 namespace StreamStudio.App.Components.Studio;

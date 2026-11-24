@@ -17,7 +17,7 @@ using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
 using StreamStudio.Core.Chat;
-using StreamStudio.Core.Undo;
+using StreamStudio.Core.History;
 using StreamStudio.Overlay;
 
 namespace StreamStudio.App.Hosting;

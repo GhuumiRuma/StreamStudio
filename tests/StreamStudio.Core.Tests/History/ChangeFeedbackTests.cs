@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Presentation.Changes;
-using StreamStudio.Core.Undo;
 
 namespace StreamStudio.Core.Tests.History;
 

@@ -3,7 +3,6 @@ using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
-using StreamStudio.Core.Undo;
 
 namespace StreamStudio.Core.Tests.History;
 

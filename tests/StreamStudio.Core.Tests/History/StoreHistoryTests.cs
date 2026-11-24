@@ -5,7 +5,6 @@ using StreamStudio.Core.Logging;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
-using StreamStudio.Core.Undo;
 
 namespace StreamStudio.Core.Tests.History;
 

@@ -3,7 +3,7 @@ using Microsoft.Extensions.Hosting;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 
-namespace StreamStudio.Core.Undo;
+namespace StreamStudio.Core.History;
 
 /// <summary>Lets the history say so at once when the engine reconnects or switches, so older engine changes grey out in the header.</summary>
 internal sealed class EngineSessionWatcher(IServiceProvider services) : IHostedService
