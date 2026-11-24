@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using StreamStudio.App.Components;
 using StreamStudio.App.Recording;
 using StreamStudio.App.Shell;
 using StreamStudio.Core.Camera;
@@ -16,6 +17,7 @@ public static class ShellRegistration
 {
     public static IServiceCollection AddStreamStudioShell(this IServiceCollection services)
     {
+        services.AddScoped<IUiInterop, UiInterop>();
         services.AddSingleton<FileDropService>();
         services.AddSingleton<IFileDropService>(sp => sp.GetRequiredService<FileDropService>());
         services.AddSingleton<IFilePickerService, WpfFilePickerService>();
