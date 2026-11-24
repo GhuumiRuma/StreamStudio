@@ -1,7 +1,7 @@
 using StreamStudio.Core.Chat;
-using StreamStudio.Core.TwitchChat;
+using StreamStudio.Core.Platforms.Twitch.Chat;
 
-namespace StreamStudio.Core.Tests.TwitchChat;
+namespace StreamStudio.Core.Tests.Platforms.Twitch.Chat;
 
 public sealed class TwitchChatParserTests
 {

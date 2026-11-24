@@ -10,7 +10,7 @@ using StreamStudio.Core.Platforms.Twitch;
 using StreamStudio.Core.Presentation.Platforms;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
-using StreamStudio.Core.TwitchChat;
+using StreamStudio.Core.Platforms.Twitch.Chat;
 using StreamStudio.IntegrationTests.Chat;
 using StreamStudio.IntegrationTests.Platforms;
 

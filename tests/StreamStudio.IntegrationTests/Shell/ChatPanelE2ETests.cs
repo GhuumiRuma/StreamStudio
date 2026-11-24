@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Presentation.Chat;
 using StreamStudio.Core.Settings;
-using StreamStudio.Core.TwitchChat;
+using StreamStudio.Core.Platforms.Twitch.Chat;
 using StreamStudio.IntegrationTests.Chat;
 
 namespace StreamStudio.IntegrationTests.Shell;

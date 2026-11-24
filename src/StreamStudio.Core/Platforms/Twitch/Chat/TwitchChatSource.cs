@@ -8,7 +8,7 @@ using StreamStudio.Core.Chat;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
-namespace StreamStudio.Core.TwitchChat;
+namespace StreamStudio.Core.Platforms.Twitch.Chat;
 
 internal sealed class TwitchChatOptions
 {

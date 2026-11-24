@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using StreamStudio.Core.Chat;
 
-namespace StreamStudio.Core.TwitchChat;
+namespace StreamStudio.Core.Platforms.Twitch.Chat;
 
 internal static partial class TwitchChatParser
 {

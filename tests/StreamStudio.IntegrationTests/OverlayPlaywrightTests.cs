@@ -16,7 +16,7 @@ using StreamStudio.Core.Storage;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Studio;
-using StreamStudio.Core.TwitchChat;
+using StreamStudio.Core.Platforms.Twitch.Chat;
 using StreamStudio.IntegrationTests.Chat;
 using StreamStudio.Overlay;
 
