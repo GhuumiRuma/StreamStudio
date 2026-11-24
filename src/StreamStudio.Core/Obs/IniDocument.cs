@@ -1,4 +1,5 @@
 using System.Text;
+using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Obs;
 
@@ -51,9 +52,7 @@ public sealed class IniDocument
     /// <summary>Writes the file atomically (a temporary file, then a swap), so OBS never sees half a file.</summary>
     public void Save(string path)
     {
-        var temp = path + ".streamstudio.tmp";
-        File.WriteAllText(temp, ToText(), new UTF8Encoding(HasBom));
-        File.Move(temp, path, overwrite: true);
+        AtomicFile.WriteText(path, ToText(), new UTF8Encoding(HasBom), ".streamstudio.tmp");
     }
 
     public string ToText()
