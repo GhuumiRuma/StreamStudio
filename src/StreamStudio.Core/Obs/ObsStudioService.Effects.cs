@@ -91,7 +91,7 @@ internal sealed partial class ObsStudioService
         ];
 
         // The built-in engine attaches the effect off, places it, then switches it on, all inside the one request.
-        if (_obs.Capabilities.Supports("SetSceneItemExtras"))
+        if (_obs.Capabilities.HasEngineSceneItemExtras)
         {
             await _obs.RequestAsync("CreateSourceFilter", create, cancellationToken).ConfigureAwait(false);
             ScheduleRefresh();

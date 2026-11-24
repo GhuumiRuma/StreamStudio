@@ -41,6 +41,9 @@ public sealed record ObsCapabilities(string? ObsVersion, string? WebSocketVersio
 
     public bool Supports(string requestType) => AvailableRequests.Contains(requestType);
 
+    /// <summary>True for the built-in engine only: it keeps scene items' own extras (scale filter, TikTok picture); her own OBS ignores them.</summary>
+    public bool HasEngineSceneItemExtras => Supports("SetSceneItemExtras");
+
     /// <summary>"jpg" when OBS can make JPEG screenshots (smallest), else "jpeg", else "png", else null.</summary>
     public string? ScreenshotFormat =>
         SupportedImageFormats.Contains("jpg") ? "jpg" :

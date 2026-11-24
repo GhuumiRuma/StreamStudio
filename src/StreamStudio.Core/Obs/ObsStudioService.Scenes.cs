@@ -490,7 +490,7 @@ internal sealed partial class ObsStudioService
                 await _obs.RequestAsync("SetSceneItemBlendMode", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemBlendMode"] = blend }, cancellationToken).ConfigureAwait(false);
             }
 
-            if ((recipe.ScaleFilter is not null || recipe.TikTok is not null) && caps.Supports("SetSceneItemExtras"))
+            if ((recipe.ScaleFilter is not null || recipe.TikTok is not null) && caps.HasEngineSceneItemExtras)
             {
                 var extras = new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId };
                 if (recipe.ScaleFilter is { } scale) extras["sceneItemScaleFilter"] = scale;
