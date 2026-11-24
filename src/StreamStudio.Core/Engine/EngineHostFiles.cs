@@ -1,3 +1,5 @@
+using StreamStudio.Core.Storage;
+
 namespace StreamStudio.Core.Engine;
 
 /// <summary>Where to start the engine host from.</summary>
@@ -74,7 +76,7 @@ internal sealed class EngineHostFiles(string sourceDirectory) : IEngineHostFiles
             var previous = ReadManifest(manifest);
             foreach (var stale in previous.Where(n => !names.Contains(n)))
             {
-                TryDelete(Path.Combine(bin, stale));
+                AtomicFile.TryDelete(Path.Combine(bin, stale));
             }
 
             if (!previous.SetEquals(names))
@@ -133,7 +135,7 @@ internal sealed class EngineHostFiles(string sourceDirectory) : IEngineHostFiles
         }
         finally
         {
-            TryDelete(temp);
+            AtomicFile.TryDelete(temp);
         }
     }
 
@@ -172,23 +174,8 @@ internal sealed class EngineHostFiles(string sourceDirectory) : IEngineHostFiles
             var name = Path.GetFileName(file);
             if (name.Contains(OldSuffix, StringComparison.OrdinalIgnoreCase) || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
             {
-                TryDelete(file);
+                AtomicFile.TryDelete(file);
             }
-        }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Still in use (an old engine that hasn't exited yet); the next start tries again.
         }
     }
 }
