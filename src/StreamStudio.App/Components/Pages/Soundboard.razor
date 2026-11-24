@@ -3,7 +3,7 @@
 @using StreamStudio.Core.Presentation.Tools
 @using StreamStudio.Core.Sounds
 @using SoundboardModel = StreamStudio.Core.Studio.Soundboard
-@implements IAsyncDisposable
+@implements IDisposable
 @inject IStudioService Studio
 @inject IStudioEvents Events
 @inject IOverlayInfo Overlay
@@ -13,7 +13,7 @@
 @inject ISoundboardWindow PopOut
 @inject ISoundKeys SoundKeyService
 @inject TimeProvider Clock
-@inject IJSRuntime JS
+@inject IUiInterop Ui
 
 <PageTitle>Soundboard</PageTitle>
 
@@ -138,7 +138,6 @@
     private string? _playing;
     private bool _revealEditor;
     private bool _revealGroupEditor;
-    private IJSObjectReference? _ui;
     private System.Threading.Timer? _countdown;
     private StudioState State => Studio.Current;
     private string? SelectedBoardId => State.Soundboards.Any(b => b.Id == _selectedBoardId) ? _selectedBoardId : State.Soundboards.FirstOrDefault()?.Id;
@@ -216,8 +215,7 @@
         _revealGroupEditor = false;
         try
         {
-            _ui ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
-            await _ui.InvokeVoidAsync("revealElement", target, "input");
+            await Ui.RevealAsync(target, "input");
         }
         catch (JSDisconnectedException)
         {
@@ -365,7 +363,7 @@
         Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.RemoveAll(b => b.Id == id), HistoryWords.Deleted(deleted.Name)); _selectedBoardId = State.Soundboards.FirstOrDefault()?.Id;
     }
 
-    public async ValueTask DisposeAsync()
+    public void Dispose()
     {
         Studio.Changed -= OnChanged;
         Overlay.Changed -= OnChanged;
@@ -373,15 +371,5 @@
         SoundKeyService.Changed -= OnSoundKeysChanged;
         _countdown?.Dispose();
         _countdown = null;
-        if (_ui is not null)
-        {
-            try
-            {
-                await _ui.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-        }
     }
 }
