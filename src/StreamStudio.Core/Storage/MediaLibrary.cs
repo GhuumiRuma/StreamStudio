@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Storage;
@@ -107,7 +108,7 @@ internal sealed class MediaLibrary(AppPaths paths, ILogger<MediaLibrary> logger)
         }
         finally
         {
-            TryDelete(tmp);
+            AtomicFile.TryDelete(tmp);
         }
     }
 
@@ -125,7 +126,7 @@ internal sealed class MediaLibrary(AppPaths paths, ILogger<MediaLibrary> logger)
         var path = GetPath(mediaId);
         if (path is not null)
         {
-            TryDelete(path);
+            AtomicFile.TryDelete(path);
         }
     }
 
@@ -154,11 +155,6 @@ internal sealed class MediaLibrary(AppPaths paths, ILogger<MediaLibrary> logger)
         (MediaKind.Audio, MediaKind.Image or MediaKind.Video) => "That's a sound — stickers need a picture or video file (PNG, JPG, GIF, WebP or WebM).",
         _ => "That file doesn't match what this tool needs.",
     };
-
-    internal static void TryDelete(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); } catch { }
-    }
 }
 
 internal sealed class MediaCleanupHostedService(AppPaths paths, IStudioService studioService, ILogger<MediaCleanupHostedService> logger) : BackgroundService
@@ -186,14 +182,14 @@ internal sealed class MediaCleanupHostedService(AppPaths paths, IStudioService s
                 if (lastWrite > cutoff.UtcDateTime) continue;
                 if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
                 {
-                    MediaLibrary.TryDelete(file);
+                    AtomicFile.TryDelete(file);
                     deleted++;
                     continue;
                 }
 
                 if (mediaCleanupAllowed && MediaIds.IsValid(name) && !referenced.Contains(name))
                 {
-                    MediaLibrary.TryDelete(file);
+                    AtomicFile.TryDelete(file);
                     deleted++;
                 }
             }
