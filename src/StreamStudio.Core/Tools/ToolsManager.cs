@@ -284,7 +284,7 @@ internal sealed class ToolsManager : IToolsManager
                 var cleaned = path.Trim().Trim('"');
                 if (string.IsNullOrWhiteSpace(cleaned)) return;
                 var full = Path.GetFullPath(cleaned);
-                if (File.Exists(full) && !full.StartsWith(Path.GetFullPath(_paths.ToolsDir), StringComparison.OrdinalIgnoreCase))
+                if (File.Exists(full) && !PathGuard.IsUnder(full, _paths.ToolsDir))
                 {
                     results.Add(full);
                 }
@@ -736,9 +736,8 @@ internal sealed class ToolsManager : IToolsManager
 
     private static void ExtractEntry(ZipArchiveEntry entry, string root, string relativePath)
     {
-        var fullRoot = Path.GetFullPath(root) + Path.DirectorySeparatorChar;
         var destination = Path.GetFullPath(Path.Combine(root, relativePath));
-        if (!destination.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+        if (!PathGuard.IsUnder(destination, root))
         {
             throw new ToolFriendlyException("The zip did not contain the files Stream Studio expected.");
         }
