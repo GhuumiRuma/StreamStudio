@@ -11,6 +11,7 @@
    engine knows has one here. A change goes to the engine as it's made and the picture on the left shows it. The effects
    dialog around it only hears about changes quietly, so a slider never redraws the whole dialog. *@
 
+@{ _snapshot = _model.State; }
 <div class="look-layout">
     <div class="look-side">
         <div class="look-preview">
@@ -200,23 +201,17 @@
     {
         _model = ModelFactory.Create(SourceName, FilterName, Settings, Enabled);
         _snapshot = _model.State;
+        // The model can report from any thread; the parent's handlers only ever run on the UI thread.
+        _model.SettingsChanged = settings => { if (!_disposed) _ = InvokeAsync(() => SettingsChanged?.Invoke(settings)); };
+        _model.EnabledChanged = enabled => { if (!_disposed) _ = InvokeAsync(() => EnabledChanged?.Invoke(enabled)); };
         _model.Changed += OnModelChanged;
         _feed = Preview.OpenFeed(new ObsPreviewOptions(SourceName, Width: PictureWidth, Fps: 4, Quality: 75));
     }
 
     protected override void OnParametersSet()
     {
-        _model.SettingsChanged = SettingsChanged;
-        _model.EnabledChanged = EnabledChanged;
         // The list of effects can switch this effect on or off while the editor is open, and that choice wins over "Show without".
         _model.FollowList(Enabled);
-        _snapshot = _model.State;
-    }
-
-    protected override bool ShouldRender()
-    {
-        _snapshot = _model.State;
-        return true;
     }
 
     private void OnModelChanged() => _ = InvokeAsync(() =>

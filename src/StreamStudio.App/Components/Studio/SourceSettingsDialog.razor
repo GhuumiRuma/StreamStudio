@@ -6,6 +6,7 @@
 @inherits OwningComponentBase<SourceSettingsModel>
 @inject IFilePickerService FilePicker
 
+@{ _snapshot = Model.State; }
 <StudioDialog Open="@Open" Title="@S.DialogTitle" Wide="@(Kind is ObsSourceKind.Picture or ObsSourceKind.Text)" Busy="@S.Saving" OnClose="CloseAsync">
     <ChildContent>
         <div class="source-settings">
@@ -343,12 +344,6 @@
         if (!_disposed) StateHasChanged();
     });
 
-    protected override bool ShouldRender()
-    {
-        _snapshot = Model.State;
-        return true;
-    }
-
     protected override async Task OnParametersSetAsync()
     {
         var model = Model;
@@ -367,8 +362,6 @@
             _effectsOpen = false;
             model.Closed();
         }
-
-        _snapshot = model.State;
     }
 
     // ---------- The form ----------

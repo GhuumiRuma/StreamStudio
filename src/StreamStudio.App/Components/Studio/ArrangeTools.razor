@@ -9,6 +9,7 @@
 @inject ISettingsService Settings
 
 @{
+    _snapshot = Model.State;
     var scene = S.Scene;
     var picked = ArrangePresenter.Picked(scene, Current);
     var movable = picked.Count(i => !i.Locked);
@@ -300,12 +301,10 @@
     protected override void OnParametersSet()
     {
         _skipRender = Model.SetParameters(new ArrangeParameters(SceneName, Picture, Current, KeepShape, Snap, ShowSafeZone, BuiltIn));
-        _snapshot = Model.State;
     }
 
     protected override bool ShouldRender()
     {
-        _snapshot = Model.State;
         if (!_skipRender) return true;
         _skipRender = false;
         return false;

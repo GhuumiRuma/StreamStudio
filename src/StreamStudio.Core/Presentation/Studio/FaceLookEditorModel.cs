@@ -99,6 +99,7 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
     private FaceLookFocus _focus;
     private string? _focusSavedId;
     private int _depth;
+    private readonly List<Action> _outbox = [];
     private bool _libraryDirty;
     private FaceLookEditorState _state = default!;
 
@@ -187,6 +188,8 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
     /// <summary>Runs one change under the lock, then tells the page. Work the library announced meanwhile is applied afterwards.</summary>
     private void Run(Action change)
     {
+        Action[] notices = [];
+        bool outermost;
         lock (_gate)
         {
             _depth++;
@@ -199,7 +202,8 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
                 _depth--;
             }
 
-            if (_depth == 0 && _libraryDirty)
+            outermost = _depth == 0;
+            if (outermost && _libraryDirty)
             {
                 _libraryDirty = false;
                 RebuildSaved();
@@ -207,6 +211,22 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
             }
 
             _state = Snapshot();
+            if (outermost && _outbox.Count > 0)
+            {
+                notices = [.. _outbox];
+                _outbox.Clear();
+            }
+        }
+
+        // Nothing outside the model is called while the lock is held: a handler may read State, or take its own locks.
+        if (!outermost)
+        {
+            return;
+        }
+
+        foreach (var notice in notices)
+        {
+            notice();
         }
 
         Changed?.Invoke();
@@ -252,7 +272,7 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
         var settings = FaceLookFilter.Settings(_look, _steadiness, _rate);
         _applied = (JsonObject)settings.DeepClone();
         _sender.Post(settings);
-        SettingsChanged?.Invoke(settings);
+        _outbox.Add(() => SettingsChanged?.Invoke(settings));
         RefreshActive();
         if (_disabledByCompare && !_comparing)
         {
@@ -302,7 +322,7 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
             _applied = (JsonObject)settings.DeepClone();
             _problem = null;
             _feedback = null;
-            SettingsChanged?.Invoke(settings);
+            _outbox.Add(() => SettingsChanged?.Invoke(settings));
             RefreshActive();
         });
     }

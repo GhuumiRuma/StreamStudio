@@ -99,18 +99,36 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
 
         Assert.Equal(0.9, model.State.Look.Intensity, 3);
         // The sender may fold the two changes into one send, so wait for any send instead of a count.
-        for (var i = 0; i < 400; i++)
-        {
-            lock (_sent)
-            {
-                if (_sent.Count > 0) break;
-            }
-
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
+        await SentAsync(1);
 
         await model.DisposeAsync();
         Assert.Single(_history.UndoItems);
+        lock (_sent)
+        {
+            Assert.NotEmpty(_sent);
+            var last = FaceLookFilter.LookFrom(JsonSerializer.SerializeToElement(_sent[^1]));
+            Assert.Equal(0.9, last.Intensity, 3);
+        }
+    }
+
+    [Fact]
+    public async Task Undo_reports_the_look_to_the_page_without_holding_the_models_lock()
+    {
+        await using var model = Open();
+        model.ChangeStrength(70);
+        await SentAsync(1);
+
+        var read = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        model.SettingsChanged = _ =>
+        {
+            // A handler on another thread reads State, as a redraw does; it must not wait for the replay to finish.
+            var reader = Task.Run(() => model.State);
+            read.TrySetResult(reader.Wait(TimeSpan.FromSeconds(2)));
+        };
+
+        var undo = Task.Run(() => _history.UndoAsync(TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
+        Assert.True(await read.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        await undo;
     }
 
     [Fact]

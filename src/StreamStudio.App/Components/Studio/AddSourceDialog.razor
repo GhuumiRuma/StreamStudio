@@ -4,6 +4,7 @@
 @inject IFilePickerService FilePicker
 @inject IToastService Toasts
 
+@{ _snapshot = Model.State; }
 <StudioDialog Open="@Open" Title="@DialogTitle" Wide="true" Busy="@S.Saving" OnClose="CloseAsync">
     <ChildContent>
         <div class="add-source" tabindex="-1" role="group" aria-label="@DialogTitle" @ref="_stepElement">
@@ -407,14 +408,6 @@
             _wasOpen = false;
             await model.ClosedAsync();
         }
-
-        _snapshot = model.State;
-    }
-
-    protected override bool ShouldRender()
-    {
-        _snapshot = Model.State;
-        return true;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
