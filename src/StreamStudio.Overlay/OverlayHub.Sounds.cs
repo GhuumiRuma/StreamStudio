@@ -1,0 +1,112 @@
+using System.Buffers;
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using StreamStudio.Core;
+using StreamStudio.Core.Alerts;
+using StreamStudio.Core.Security;
+using StreamStudio.Core.Settings;
+using StreamStudio.Core.Studio;
+using StreamStudio.Core.Chat;
+using StreamStudio.Core.Logging;
+using StreamStudio.Core.Obs;
+using StreamStudio.Core.Storage;
+
+namespace StreamStudio.Overlay;
+
+/// <summary>
+/// Playing, previewing and stopping soundboard sounds, and waiting for overlays to confirm them.
+/// </summary>
+internal sealed partial class OverlayHub
+{
+    // A sound whose file has gone doesn't play; she is told, not left clicking a silent tile.
+    private bool FileIsMissing(string mediaId)
+    {
+        if (_media is null || _media.GetPath(mediaId) is { } path && File.Exists(path)) return false;
+        _logger.LogWarning("A sound was asked to play but its file is missing.");
+        SoundFileMissing?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    public void PlaySound(string soundId)
+    {
+        var sound = FindSound(soundId);
+        if (sound is null || string.IsNullOrWhiteSpace(sound.MediaId) || FileIsMissing(sound.MediaId))
+        {
+            return;
+        }
+
+        var volume = Clamp01(sound.Volume * _stateProvider.Current.MasterVolume);
+        var message = Serialize(new { type = "sound", playId = StudioIds.New(), soundId = sound.Id, mediaId = sound.MediaId, volume });
+        if (_stateProvider.Current.SoundsOnStream)
+        {
+            BroadcastToSockets(message);
+            TriggerStickers(sound.Stickers);
+        }
+        else
+        {
+            BroadcastPreviewAudio(message);
+        }
+    }
+
+    public void PreviewSound(string soundId)
+    {
+        var sound = FindSound(soundId);
+        if (sound is null || string.IsNullOrWhiteSpace(sound.MediaId) || FileIsMissing(sound.MediaId))
+        {
+            return;
+        }
+
+        var volume = Clamp01(sound.Volume * _stateProvider.Current.MasterVolume);
+        BroadcastPreviewAudio(Serialize(new { type = "sound", playId = StudioIds.New(), soundId = sound.Id, mediaId = sound.MediaId, volume }));
+    }
+
+    public void StopAllSounds()
+    {
+        foreach (var pending in _pendingSounds.Values) pending.Completion.TrySetResult(false);
+        var message = Serialize(new { type = "stopSounds" });
+        BroadcastToSockets(message);
+        BroadcastPreview(message);
+        BroadcastPreviewAudio(message);
+    }
+
+    public async Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken, Action? started = null)
+    {
+        if (!_stateProvider.Current.SoundsOnStream || !MediaIds.IsValid(mediaId) || FileIsMissing(mediaId)) return false;
+        var client = _clients.Values.Where(static client => client.Obs == true).MinBy(static client => client.Order);
+        if (client is null) return false;
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = new PendingSound(client.Id, completion);
+        if (!_pendingSounds.TryAdd(id, pending)) return false;
+        try
+        {
+            if (!_clients.TryGetValue(client.Id, out var current) || !ReferenceEquals(current, client)) return false;
+            var sent = client.TrySend(Serialize(new { type = "sound", playId = id, soundId = "reward", mediaId, volume = Clamp01(volume), confirm = true }));
+            if (!sent) return false;
+            started?.Invoke();
+            return await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _pendingSounds.TryRemove(id, out _);
+            client.TrySend(Serialize(new { type = "alertEnd", id, stopSound = true }));
+        }
+    }
+
+    private void OnSoundFinished(SocketClient client, string id, bool success)
+    {
+        if (_pendingSounds.TryGetValue(id, out var pending) && pending.ClientId == client.Id)
+            pending.Completion.TrySetResult(success);
+    }
+
+    private sealed record PendingSound(Guid ClientId, TaskCompletionSource<bool> Completion);
+
+    private SoundItem? FindSound(string id) => _stateProvider.Current.Soundboards.SelectMany(b => b.Sounds).FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.Ordinal));
+}
