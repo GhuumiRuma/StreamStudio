@@ -368,6 +368,15 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
         return state with { Scenes = scenes };
     }
 
+    /// <summary>True when no scheduled refresh is waiting or running. Tests use it to start from a settled state.</summary>
+    internal bool IsRefreshIdle
+    {
+        get
+        {
+            lock (_gate) return !_refreshRunning;
+        }
+    }
+
     /// <summary>Queues a full refresh; bursts of OBS events become one refresh.</summary>
     internal void ScheduleRefresh()
     {

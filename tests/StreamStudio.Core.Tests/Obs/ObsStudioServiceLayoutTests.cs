@@ -178,6 +178,9 @@ public sealed class ObsStudioServiceLayoutTests : IDisposable
     {
         var studio = new ObsStudioService(controller, new TestSettings(), new TestOverlay(), NullLogger<ObsStudioService>.Instance);
         await studio.RefreshAsync(TestContext.Current.CancellationToken);
+        // The constructor scheduled a refresh of its own; let it land so it can't read the server mid-test.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!studio.IsRefreshIdle && DateTime.UtcNow < deadline) await Task.Delay(1, TestContext.Current.CancellationToken);
         return studio;
     }
 
