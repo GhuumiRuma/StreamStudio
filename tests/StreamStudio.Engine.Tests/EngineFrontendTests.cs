@@ -260,6 +260,30 @@ public sealed class EngineFrontendTests : IDisposable
         Assert.Equal(["B", "A", "C"], SceneCollection.OrderScenes(["A", "B", "C"], ["B", "Missing", "A"], static s => s));
     }
 
+    [Theory]
+    [InlineData(int.MinValue, 50)]
+    [InlineData(0, 50)]
+    [InlineData(49, 50)]
+    [InlineData(50, 50)]
+    [InlineData(20_000, 20_000)]
+    [InlineData(20_001, 20_000)]
+    [InlineData(int.MaxValue, 20_000)]
+    public void SceneCollection_normalizes_transition_duration(int durationMs, int expected) =>
+        Assert.Equal(expected, SceneCollection.NormalizeTransitionDuration(durationMs));
+
+    [Fact]
+    public void SceneCollection_transition_json_keeps_duration_separate_and_allows_fixed_transitions()
+    {
+        var listed = SceneCollection.TransitionJson("Fade", "fade-uuid", "fade_transition", fixedDuration: false);
+        var fade = SceneCollection.CurrentTransitionJson("Fade", "fade-uuid", "fade_transition", fixedDuration: false, 425);
+        var cut = SceneCollection.CurrentTransitionJson("Cut", "cut-uuid", "cut_transition", fixedDuration: true, 425);
+
+        Assert.False(listed.ContainsKey("transitionDuration"));
+        Assert.Equal(425, fade["transitionDuration"]!.GetValue<int>());
+        Assert.Null(cut["transitionDuration"]);
+        Assert.True(cut["transitionFixed"]!.GetValue<bool>());
+    }
+
     [Fact]
     public void ObsJson_parse_and_read_helpers_are_tolerant()
     {

@@ -4,6 +4,7 @@ using StreamStudio.Core.FaceLooks;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Security;
+using StreamStudio.Core.Shallot;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 
@@ -21,6 +22,10 @@ public static class StorageRegistration
         services.AddSingleton<IStudioService>(sp => sp.GetRequiredService<StudioService>());
         services.AddSingleton<IStudioStateProvider>(sp => sp.GetRequiredService<StudioService>());
         services.AddSingleton<IHostedService>(sp => new StudioFlushHostedService(sp.GetRequiredService<StudioService>()));
+
+        services.AddSingleton<ShallotService>();
+        services.AddSingleton<IShallotService>(sp => sp.GetRequiredService<ShallotService>());
+        services.AddSingleton<IHostedService>(sp => new ShallotFlushHostedService(sp.GetRequiredService<ShallotService>()));
 
         services.AddSingleton<LayoutLibrary>();
         services.AddSingleton<ILayoutLibrary>(sp => sp.GetRequiredService<LayoutLibrary>());

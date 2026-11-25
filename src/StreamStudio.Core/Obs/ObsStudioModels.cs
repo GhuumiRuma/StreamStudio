@@ -165,6 +165,16 @@ public sealed record ObsVideoSettings(int BaseWidth, int BaseHeight, int OutputW
     }
 }
 
+public sealed record ObsSceneTransition(string Name, string Kind);
+
+public sealed record ObsSceneTransitionState(
+    string? CurrentName,
+    int? CurrentDurationMs,
+    IReadOnlyList<ObsSceneTransition> Transitions)
+{
+    public static ObsSceneTransitionState Empty { get; } = new(null, null, []);
+}
+
 /// <summary>An entry in an OBS list setting (a camera, a screen, a window, a microphone...).</summary>
 public sealed record ObsListItem(string Name, string Value, bool Enabled);
 

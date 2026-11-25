@@ -1,0 +1,936 @@
+@page "/shallot"
+@implements IAsyncDisposable
+@using System.Globalization
+@using System.IO
+@using StreamStudio.App.Recording
+@using StreamStudio.Core.Presentation.Recording
+@using StreamStudio.Core.Recording
+@using StreamStudio.Core.Shallot
+@using StreamStudio.Core.Studio
+@inject IShallotService Shallot
+@inject IStudioService Studio
+@inject IObsStudio ObsStudio
+@inject IOfflineRecording Recorder
+@inject IRelayEngine Relay
+@inject IToastService Toasts
+@inject IUndoService Undo
+@inject IJSRuntime JS
+@inject TimeProvider Clock
+@inject ILogger<ShallotStudio> Logger
+
+<!--
+THESIS: A broadcast is a cue sheet in motion, not a collection of unrelated graphics; the page refuses dashboard-card sprawl.
+OWN-WORLD: Graphite control-room rails frame a warm paper rundown, with white program labels and one signal-red Take action.
+STORY: Choose a story, preview its scene and graphics, record or take it, refine it in ReelForge, then advance the rundown.
+FIRST VIEWPORT: The ordered rundown, 16:9 program monitor, and private scrolling script share one desk; Take is beside the monitor.
+FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (seed 28b660ec).
+-->
+
+<PageTitle>ShallotStudio</PageTitle>
+<PageHeader Title="ShallotStudio">
+    <Description>A newsroom desk for live reports and recorded news segments: cue the scene, write the package, prompt the presenter, then edit each take in ReelForge.</Description>
+    <Actions>
+        <a class="shallot-header-link" href="/recordings">Open recordings</a>
+        <OverlayStatus />
+    </Actions>
+</PageHeader>
+
+@if (Shallot.LoadWarning is { } warning)
+{
+    <div class="ss-warning" role="alert">@warning</div>
+}
+@if (_problem is { } problem)
+{
+    <div class="ss-problem shallot-problem" role="alert">
+        <span>@problem</span>
+        <button type="button" class="shallot-dismiss" aria-label="Dismiss" @onclick="() => _problem = null">×</button>
+    </div>
+}
+
+<div class="shallot-modebar" aria-label="ShallotStudio workspace">
+    <label class="shallot-edition">
+        <span>Edition</span>
+        <input class="shallot-edition-name" value="@State.BroadcastName" maxlength="100" aria-label="Broadcast name"
+               @onchange="e => UpdateState(state => state.BroadcastName = Text(e, state.BroadcastName))" />
+    </label>
+    <div class="shallot-mode-switch" role="group" aria-label="Broadcast mode">
+        <button type="button" class="shallot-mode-button @(State.Mode == ShallotMode.Record ? "is-active" : null)"
+                aria-pressed="@(State.Mode == ShallotMode.Record ? "true" : "false")" @onclick="() => SetMode(ShallotMode.Record)">
+            Record segments
+        </button>
+        <button type="button" class="shallot-mode-button @(State.Mode == ShallotMode.Live ? "is-active" : null)"
+                aria-pressed="@(State.Mode == ShallotMode.Live ? "true" : "false")" @onclick="() => SetMode(ShallotMode.Live)">
+            Live newsdesk
+        </button>
+    </div>
+    <div class="shallot-strip-state">
+        <span class="shallot-state-light @(Live ? "is-live" : Recorder.Status.Active ? "is-recording" : null)" aria-hidden="true"></span>
+        <span>@BroadcastState</span>
+    </div>
+</div>
+
+<div class="shallot-desk">
+    <aside class="shallot-rundown" aria-labelledby="shallot-rundown-title">
+        <div class="shallot-panel-head">
+            <div>
+                <h2 id="shallot-rundown-title">Rundown</h2>
+                <p>@State.Rundown.Count stories · @FormatDuration(TotalDuration)</p>
+            </div>
+            <button type="button" class="shallot-icon-button" aria-label="Add story" title="Add story" disabled="@Recorder.Status.Active" @onclick="AddStory">+</button>
+        </div>
+
+        @if (State.Rundown.Count == 0)
+        {
+            <div class="shallot-empty">
+                <p>Your rundown is empty.</p>
+                <button type="button" class="shallot-secondary" @onclick="AddStory">Add the first story</button>
+            </div>
+        }
+        else
+        {
+            <ol class="shallot-story-list" aria-label="Stories in broadcast order">
+                @for (var index = 0; index < State.Rundown.Count; index++)
+                {
+                    var item = State.Rundown[index];
+                    var selected = item.Id == State.SelectedRundownId;
+                    var onAir = item.Id == State.OnAirRundownId;
+                    var recording = item.Id == State.RecordingRundownId && Recorder.Status.Active;
+                    <li class="shallot-story-row @(selected ? "is-selected" : null) @(onAir ? "is-on-air" : null)" @key="item.Id">
+                        <button type="button" class="shallot-story-pick" aria-pressed="@(selected ? "true" : "false")" disabled="@(Recorder.Status.Active && item.Id != State.RecordingRundownId)" @onclick="() => SelectStory(item.Id)">
+                            <span class="shallot-story-order" aria-hidden="true">@((index + 1).ToString("00", CultureInfo.InvariantCulture))</span>
+                            <span class="shallot-story-copy">
+                                <span class="shallot-story-slug">@item.Slug</span>
+                                <span class="shallot-story-headline">@item.Headline</span>
+                                <span class="shallot-story-meta">@KindLabel(item.Kind) · @(string.IsNullOrWhiteSpace(item.SceneName) ? "Current scene" : item.SceneName)</span>
+                            </span>
+                            <span class="shallot-story-time">@FormatDuration(item.DurationSeconds)</span>
+                            <span class="shallot-story-status">
+                                @if (recording) { <span>REC</span> }
+                                else if (onAir) { <span>ON AIR</span> }
+                                else if (item.Refined) { <span>READY</span> }
+                                else if (item.RecordingPath is not null) { <span>EDIT</span> }
+                                else { <span>DRAFT</span> }
+                            </span>
+                        </button>
+                    </li>
+                }
+            </ol>
+        }
+
+        @if (Selected is { } selectedStory)
+        {
+            <div class="shallot-rundown-actions" role="group" aria-label="Selected story order">
+                <button type="button" class="shallot-text-button" disabled="@(Recorder.Status.Active || State.Rundown.IndexOf(selectedStory) == 0)" @onclick="() => MoveStory(-1)">Move up</button>
+                <button type="button" class="shallot-text-button" disabled="@(Recorder.Status.Active || State.Rundown.IndexOf(selectedStory) == State.Rundown.Count - 1)" @onclick="() => MoveStory(1)">Move down</button>
+                <button type="button" class="shallot-text-button is-danger" disabled="@(Recorder.Status.Active && selectedStory.Id == State.RecordingRundownId)" @onclick="DeleteStory">Delete</button>
+            </div>
+        }
+
+        <div class="shallot-rundown-legend">
+            <span><i class="is-draft"></i> Draft</span>
+            <span><i class="is-edit"></i> Needs edit</span>
+            <span><i class="is-ready"></i> Refined</span>
+        </div>
+    </aside>
+
+    <main class="shallot-program-column">
+        <section class="shallot-program-panel" aria-labelledby="shallot-program-title">
+            <div class="shallot-program-head">
+                <div>
+                    <h2 id="shallot-program-title">@(_monitorPreview ? "Private preview" : "Program monitor")</h2>
+                    <p>@ProgramDetail</p>
+                </div>
+                <div class="shallot-monitor-switch" role="group" aria-label="Monitor picture">
+                    <button type="button" class="@( _monitorPreview ? "is-active" : null)" aria-pressed="@(_monitorPreview ? "true" : "false")" @onclick="() => _monitorPreview = true">Preview</button>
+                    <button type="button" class="@(!_monitorPreview ? "is-active" : null)" aria-pressed="@(!_monitorPreview ? "true" : "false")" @onclick="() => _monitorPreview = false">Program</button>
+                </div>
+            </div>
+
+            <div class="shallot-picture">
+                @if (_monitorPreview && Selected is not null)
+                {
+                    <StagePreview Scene="@MonitorScene" PreviewState="@PreviewOverlayState" Class="shallot-stage-preview">
+                        <Background>
+                            <div class="shallot-preview-backdrop" aria-hidden="true">
+                                <span class="shallot-program-flag">PREVIEW</span>
+                                <span class="shallot-preview-scene">@(MonitorScene ?? "Current scene")</span>
+                            </div>
+                        </Background>
+                    </StagePreview>
+                }
+                else
+                {
+                    <LivePicture Fps="3" />
+                }
+            </div>
+
+            <div class="shallot-takebar">
+                <div class="shallot-next-story">
+                    <span>Next cue</span>
+                    <strong>@(Selected?.Slug ?? "Choose a story")</strong>
+                    <small>@TakeSceneLabel</small>
+                </div>
+                <label class="shallot-transition">
+                    <span>Transition</span>
+                    <select class="ss-input" value="@State.TransitionName" disabled="@(_transitions.Transitions.Count == 0)" @onchange="SetTransitionName">
+                        @if (_transitions.Transitions.Count == 0)
+                        {
+                            <option value="@State.TransitionName">Video engine setting</option>
+                        }
+                        else
+                        {
+                            @foreach (var transition in _transitions.Transitions)
+                            {
+                                <option value="@transition.Name">@transition.Name</option>
+                            }
+                        }
+                    </select>
+                </label>
+                <label class="shallot-transition-time" title="How long the scene transition lasts">
+                    <span>Duration</span>
+                    <div><input class="ss-input" type="number" min="50" max="20000" step="50" value="@State.TransitionDurationMs"
+                                disabled="@(_transitions.Transitions.Count == 0)" @onchange="SetTransitionDuration" /><small>ms</small></div>
+                </label>
+                <button type="button" class="shallot-take" disabled="@(!CanTake)" @onclick="TakeSelectedAsync">
+                    @(_taking ? "Taking…" : State.Mode == ShallotMode.Live ? "Take to air" : "Take on tape")
+                </button>
+            </div>
+            <p class="shallot-private-note">Graphics and scene names stay private until you press Take. In record mode, take after recording starts so the transition lands in the recording.</p>
+        </section>
+
+        <section class="shallot-graphics-desk" aria-labelledby="shallot-graphics-title">
+            <div class="shallot-section-head">
+                <div>
+                    <h2 id="shallot-graphics-title">Graphics desk</h2>
+                    <p>Shape the package here. Changes wait for Take.</p>
+                </div>
+                <button type="button" class="shallot-text-button" @onclick="HideGraphics">Take graphics off</button>
+            </div>
+            <div class="shallot-graphic-grid">
+                <article class="shallot-graphic-control">
+                    <div class="shallot-control-title">
+                        <strong>Network bug</strong>
+                        <FluentSwitch Value="@State.Graphics.UseNetworkBug" ValueChanged="@(value => UpdateState(state => state.Graphics.UseNetworkBug = value))">Use</FluentSwitch>
+                    </div>
+                    <label>
+                        <span>On-screen name</span>
+                        <input class="ss-input" value="@State.Graphics.NetworkBug" maxlength="40" @onchange="e => UpdateState(state => state.Graphics.NetworkBug = Text(e, state.Graphics.NetworkBug))" />
+                    </label>
+                    <button type="button" class="shallot-secondary" disabled="@(!CanUpdateGraphics || !State.Graphics.UseNetworkBug)" @onclick="TakeBugAsync">Take bug only</button>
+                </article>
+
+                <article class="shallot-graphic-control">
+                    <div class="shallot-control-title">
+                        <strong>Lower third</strong>
+                        <FluentSwitch Value="@State.Graphics.UseLowerThird" ValueChanged="@(value => UpdateState(state => state.Graphics.UseLowerThird = value))">Use</FluentSwitch>
+                    </div>
+                    <p class="shallot-control-copy">Name, role and location from the selected rundown story.</p>
+                    <button type="button" class="shallot-secondary" disabled="@(!CanUpdateGraphics || !State.Graphics.UseLowerThird || Selected is null)" @onclick="TakeLowerThirdAsync">Take lower third only</button>
+                </article>
+
+                <article class="shallot-graphic-control shallot-ticker-control">
+                    <div class="shallot-control-title">
+                        <strong>News ticker</strong>
+                        <FluentSwitch Value="@State.Graphics.UseTicker" ValueChanged="@(value => UpdateState(state => state.Graphics.UseTicker = value))">Use</FluentSwitch>
+                    </div>
+                    <div class="shallot-ticker-fields">
+                        <label>
+                            <span>Label</span>
+                            <input class="ss-input" value="@State.Graphics.TickerLabel" maxlength="40" @onchange="e => UpdateState(state => state.Graphics.TickerLabel = Text(e, state.Graphics.TickerLabel))" />
+                        </label>
+                        <label>
+                            <span>Speed</span>
+                            <input class="ss-input" type="range" min="30" max="320" step="10" value="@State.Graphics.TickerSpeed" @onchange="SetTickerSpeed" />
+                        </label>
+                    </div>
+                    <label>
+                        <span>Headlines, one per line</span>
+                        <textarea class="ss-input" value="@TickerText" @onchange="SetTickerLines"></textarea>
+                    </label>
+                    <button type="button" class="shallot-secondary" disabled="@(!CanUpdateGraphics || !State.Graphics.UseTicker)" @onclick="TakeTickerAsync">Take ticker only</button>
+                </article>
+            </div>
+        </section>
+    </main>
+
+    <aside class="shallot-prompt-column">
+        <section class="shallot-prompter" aria-labelledby="shallot-prompter-title">
+            <div class="shallot-section-head">
+                <div>
+                    <h2 id="shallot-prompter-title">Teleprompter</h2>
+                    <p>Private script · never on stream</p>
+                </div>
+                <button type="button" class="shallot-text-button" @onclick="ToggleScriptEditing">@(_editingScript ? "Read script" : "Edit script")</button>
+            </div>
+
+            @if (Selected is { } promptStory)
+            {
+                @if (_editingScript)
+                {
+                    <label class="shallot-script-edit">
+                        <span class="ss-visually-hidden">Script for @promptStory.Slug</span>
+                        <textarea class="ss-input" value="@promptStory.Script" placeholder="Write the words the presenter should read…" @oninput="e => UpdateSelected(item => item.Script = Text(e, item.Script))"></textarea>
+                    </label>
+                }
+                else
+                {
+                    <div id="@PrompterElementId" class="shallot-prompter-window @(State.Prompter.HighContrast ? "is-high-contrast" : null)" tabindex="0"
+                         aria-label="@($"Scrolling script for {promptStory.Slug}. Use the controls below to play, pause, or reset.")">
+                        <div class="shallot-prompter-script @(State.Prompter.Mirrored ? "is-mirrored" : null)" style="@PrompterStyle">
+                            @(string.IsNullOrWhiteSpace(promptStory.Script) ? "Write the opening, facts, pronunciation notes and sign-off for this story." : promptStory.Script)
+                        </div>
+                        <span class="shallot-readline" aria-hidden="true"></span>
+                    </div>
+                    <div class="shallot-prompter-actions" role="group" aria-label="Teleprompter playback">
+                        <button type="button" class="shallot-primary-soft" @onclick="TogglePrompter">@(_prompting ? "Pause" : "Start scrolling")</button>
+                        <button type="button" class="shallot-secondary" @onclick="ResetPrompter">Back to top</button>
+                    </div>
+                }
+
+                <div class="shallot-prompter-settings">
+                    <label>
+                        <span>Scroll speed</span>
+                        <input class="ss-input" type="range" min="12" max="160" step="2" value="@State.Prompter.ScrollSpeed" @onchange="SetPrompterSpeed" />
+                    </label>
+                    <label>
+                        <span>Text size</span>
+                        <input class="ss-input" type="range" min="28" max="80" step="2" value="@State.Prompter.FontSize" @onchange="SetPrompterSize" />
+                    </label>
+                    <label class="shallot-switch-line">
+                        <span>Mirror text</span>
+                        <FluentSwitch Value="@State.Prompter.Mirrored" ValueChanged="@(value => UpdateState(state => state.Prompter.Mirrored = value))" aria-label="Mirror text" />
+                    </label>
+                    <label class="shallot-switch-line">
+                        <span>High contrast</span>
+                        <FluentSwitch Value="@State.Prompter.HighContrast" ValueChanged="@(value => UpdateState(state => state.Prompter.HighContrast = value))" aria-label="High contrast" />
+                    </label>
+                </div>
+            }
+            else
+            {
+                <div class="shallot-empty"><p>Add a story to start writing the private script.</p></div>
+            }
+        </section>
+
+        @if (State.Mode == ShallotMode.Record)
+        {
+            <OfflineRecordingCard ContextTitle="@RecordingContext"
+                                  StartLabel="Record this segment"
+                                  ShowEdit="false"
+                                  ShowKeys="false"
+                                  ShowRecordingsLink="false"
+                                  BeforeStart="PrepareRecordingAsync"
+                                  RecordingStarted="OnRecordingStartedAsync"
+                                  RecordingFinished="OnRecordingFinishedAsync" />
+        }
+        else
+        {
+            <section class="shallot-live-panel">
+                <span class="shallot-live-indicator @(Live ? "is-live" : null)">@(Live ? "ON AIR" : "STANDBY")</span>
+                <h2>Live control room</h2>
+                <p>ShallotStudio can switch scenes and take graphics. Start or stop the platforms from Go Live.</p>
+                <a class="shallot-primary-link" href="/">Open Go Live</a>
+            </section>
+        }
+    </aside>
+</div>
+
+@if (Selected is { } editStory)
+{
+    <section class="shallot-story-editor" aria-labelledby="shallot-story-editor-title">
+        <div class="shallot-section-head">
+            <div>
+                <h2 id="shallot-story-editor-title">Build “@editStory.Slug”</h2>
+                <p>The rundown is the source of truth for the name, scene, on-screen text and take length.</p>
+            </div>
+            @if (editStory.Id == State.OnAirRundownId)
+            {
+                <span class="shallot-on-air-label">ON AIR</span>
+            }
+        </div>
+        <div class="shallot-story-form">
+            <label><span>Slug</span><input class="ss-input" value="@editStory.Slug" maxlength="80" @onchange="e => UpdateSelected(item => item.Slug = Text(e, item.Slug))" /></label>
+            <label><span>Story type</span>
+                <select class="ss-input" value="@editStory.Kind" @onchange="SetStoryKind">
+                    @foreach (var kind in Enum.GetValues<ShallotSegmentKind>()) { <option value="@kind">@KindLabel(kind)</option> }
+                </select>
+            </label>
+            <label><span>Scene</span>
+                <select class="ss-input" value="@editStory.SceneName" @onchange="SetStoryScene">
+                    <option value="">Current scene</option>
+                    @if (editStory.SceneName is not null && _obs.FindScene(editStory.SceneName) is null)
+                    {
+                        <option value="@editStory.SceneName">@editStory.SceneName (not found)</option>
+                    }
+                    @foreach (var scene in _obs.Scenes)
+                    {
+                        <option value="@scene.Name">@scene.Name</option>
+                    }
+                </select>
+            </label>
+            <label><span>Planned length</span><div class="shallot-unit-field"><input class="ss-input" type="number" min="5" max="3600" value="@editStory.DurationSeconds" @onchange="SetStoryDuration" /><small>sec</small></div></label>
+            <label class="shallot-span-two"><span>Headline</span><input class="ss-input" value="@editStory.Headline" maxlength="180" @onchange="e => UpdateSelected(item => item.Headline = Text(e, item.Headline))" /></label>
+            <label><span>Presenter</span><input class="ss-input" value="@editStory.Presenter" maxlength="100" @onchange="e => UpdateSelected(item => item.Presenter = Text(e, item.Presenter))" /></label>
+            <label><span>Role / desk</span><input class="ss-input" value="@editStory.Role" maxlength="120" @onchange="e => UpdateSelected(item => item.Role = Text(e, item.Role))" /></label>
+            <label><span>Location</span><input class="ss-input" value="@editStory.Location" maxlength="120" placeholder="Studio, correspondent city…" @onchange="e => UpdateSelected(item => item.Location = EmptyToNull(Text(e, null)))" /></label>
+        </div>
+    </section>
+}
+
+@if (Selected is { } reviewStory && State.Mode == ShallotMode.Record)
+{
+    <section class="shallot-refine-panel" aria-labelledby="shallot-refine-title">
+        <div class="shallot-refine-copy">
+            <span class="shallot-step-label">Recorded take</span>
+            <h2 id="shallot-refine-title">Refine “@reviewStory.Slug”</h2>
+            @if (!string.IsNullOrWhiteSpace(reviewStory.RecordingPath) && File.Exists(reviewStory.RecordingPath))
+            {
+                <p>@Path.GetFileName(reviewStory.RecordingPath) is linked to this rundown item. ReelForge opens the saved MP4 and keeps the original unchanged.</p>
+            }
+            else
+            {
+                <p>Record this segment above. The saved take will appear here for a quick ReelForge edit before you move on.</p>
+            }
+        </div>
+        <div class="shallot-refine-actions">
+            @if (!string.IsNullOrWhiteSpace(reviewStory.RecordingPath) && File.Exists(reviewStory.RecordingPath))
+            {
+                <EditVideoOptions FilePath="@reviewStory.RecordingPath" ProjectName="@($"{State.BroadcastName} — {reviewStory.Slug}")" OnOpened="OnEditOpened" />
+                <button type="button" class="shallot-primary-soft" @onclick="MarkRefined">@(reviewStory.Refined ? "Refined" : "Mark take refined")</button>
+                <button type="button" class="shallot-take shallot-next-segment" disabled="@(!reviewStory.Refined || Recorder.Status.Active)" @onclick="RecordNextStory">Record next segment</button>
+            }
+        </div>
+    </section>
+}
+
+<section class="shallot-standard" aria-labelledby="shallot-standard-title">
+    <div class="shallot-standard-head">
+        <div>
+            <h2 id="shallot-standard-title">The broadcast kit</h2>
+            <p>Industry-standard pieces, translated into places in Stream Studio.</p>
+        </div>
+        <span>12 pieces · one rundown</span>
+    </div>
+    <div class="shallot-kit-grid">
+        @foreach (var part in BroadcastKit)
+        {
+            <article class="shallot-kit-part">
+                <div>
+                    <h3>@part.Name</h3>
+                    <span>@part.Job</span>
+                </div>
+                <p>@part.Standard</p>
+                <a href="@part.Href">@part.Job <span aria-hidden="true">→</span></a>
+            </article>
+        }
+    </div>
+</section>
+
+@code {
+    private ObsStudioState _obs = ObsStudioState.Disconnected("");
+    private ObsSceneTransitionState _transitions = ObsSceneTransitionState.Empty;
+    private IJSObjectReference? _prompterModule;
+    private const string PrompterElementId = "shallot-prompter-window";
+    private string? _problem;
+    private string? _promptedStoryId;
+    private bool _monitorPreview = true;
+    private bool _editingScript;
+    private bool _prompting;
+    private bool _taking;
+    private bool _disposed;
+    private string? _pendingRecordingRundownId;
+
+    private ShallotState State => Shallot.Current;
+    private ShallotRundownItem? Selected => State.Selected;
+    private bool Live => Relay.Status.Phase == RelayPhase.Live;
+    private string BroadcastState => State.Mode == ShallotMode.Live
+        ? Live ? "Live broadcast" : "Live desk, not on air"
+        : Recorder.Status.Active ? (Recorder.Status.Paused ? "Recording paused" : "Recording a segment") : "Private recording";
+    private string ProgramDetail => _monitorPreview
+        ? "Draft scene and graphics. Viewers do not see this preview until you take it."
+        : "The current output picture, including the graphics that have actually been taken.";
+    private int TotalDuration => State.Rundown.Sum(item => item.DurationSeconds);
+    private string? MonitorScene => Selected is { SceneName: { Length: > 0 } scene } && _obs.FindScene(scene) is not null ? scene : null;
+    private string TakeSceneLabel => Selected?.SceneName is { Length: > 0 } scene ? $"Scene: {scene}" : "Keep the current scene";
+    private bool CanTake => Selected is not null && _obs.Connected && !_taking;
+    private bool CanUpdateGraphics => !_taking && _obs.Connected;
+    private string RecordingContext => Selected is { } story ? $"Record “{story.Slug}”" : "Record a segment";
+    private string TickerText => string.Join(Environment.NewLine, State.Graphics.TickerLines);
+    private StudioState? PreviewOverlayState => Selected is { } story
+        ? ShallotBroadcast.Preview(Studio.Current, State, story, Clock.GetUtcNow())
+        : null;
+    private string PrompterStyle => $"font-size:{State.Prompter.FontSize.ToString(CultureInfo.InvariantCulture)}px";
+
+    protected override void OnInitialized()
+    {
+        _obs = ObsStudio.State;
+        Shallot.Changed += OnChanged;
+        Studio.Changed += OnChanged;
+        ObsStudio.StateChanged += OnObsChanged;
+        Recorder.Changed += OnChanged;
+        Relay.StatusChanged += OnChanged;
+        ReconcileRecording();
+        _ = LoadTransitionsAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_disposed || _editingScript || Selected is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _prompterModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/shallot-prompter.js");
+            if (firstRender || _promptedStoryId != Selected.Id)
+            {
+                await _prompterModule.InvokeVoidAsync("attach", PrompterElementId, State.Prompter.ScrollSpeed);
+                _promptedStoryId = Selected.Id;
+                _prompting = false;
+            }
+            await _prompterModule.InvokeVoidAsync("setSpeed", PrompterElementId, State.Prompter.ScrollSpeed);
+            if (_prompting)
+            {
+                await _prompterModule.InvokeVoidAsync("play", PrompterElementId);
+            }
+            else
+            {
+                await _prompterModule.InvokeVoidAsync("pause", PrompterElementId);
+            }
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+        {
+            if (!_disposed && _problem is null)
+            {
+                Logger.LogWarning(ex, "The ShallotStudio teleprompter could not start");
+                _problem = "The teleprompter could not start. Close and reopen ShallotStudio, then try again.";
+                StateHasChanged();
+            }
+        }
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        ReconcileRecording();
+        StateHasChanged();
+    });
+
+    private void OnObsChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        if (_disposed) return;
+        _obs = ObsStudio.State;
+        await LoadTransitionsAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadTransitionsAsync()
+    {
+        if (!_obs.Connected || !_obs.Capabilities.Supports("GetSceneTransitionList"))
+        {
+            _transitions = ObsSceneTransitionState.Empty;
+            return;
+        }
+
+        try
+        {
+            var loaded = await ObsStudio.GetSceneTransitionsAsync();
+            if (_disposed) return;
+            _transitions = loaded;
+            var chosen = loaded.CurrentName ?? loaded.Transitions.FirstOrDefault()?.Name;
+            if (chosen is not null && loaded.Transitions.All(item => item.Name != State.TransitionName))
+            {
+                UpdateState(state => state.TransitionName = chosen);
+                if (loaded.CurrentDurationMs is { } duration)
+                {
+                    UpdateState(state => state.TransitionDurationMs = duration);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException or InvalidOperationException)
+        {
+            Logger.LogWarning(ex, "Could not read scene transitions for ShallotStudio");
+            _transitions = ObsSceneTransitionState.Empty;
+        }
+    }
+
+    private void ReconcileRecording(OfflineRecordingStatus? status = null)
+    {
+        status ??= Recorder.Status;
+        var state = State;
+        if (state.RecordingRundownId is not { } id
+            || state.RecordingFilePath is not { } expectedPath
+            || status.FilePath is not { } path
+            || !string.Equals(path, expectedPath, StringComparison.Ordinal)
+            || status.Active
+            || !File.Exists(path)
+            || state.Rundown.FirstOrDefault(item => item.Id == id) is not { } item)
+        {
+            return;
+        }
+
+        var reconciled = false;
+        Shallot.Update(next => reconciled = ShallotRecordingAssociation.TryReconcile(next, status, fileExists: true));
+        if (reconciled)
+        {
+            Toasts.ShowSuccess($"Saved “{item.Slug}” ({RecordWords.Clock(status.Elapsed)}).");
+        }
+    }
+
+    private void UpdateState(Action<ShallotState> mutate)
+    {
+        if (_disposed) return;
+        Shallot.Update(mutate);
+    }
+
+    private void UpdateSelected(Action<ShallotRundownItem> mutate)
+    {
+        var id = State.SelectedRundownId;
+        if (id is null) return;
+        UpdateState(state =>
+        {
+            var item = state.Rundown.FirstOrDefault(candidate => candidate.Id == id);
+            if (item is not null) mutate(item);
+        });
+    }
+
+    private void SelectStory(string id)
+    {
+        if (Recorder.Status.Active && id != State.RecordingRundownId) return;
+        UpdateState(state => state.SelectedRundownId = id);
+        _editingScript = false;
+        _prompting = false;
+    }
+
+    private void SetMode(ShallotMode mode) => UpdateState(state => state.Mode = mode);
+
+    private void AddStory()
+    {
+        if (Recorder.Status.Active) return;
+        var item = new ShallotRundownItem { Slug = "New story", Headline = "Your headline", Script = "" };
+        UpdateState(state =>
+        {
+            state.Rundown.Add(item);
+            state.SelectedRundownId = item.Id;
+        });
+    }
+
+    private void MoveStory(int direction)
+    {
+        if (Recorder.Status.Active) return;
+        UpdateState(state =>
+        {
+            var item = state.Selected;
+            if (item is null) return;
+            var oldIndex = state.Rundown.IndexOf(item);
+            var newIndex = Math.Clamp(oldIndex + direction, 0, state.Rundown.Count - 1);
+            if (oldIndex == newIndex) return;
+            state.Rundown.RemoveAt(oldIndex);
+            state.Rundown.Insert(newIndex, item);
+        });
+    }
+
+    private void DeleteStory()
+    {
+        if (Recorder.Status.Active) return;
+        var selected = Selected;
+        if (selected is null) return;
+        var removed = StudioJson.DeepClone(selected);
+        var index = State.Rundown.IndexOf(selected);
+        UpdateState(state =>
+        {
+            state.Rundown.RemoveAll(item => item.Id == removed.Id);
+            state.SelectedRundownId = state.Rundown.Count == 0
+                ? null
+                : state.Rundown[Math.Clamp(index, 0, state.Rundown.Count - 1)].Id;
+            if (state.OnAirRundownId == removed.Id) state.OnAirRundownId = null;
+        });
+        Undo.Offer($"Removed “{removed.Slug}” from the rundown", () => UpdateState(state =>
+        {
+            state.Rundown.Insert(Math.Min(index, state.Rundown.Count), StudioJson.DeepClone(removed));
+            state.SelectedRundownId = removed.Id;
+        }));
+    }
+
+    private Task PrepareRecordingAsync()
+    {
+        if (Selected is not { } selected)
+        {
+            throw new InvalidOperationException("Add a story before recording a segment.");
+        }
+
+        ReconcileRecording();
+        _pendingRecordingRundownId = selected.Id;
+        return Task.CompletedTask;
+    }
+
+    private async Task OnRecordingStartedAsync(OfflineRecordingStatus status)
+    {
+        var id = _pendingRecordingRundownId;
+        _pendingRecordingRundownId = null;
+        var bound = false;
+        if (id is not null)
+        {
+            UpdateState(state => bound = ShallotRecordingAssociation.TryBind(state, id, status));
+        }
+        if (!bound)
+        {
+            _problem = "The recording started, but it could not be associated with the selected story. It was stopped before the wrong take was saved.";
+            await Recorder.StopAsync();
+            return;
+        }
+
+        if (!await TakeSelectedCoreAsync(markOnAir: false))
+        {
+            _problem = "The recording started, but its scene could not be taken. It was stopped before the wrong picture was saved.";
+            await Recorder.StopAsync();
+        }
+    }
+
+    private void OnRecordingFinishedAsync(OfflineRecordingStatus status)
+    {
+        ReconcileRecording(status);
+    }
+
+    private void OnEditOpened()
+    {
+        Toasts.ShowSuccess("The segment is open in ReelForge. Refine it, then return here to record the next story.");
+    }
+
+    private void MarkRefined()
+    {
+        UpdateSelected(item => item.Refined = true);
+        Toasts.ShowSuccess("Take marked refined.");
+    }
+
+    private void RecordNextStory()
+    {
+        var selected = Selected;
+        if (selected is null || !selected.Refined) return;
+        var index = State.Rundown.IndexOf(selected);
+        var next = State.Rundown.ElementAtOrDefault(index + 1);
+        if (next is null)
+        {
+            Toasts.ShowSuccess("The rundown is complete.");
+            return;
+        }
+
+        SelectStory(next.Id);
+        Toasts.ShowInfo($"Ready to record “{next.Slug}”.");
+    }
+
+    private async Task TakeSelectedAsync() => await TakeSelectedCoreAsync(markOnAir: State.Mode == ShallotMode.Live);
+
+    private async Task<bool> TakeSelectedCoreAsync(bool markOnAir)
+    {
+        var snapshot = StudioJson.DeepClone(State);
+        var selected = snapshot.Selected;
+        if (selected is null || !_obs.Connected || _taking) return false;
+        _taking = true;
+        _problem = null;
+        try
+        {
+            if (selected.SceneName is { Length: > 0 } scene)
+            {
+                if (_obs.FindScene(scene) is null)
+                {
+                    throw new InvalidOperationException("The selected scene is not available any more.");
+                }
+
+                if (_transitions.Transitions.Count > 0 && !string.IsNullOrWhiteSpace(snapshot.TransitionName))
+                {
+                    await ObsStudio.SetSceneTransitionAsync(snapshot.TransitionName, snapshot.TransitionDurationMs);
+                }
+
+                if (!string.Equals(_obs.ProgramScene, scene, StringComparison.Ordinal))
+                {
+                    await ObsStudio.SwitchToSceneAsync(scene);
+                }
+            }
+
+            var publicState = StudioJson.DeepClone(snapshot);
+            Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.Take(state, publicState, publicState.Selected!, Clock.GetUtcNow()));
+            UpdateState(state =>
+            {
+                state.Graphics.NetworkBugTextId = publicState.Graphics.NetworkBugTextId;
+                state.Graphics.LowerThirdTextId = publicState.Graphics.LowerThirdTextId;
+                state.Graphics.TickerTextId = publicState.Graphics.TickerTextId;
+                if (markOnAir) state.OnAirRundownId = selected.Id;
+            });
+            Toasts.ShowSuccess(markOnAir ? $"“{selected.Slug}” is on air." : $"“{selected.Slug}” is on the recorded picture.");
+            return true;
+        }
+        catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException or InvalidOperationException)
+        {
+            Logger.LogWarning(ex, "Could not take ShallotStudio story {Story}", selected.Slug);
+            _problem = "The scene or graphics could not be taken. Check the video engine connection, then try again.";
+            Toasts.ShowError(_problem);
+            return false;
+        }
+        finally
+        {
+            _taking = false;
+        }
+    }
+
+    private async Task TakeBugAsync()
+    {
+        var snapshot = StudioJson.DeepClone(State);
+        Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.TakeBug(state, snapshot, Clock.GetUtcNow()));
+        UpdateState(state => state.Graphics.NetworkBugTextId = snapshot.Graphics.NetworkBugTextId);
+        Toasts.ShowSuccess("Network bug taken.");
+        await Task.CompletedTask;
+    }
+
+    private async Task TakeLowerThirdAsync()
+    {
+        if (Selected is null) return;
+        var snapshot = StudioJson.DeepClone(State);
+        Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.TakeLowerThird(state, snapshot, snapshot.Selected!, Clock.GetUtcNow()));
+        UpdateState(state => state.Graphics.LowerThirdTextId = snapshot.Graphics.LowerThirdTextId);
+        Toasts.ShowSuccess("Lower third taken.");
+        await Task.CompletedTask;
+    }
+
+    private async Task TakeTickerAsync()
+    {
+        var snapshot = StudioJson.DeepClone(State);
+        Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.TakeTicker(state, snapshot, Clock.GetUtcNow()));
+        UpdateState(state => state.Graphics.TickerTextId = snapshot.Graphics.TickerTextId);
+        Toasts.ShowSuccess("Ticker taken.");
+        await Task.CompletedTask;
+    }
+
+    private void HideGraphics()
+    {
+        Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.Hide(state, State));
+        Toasts.ShowSuccess("Graphics taken off.");
+    }
+
+    private async Task TogglePrompter()
+    {
+        if (_prompterModule is null || _editingScript) return;
+        _prompting = !_prompting;
+        if (!_prompting)
+        {
+            await _prompterModule.InvokeVoidAsync("pause", PrompterElementId);
+        }
+    }
+
+    private async Task ToggleScriptEditing()
+    {
+        if (!_editingScript && _prompterModule is not null)
+        {
+            await _prompterModule.InvokeVoidAsync("pause", PrompterElementId);
+            await _prompterModule.InvokeVoidAsync("detach", PrompterElementId);
+        }
+
+        _editingScript = !_editingScript;
+        _prompting = false;
+        if (!_editingScript)
+        {
+            _promptedStoryId = null;
+        }
+    }
+
+    private async Task ResetPrompter()
+    {
+        _prompting = false;
+        if (_prompterModule is not null)
+        {
+            await _prompterModule.InvokeVoidAsync("reset", PrompterElementId);
+        }
+    }
+
+    private void SetTransitionName(ChangeEventArgs e) =>
+        UpdateState(state => state.TransitionName = Text(e, state.TransitionName));
+
+    private void SetTransitionDuration(ChangeEventArgs e) =>
+        UpdateState(state => state.TransitionDurationMs = Math.Clamp(Number(e, state.TransitionDurationMs), 50, 20_000));
+
+    private void SetTickerSpeed(ChangeEventArgs e) =>
+        UpdateState(state => state.Graphics.TickerSpeed = Math.Clamp(Double(e, state.Graphics.TickerSpeed), 30, 320));
+
+    private void SetTickerLines(ChangeEventArgs e) =>
+        UpdateState(state => state.Graphics.TickerLines = (Text(e, TickerText))
+            .Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList());
+
+    private void SetPrompterSpeed(ChangeEventArgs e) =>
+        UpdateState(state => state.Prompter.ScrollSpeed = Math.Clamp(Double(e, state.Prompter.ScrollSpeed), 12, 160));
+
+    private void SetPrompterSize(ChangeEventArgs e) =>
+        UpdateState(state => state.Prompter.FontSize = Math.Clamp(Double(e, state.Prompter.FontSize), 28, 80));
+
+    private void SetStoryKind(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<ShallotSegmentKind>(e.Value?.ToString(), out var kind))
+        {
+            UpdateSelected(item => item.Kind = kind);
+        }
+    }
+
+    private void SetStoryScene(ChangeEventArgs e) =>
+        UpdateSelected(item => item.SceneName = EmptyToNull(Text(e, null)));
+
+    private void SetStoryDuration(ChangeEventArgs e) =>
+        UpdateSelected(item => item.DurationSeconds = Math.Clamp(Number(e, item.DurationSeconds), 5, 3600));
+
+    private static string Text(ChangeEventArgs e, string? fallback) => e.Value?.ToString() ?? fallback ?? "";
+    private static string? EmptyToNull(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    private static int Number(ChangeEventArgs e, int fallback) => int.TryParse(e.Value?.ToString(), out var value) ? value : fallback;
+    private static double Double(ChangeEventArgs e, double fallback) =>
+        double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : fallback;
+    private static string KindLabel(ShallotSegmentKind kind) => kind switch
+    {
+        ShallotSegmentKind.Open => "Open",
+        ShallotSegmentKind.TopStory => "Top story",
+        ShallotSegmentKind.Report => "Report",
+        ShallotSegmentKind.Guest => "Guest / interview",
+        ShallotSegmentKind.Weather => "Weather",
+        ShallotSegmentKind.Sports => "Sports",
+        ShallotSegmentKind.Break => "Break",
+        _ => "Close",
+    };
+    private static string FormatDuration(int seconds) => TimeSpan.FromSeconds(seconds).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
+    private static readonly BroadcastKitPart[] BroadcastKit =
+    [
+        new("Rundown", "The ordered plan and target time for every segment.", "A producer-style run of show: slug, timing, scene and script.", "/shallot"),
+        new("Program monitor", "The exact composed picture that is going to viewers or tape.", "Preview is private; Program shows what has actually been taken.", "/studio"),
+        new("Anchor / studio shot", "The presenter on a clean, consistent camera composition.", "Assign a camera or desk scene and cue it from the rundown.", "/studio"),
+        new("Package / B-roll", "A prebuilt report or picture sequence introduced and closed by a presenter.", "Record the package as its own segment, then refine it in ReelForge.", "/shallot"),
+        new("Lower third", "A short name and role identifying the person on screen.", "Presenter, role and location become a managed overlay on Take.", "/text"),
+        new("Network bug", "A persistent station or channel mark, normally at a top corner.", "Set the on-screen name, then take the managed banner.", "/text"),
+        new("Headline slug", "A concise internal and on-air label that identifies the story.", "Each rundown row has its own slug and full headline.", "/shallot"),
+        new("Ticker", "A continuously rolling strip for verified, short updates.", "One headline per line, with speed and a fixed label.", "/text"),
+        new("Full screen", "A complete-frame title, weather card, break or correction.", "Build reusable full-screen covers in Screens, then cue the matching scene.", "/screens"),
+        new("Transition", "Cut, dissolve, wipe or stinger used between live pictures.", "ShallotStudio reads the video engine's real transition choices.", "/studio"),
+        new("Teleprompter", "A private, presenter-paced script with a clear reading line.", "Per-story scripts scroll, mirror and size independently of the overlay.", "/shallot"),
+        new("Audio mix", "Consistent voice, room, guest, package and music levels.", "The scene's microphones and desktop sound remain in the main mixer.", "/studio"),
+    ];
+
+    private sealed record BroadcastKitPart(string Name, string Standard, string Job, string Href);
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        Shallot.Changed -= OnChanged;
+        Studio.Changed -= OnChanged;
+        ObsStudio.StateChanged -= OnObsChanged;
+        Recorder.Changed -= OnChanged;
+        Relay.StatusChanged -= OnChanged;
+        if (_prompterModule is not null)
+        {
+            try
+            {
+                await _prompterModule.InvokeVoidAsync("detach", PrompterElementId);
+                await _prompterModule.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+            {
+                Logger.LogDebug(ex, "Could not release the ShallotStudio teleprompter");
+            }
+        }
+    }
+}

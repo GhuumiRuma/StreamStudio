@@ -61,6 +61,8 @@
 
     [Parameter, EditorRequired] public string FilePath { get; set; } = "";
     [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string? ProjectName { get; set; }
+    [Parameter] public EventCallback OnOpened { get; set; }
 
     private bool Busy => _preparing || _opening;
 
@@ -100,9 +102,10 @@
             _preparing = false;
             _opening = true;
             StateHasChanged();
-            await Editor.OpenAsync(FilePath, plan?.Segments);
+            await Editor.OpenAsync(FilePath, plan?.Segments, ProjectName);
             if (plan is not null) _result = RecordWords.PlanResult(plan, plan.Segments?.Count ?? 1);
             _failed = plan?.Problem is not null;
+            await OnOpened.InvokeAsync();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is System.IO.IOException or InvalidOperationException or System.Runtime.InteropServices.COMException)
