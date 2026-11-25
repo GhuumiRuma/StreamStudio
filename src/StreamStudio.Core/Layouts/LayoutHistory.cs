@@ -687,7 +687,7 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
         private readonly LayoutHistory _owner;
 
         public LayoutEntry(LayoutHistory owner, LayoutStep step)
-            : base(step.Description, "layout")
+            : base(step.Description, HistoryAreas.Layout)
         {
             _owner = owner;
             Step = step;

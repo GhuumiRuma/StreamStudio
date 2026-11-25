@@ -13,7 +13,6 @@
 @inject IOfflineRecording Recorder
 @inject IRelayEngine Relay
 @inject IToastService Toasts
-@inject ShallotChanges Changes
 @inject IJSRuntime JS
 @inject TimeProvider Clock
 @inject ILogger<ShallotStudio> Logger
@@ -541,10 +540,10 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             var chosen = loaded.CurrentName ?? loaded.Transitions.FirstOrDefault()?.Name;
             if (chosen is not null && loaded.Transitions.All(item => item.Name != State.TransitionName))
             {
-                UpdateState(state => state.TransitionName = chosen);
+                UpdateLive(state => state.TransitionName = chosen);
                 if (loaded.CurrentDurationMs is { } duration)
                 {
-                    UpdateState(state => state.TransitionDurationMs = duration);
+                    UpdateLive(state => state.TransitionDurationMs = duration);
                 }
             }
         }
@@ -578,7 +577,14 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         }
     }
 
+    // Everything she edits becomes one step in the undo history. Live controls and bookkeeping use UpdateLive instead.
     private void UpdateState(Action<ShallotState> mutate)
+    {
+        if (_disposed) return;
+        Shallot.Edit(mutate);
+    }
+
+    private void UpdateLive(Action<ShallotState> mutate)
     {
         if (_disposed) return;
         Shallot.Update(mutate);
@@ -598,7 +604,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private void SelectStory(string id)
     {
         if (Recorder.Status.Active && id != State.RecordingRundownId) return;
-        UpdateState(state => state.SelectedRundownId = id);
+        UpdateLive(state => state.SelectedRundownId = id);
         _editingScript = false;
         _prompting = false;
     }
@@ -638,8 +644,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         if (selected is null) return;
         var removed = StudioJson.DeepClone(selected);
         var index = State.Rundown.IndexOf(selected);
-        UpdateState(state => ShallotChanges.RemoveFrom(state, removed.Id, index));
-        Changes.RecordRundownItemRemoved(removed, index);
+        UpdateState(state => ShallotRundownEdits.RemoveFrom(state, removed.Id, index));
     }
 
     private Task PrepareRecordingAsync()
@@ -661,7 +666,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         var bound = false;
         if (id is not null)
         {
-            UpdateState(state => bound = ShallotRecordingAssociation.TryBind(state, id, status));
+            UpdateLive(state => bound = ShallotRecordingAssociation.TryBind(state, id, status));
         }
         if (!bound)
         {
@@ -740,7 +745,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 
             var publicState = StudioJson.DeepClone(snapshot);
             Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.Take(state, publicState, publicState.Selected!, Clock.GetUtcNow()));
-            UpdateState(state =>
+            UpdateLive(state =>
             {
                 state.Graphics.NetworkBugTextId = publicState.Graphics.NetworkBugTextId;
                 state.Graphics.LowerThirdTextId = publicState.Graphics.LowerThirdTextId;
@@ -767,7 +772,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     {
         var snapshot = StudioJson.DeepClone(State);
         Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.TakeBug(state, snapshot, Clock.GetUtcNow()));
-        UpdateState(state => state.Graphics.NetworkBugTextId = snapshot.Graphics.NetworkBugTextId);
+        UpdateLive(state => state.Graphics.NetworkBugTextId = snapshot.Graphics.NetworkBugTextId);
         Toasts.ShowSuccess("Network bug taken.");
         await Task.CompletedTask;
     }
@@ -777,7 +782,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         if (Selected is null) return;
         var snapshot = StudioJson.DeepClone(State);
         Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.TakeLowerThird(state, snapshot, snapshot.Selected!, Clock.GetUtcNow()));
-        UpdateState(state => state.Graphics.LowerThirdTextId = snapshot.Graphics.LowerThirdTextId);
+        UpdateLive(state => state.Graphics.LowerThirdTextId = snapshot.Graphics.LowerThirdTextId);
         Toasts.ShowSuccess("Lower third taken.");
         await Task.CompletedTask;
     }
@@ -786,7 +791,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     {
         var snapshot = StudioJson.DeepClone(State);
         Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.TakeTicker(state, snapshot, Clock.GetUtcNow()));
-        UpdateState(state => state.Graphics.TickerTextId = snapshot.Graphics.TickerTextId);
+        UpdateLive(state => state.Graphics.TickerTextId = snapshot.Graphics.TickerTextId);
         Toasts.ShowSuccess("Ticker taken.");
         await Task.CompletedTask;
     }

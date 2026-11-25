@@ -6,7 +6,7 @@ namespace StreamStudio.Core.History;
 /// <summary>Saving, renaming and deleting saved layouts ("My layouts"), each as one undoable change. Deleting keeps the layout's data for undo.</summary>
 public sealed class LayoutLibraryChanges(ILayoutLibrary library, IUndoHistory history)
 {
-    public const string Area = "layouts";
+    public const string Area = HistoryAreas.Layouts;
 
     /// <summary>Saves a layout (replacing the one with the same name). Returns what was saved, or null when it couldn't be.</summary>
     public SavedLayout? Save(SavedLayout layout)

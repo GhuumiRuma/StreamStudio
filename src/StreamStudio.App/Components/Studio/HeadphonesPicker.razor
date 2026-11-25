@@ -87,7 +87,7 @@
             await Headphones.SetAsync(id, name);
             if (!string.Equals(previous, id, StringComparison.Ordinal))
             {
-                History.Record(new DelegateEntry(HistoryWords.ChoseHeadphones(name), "audio",
+                History.Record(new DelegateEntry(HistoryWords.ChoseHeadphones(name), HistoryAreas.Audio,
                     _ => Headphones.SetAsync(previous, previousName), _ => Headphones.SetAsync(id, name)));
             }
             _saved = string.Equals(id, HeadphonesChoice.DefaultId, StringComparison.Ordinal)

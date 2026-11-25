@@ -91,7 +91,7 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
             if (_history is { } history && history.WouldRecord(description is not null))
             {
                 var changes = PropertyChanges.Diff(previous, next, IsRecorded);
-                if (changes.Count > 0) history.Record(new PropertyEntry(this, "settings", description ?? "", changes) { MergeKey = mergeKey });
+                if (changes.Count > 0) history.Record(new PropertyEntry(this, HistoryAreas.Settings, description ?? "", changes) { MergeKey = mergeKey });
             }
         }
         finally

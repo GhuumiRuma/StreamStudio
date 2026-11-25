@@ -1,11 +1,13 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.History;
+using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Shallot;
 
-internal sealed class ShallotService : IShallotService, IDisposable
+internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposable
 {
     private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(500);
     private readonly object _gate = new();
@@ -13,13 +15,15 @@ internal sealed class ShallotService : IShallotService, IDisposable
     private readonly AppPaths _paths;
     private readonly TimeProvider _time;
     private readonly ILogger<ShallotService> _logger;
+    private readonly IUndoHistory? _history;
     private ITimer? _timer;
     private ShallotState _current;
     private bool _dirty;
     private bool _disposed;
 
-    public ShallotService(AppPaths paths, TimeProvider time, ILogger<ShallotService> logger)
+    public ShallotService(AppPaths paths, TimeProvider time, ILogger<ShallotService> logger, IUndoHistory? history = null)
     {
+        _history = history;
         _paths = paths;
         _time = time;
         _logger = logger;
@@ -36,23 +40,84 @@ internal sealed class ShallotService : IShallotService, IDisposable
     public string? LoadWarning { get; }
     public event EventHandler? Changed;
 
-    public ShallotState Update(Action<ShallotState> mutate)
+    public ShallotState Update(Action<ShallotState> mutate) => Commit(mutate, record: false);
+
+    public ShallotState Edit(Action<ShallotState> mutate) => Commit(mutate, record: true);
+
+    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone)
     {
-        ArgumentNullException.ThrowIfNull(mutate);
-        ShallotState next;
-        lock (_gate)
+        // The take being recorded belongs to its story, so the rundown can't change under it.
+        if (Current.RecordingRundownId is { } recording
+            && changes.Any(c => c.Kind != PropertyChangeKind.Value || c.Path.Contains("#" + recording)))
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            next = StudioJson.DeepClone(_current);
-            mutate(next);
-            next = Normalize(next);
-            _current = next;
-            _dirty = true;
-            ScheduleSaveLocked();
+            throw new HistoryBlockedException(HistoryWords.StopTheRecordingFirst);
         }
 
-        Changed?.Invoke(this, EventArgs.Empty);
+        var skipped = 0;
+        Commit(state =>
+        {
+            var result = PropertyChanges.Apply(state, changes, undo, out skipped);
+            ShallotChanges.SelectAfterReplay(result, changes, undo);
+            CopyInto(state, result);
+        }, record: false);
+        leftAlone = skipped;
+    }
+
+    private ShallotState Commit(Action<ShallotState> mutate, bool record)
+    {
+        ArgumentNullException.ThrowIfNull(mutate);
+        ShallotState previous, next;
+        var hold = _history?.HoldFiles();
+        try
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                previous = _current;
+                next = StudioJson.DeepClone(_current);
+                mutate(next);
+                next = Normalize(next);
+                _current = next;
+                _dirty = true;
+                ScheduleSaveLocked();
+            }
+
+            if (record && _history is { } history && history.WouldRecord(true))
+            {
+                var changes = PropertyChanges.Diff(previous, next, ShallotChanges.IsRecorded);
+                if (changes.Count > 0)
+                {
+                    history.Record(new PropertyEntry(this, ShallotChanges.Area, ShallotChanges.Describe(next, changes), changes) { MergeKey = ShallotChanges.MergeKeyFor(changes) });
+                }
+            }
+        }
+        finally
+        {
+            hold?.Dispose();
+        }
+
+        using (_history?.SuppressGroup())
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
         return next;
+    }
+
+    private static void CopyInto(ShallotState target, ShallotState source)
+    {
+        target.SchemaVersion = source.SchemaVersion;
+        target.BroadcastName = source.BroadcastName;
+        target.Mode = source.Mode;
+        target.Rundown = source.Rundown;
+        target.SelectedRundownId = source.SelectedRundownId;
+        target.OnAirRundownId = source.OnAirRundownId;
+        target.RecordingRundownId = source.RecordingRundownId;
+        target.RecordingFilePath = source.RecordingFilePath;
+        target.TransitionName = source.TransitionName;
+        target.TransitionDurationMs = source.TransitionDurationMs;
+        target.Graphics = source.Graphics;
+        target.Prompter = source.Prompter;
     }
 
     public async Task FlushAsync()

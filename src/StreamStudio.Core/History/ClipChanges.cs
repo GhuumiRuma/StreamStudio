@@ -9,7 +9,7 @@ namespace StreamStudio.Core.History;
 /// </summary>
 public sealed class ClipChanges(IUndoHistory history, ILogger<ClipChanges> logger, string? clipsFolder = null)
 {
-    public const string Area = "clips";
+    public const string Area = HistoryAreas.Clips;
     public const string FilePrefix = "clip:";
     public const string TrashFolderName = ".trash";
 

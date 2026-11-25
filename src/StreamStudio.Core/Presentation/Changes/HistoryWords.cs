@@ -133,19 +133,27 @@ public static class HistoryWords
     /// <summary>Plain name for where a change was made, shown beside it in the Recent changes list.</summary>
     public static string AreaName(string? area) => area switch
     {
-        "soundboards" => "Sounds",
-        "stickers" => "Stickers",
-        "goals" => "Goals",
-        "timers" => "Timers",
-        "texts" => "Texts",
-        "socials" => "Social links",
-        "screens" => "Screens",
-        "chat" => "Chat",
-        "alerts" => "Alerts",
-        "settings" => "Settings",
-        "layout" => "Layout",
-        "scenes" => "Scenes",
-        "sources" => "Sources",
+        HistoryAreas.Soundboards => "Soundboard",
+        HistoryAreas.Stickers => "Stickers",
+        HistoryAreas.Goals => "Goals",
+        HistoryAreas.Timers => "Timers",
+        HistoryAreas.Texts => "Text & banners",
+        HistoryAreas.Socials => "Social links",
+        HistoryAreas.Screens => "Screens",
+        HistoryAreas.Chat => "Chat overlay",
+        HistoryAreas.Alerts => "Alerts",
+        HistoryAreas.Settings => "Settings",
+        HistoryAreas.Layout => "Layout",
+        HistoryAreas.Layouts => "Saved layouts",
+        HistoryAreas.Scenes => "Scenes",
+        HistoryAreas.Sources => "Sources",
+        HistoryAreas.Looks => "Magic Mirror",
+        HistoryAreas.Clips => "Recordings & clips",
+        HistoryAreas.Recordings => "Recordings & clips",
+        HistoryAreas.Shallot => "ShallotStudio",
+        HistoryAreas.Destinations => "Go Live",
+        HistoryAreas.Audio => "Studio",
+        HistoryAreas.Rewards => "Twitch",
         _ => "Other",
     };
 
@@ -278,6 +286,40 @@ public static class HistoryWords
     public static string RenamedRecording(string from, string to) => $"Renamed the recording “{from}” to “{to}”";
 
     public static string RemovedFromRundown(string slug) => $"Removed “{slug}” from the rundown";
+
+    public static string AddedStory(string slug) => $"Added the story “{slug}”";
+
+    public static string MovedStory(string slug, bool up) => $"Moved “{slug}” {(up ? "up" : "down")} the rundown";
+
+    public const string ReorderedRundown = "Changed the order of the rundown";
+
+    public static string RenamedStory(string from, string to) => $"Renamed the story “{from}” to “{to}”";
+
+    public static string EditedScript(string slug) => $"Edited the script of “{slug}”";
+
+    public static string MarkedRefined(string slug, bool refined) => refined ? $"Marked “{slug}” as refined" : $"Marked “{slug}” as not refined";
+
+    public static string ChangedStoryField(string field, string slug) => $"Changed the {field} of “{slug}”";
+
+    public static string ChangedStory(string slug) => $"Changed “{slug}”";
+
+    public const string ChangedShallot = "Changed ShallotStudio";
+    public const string RenamedBroadcast = "Renamed the broadcast";
+    public static string SwitchedDesk(bool live) => live ? "Switched to the live desk" : "Switched to the recording desk";
+    public const string ChangedTransition = "Changed the transition";
+    public const string ChangedTransitionLength = "Changed the transition length";
+    public static string NetworkBugSwitch(bool on) => on ? "Turned the network bug on" : "Turned the network bug off";
+    public static string LowerThirdSwitch(bool on) => on ? "Turned the lower third on" : "Turned the lower third off";
+    public static string TickerSwitch(bool on) => on ? "Turned the ticker on" : "Turned the ticker off";
+    public const string ChangedNetworkBugText = "Changed the network bug text";
+    public const string ChangedTickerLabel = "Changed the ticker label";
+    public const string ChangedTickerSpeed = "Changed the ticker speed";
+    public const string ChangedTickerHeadlines = "Changed the ticker headlines";
+    public const string ChangedPrompterSpeed = "Changed the prompter speed";
+    public const string ChangedPrompterSize = "Changed the prompter text size";
+    public static string PrompterMirrorSwitch(bool on) => on ? "Turned prompter mirroring on" : "Turned prompter mirroring off";
+    public static string PrompterContrastSwitch(bool on) => on ? "Turned prompter high contrast on" : "Turned prompter high contrast off";
+
     public static string DeletedRecording(string name) => $"Deleted the recording “{name}”";
 
     public static string AddedRecording(string name) => $"Added the recording “{name}”";

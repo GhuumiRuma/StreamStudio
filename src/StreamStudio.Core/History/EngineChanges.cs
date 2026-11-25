@@ -15,8 +15,8 @@ namespace StreamStudio.Core.History;
 /// </summary>
 public sealed partial class EngineChanges
 {
-    public const string ScenesArea = "scenes";
-    public const string SourcesArea = "sources";
+    public const string     ScenesArea = HistoryAreas.Scenes;
+        public const string SourcesArea = HistoryAreas.Sources;
 
     private readonly IObsStudio _studio;
     private readonly IUndoHistory _history;
