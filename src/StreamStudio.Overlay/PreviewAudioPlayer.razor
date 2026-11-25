@@ -1,7 +1,9 @@
+@using Microsoft.Extensions.Logging
 @using Microsoft.JSInterop
 @using StreamStudio.Core.Storage
 @inject IJSRuntime JS
 @inject IOverlayFeed OverlayFeed
+@inject ILogger<PreviewAudioPlayer> Logger
 @implements IAsyncDisposable
 
 <span hidden></span>
@@ -19,7 +21,7 @@
         }
 
         // Subscribe first: until the script has loaded, messages wait in the queue instead of being dropped.
-        var queue = _queue = new PreviewAudioQueue(PlayAsync);
+        var queue = _queue = new PreviewAudioQueue(PlayAsync, ex => Logger.LogWarning(ex, "A sound that was waiting for the player couldn't be played"));
         _subscription = OverlayFeed.SubscribePreviewAudio(message => new ValueTask(InvokeAsync(() => queue.HandleAsync(message).AsTask())));
         try
         {

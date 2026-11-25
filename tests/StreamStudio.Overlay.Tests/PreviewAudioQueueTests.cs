@@ -70,4 +70,39 @@ public sealed class PreviewAudioQueueTests
 
         Assert.Empty(_played);
     }
+
+    [Fact]
+    public async Task A_queued_message_that_fails_is_skipped_and_the_rest_still_play()
+    {
+        var failures = new List<Exception>();
+        var queue = new PreviewAudioQueue(message =>
+        {
+            if (message == "play-1") throw new InvalidOperationException("The page said no.");
+            _played.Add(message);
+            return ValueTask.CompletedTask;
+        }, failures.Add);
+        await queue.HandleAsync("play-1");
+        await queue.HandleAsync("play-2");
+
+        await queue.ReadyAsync();
+        await queue.HandleAsync("play-3");
+
+        Assert.Equal(["play-2", "play-3"], _played);
+        Assert.Single(failures);
+    }
+
+    [Fact]
+    public async Task The_queue_stops_quietly_when_the_page_is_gone()
+    {
+        var failures = new List<Exception>();
+        var queue = new PreviewAudioQueue(_ => throw new Microsoft.JSInterop.JSDisconnectedException("gone"), failures.Add);
+        await queue.HandleAsync("play-1");
+        await queue.HandleAsync("play-2");
+
+        await queue.ReadyAsync();
+        await queue.HandleAsync("play-3");
+
+        Assert.Empty(failures);
+        Assert.Empty(_played);
+    }
 }
