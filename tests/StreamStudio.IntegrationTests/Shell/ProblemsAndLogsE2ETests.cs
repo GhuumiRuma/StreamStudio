@@ -96,6 +96,9 @@ public sealed class ProblemsAndLogsE2ETests : StudioAppTestBase
 
         await Page.ClickAsync("#save-problem-report");
         await WaitForAsync($"() => document.body.innerText.includes({System.Text.Json.JsonSerializer.Serialize(ProblemsWords.SavedReport)})", TimeSpan.FromSeconds(30), "the report to be saved", ct);
+        var savedNote = Page.Locator("#problems [role=status]").Filter(new() { HasText = ProblemsWords.SavedReport });
+        Assert.Equal(1, await savedNote.CountAsync());
+        Assert.True(await savedNote.IsVisibleAsync(), "The saved note must be visible inside the Problems and logs card.");
         await ShootAsync("problems-03-report-saved", ct, scrollTo: "#problems", scrollBlock: "start");
 
         using var zip = System.IO.Compression.ZipFile.OpenRead(_reportPath);
