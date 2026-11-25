@@ -21,6 +21,7 @@ public static class PresentationRegistration
         services.AddTransient<ArrangeToolsModel>();
         services.AddTransient<AddSourceModel>();
         services.AddTransient<SourceSettingsModel>();
+        services.AddSingleton<FaceLookEditorModelFactory>();
         return services;
     }
 }
