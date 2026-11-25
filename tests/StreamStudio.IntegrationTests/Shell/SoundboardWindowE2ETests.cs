@@ -200,6 +200,14 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         var openUsage = await MeasureAsync(TimeSpan.FromSeconds(8), ct);
         Log($"Idle with the pop-out open, Stream Studio used {openUsage}.");
 
+        // One press on a sound in the window, made through UI Automation so no mouse, key or cursor of hers is touched.
+        Assert.True(await PressInSoundboardWindowAsync(handle, SoundName), "Couldn't press the sound in the soundboard window.");
+        await WaitForAsync("() => (window.__ssPlays || []).length >= 2", TimeSpan.FromSeconds(10), "the sound pressed in the soundboard window to play", ct);
+        var popOutPlays = JsonSerializer.Deserialize<Play[]>(await Page.EvaluateAsync<string>(PlaysScript), Web) ?? [];
+        Assert.Equal(2, popOutPlays.Length);
+        Assert.Equal(0.0, popOutPlays[1].Volume);
+        Log("A press on the sound in the soundboard window played it in the app, at volume 0.");
+
         // Up onto a screen with other scaling and back, as when she drags it to her second screen.
         await MovesAcrossScalingAsync(handle, ct);
 
@@ -228,7 +236,7 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         Assert.True(drawn.Success, "The soundboard window should say how often it was drawn.");
         var renders = int.Parse(drawn.Groups[1].Value, CultureInfo.InvariantCulture);
         Assert.InRange(renders, 1, 5);
-        Assert.Equal("0", drawn.Groups[2].Value);
+        Assert.Equal("1", drawn.Groups[2].Value);
         Assert.DoesNotContain("made the active window", log, StringComparison.Ordinal);
         Assert.DoesNotContain("Couldn't keep Windows from making the soundboard window active", log, StringComparison.Ordinal);
         Assert.DoesNotContain("Sound keys: test started.", log, StringComparison.Ordinal);
@@ -358,6 +366,20 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         var dpi = screens.FirstOrDefault(s => s.Box == main)?.Dpi ?? 0;
         return WindowPlacementMath.SoundboardWindow(null, [new ScreenBounds(main.Left, main.Top, main.Width, main.Height)], dpi > 0 ? dpi / 96.0 : 1);
     }
+
+    /// <summary>Presses the button named <paramref name="name"/> in the window through UI Automation, from a thread on the hidden desktop.</summary>
+    private Task<bool> PressInSoundboardWindowAsync(nint handle, string name) => Desktop.RunAsync(() =>
+    {
+        var window = System.Windows.Automation.AutomationElement.FromHandle(handle);
+        var button = window.FindFirst(
+            System.Windows.Automation.TreeScope.Descendants,
+            new System.Windows.Automation.AndCondition(
+                new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.Button),
+                new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.NameProperty, name)));
+        if (button is null || !button.TryGetCurrentPattern(System.Windows.Automation.InvokePattern.Pattern, out var pattern)) return false;
+        ((System.Windows.Automation.InvokePattern)pattern).Invoke();
+        return true;
+    });
 
     private static bool Near(int value, double wanted) => Math.Abs(value - wanted) <= 2;
 
