@@ -48,7 +48,9 @@ public sealed class StickerMakerE2ETests : StudioAppTestBase
                     TimeSpan.FromSeconds(15), "the crop editor", ct);
 
                 // Nothing else is pressed or clicked: the notes must appear by themselves once the work is done.
-                Assert.True(await Page.EvaluateAsync<bool>(ClickButtonScript, new object?[] { null, "Make a sticker", false }));                await WaitForAsync("() => document.body.innerText.includes('Sticker added')",
+                await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(15), "the sticker button to be ready", ct,
+                    new object?[] { null, "Make a sticker", false });
+                await WaitForAsync("() => document.body.innerText.includes('Sticker added')",
                     TimeSpan.FromSeconds(30), "the Sticker added note", ct);
 
                 await Page.EvaluateAsync("() => { const s = document.querySelector('select.ss-input'); s.value = 'square'; s.dispatchEvent(new Event('change', { bubbles: true })); }");
