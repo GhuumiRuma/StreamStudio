@@ -55,6 +55,19 @@ public static class StagePlacement
         return result;
     }
 
+    /// <summary>The preset position <paramref name="box"/> is sitting at (within a pixel), or null when it was moved by hand. The first match wins.</summary>
+    public static StagePosition? CurrentPosition(LayoutBox? box)
+    {
+        if (box is null) return null;
+        foreach (var position in Enum.GetValues<StagePosition>())
+        {
+            var placed = Place(box, position);
+            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
+        }
+
+        return null;
+    }
+
     /// <summary>A copy of <paramref name="box"/> kept on the stage: shrunk (keeping its aspect ratio) if it is bigger than the stage, then moved inside. Rotation is ignored.</summary>
     public static LayoutBox Clamp(LayoutBox box)
     {

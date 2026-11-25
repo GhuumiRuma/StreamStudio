@@ -158,21 +158,7 @@ internal sealed class SecretStore : ISecretStore, IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(_paths.SecretsFile)!);
         var plain = JsonSerializer.SerializeToUtf8Bytes(_values, StudioJson.File);
         var protectedBytes = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
-        var tmp = _paths.SecretsFile + ".tmp";
-        using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.WriteThrough))
-        {
-            stream.Write(protectedBytes);
-            stream.Flush(flushToDisk: true);
-        }
-
-        if (File.Exists(_paths.SecretsFile))
-        {
-            File.Replace(tmp, _paths.SecretsFile, null, ignoreMetadataErrors: true);
-        }
-        else
-        {
-            File.Move(tmp, _paths.SecretsFile, overwrite: true);
-        }
+        AtomicFile.WriteDurably(_paths.SecretsFile, protectedBytes);
     }
 
     private static byte[] ReadAllBytesWithRetry(string path)

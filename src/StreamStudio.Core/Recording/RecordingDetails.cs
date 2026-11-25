@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Recording;
 
@@ -40,8 +41,6 @@ public sealed record RecordingDetails(
     public void Write(string videoPath)
     {
         var path = PathFor(videoPath);
-        var temporary = path + ".tmp";
-        File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(this, Options));
-        File.Move(temporary, path, overwrite: true);
+        AtomicFile.WriteBytes(path, JsonSerializer.SerializeToUtf8Bytes(this, Options));
     }
 }

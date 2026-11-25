@@ -1,3 +1,5 @@
+using Microsoft.Playwright;
+using StreamStudio.Core.Logging;
 using StreamStudio.Core.Presentation.Logging;
 
 namespace StreamStudio.IntegrationTests.Shell;
@@ -19,6 +21,35 @@ public sealed class ProblemsAndLogsE2ETests : StudioAppTestBase
     public async Task ShowsTheClosedUnexpectedlyMessageAndTheProblemsCard()
     {
         await RunAppAsync(SkipReason, Prepare, BodyAsync, TestContext.Current.CancellationToken);
+    }
+
+    [Fact(Timeout = 300000)]
+    public async Task A_start_that_fails_leaves_one_note_that_Settings_shows_and_deletes()
+    {
+        AppEnvironment["STREAMSTUDIO_TEST_FAIL_STARTUP"] = "1";
+        await RunAppUntilItEndsAsync(SkipReason, Prepare, AfterTheFailedStartAsync, TestContext.Current.CancellationToken);
+    }
+
+    private async Task AfterTheFailedStartAsync(int exitCode, CancellationToken ct)
+    {
+        Assert.NotEqual(0, exitCode);
+        var folder = Path.Combine(Paths.LogsDir, CrashReportWriter.FolderName);
+        var notes = Directory.GetFiles(folder, "crash-*.txt");
+        var note = Assert.Single(notes);
+        var text = await File.ReadAllTextAsync(note, ct);
+        Assert.Contains("Test startup failure requested.", text, StringComparison.Ordinal);
+        Assert.Contains("fatal", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(TwitchKey, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(FakeToken, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), text, StringComparison.OrdinalIgnoreCase);
+
+        AppEnvironment.Remove("STREAMSTUDIO_TEST_FAIL_STARTUP");
+        await StartAgainAsync(ct);
+        await NavigateAsync("/settings");
+        await WaitForAsync($"() => document.body.innerText.includes({System.Text.Json.JsonSerializer.Serialize(ProblemsWords.ReportCount(1))})", TimeSpan.FromSeconds(30), "the card to count one note", ct);
+        await Page.GetByRole(AriaRole.Button, new() { Name = ProblemsWords.DeleteReports, Exact = true }).ClickAsync();
+        await WaitForAsync($"() => document.body.innerText.includes({System.Text.Json.JsonSerializer.Serialize(ProblemsWords.Deleted(1))})", TimeSpan.FromSeconds(30), "the note to be deleted", ct);
+        Assert.Empty(Directory.GetFiles(folder));
     }
 
     private void Prepare()

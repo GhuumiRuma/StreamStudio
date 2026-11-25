@@ -275,14 +275,7 @@ public static class GoLivePresenter
         }
 
         var elapsed = timeProvider.GetUtcNow() - since.Value;
-        if (elapsed < TimeSpan.Zero)
-        {
-            elapsed = TimeSpan.Zero;
-        }
-
-        return prefix + (elapsed.TotalHours >= 1
-            ? $"{(int)elapsed.TotalHours}:{elapsed.Minutes:00}:{elapsed.Seconds:00}"
-            : $"{elapsed.Minutes}:{elapsed.Seconds:00}");
+        return prefix + DurationText.Clock(elapsed);
     }
 
     private static string FormatMbps(double? bitrateKbps) => bitrateKbps is > 0 ? $" · {bitrateKbps.Value / 1000:0.0} Mbps" : string.Empty;

@@ -32,6 +32,9 @@ public interface IObsQuality
 
     event EventHandler? Changed;
 
+    /// <summary>Says the quality is being shown, so it is read as soon as the engine connects (and read again when it is still starting).</summary>
+    void Watch();
+
     /// <summary>Reads OBS's quality settings again (a few small requests).</summary>
     Task<ObsQualityState> RefreshAsync(CancellationToken cancellationToken = default);
 
@@ -103,7 +106,13 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _lock = new();
     private ObsQualityState _current = ObsQualityState.NotConnected;
+    private static readonly TimeSpan StartingRetryEvery = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan StartingRetryFor = TimeSpan.FromSeconds(10);
     private volatile bool _watched;
+    private volatile bool _disposed;
+    private bool _stillStarting;
+    private int _retrying;
+    private long _retryWindowStart;
 
     public ObsQualityService(IObsConnection obs, IObsProcess process, IObsProfile profile, ISettingsService settings, AppPaths paths, TimeProvider time, ILogger<ObsQualityService> logger)
     {
@@ -127,13 +136,23 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
     /// <summary>Stream Studio streams with its built-in engine: quality lives in the engine's own settings, and OBS's files are never touched.</summary>
     private bool BuiltIn => _settings.Current.UsesBuiltInEngine();
 
+    public void Watch() => _watched = true;
+
     public async Task<ObsQualityState> RefreshAsync(CancellationToken cancellationToken = default)
     {
         _watched = true;
+        var (state, stillStarting) = await RefreshOnceAsync(cancellationToken).ConfigureAwait(false);
+        if (stillStarting) RetryWhileStarting();
+        return state;
+    }
+
+    private async Task<(ObsQualityState State, bool StillStarting)> RefreshOnceAsync(CancellationToken cancellationToken)
+    {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
+            var state = await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
+            return (state, _stillStarting);
         }
         finally
         {
@@ -141,17 +160,48 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
         }
     }
 
+    // Just after connecting, the engine can still answer "starting"; read again for a few seconds instead of staying on that.
+    private void RetryWhileStarting()
+    {
+        if (Interlocked.Exchange(ref _retrying, 1) == 1) return;
+        Interlocked.Exchange(ref _retryWindowStart, _time.GetTimestamp());
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // A reconnect moves the start, so each connection gets its own ten seconds.
+                while (!_disposed && _obs.IsConnected && _time.GetElapsedTime(Interlocked.Read(ref _retryWindowStart)) < StartingRetryFor)
+                {
+                    await Task.Delay(StartingRetryEvery, _time).ConfigureAwait(false);
+                    if (_disposed || !_obs.IsConnected) break;
+                    var (_, stillStarting) = await RefreshOnceAsync(CancellationToken.None).ConfigureAwait(false);
+                    if (!stillStarting) break;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Couldn't read the quality settings again.");
+            }
+            finally
+            {
+                Volatile.Write(ref _retrying, 0);
+            }
+        });
+    }
+
     public ObsQualityPlan? Plan(ObsQualityPreset preset) => Current.Info is { } info ? ObsQuality.Plan(info, preset) : null;
 
     private async Task<ObsQualityState> RefreshCoreAsync(CancellationToken cancellationToken)
     {
         ObsQualityState next;
+        _stillStarting = false;
         try
         {
             next = await ReadStateAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _stillStarting = _obs.IsConnected && ex is ObsRequestException { Code: 207 };
             _logger.LogDebug(ex, "Couldn't read OBS's quality settings.");
             var notConnected = BuiltIn ? ObsQualityState.EngineStarting : ObsQualityState.NotConnected;
             next = _obs.IsConnected ? notConnected with { Problem = ObsErrors.Describe(ex) } : notConnected;
@@ -633,6 +683,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
     private void OnConnected(object? sender, EventArgs e)
     {
         if (!_watched) return;
+        Interlocked.Exchange(ref _retryWindowStart, _time.GetTimestamp());
         _ = Task.Run(async () =>
         {
             try
@@ -660,6 +711,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _obs.Connected -= OnConnected;
         _obs.Disconnected -= OnDisconnected;
     }

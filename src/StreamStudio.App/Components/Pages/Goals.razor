@@ -102,9 +102,7 @@
                                 <label>Unit <input class="ss-input" value="@goal.Unit" @onchange="e => UpdateGoal(goal.Id, g => g.Unit = Value(e, null))" /></label>
                             }
                             <label>Style
-                                <select class="ss-input" value="@goal.Style" @onchange="e => UpdateGoal(goal.Id, g => g.Style = EnumValue<GoalStyle>(e, g.Style))">
-                                    @foreach (var style in Enum.GetValues<GoalStyle>()) { <option value="@style">@style</option> }
-                                </select>
+                                <EnumSelect TEnum="GoalStyle" Value="goal.Style" ValueChanged="style => UpdateGoal(goal.Id, g => g.Style = style)" />
                             </label>
                             <label>Colour <input class="ss-input color" type="color" value="@goal.Color" @onchange="e => UpdateGoal(goal.Id, g => g.Color = Value(e, g.Color))" /></label>
                             <label>Celebration sound
@@ -126,7 +124,7 @@
                         }
 
                         <div class="ss-row compact-row">
-                            <PositionButtons Current="@CurrentPosition(goal.Box)" OnPlace="@(pos => Place(StageItemKind.Goal, goal.Id, goal.Box, pos))" />
+                            <PositionButtons Current="@StagePlacement.CurrentPosition(goal.Box)" OnPlace="@(pos => Place(StageItemKind.Goal, goal.Id, goal.Box, pos))" />
                             <FluentButton OnClick="@(() => StudioEvents.Celebrate(goal.Id))">Play celebration</FluentButton>
                             <FluentButton OnClick="@(() => ResetGoal(goal.Id))">Reset</FluentButton>
                             <FluentButton OnClick="@(() => DuplicateGoal(goal.Id))">Duplicate</FluentButton>
@@ -165,18 +163,18 @@
         goal.Box.Z = StageItems.NextZ(state);
         state.Goals.Add(goal);
         _selected = new StageItemRef(StageItemKind.Goal, goal.Id);
-    }, "Added a goal");
+    }, HistoryWords.AddedGoal);
 
     private void SelectGoal(string id) => _selected = new StageItemRef(StageItemKind.Goal, id);
 
-    private void UpdateGoal(string id, Action<Goal> mutate, string description = "Changed a goal", string? field = null) => Studio.Update(StudioAreas.Goals, state =>
+    private void UpdateGoal(string id, Action<Goal> mutate, string description = HistoryWords.ChangedGoal, string? field = null) => Studio.Update(StudioAreas.Goals, state =>
     {
         var goal = state.Goals.FirstOrDefault(g => g.Id == id);
         if (goal is not null) mutate(goal);
     }, description, field is null ? null : $"goal:{id}:{field}");
 
-    private void AddProgress(string id, double amount) => Studio.Update(StudioAreas.Goals, state => StudioActions.AddToGoal(state, id, amount), "Added to a goal");
-    private void SetProgress(string id, double value) => Studio.Update(StudioAreas.Goals, state => StudioActions.SetGoal(state, id, value), "Changed a goal's progress");
+    private void AddProgress(string id, double amount) => Studio.Update(StudioAreas.Goals, state => StudioActions.AddToGoal(state, id, amount), HistoryWords.AddedToGoal);
+    private void SetProgress(string id, double value) => Studio.Update(StudioAreas.Goals, state => StudioActions.SetGoal(state, id, value), HistoryWords.ChangedGoalProgress);
     private void ApplyAdd(string id) => AddProgress(id, Amount(id));
     private void ApplySet(string id) => SetProgress(id, SetValue(id));
 
@@ -184,7 +182,7 @@
     {
         var old = Studio.Current.Goals.FirstOrDefault(g => g.Id == id);
         if (old is null) return;
-        Studio.Update(StudioAreas.Goals, state => StudioActions.ResetGoal(state, id), $"Reset “{old.Title}”");
+        Studio.Update(StudioAreas.Goals, state => StudioActions.ResetGoal(state, id), HistoryWords.Reset(old.Title));
     }
 
     private void DuplicateGoal(string id) => Studio.Update(StudioAreas.Goals, state =>
@@ -199,7 +197,7 @@
         copy.Box.Z = StageItems.NextZ(state);
         state.Goals.Add(copy);
         _selected = new StageItemRef(StageItemKind.Goal, copy.Id);
-    }, "Copied a goal");
+    }, HistoryWords.CopiedGoal);
 
     private StudioState State => Studio.Current;
 
@@ -228,7 +226,7 @@
         var title = snapshot.Goals[index].Title;
         // Taking it off the stream is a live change, kept out of the history so undoing the delete never puts it back on stream.
         if (snapshot.Goals[index].Visible) Studio.Update(StudioAreas.Goals, state => { if (state.Goals.FirstOrDefault(g => g.Id == id) is { } shown) shown.Visible = false; });
-        Studio.Update(StudioAreas.Goals, state => state.Goals.RemoveAll(g => g.Id == id), $"Deleted “{title}”");
+        Studio.Update(StudioAreas.Goals, state => state.Goals.RemoveAll(g => g.Id == id), HistoryWords.Deleted(title));
         if (_selected?.Id == id) _selected = null;
     }
 
@@ -251,7 +249,7 @@
         UpdateGoal(id, g => g.CelebrationSoundMediaId = result.MediaId);
     }
 
-    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), "Moved a goal", $"box:{kind}:{id}");
+    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), HistoryWords.MovedGoal, $"box:{kind}:{id}");
 
     private async Task AddOnEnter(KeyboardEventArgs e, string id)
     {
@@ -267,18 +265,8 @@
     private static string? EmptyToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
     private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
     private static double Number(ChangeEventArgs e, double fallback, double min = double.MinValue) => double.TryParse(e.Value?.ToString(), out var value) ? Math.Max(min, value) : fallback;
-    private static T EnumValue<T>(ChangeEventArgs e, T fallback) where T : struct, Enum => Enum.TryParse<T>(e.Value?.ToString(), out var value) ? value : fallback;
 
 
-    private static StagePosition? CurrentPosition(LayoutBox box)
-    {
-        foreach (var position in Enum.GetValues<StagePosition>())
-        {
-            var placed = StagePlacement.Place(box, position);
-            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
-        }
-        return null;
-    }
 
     public void Dispose()
     {

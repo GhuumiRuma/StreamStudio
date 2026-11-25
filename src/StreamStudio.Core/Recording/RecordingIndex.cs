@@ -166,22 +166,6 @@ internal static class RecordingFiles
         return Convert.ToHexStringLower(SHA256.HashData(source));
     }
 
-    public static void TryDelete(string? path)
-    {
-        if (path is null)
-        {
-            return;
-        }
-
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-    }
-
     public static bool IsDiskFull(Exception ex) =>
         ex is IOException && (ex.HResult == DiskFullHResult || ex.HResult == HandleDiskFullHResult);
 

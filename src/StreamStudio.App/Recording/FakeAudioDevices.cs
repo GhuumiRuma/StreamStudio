@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Logging;
-using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.App.Recording;

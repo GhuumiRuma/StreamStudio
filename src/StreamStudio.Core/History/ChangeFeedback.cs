@@ -10,13 +10,11 @@ namespace StreamStudio.Core.History;
 public sealed record ChangeNotice(string Message, string? ActionLabel, Func<Task>? Action, bool IsFailure, DateTimeOffset ExpiresAt, Guid? EntryId = null, bool ForUndo = true);
 
 /// <summary>
-/// Owns the change bar's message for every history entry (not only the old Undo offers) and runs the header Undo and Redo
+/// Owns the change bar's message for every history entry and runs the header Undo and Redo
 /// buttons and Ctrl+Z / Ctrl+Y, so a failure always ends up in the same plain place with a Try again.
-/// Entries that show their own bar (the old Undo offers, area "undo") are left to it, but run through here.
 /// </summary>
 public sealed class ChangeFeedback : IDisposable
 {
-    private const string OfferArea = "undo";
     private static readonly TimeSpan ChangedFor = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan FailedFor = TimeSpan.FromSeconds(12);
 
@@ -149,13 +147,6 @@ public sealed class ChangeFeedback : IDisposable
             }
             else if (!result.Done)
             {
-                // An old-style offer that can't apply any more has nothing left to offer.
-                if (result.Blocked is not null)
-                {
-                    var gone = _history.UndoItems.Concat(_history.RedoItems).Where(i => i.Area == OfferArea && !i.Available).Select(i => i.Id).ToHashSet();
-                    if (gone.Count > 0) _history.RemoveWhere(e => gone.Contains(e.Id));
-                }
-
                 if (result.Blocked is null && result.Skipped is { Count: > 0 } left) Show(new ChangeNotice(HistoryWords.Skipped(left), null, null, false, _time.GetUtcNow() + ChangedFor));
                 if (result.Blocked is { } reason) Show(new ChangeNotice(HistoryWords.CannotBecause(undo, result.Description, reason), null, null, false, _time.GetUtcNow() + ChangedFor));
             }
@@ -215,7 +206,7 @@ public sealed class ChangeFeedback : IDisposable
                 changed = true;
             }
 
-            if (fresh.Count > 0 && fresh[0].Area != OfferArea)
+            if (fresh.Count > 0)
             {
                 var newest = fresh[0];
                 notice = new ChangeNotice(HistoryWords.Changed(newest.Description), HistoryWords.UndoLabel, () => StepEntryAsync(newest.Id, true), false, _time.GetUtcNow() + ChangedFor, newest.Id, true);

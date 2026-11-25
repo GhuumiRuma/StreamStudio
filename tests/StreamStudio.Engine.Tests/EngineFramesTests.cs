@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.IO.Pipes;
 using System.Text;
 using StreamStudio.Engine.Contracts.Ipc;
 

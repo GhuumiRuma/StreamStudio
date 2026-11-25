@@ -273,7 +273,7 @@
                 box = LayoutBox.FreeSpotInSafeZone(box.Width, box.Height, box.Y, state.OccupiedBoxes());
                 box.Z = z;
                 state.Stickers.Add(new Sticker { Name = name, MediaId = result.MediaId!, Kind = MediaKind.Image, NaturalWidth = result.Width ?? 0, NaturalHeight = result.Height ?? 0, Visible = false, Box = box });
-            }, "Made a sticker");
+            }, HistoryWords.MadeSticker);
             _madeSticker = true;
         }
         catch (JSException) { _error = "The sticker couldn't be made. Try choosing the area again."; }

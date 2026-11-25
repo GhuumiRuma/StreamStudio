@@ -1,10 +1,8 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Processes;
@@ -13,7 +11,6 @@ using StreamStudio.Core.Relay.Native;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
-using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tools;
 using StreamStudio.Core.Logging;
 
@@ -67,6 +64,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private bool _apiFailureLogged;
     private ITimer? _trailingStatusTimer;
     private bool _trailingStatusPending;
+    private int _statusVersion;
     private EncoderPreference _cachedEncoderPreference;
     private EncoderInfo? _cachedEncoder;
     private string? _lastMediaMtxLine;
@@ -608,7 +606,15 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
             _destinationStartErrors[snapshot.Id] = new DestinationStatus(snapshot.Id, snapshot.DisplayName, snapshot.Kind, snapshot.Mode, DestinationPhase.Stopped, null, null, null, 0, null, error, null, false, null);
         }
     }
-    private void UpdateIngest(IngestInfo ingest) => SetStatus(Status with { Ingest = ingest, Warnings = WarningsForIngest(ingest, _settings.Current), Destinations = BuildDestinationStatuses() }, force: false);
+    private void UpdateIngest(IngestInfo ingest)
+    {
+        PublishComputed(() =>
+        {
+            var warnings = WarningsForIngest(ingest, _settings.Current);
+            var destinations = BuildDestinationStatuses();
+            return s => s with { Ingest = ingest, Warnings = warnings, Destinations = destinations };
+        });
+    }
 
     private IReadOnlyList<string> WarningsForIngest(IngestInfo ingest, AppSettings settings)
     {
@@ -663,16 +669,44 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
 
     private void PublishStatus()
     {
-        var ingest = Status.Ingest;
-        SetStatus(Status with { Destinations = BuildDestinationStatuses(), Warnings = ingest is null ? Status.Warnings : WarningsForIngest(ingest, _settings.Current) }, force: false);
+        PublishComputed(() =>
+        {
+            var ingest = Status.Ingest;
+            var destinations = BuildDestinationStatuses();
+            var warnings = ingest is null ? null : WarningsForIngest(ingest, _settings.Current);
+            return s => s with { Destinations = destinations, Warnings = warnings ?? s.Warnings };
+        });
     }
 
-    private void SetStatus(RelayStatus status, bool force)
+    private void SetStatus(RelayStatus status, bool force) => SetStatus(_ => status, force);
+
+    /// <summary>
+    /// Works out a change from the current picture, then applies it only if no other status change landed meanwhile,
+    /// so a slow publish can't put an old destination list back after a stop. After a few tries the stale update is
+    /// discarded, because whatever changed the status installed fresh data.
+    /// </summary>
+    private void PublishComputed(Func<Func<RelayStatus, RelayStatus>> compute)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            int version;
+            lock (_gate) version = _statusVersion;
+
+            var change = compute();
+            if (SetStatus(change, force: false, version)) return;
+        }
+        // Still racing after the retries: drop the stale update rather than apply it over a newer status.
+    }
+
+    // Changes that keep part of the old status are applied under the lock, so a request, timer or event can't overwrite each other.
+    private bool SetStatus(Func<RelayStatus, RelayStatus> change, bool force, int? expectedVersion = null)
     {
         var raiseNow = false;
         lock (_gate)
         {
-            Status = status;
+            if (expectedVersion is { } expected && expected != _statusVersion) return false;
+            _statusVersion++;
+            Status = change(Status);
             var now = _time.GetUtcNow();
             if (force || now - _lastRaised >= TimeSpan.FromMilliseconds(250))
             {
@@ -693,6 +727,8 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         {
             StatusChanged?.Invoke(this, EventArgs.Empty);
         }
+
+        return true;
     }
 
     private void FireTrailingStatusChanged()

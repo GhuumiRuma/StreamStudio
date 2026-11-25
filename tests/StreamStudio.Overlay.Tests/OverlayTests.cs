@@ -17,7 +17,7 @@ using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
-namespace StreamStudio.Overlay.Tests.Overlay;
+namespace StreamStudio.Overlay.Tests;
 
 public sealed class OverlayEndpointTests
 {

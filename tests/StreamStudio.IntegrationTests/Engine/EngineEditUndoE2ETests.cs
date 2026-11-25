@@ -32,7 +32,8 @@ public sealed class EngineEditUndoE2ETests
                 for (var i = 0; i < 100 && audio.State.Find("Mic") is null; i++) await Task.Delay(50, ct);
                 Assert.NotNull(audio.State.Find("Mic"));
 
-                using var history = new UndoHistory(TimeProvider.System, NullLogger<UndoHistory>.Instance, () => studio.SessionGeneration);
+                var kept = new KeptLog<UndoHistory>();
+                using var history = new UndoHistory(TimeProvider.System, kept, () => studio.SessionGeneration);
                 var changes = new EngineChanges(studio, history, new EngineMap(() => studio.SessionGeneration), null, null, audio);
 
                 var start = await SnapshotAsync(controller, ct);
@@ -53,12 +54,12 @@ public sealed class EngineEditUndoE2ETests
 
                 for (var cycle = 0; cycle < 2; cycle++)
                 {
-                    for (var i = 0; i < 8; i++) Assert.True((await history.UndoAsync(ct)).Done, "undo " + i);
+                    for (var i = 0; i < 8; i++) { var r = await history.UndoAsync(ct); Assert.True(r.Done, kept.Describe("undo " + i, r)); }
                     var undone = await SnapshotAsync(controller, ct);
                     Save("engine-edit-3-undone", undone);
                     AssertSame(start, undone);
 
-                    for (var i = 0; i < 8; i++) Assert.True((await history.RedoAsync(ct)).Done, "redo " + i);
+                    for (var i = 0; i < 8; i++) { var r = await history.RedoAsync(ct); Assert.True(r.Done, kept.Describe("redo " + i, r)); }
                     var redone = await SnapshotAsync(controller, ct);
                     Save("engine-edit-4-redone", redone);
                     AssertSame(end, redone);

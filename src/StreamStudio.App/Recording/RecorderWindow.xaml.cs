@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using StreamStudio.App.Shell;
 using StreamStudio.Core.Presentation.Recording;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
 
 namespace StreamStudio.App.Recording;
 

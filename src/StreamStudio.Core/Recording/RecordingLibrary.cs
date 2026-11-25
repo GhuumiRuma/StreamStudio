@@ -1,7 +1,6 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Audio;
 using StreamStudio.Core.Storage;
-using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Recording;
 
@@ -18,20 +17,12 @@ namespace StreamStudio.Core.Recording;
 /// </remarks>
 public sealed class RecordingLibrary : IRecordingLibrary
 {
-    private const int HeaderBytes = 4096;
-    private const string RecoveredName = "Recovered sound";
-    private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(5);
-
     private readonly AppPaths _paths;
     private readonly TimeProvider _time;
     private readonly ILogger<RecordingLibrary> _logger;
-    private readonly object _gate = new();
+    private readonly RecordingIndexStore _index;
+    private readonly RecordingImporter _importer;
     private readonly SemaphoreSlim _importGate = new(1, 1);
-    private readonly List<Entry> _entries = [];
-    private volatile IReadOnlyList<SavedRecording> _snapshot = [];
-    private volatile bool _loaded;
-    private DateTimeOffset _retryAt = DateTimeOffset.MinValue;
-    private bool _failureLogged;
 
     public RecordingLibrary(AppPaths paths, TimeProvider time, ILogger<RecordingLibrary> logger)
     {
@@ -41,6 +32,8 @@ public sealed class RecordingLibrary : IRecordingLibrary
         _paths = paths;
         _time = time;
         _logger = logger;
+        _index = new RecordingIndexStore(paths, time, logger);
+        _importer = new RecordingImporter(paths, time, logger, _index, () => MaxRecordings, RaiseChanged);
     }
 
     /// <summary>The most sounds it will keep. This is a safety limit, far more than anyone makes.</summary>
@@ -51,15 +44,15 @@ public sealed class RecordingLibrary : IRecordingLibrary
 
     public event EventHandler? Changed;
 
-    public bool IsLoaded => _loaded;
+    public bool IsLoaded => _index.Loaded;
 
-    public int Count => _snapshot.Count;
+    public int Count => _index.Snapshot.Count;
 
-    public IReadOnlyList<SavedRecording> List() => _snapshot;
+    public IReadOnlyList<SavedRecording> List() => _index.Snapshot;
 
     public Task PrepareAsync()
     {
-        if (_loaded)
+        if (_index.Loaded)
         {
             return Task.CompletedTask;
         }
@@ -69,9 +62,9 @@ public sealed class RecordingLibrary : IRecordingLibrary
             var raise = false;
             try
             {
-                lock (_gate)
+                lock (_index.Gate)
                 {
-                    EnsureLoadedLocked(ref raise);
+                    _index.EnsureLoadedLocked(ref raise);
                 }
             }
             catch (Exception ex)
@@ -106,13 +99,13 @@ public sealed class RecordingLibrary : IRecordingLibrary
         {
             try
             {
-                lock (_gate)
+                lock (_index.Gate)
                 {
-                    if (RecordingFiles.IsValidId(id) && Find(id) is null)
+                    if (RecordingFiles.IsValidId(id) && _index.Find(id) is null)
                     {
-                        foreach (var file in Directory.Exists(TrashDir) ? Directory.GetFiles(TrashDir, id + ".*") : [])
+                        foreach (var file in Directory.Exists(_index.TrashDir) ? Directory.GetFiles(_index.TrashDir, id + ".*") : [])
                         {
-                            RecordingFiles.TryDelete(file);
+                            AtomicFile.TryDelete(file);
                         }
                     }
                 }
@@ -127,9 +120,9 @@ public sealed class RecordingLibrary : IRecordingLibrary
     {
         try
         {
-            lock (_gate)
+            lock (_index.Gate)
             {
-                return RecordingFiles.IsValidId(id) && Directory.Exists(TrashDir) && Directory.GetFiles(TrashDir, id + ".*").Length > 0;
+                return RecordingFiles.IsValidId(id) && Directory.Exists(_index.TrashDir) && Directory.GetFiles(_index.TrashDir, id + ".*").Length > 0;
             }
         }
         catch (Exception ex)
@@ -155,7 +148,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
         await _importGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            return await Task.Run(() => Import(candidates)).ConfigureAwait(false);
+            return await Task.Run(() => _importer.Import(candidates)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -185,14 +178,14 @@ public sealed class RecordingLibrary : IRecordingLibrary
         var raise = false;
         try
         {
-            lock (_gate)
+            lock (_index.Gate)
             {
-                if (!EnsureLoadedLocked(ref raise))
+                if (!_index.EnsureLoadedLocked(ref raise))
                 {
                     return RecordingResult.Failure(RecordingProblem.CouldNotAccess);
                 }
 
-                if (_entries.Count >= MaxRecordings)
+                if (_index.Entries.Count >= MaxRecordings)
                 {
                     return RecordingResult.Failure(RecordingProblem.LibraryFull);
                 }
@@ -240,10 +233,10 @@ public sealed class RecordingLibrary : IRecordingLibrary
             }
             finally
             {
-                RecordingFiles.TryDelete(temp);
+                AtomicFile.TryDelete(temp);
             }
 
-            var entry = new Entry
+            var entry = new LibraryEntry
             {
                 Id = id,
                 Format = "wav",
@@ -257,26 +250,26 @@ public sealed class RecordingLibrary : IRecordingLibrary
 
             RecordingResult result;
             int count;
-            lock (_gate)
+            lock (_index.Gate)
             {
-                if (_entries.Count >= MaxRecordings)
+                if (_index.Entries.Count >= MaxRecordings)
                 {
-                    RecordingFiles.TryDelete(master);
+                    AtomicFile.TryDelete(master);
                     return RecordingResult.Failure(RecordingProblem.LibraryFull);
                 }
 
-                var at = _entries.FindIndex(e => e.SavedAt <= entry.SavedAt);
-                _entries.Insert(at < 0 ? _entries.Count : at, entry);
-                if (!TrySaveIndexLocked(out var problem))
+                var at = _index.Entries.FindIndex(e => e.SavedAt <= entry.SavedAt);
+                _index.Entries.Insert(at < 0 ? _index.Entries.Count : at, entry);
+                if (!_index.TrySaveIndexLocked(out var problem))
                 {
-                    _entries.Remove(entry);
-                    RecordingFiles.TryDelete(master);
+                    _index.Entries.Remove(entry);
+                    AtomicFile.TryDelete(master);
                     return RecordingResult.Failure(problem);
                 }
 
-                PublishLocked();
+                _index.PublishLocked();
                 raise = true;
-                count = _entries.Count;
+                count = _index.Entries.Count;
                 result = RecordingResult.Success(entry.ToSaved());
             }
 
@@ -298,14 +291,14 @@ public sealed class RecordingLibrary : IRecordingLibrary
         try
         {
             RecordingResult result;
-            lock (_gate)
+            lock (_index.Gate)
             {
-                if (!EnsureLoadedLocked(ref raise))
+                if (!_index.EnsureLoadedLocked(ref raise))
                 {
                     return RecordingResult.Failure(RecordingProblem.CouldNotAccess);
                 }
 
-                var entry = Find(id);
+                var entry = _index.Find(id);
                 if (entry is null)
                 {
                     return RecordingResult.Failure(RecordingProblem.NotFound);
@@ -319,13 +312,13 @@ public sealed class RecordingLibrary : IRecordingLibrary
 
                 var before = entry.Name;
                 entry.Name = clean;
-                if (!TrySaveIndexLocked(out var problem))
+                if (!_index.TrySaveIndexLocked(out var problem))
                 {
                     entry.Name = before;
                     return RecordingResult.Failure(problem);
                 }
 
-                PublishLocked();
+                _index.PublishLocked();
                 raise = true;
                 result = RecordingResult.Success(entry.ToSaved());
             }
@@ -348,14 +341,14 @@ public sealed class RecordingLibrary : IRecordingLibrary
         try
         {
             int count;
-            lock (_gate)
+            lock (_index.Gate)
             {
-                if (!EnsureLoadedLocked(ref raise))
+                if (!_index.EnsureLoadedLocked(ref raise))
                 {
                     return RecordingResult.Failure(RecordingProblem.CouldNotAccess);
                 }
 
-                var entry = Find(id);
+                var entry = _index.Find(id);
                 if (entry is null)
                 {
                     return RecordingResult.Failure(RecordingProblem.NotFound);
@@ -378,11 +371,11 @@ public sealed class RecordingLibrary : IRecordingLibrary
                     }
                 }
 
-                _entries.Remove(entry);
-                TrySaveIndexLocked(out _);
-                PublishLocked();
+                _index.Entries.Remove(entry);
+                _index.TrySaveIndexLocked(out _);
+                _index.PublishLocked();
                 raise = true;
-                count = _entries.Count;
+                count = _index.Entries.Count;
             }
 
             _logger.LogInformation("A recording was deleted ({Count} left).", count);
@@ -397,42 +390,40 @@ public sealed class RecordingLibrary : IRecordingLibrary
         }
     }
 
-    private string TrashDir => Path.Combine(_paths.RecordingLibraryDir, "trash");
-
     private RecordingResult Trash(string? id)
     {
         var raise = false;
         try
         {
-            lock (_gate)
+            lock (_index.Gate)
             {
-                if (!EnsureLoadedLocked(ref raise))
+                if (!_index.EnsureLoadedLocked(ref raise))
                 {
                     return RecordingResult.Failure(RecordingProblem.CouldNotAccess);
                 }
 
-                var entry = Find(id);
+                var entry = _index.Find(id);
                 var master = entry is null ? null : RecordingFiles.MasterPath(_paths.RecordingLibraryDir, entry.Id, entry.Format);
                 if (entry is null || master is null)
                 {
                     return RecordingResult.Failure(RecordingProblem.NotFound);
                 }
 
-                var target = Path.Combine(TrashDir, entry.Id + "." + entry.Format);
+                var target = Path.Combine(_index.TrashDir, entry.Id + "." + entry.Format);
                 if (!File.Exists(master))
                 {
                     // Nothing to keep: the file is already gone, so the entry can go too.
                     var gone = entry.ToSaved();
-                    _entries.Remove(entry);
-                    TrySaveIndexLocked(out _);
-                    PublishLocked();
+                    _index.Entries.Remove(entry);
+                    _index.TrySaveIndexLocked(out _);
+                    _index.PublishLocked();
                     raise = true;
                     return RecordingResult.Success(gone);
                 }
 
                 try
                 {
-                    Directory.CreateDirectory(TrashDir);
+                    Directory.CreateDirectory(_index.TrashDir);
                     File.Move(master, target, overwrite: true);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -442,11 +433,11 @@ public sealed class RecordingLibrary : IRecordingLibrary
                 }
 
                 var saved = entry.ToSaved();
-                _entries.Remove(entry);
-                TrySaveIndexLocked(out _);
-                PublishLocked();
+                _index.Entries.Remove(entry);
+                _index.TrySaveIndexLocked(out _);
+                _index.PublishLocked();
                 raise = true;
-                _logger.LogInformation("A recording was moved to the trash ({Count} left).", _entries.Count);
+                _logger.LogInformation("A recording was moved to the trash ({Count} left).", _index.Entries.Count);
                 return RecordingResult.Success(saved);
             }
         }
@@ -464,26 +455,26 @@ public sealed class RecordingLibrary : IRecordingLibrary
         var raise = false;
         try
         {
-            lock (_gate)
+            lock (_index.Gate)
             {
-                if (recording is null || !EnsureLoadedLocked(ref raise))
+                if (recording is null || !_index.EnsureLoadedLocked(ref raise))
                 {
                     return RecordingResult.Failure(RecordingProblem.CouldNotAccess);
                 }
 
-                if (Find(recording.Id) is not null)
+                if (_index.Find(recording.Id) is not null)
                 {
                     return RecordingResult.Success(recording);
                 }
 
                 var master = RecordingFiles.MasterPath(_paths.RecordingLibraryDir, recording.Id, recording.Format);
-                var trashed = Path.Combine(TrashDir, recording.Id + "." + recording.Format);
+                var trashed = Path.Combine(_index.TrashDir, recording.Id + "." + recording.Format);
                 if (master is null || !File.Exists(trashed))
                 {
                     return RecordingResult.Failure(RecordingProblem.NotFound);
                 }
 
-                if (_entries.Count >= MaxRecordings)
+                if (_index.Entries.Count >= MaxRecordings)
                 {
                     return RecordingResult.Failure(RecordingProblem.LibraryFull);
                 }
@@ -498,7 +489,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                     return RecordingResult.Failure(RecordingFiles.ProblemFor(ex));
                 }
 
-                var entry = new Entry
+                var entry = new LibraryEntry
                 {
                     Id = recording.Id,
                     Format = recording.Format,
@@ -508,12 +499,12 @@ public sealed class RecordingLibrary : IRecordingLibrary
                     DurationMs = recording.DurationMs,
                     Source = recording.Source,
                 };
-                var at = _entries.FindIndex(e => e.SavedAt <= entry.SavedAt);
-                _entries.Insert(at < 0 ? _entries.Count : at, entry);
-                TrySaveIndexLocked(out _);
-                PublishLocked();
+                var at = _index.Entries.FindIndex(e => e.SavedAt <= entry.SavedAt);
+                _index.Entries.Insert(at < 0 ? _index.Entries.Count : at, entry);
+                _index.TrySaveIndexLocked(out _);
+                _index.PublishLocked();
                 raise = true;
-                _logger.LogInformation("A recording was put back ({Count} now).", _entries.Count);
+                _logger.LogInformation("A recording was put back ({Count} now).", _index.Entries.Count);
                 return RecordingResult.Success(entry.ToSaved());
             }
         }
@@ -531,14 +522,14 @@ public sealed class RecordingLibrary : IRecordingLibrary
         var raise = false;
         try
         {
-            lock (_gate)
+            lock (_index.Gate)
             {
-                if (!EnsureLoadedLocked(ref raise))
+                if (!_index.EnsureLoadedLocked(ref raise))
                 {
                     return RecordingUse.Failure(RecordingProblem.CouldNotAccess);
                 }
 
-                var entry = Find(id);
+                var entry = _index.Find(id);
                 if (entry is null)
                 {
                     return RecordingUse.Failure(RecordingProblem.NotFound);
@@ -547,7 +538,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                 var master = RecordingFiles.MasterPath(_paths.RecordingLibraryDir, entry.Id, entry.Format);
                 if (master is null || !File.Exists(master))
                 {
-                    ForgetLocked(entry);
+                    _index.ForgetLocked(entry);
                     raise = true;
                     return RecordingUse.Failure(RecordingProblem.NotFound);
                 }
@@ -567,7 +558,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                     sound.Discard();
                     if (ex is FileNotFoundException)
                     {
-                        ForgetLocked(entry);
+                        _index.ForgetLocked(entry);
                         raise = true;
                         return RecordingUse.Failure(RecordingProblem.NotFound);
                     }
@@ -593,14 +584,14 @@ public sealed class RecordingLibrary : IRecordingLibrary
         var raise = false;
         try
         {
-            lock (_gate)
+            lock (_index.Gate)
             {
-                if (!EnsureLoadedLocked(ref raise))
+                if (!_index.EnsureLoadedLocked(ref raise))
                 {
                     return RecordingAudio.Failure(RecordingProblem.CouldNotAccess);
                 }
 
-                var entry = Find(id);
+                var entry = _index.Find(id);
                 if (entry is null)
                 {
                     return RecordingAudio.Failure(RecordingProblem.NotFound);
@@ -609,7 +600,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                 var master = RecordingFiles.MasterPath(_paths.RecordingLibraryDir, entry.Id, entry.Format);
                 if (master is null || !File.Exists(master))
                 {
-                    ForgetLocked(entry);
+                    _index.ForgetLocked(entry);
                     raise = true;
                     return RecordingAudio.Failure(RecordingProblem.NotFound);
                 }
@@ -636,7 +627,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                 {
                     if (ex is FileNotFoundException)
                     {
-                        ForgetLocked(entry);
+                        _index.ForgetLocked(entry);
                         raise = true;
                         return RecordingAudio.Failure(RecordingProblem.NotFound);
                     }
@@ -652,557 +643,6 @@ public sealed class RecordingLibrary : IRecordingLibrary
             {
                 RaiseChanged();
             }
-        }
-    }
-
-    private enum ImportStep
-    {
-        Added,
-        AlreadyThere,
-        Skipped,
-        DiskFull,
-    }
-
-    private ImportOutcome Import(IReadOnlyList<ImportCandidate> candidates)
-    {
-        var raise = false;
-        try
-        {
-            List<Entry> existing;
-            lock (_gate)
-            {
-                if (!EnsureLoadedLocked(ref raise))
-                {
-                    return new ImportOutcome(candidates.Count, 0, 0, candidates.Count, RecordingProblem.CouldNotAccess);
-                }
-
-                existing = [.. _entries];
-            }
-
-            Directory.CreateDirectory(_paths.RecordingLibraryDir);
-            var known = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var entry in existing)
-            {
-                var hash = entry.Hash ?? TryHash(entry);
-                if (hash is not null)
-                {
-                    known.Add(hash);
-                }
-            }
-
-            var created = new List<Entry>();
-            var alreadyThere = 0;
-            var skipped = 0;
-            RecordingProblem? problem = null;
-            for (var i = 0; i < candidates.Count; i++)
-            {
-                if (existing.Count + created.Count >= MaxRecordings)
-                {
-                    problem = RecordingProblem.LibraryFull;
-                    skipped += candidates.Count - i;
-                    break;
-                }
-
-                var step = ImportOne(candidates[i], known, out var entry);
-                if (step == ImportStep.Added && entry is not null)
-                {
-                    created.Add(entry);
-                }
-                else if (step == ImportStep.AlreadyThere)
-                {
-                    alreadyThere++;
-                }
-                else if (step == ImportStep.DiskFull)
-                {
-                    problem = RecordingProblem.DiskFull;
-                    skipped += candidates.Count - i;
-                    break;
-                }
-                else
-                {
-                    skipped++;
-                }
-            }
-
-            int count;
-            lock (_gate)
-            {
-                var room = Math.Max(0, MaxRecordings - _entries.Count);
-                if (created.Count > room)
-                {
-                    for (var i = room; i < created.Count; i++)
-                    {
-                        RecordingFiles.TryDelete(RecordingFiles.MasterPath(_paths.RecordingLibraryDir, created[i].Id, created[i].Format));
-                    }
-
-                    skipped += created.Count - room;
-                    created.RemoveRange(room, created.Count - room);
-                    problem ??= RecordingProblem.LibraryFull;
-                }
-
-                if (created.Count > 0)
-                {
-                    var now = _time.GetUtcNow();
-                    var start = _entries.FindIndex(e => e.SavedAt <= now);
-                    if (start < 0)
-                    {
-                        start = _entries.Count;
-                    }
-
-                    var at = start;
-                    foreach (var entry in created)
-                    {
-                        entry.SavedAt = now;
-                        _entries.Insert(at++, entry);
-                    }
-
-                    if (!TrySaveIndexLocked(out var saveProblem))
-                    {
-                        _entries.RemoveRange(start, created.Count);
-                        foreach (var entry in created)
-                        {
-                            RecordingFiles.TryDelete(RecordingFiles.MasterPath(_paths.RecordingLibraryDir, entry.Id, entry.Format));
-                        }
-
-                        skipped += created.Count;
-                        created.Clear();
-                        problem = saveProblem;
-                    }
-                    else
-                    {
-                        PublishLocked();
-                        raise = true;
-                    }
-                }
-
-                count = _entries.Count;
-            }
-
-            _logger.LogInformation(
-                "Sounds were brought into My recordings: {Added} added, {AlreadyThere} already there, {Skipped} skipped ({Count} now).",
-                created.Count,
-                alreadyThere,
-                skipped,
-                count);
-            return new ImportOutcome(candidates.Count, created.Count, alreadyThere, skipped, problem) { AddedRecordings = [.. created.Select(e => e.ToSaved())] };
-        }
-        finally
-        {
-            if (raise)
-            {
-                RaiseChanged();
-            }
-        }
-    }
-
-    /// <summary>
-    /// Copies one sound file in, if it is a sound that isn't there yet. The file it came from is only read. Nothing is
-    /// left behind when it isn't kept.
-    /// </summary>
-    private ImportStep ImportOne(ImportCandidate? candidate, HashSet<string> known, out Entry? created)
-    {
-        created = null;
-        if (candidate is null || string.IsNullOrWhiteSpace(candidate.Path))
-        {
-            return ImportStep.Skipped;
-        }
-
-        var directory = _paths.RecordingLibraryDir;
-        var id = RecordingFiles.NewId();
-        var temp = RecordingFiles.TempPath(directory, id)!;
-        try
-        {
-            using var source = new FileStream(candidate.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var length = source.Length;
-            if (length <= 0 || length > IMediaLibrary.MaxAudioBytes)
-            {
-                return ImportStep.Skipped;
-            }
-
-            var header = new byte[HeaderBytes];
-            var read = source.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
-            var sniff = MediaSniffer.Sniff(header.AsSpan(0, read));
-            if (sniff is null || sniff.Kind != MediaKind.Audio)
-            {
-                return ImportStep.Skipped;
-            }
-
-            var format = sniff.Extension.TrimStart('.');
-            var master = RecordingFiles.MasterPath(directory, id, format);
-            if (master is null)
-            {
-                return ImportStep.Skipped;
-            }
-
-            int? duration = format == "wav" && WavFile.TryGetDuration(header.AsSpan(0, read), length, out var milliseconds)
-                ? RecordingFiles.SaneDuration(milliseconds)
-                : null;
-            source.Position = 0;
-            var (hash, bytes) = RecordingFiles.CopyAndHash(source, temp);
-            if (known.Contains(hash))
-            {
-                return ImportStep.AlreadyThere;
-            }
-
-            File.Move(temp, master, overwrite: false);
-            known.Add(hash);
-            created = new Entry
-            {
-                Id = id,
-                Format = format,
-                Name = RecordingNames.Sanitize(candidate.Name),
-                SavedAt = _time.GetUtcNow(),
-                Bytes = bytes,
-                DurationMs = duration,
-                Source = RecordingSource.Soundboard,
-                Hash = hash,
-            };
-            return ImportStep.Added;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return RecordingFiles.IsDiskFull(ex) ? ImportStep.DiskFull : ImportStep.Skipped;
-        }
-        finally
-        {
-            RecordingFiles.TryDelete(temp);
-        }
-    }
-
-    private string? TryHash(Entry entry)
-    {
-        try
-        {
-            var path = RecordingFiles.MasterPath(_paths.RecordingLibraryDir, entry.Id, entry.Format);
-            return path is null ? null : RecordingFiles.HashOf(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    private Entry? Find(string? id)
-    {
-        if (!RecordingFiles.IsValidId(id))
-        {
-            return null;
-        }
-
-        foreach (var entry in _entries)
-        {
-            if (string.Equals(entry.Id, id, StringComparison.Ordinal))
-            {
-                return entry;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>A sound that has gone from the folder is dropped from the list too, so it isn't offered any more.</summary>
-    private void ForgetLocked(Entry entry)
-    {
-        _entries.Remove(entry);
-        TrySaveIndexLocked(out _);
-        PublishLocked();
-    }
-
-    private void PublishLocked() => _snapshot = _entries.ConvertAll(e => e.ToSaved()).AsReadOnly();
-
-    private bool TrySaveIndexLocked(out RecordingProblem problem)
-    {
-        problem = RecordingProblem.CouldNotAccess;
-        try
-        {
-            var recordings = new List<RecordingIndexEntry?>(_entries.Count);
-            foreach (var entry in _entries)
-            {
-                recordings.Add(new RecordingIndexEntry
-                {
-                    Id = entry.Id,
-                    Name = entry.Name,
-                    SavedAt = entry.SavedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
-                    Format = entry.Format,
-                    Source = entry.Source == RecordingSource.Soundboard ? "soundboard" : "recorded",
-                    Hash = entry.Hash,
-                    DurationMs = entry.DurationMs,
-                });
-            }
-
-            JsonFile.Save(_paths.RecordingLibraryIndexFile, new RecordingIndexFile { Recordings = recordings });
-            return true;
-        }
-        catch (Exception ex)
-        {
-            problem = RecordingFiles.ProblemFor(ex);
-            _logger.LogWarning("The recordings list couldn't be saved ({Problem}).", RecordingFiles.Describe(ex));
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Reads the list the first time it's needed. When that can't be done, nothing is opened and nothing is written (so a
-    /// list that's merely locked is never replaced by an empty one), and it tries again after a few seconds.
-    /// </summary>
-    private bool EnsureLoadedLocked(ref bool raise)
-    {
-        if (_loaded)
-        {
-            return true;
-        }
-
-        if (_time.GetUtcNow() < _retryAt)
-        {
-            return false;
-        }
-
-        try
-        {
-            LoadLocked();
-        }
-        catch (Exception ex)
-        {
-            _entries.Clear();
-            _retryAt = _time.GetUtcNow() + RetryAfter;
-            if (!_failureLogged)
-            {
-                _failureLogged = true;
-                _logger.LogWarning("My recordings couldn't be opened ({Problem}). Stream Studio will try again.", RecordingFiles.Describe(ex));
-            }
-
-            return false;
-        }
-
-        _loaded = true;
-        _failureLogged = false;
-        PublishLocked();
-        raise = true;
-        return true;
-    }
-
-    private void LoadLocked()
-    {
-        var directory = _paths.RecordingLibraryDir;
-        var indexPath = _paths.RecordingLibraryIndexFile;
-        Directory.CreateDirectory(directory);
-        if (File.Exists(indexPath))
-        {
-            _ = File.ReadAllBytes(indexPath);
-        }
-
-        var loaded = LoadIndex(indexPath);
-        var changed = false;
-        if (loaded.Warning is not null)
-        {
-            changed = true;
-            _logger.LogWarning("The recordings list was damaged, or came from a newer version of Stream Studio. What could be read is kept, and the sounds in the folder are found again.");
-            KeepCopyOfIndex(indexPath);
-        }
-
-        var entries = new List<Entry>();
-        var seenIds = new HashSet<string>(StringComparer.Ordinal);
-        var keptFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var raw in loaded.Value.Recordings ?? [])
-        {
-            var entry = ReadEntry(raw, directory, seenIds, keptFiles);
-            if (entry is null)
-            {
-                changed = true;
-                continue;
-            }
-
-            entries.Add(entry);
-        }
-
-        // What was deleted last time is gone for good now: undo history doesn't survive a restart.
-        try
-        {
-            if (Directory.Exists(TrashDir))
-            {
-                Directory.Delete(TrashDir, recursive: true);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogWarning("The recordings trash couldn't be emptied ({Problem}).", RecordingFiles.Describe(ex));
-        }
-
-        var adopted = 0;
-        foreach (var file in Directory.GetFiles(directory))
-        {
-            var fileName = Path.GetFileName(file);
-            var id = Path.GetFileNameWithoutExtension(fileName);
-            if (!RecordingFiles.IsValidId(id))
-            {
-                continue;
-            }
-
-            var extension = Path.GetExtension(fileName).ToLowerInvariant();
-            if (extension == ".tmp")
-            {
-                RecordingFiles.TryDelete(file);
-                continue;
-            }
-
-            var format = extension.Length > 1 ? extension[1..] : string.Empty;
-            if (!RecordingFiles.IsKnownFormat(format) || keptFiles.Contains(fileName) || seenIds.Contains(id))
-            {
-                continue;
-            }
-
-            var entry = Adopt(file, id, format);
-            if (entry is null)
-            {
-                continue;
-            }
-
-            seenIds.Add(id);
-            keptFiles.Add(fileName);
-            entries.Add(entry);
-            adopted++;
-            changed = true;
-        }
-
-        _entries.Clear();
-        _entries.AddRange(entries.OrderByDescending(e => e.SavedAt));
-        _logger.LogInformation("My recordings opened with {Count} sounds ({Found} found again).", _entries.Count, adopted);
-        if (changed)
-        {
-            TrySaveIndexLocked(out _);
-        }
-    }
-
-    /// <summary>
-    /// Reads the list. A list that is damaged in the usual ways is dealt with by <see cref="JsonFile"/>: it is put aside
-    /// and the last good copy used. One whose top level isn't a JSON object at all (a bare number, say) makes it throw,
-    /// so that case is dealt with here the same way, and the sounds are found again from the files.
-    /// </summary>
-    private JsonLoadResult<RecordingIndexFile> LoadIndex(string indexPath)
-    {
-        try
-        {
-            return JsonFile.Load(indexPath, () => new RecordingIndexFile(), RecordingFiles.IndexVersion, "recordings list", _logger);
-        }
-        catch (InvalidOperationException)
-        {
-            try
-            {
-                var stamp = _time.GetUtcNow().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-                File.Move(indexPath, indexPath + ".corrupt-" + stamp, overwrite: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-            }
-
-            return new JsonLoadResult<RecordingIndexFile>(new RecordingIndexFile(), "The recordings list was damaged.");
-        }
-    }
-
-    private Entry? ReadEntry(RecordingIndexEntry? raw, string directory, HashSet<string> seenIds, HashSet<string> keptFiles)
-    {
-        if (raw is null || !RecordingFiles.IsValidId(raw.Id) || seenIds.Contains(raw.Id!))
-        {
-            return null;
-        }
-
-        var format = RecordingFiles.NormalizeFormat(raw.Format);
-        var path = RecordingFiles.MasterPath(directory, raw.Id, format);
-        if (format is null || path is null || !RecordingFiles.TryStat(path, out var bytes) || bytes <= 0)
-        {
-            return null;
-        }
-
-        seenIds.Add(raw.Id!);
-        keptFiles.Add(raw.Id + "." + format);
-        return new Entry
-        {
-            Id = raw.Id!,
-            Format = format,
-            Name = RecordingNames.Sanitize(raw.Name),
-            SavedAt = ParseTime(raw.SavedAt) ?? FileTime(path),
-            Bytes = bytes,
-            DurationMs = RecordingFiles.SaneDuration(raw.DurationMs),
-            Source = string.Equals(raw.Source, "soundboard", StringComparison.OrdinalIgnoreCase)
-                ? RecordingSource.Soundboard
-                : RecordingSource.Recorded,
-            Hash = RecordingFiles.IsValidHash(raw.Hash) ? raw.Hash : null,
-        };
-    }
-
-    /// <summary>A sound file in the folder that the list doesn't know about, taken on if it really is a sound.</summary>
-    private Entry? Adopt(string path, string id, string format)
-    {
-        try
-        {
-            if (!RecordingFiles.TryStat(path, out var bytes) || bytes <= 0)
-            {
-                return null;
-            }
-
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            var header = new byte[HeaderBytes];
-            var read = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
-            var sniff = MediaSniffer.Sniff(header.AsSpan(0, read));
-            if (sniff is null || sniff.Kind != MediaKind.Audio || sniff.Extension != "." + format)
-            {
-                return null;
-            }
-
-            int? duration = format == "wav" && WavFile.TryGetDuration(header.AsSpan(0, read), bytes, out var milliseconds)
-                ? RecordingFiles.SaneDuration(milliseconds)
-                : null;
-            return new Entry
-            {
-                Id = id,
-                Format = format,
-                Name = RecoveredName,
-                SavedAt = FileTime(path),
-                Bytes = bytes,
-                DurationMs = duration,
-                Source = format == "wav" ? RecordingSource.Recorded : RecordingSource.Soundboard,
-            };
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    private void KeepCopyOfIndex(string indexPath)
-    {
-        try
-        {
-            if (File.Exists(indexPath))
-            {
-                var stamp = _time.GetUtcNow().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-                File.Copy(indexPath, indexPath + ".keep-" + stamp, overwrite: true);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-    }
-
-    private static DateTimeOffset? ParseTime(string? text)
-    {
-        if (DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
-        {
-            return parsed.ToUniversalTime();
-        }
-
-        return null;
-    }
-
-    private DateTimeOffset FileTime(string path)
-    {
-        try
-        {
-            return new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
-        {
-            return _time.GetUtcNow();
         }
     }
 
@@ -1231,26 +671,5 @@ public sealed class RecordingLibrary : IRecordingLibrary
                 _logger.LogWarning("Something listening to My recordings failed ({Problem}).", RecordingFiles.Describe(ex));
             }
         }
-    }
-
-    private sealed class Entry
-    {
-        public string Id { get; init; } = string.Empty;
-
-        public string Format { get; init; } = "wav";
-
-        public string Name { get; set; } = RecordingNames.DefaultName;
-
-        public DateTimeOffset SavedAt { get; set; }
-
-        public long Bytes { get; init; }
-
-        public int? DurationMs { get; init; }
-
-        public RecordingSource Source { get; init; }
-
-        public string? Hash { get; init; }
-
-        public SavedRecording ToSaved() => new(Id, Name, SavedAt, Bytes, DurationMs, Format, Source);
     }
 }

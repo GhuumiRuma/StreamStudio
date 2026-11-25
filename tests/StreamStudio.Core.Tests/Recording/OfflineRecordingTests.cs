@@ -2,10 +2,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Obs;
 
 namespace StreamStudio.Core.Tests.Recording;
@@ -96,6 +98,115 @@ public sealed class OfflineRecordingTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    [Fact]
+    public async Task A_length_that_stops_growing_is_logged_once_and_again_when_it_grows()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-offline-" + Guid.NewGuid().ToString("N"));
+        var connection = new FakeConnection();
+        var time = new FakeTimeProvider();
+        var log = new CaptureLogger<OfflineRecording>();
+        using var recording = new OfflineRecording(connection, new FakeController(), new TestRelay(), AppPaths.ForRoot(root), log, null, time);
+        try
+        {
+            var milliseconds = 4_000;
+            connection.Answer = (type, _) => type == "GetRecordStatus"
+                ? new { outputPath = recording.Status.FilePath, outputDuration = milliseconds, outputPaused = false }
+                : new { };
+            await recording.StartAsync();
+            connection.Emit(recording.Status.FilePath!, true, true);
+
+            for (var i = 0; i < 9; i++) time.Advance(TimeSpan.FromSeconds(1));
+            Assert.DoesNotContain(log.Messages, m => m.StartsWith("Warning", StringComparison.Ordinal));
+
+            for (var i = 0; i < 8; i++) time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Single(log.Messages, m => m.StartsWith("Warning", StringComparison.Ordinal));
+
+            milliseconds = 25_000;
+            time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Single(log.Messages, m => m.Contains("growing again", StringComparison.Ordinal));
+            Assert.Single(log.Messages, m => m.StartsWith("Warning", StringComparison.Ordinal));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task A_logged_stall_that_ends_by_pausing_is_closed_in_the_log_and_a_new_recording_starts_clean()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-offline-" + Guid.NewGuid().ToString("N"));
+        var connection = new FakeConnection();
+        var time = new FakeTimeProvider();
+        var log = new CaptureLogger<OfflineRecording>();
+        using var recording = new OfflineRecording(connection, new FakeController(), new TestRelay(), AppPaths.ForRoot(root), log, null, time);
+        try
+        {
+            var paused = false;
+            connection.Answer = (type, _) => type == "GetRecordStatus"
+                ? new { outputPath = recording.Status.FilePath, outputDuration = 4_000, outputPaused = paused }
+                : new { };
+            await recording.StartAsync();
+            connection.Emit(recording.Status.FilePath!, true, true);
+            for (var i = 0; i < 17; i++) time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Single(log.Messages, m => m.StartsWith("Warning", StringComparison.Ordinal));
+            paused = true;
+            time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Single(log.Messages, m => m.Contains("stopped being watched", StringComparison.Ordinal));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task A_logged_stall_that_ends_because_the_recording_stopped_is_closed_in_the_log_once()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-offline-" + Guid.NewGuid().ToString("N"));
+        var connection = new FakeConnection();
+        var time = new FakeTimeProvider();
+        var log = new CaptureLogger<OfflineRecording>();
+        using var recording = new OfflineRecording(connection, new FakeController(), new TestRelay(), AppPaths.ForRoot(root), log, null, time);
+        try
+        {
+            connection.Answer = (type, _) => type == "GetRecordStatus"
+                ? new { outputPath = recording.Status.FilePath, outputDuration = 4_000, outputPaused = false }
+                : new { };
+            await recording.StartAsync();
+            var file = recording.Status.FilePath!;
+            connection.Emit(file, true, true);
+            for (var i = 0; i < 17; i++) time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Single(log.Messages, m => m.StartsWith("Warning", StringComparison.Ordinal));
+
+            connection.Emit(file, false, false);
+            time.Advance(TimeSpan.FromSeconds(1));
+
+            Assert.Single(log.Messages, m => m.Contains("stopped being watched", StringComparison.Ordinal));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task An_answer_and_an_engine_event_arriving_together_never_undo_each_other()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-offline-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            for (var round = 0; round < 1500; round++)
+            {
+                var connection = new FakeConnection();
+                var answer = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+                connection.Late = (type, _) => type == "EngineStartRecording" ? answer.Task : null;
+                using var recording = new OfflineRecording(connection, new FakeController(), new TestRelay(), AppPaths.ForRoot(root), NullLogger<OfflineRecording>.Instance);
+                var start = recording.StartAsync();
+                var file = recording.Status.FilePath!;
+                using var go = new ManualResetEventSlim();
+                var reply = Task.Factory.StartNew(() => { go.Wait(); answer.SetResult(JsonSerializer.SerializeToElement(new { voiceTrack = true })); }, TaskCreationOptions.LongRunning);
+                var evt = Task.Factory.StartNew(() => { go.Wait(); connection.Emit(file, true, true); }, TaskCreationOptions.LongRunning);
+                go.Set();
+                await Task.WhenAll(reply, evt, start);
+                var status = recording.Status;
+                Assert.True(status.Phase == StreamRecordingPhase.Recording && status.VoiceTrack, $"Round {round}: {status}");
+            }
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     private static ObsAudioChannel Channel(string name, ObsSourceKind kind, bool main = false) =>
         new(name, kind, 0, false, ObsAudioMath.MonitorNone, main, false, true, null, null);
 
@@ -119,6 +230,7 @@ public sealed class OfflineRecordingTests
     {
         public readonly List<(string Type, JsonObject? Data)> Requests = [];
         public Func<string, JsonObject?, object> Answer { get; set; } = (_, _) => new { outputActive = false };
+        public Func<string, JsonObject?, Task<JsonElement>?>? Late { get; set; }
         public bool IsConnected => true;
         public ObsCapabilities Capabilities => ObsCapabilities.None;
         public event EventHandler<ObsEvent>? EventReceived;
@@ -126,7 +238,8 @@ public sealed class OfflineRecordingTests
         public event EventHandler? Disconnected;
         public Task<JsonElement> RequestAsync(string requestType, JsonObject? requestData = null, CancellationToken cancellationToken = default)
         {
-            Requests.Add((requestType, requestData));
+            lock (Requests) Requests.Add((requestType, requestData));
+            if (Late?.Invoke(requestType, requestData) is { } late) return late;
             return Task.FromResult(JsonSerializer.SerializeToElement(Answer(requestType, requestData)));
         }
         public Task<IReadOnlyList<ObsBatchResult>> RequestBatchAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();

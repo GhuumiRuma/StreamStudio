@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using StreamStudio.Core.History;
-using StreamStudio.Core.Undo;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Presentation.GoLive;
 using StreamStudio.Core.Presentation.Settings;

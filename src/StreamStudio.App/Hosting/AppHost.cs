@@ -11,13 +11,13 @@ using StreamStudio.Core.Engine;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Platforms;
+using StreamStudio.Core.Presentation;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
-using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
 using StreamStudio.Core.Chat;
-using StreamStudio.Core.Undo;
+using StreamStudio.Core.History;
 using StreamStudio.Overlay;
 
 namespace StreamStudio.App.Hosting;
@@ -65,6 +65,7 @@ public static class AppHost
         builder.Services.AddStreamStudioAlerts();
         builder.Services.AddStreamStudioShell();
         builder.Services.AddStreamStudioUndo();
+        builder.Services.AddStreamStudioPresentation();
 
         builder.Services.AddWpfBlazorWebView();
         builder.Services.AddFluentUIComponents();

@@ -41,30 +41,18 @@ public static class EngineRegistration
         });
         services.AddSingleton<IEngineSupervisor>(sp => sp.GetRequiredService<EngineSupervisor>());
         services.AddHostedService(sp => sp.GetRequiredService<EngineSupervisor>());
-        services.AddSingleton(sp => new EnginePreviewService(
-            sp.GetRequiredService<IEngineSupervisor>(),
-            sp.GetRequiredService<IAppVisibility>(),
-            sp.GetRequiredService<ILogger<EnginePreviewService>>()));
+        services.AddSingleton<EnginePreviewService>();
         services.AddSingleton<IEnginePreview>(sp => sp.GetRequiredService<EnginePreviewService>());
-        services.AddSingleton(sp => new EngineFrameFeedService(
-            sp.GetRequiredService<IEngineSupervisor>(),
-            sp.GetRequiredService<ILogger<EngineFrameFeedService>>()));
+        services.AddSingleton<EngineFrameFeedService>();
         services.AddSingleton<IEngineFrameFeed>(sp => sp.GetRequiredService<EngineFrameFeedService>());
-        services.AddSingleton(sp => new TikTokLayoutService(
-            sp.GetRequiredService<IEngineSupervisor>(),
-            sp.GetRequiredService<IObsStudio>(),
-            sp.GetRequiredService<ILogger<TikTokLayoutService>>()));
+        services.AddSingleton<TikTokLayoutService>();
         services.AddSingleton<ITikTokLayout>(sp => sp.GetRequiredService<TikTokLayoutService>());
-        services.AddSingleton(sp => new TikTokChatGuard(
-            sp.GetRequiredService<IEngineSupervisor>(),
-            sp.GetRequiredService<IStudioStateProvider>(),
-            sp.GetRequiredService<IOverlayInfo>(),
-            sp.GetRequiredService<ILogger<TikTokChatGuard>>()));
+        services.AddSingleton<TikTokChatGuard>();
         services.AddSingleton<ITikTokChatGuard>(sp => sp.GetRequiredService<TikTokChatGuard>());
 
         // Started with the app, so Twitch chat stays off TikTok's picture from the first moment, on every page.
         services.AddHostedService(sp => sp.GetRequiredService<TikTokChatGuard>());
-        services.AddSingleton<IEngineHeadphones>(sp => new EngineHeadphones(sp.GetRequiredService<IEngineSupervisor>()));
+        services.AddSingleton<IEngineHeadphones, EngineHeadphones>();
         services.TryAddSingleton(new ObsImportOptions());
         services.TryAddSingleton<IStreamlabsScenes, StreamlabsScenes>();
         services.AddSingleton<IObsImport>(sp => new ObsImportService(

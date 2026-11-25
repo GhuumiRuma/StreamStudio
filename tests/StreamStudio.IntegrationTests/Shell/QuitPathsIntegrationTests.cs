@@ -5,6 +5,7 @@ using StreamStudio.Core.Obs;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
+using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Obs;
 
 namespace StreamStudio.IntegrationTests.Shell;
@@ -902,7 +903,7 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
                 var process = Process.GetProcessById(processId);
                 _ = process.SafeHandle;
                 var identity = Win32ProcessInspector.Instance.Identify(processId) ?? throw new InvalidOperationException($"OBS (process {processId}) has gone already.");
-                Assert.True(ProcessIdentity.IsUnder(identity.ExecutablePath, fixture.ObsFolder), $"Stream Studio started {identity.ExecutablePath}, not the OBS in {fixture.ObsFolder}.");
+                Assert.True(PathGuard.IsUnder(identity.ExecutablePath, fixture.ObsFolder), $"Stream Studio started {identity.ExecutablePath}, not the OBS in {fixture.ObsFolder}.");
                 fixture.Log($"Stream Studio opened OBS (process {processId}).");
                 return (process, identity);
             }

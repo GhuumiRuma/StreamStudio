@@ -173,7 +173,7 @@ public sealed class BuiltInEngineIntegrationTests
             {
                 await offline.StartAsync(ct);
                 await Until("offline recording starts", () => Task.FromResult(offline.Status.Phase == StreamRecordingPhase.Recording), TimeSpan.FromSeconds(30));
-                Assert.True(offline.Status.VoiceTrack, offline.Status.Problem);
+                Assert.True(offline.Status.VoiceTrack, offline.Status.ToString());
                 await Task.Delay(TimeSpan.FromSeconds(3), ct);
                 Assert.Equal(RelayPhase.WaitingForObs, relay.Status.Phase);
                 Assert.False(await SinkPathAvailableAsync(sinkApi, "app/" + TwitchKey, ct));

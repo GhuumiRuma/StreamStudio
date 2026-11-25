@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using StreamStudio.Core.Logging;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
@@ -21,6 +20,8 @@ internal sealed class HistoryFileJanitor : IHostedService
     private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
     private bool _running;
     private bool _again;
+    private bool _stopping;
+    private Task _loop = Task.CompletedTask;
 
     public HistoryFileJanitor(IUndoHistory history, IStudioService studio, IMediaLibrary media, ILogger<HistoryFileJanitor> logger)
     {
@@ -39,7 +40,16 @@ internal sealed class HistoryFileJanitor : IHostedService
     public Task StopAsync(CancellationToken cancellationToken)
     {
         _history.FilesReleased -= OnReleased;
-        return Task.CompletedTask;
+
+        // A pass that is still running finishes (or the caller gives up) before shutdown goes on, so it cannot write after the studio is closed.
+        Task running;
+        lock (_lock)
+        {
+            _stopping = true;
+            running = _loop;
+        }
+
+        return running.WaitAsync(cancellationToken);
     }
 
     /// <summary>Runs one clean-up pass now (used by the event, and by tests).</summary>
@@ -83,6 +93,8 @@ internal sealed class HistoryFileJanitor : IHostedService
     {
         lock (_lock)
         {
+            // A callback already in flight when StopAsync began must not start a new pass.
+            if (_stopping) return;
             foreach (var id in e.Files) _pending.Add(id);
 
             // One pass at a time: releases that arrive meanwhile are picked up by another pass right after.
@@ -93,34 +105,35 @@ internal sealed class HistoryFileJanitor : IHostedService
             }
 
             _running = true;
-        }
 
-        // The sweep is its own work: it must not inherit this step's place in the queue or its action group.
-        using var _ = ExecutionContext.SuppressFlow();
-        Task.Run(async () =>
-        {
-            while (true)
+            // _running and _loop change together, so StopAsync never sees one without the other.
+            // The sweep is its own work: it must not inherit this step's place in the queue or its action group.
+            using var _ = ExecutionContext.SuppressFlow();
+            _loop = Task.Run(async () =>
             {
-                try
+                while (true)
                 {
-                    await SweepAsync().ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "File clean-up did not finish. It will be tried again at the next start.");
-                }
-
-                lock (_lock)
-                {
-                    if (!_again)
+                    try
                     {
-                        _running = false;
-                        return;
+                        await SweepAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "File clean-up did not finish. It will be tried again at the next start.");
                     }
 
-                    _again = false;
+                    lock (_lock)
+                    {
+                        if (!_again)
+                        {
+                            _running = false;
+                            return;
+                        }
+
+                        _again = false;
+                    }
                 }
-            }
-        });
+            });
+        }
     }
 }

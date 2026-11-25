@@ -1,11 +1,9 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
-using StreamStudio.Core.Logging;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
-using StreamStudio.Core.Undo;
 
 namespace StreamStudio.Core.Tests.History;
 
@@ -204,21 +202,14 @@ public sealed class StoreHistoryTests : IDisposable
     }
 
     [Fact]
-    public async Task The_facade_offers_an_undo_that_leaves_the_history_when_the_countdown_ends()
+    public async Task A_deleted_file_is_kept_while_an_entry_holds_it_and_the_undo_runs_once()
     {
-        var undo = new UndoService(_time, NullLogger<UndoService>.Instance, _history);
         var undone = false;
-        undo.Offer("Deleted “Pop”", () => undone = true, files: [FileA]);
+        _history.Record(new DelegateEntry("Deleted “Pop”", "soundboards", _ => { undone = true; return Task.CompletedTask; }, files: [FileA]));
 
-        Assert.NotNull(undo.Current);
         Assert.Single(_history.UndoItems);
         Assert.True(_history.IsFileReferenced(FileA));
 
-        _time.Advance(TimeSpan.FromMinutes(5));
-        Assert.Empty(_history.UndoItems);
-        Assert.False(undone);
-
-        undo.Offer("Deleted “Pop”", () => undone = true, files: [FileA]);
         var result = await _history.UndoAsync(TestContext.Current.CancellationToken);
         Assert.True(result.Done);
         Assert.True(undone);

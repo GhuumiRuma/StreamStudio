@@ -1,5 +1,3 @@
-using StreamStudio.Core.Engine;
-
 namespace StreamStudio.Core.Tests.Engine;
 
 /// <summary>

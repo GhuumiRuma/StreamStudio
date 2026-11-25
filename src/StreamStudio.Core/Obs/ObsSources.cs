@@ -189,6 +189,21 @@ public static partial class ObsSources
         _ => new JsonObject(),
     };
 
+    /// <summary>Every name OBS already uses: scenes and sources share one list of names.</summary>
+    public static IReadOnlyCollection<string> AllNames(ObsStudioState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var scene in state.Scenes)
+        {
+            names.Add(scene.Name);
+            foreach (var item in scene.Items) names.Add(item.SourceName);
+        }
+
+        foreach (var input in state.Inputs) names.Add(input.Name);
+        return names;
+    }
+
     /// <summary>"Camera", "Camera 2", "Camera 3"... avoiding every existing source and scene name (OBS names are shared).</summary>
     public static string UniqueName(string baseName, IEnumerable<string> existingNames)
     {

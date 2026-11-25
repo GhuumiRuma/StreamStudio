@@ -1,3 +1,4 @@
+using StreamStudio.Core.Audio;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Storage;
 

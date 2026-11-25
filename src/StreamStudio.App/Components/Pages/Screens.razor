@@ -68,7 +68,7 @@
                 <label>Subtitle <input class="ss-input" value="@edit.Subtitle" @onchange="e => UpdateScreen(edit.Id, s => s.Subtitle = e.Value?.ToString())" /></label>
                 <label>Title size <input type="number" class="ss-input" min="32" max="180" value="@edit.TitleStyle.FontSize" @onchange="e => UpdateScreen(edit.Id, s => s.TitleStyle.FontSize = ReadDouble(e.Value, s.TitleStyle.FontSize))" /></label>
                 <label>Title colour <input type="color" value="@edit.TitleStyle.Color" @onchange="e => UpdateScreen(edit.Id, s => s.TitleStyle.Color = e.Value?.ToString() ?? s.TitleStyle.Color)" /></label>
-                <label>Background <select class="ss-input" value="@edit.Background.Kind" @onchange="e => UpdateScreen(edit.Id, s => s.Background.Kind = Enum.Parse<BackgroundKind>(e.Value?.ToString() ?? nameof(BackgroundKind.Gradient)))">@foreach (var kind in Enum.GetValues<BackgroundKind>()) { <option value="@kind">@kind</option> }</select></label>
+                <label>Background <EnumSelect TEnum="BackgroundKind" Value="edit.Background.Kind" ValueChanged="kind => UpdateScreen(edit.Id, s => s.Background.Kind = kind)" /></label>
                 <label>Colour 1 <input type="color" value="@edit.Background.Color1" @onchange="e => UpdateScreen(edit.Id, s => s.Background.Color1 = e.Value?.ToString() ?? s.Background.Color1)" /></label>
                 <label>Colour 2 <input type="color" value="@edit.Background.Color2" @onchange="e => UpdateScreen(edit.Id, s => s.Background.Color2 = e.Value?.ToString() ?? s.Background.Color2)" /></label>
             </div>
@@ -101,11 +101,11 @@
     private void ToggleScreen(string id) => Studio.Update(StudioAreas.Screens, s => StudioActions.ToggleScreen(s, id));
     private void HideScreen() => Studio.Update(StudioAreas.Screens, StudioActions.ClearScreen);
     private const string MusicVolumeField = "musicVolume";
-    private void UpdateScreen(string id, Action<Screen> mutate, string description = "Changed a screen", string? field = null) => Studio.Update(StudioAreas.Screens, s => { var screen = s.Screens.FirstOrDefault(x => x.Id == id); if (screen is not null) mutate(screen); }, description, field is null ? null : $"screen:{id}:{field}");
+    private void UpdateScreen(string id, Action<Screen> mutate, string description = HistoryWords.ChangedScreen, string? field = null) => Studio.Update(StudioAreas.Screens, s => { var screen = s.Screens.FirstOrDefault(x => x.Id == id); if (screen is not null) mutate(screen); }, description, field is null ? null : $"screen:{id}:{field}");
 
-    private void AddCustomScreen() => Studio.Update(StudioAreas.Screens, s => { var screen = new Screen { Name = "Custom screen", Kind = ScreenKind.Custom, Title = "Back soon", Subtitle = "Thanks for hanging out" }; s.Screens.Add(screen); _editingScreenId = screen.Id; }, "Added a screen");
-    private void RestoreDefaults() => Studio.Update(StudioAreas.Screens, s => { if (!s.Screens.Any(x => x.Kind == ScreenKind.StartingSoon)) s.Screens.Add(new Screen { Name = "Starting soon", Kind = ScreenKind.StartingSoon, Title = "Starting soon", Subtitle = "Grab a drink, we'll be live in a moment" }); if (!s.Screens.Any(x => x.Kind == ScreenKind.BeRightBack)) s.Screens.Add(new Screen { Name = "Be right back", Kind = ScreenKind.BeRightBack, Title = "Be right back", Subtitle = "Don't go anywhere!" }); if (!s.Screens.Any(x => x.Kind == ScreenKind.Ending)) s.Screens.Add(new Screen { Name = "Ending", Kind = ScreenKind.Ending, Title = "Thanks for watching!", Subtitle = "See you next stream" }); }, "Brought back the standard screens");
-    private void Duplicate(string id) { Screen? copy = null; Studio.Update(StudioAreas.Screens, s => { var original = s.Screens.FirstOrDefault(x => x.Id == id); if (original is null) return; copy = StudioJson.DeepClone(original); copy.Id = StudioIds.New(); copy.Name += " copy"; s.Screens.Add(copy); }, "Copied a screen"); if (copy is not null) _editingScreenId = copy.Id; }
+    private void AddCustomScreen() => Studio.Update(StudioAreas.Screens, s => { var screen = new Screen { Name = "Custom screen", Kind = ScreenKind.Custom, Title = "Back soon", Subtitle = "Thanks for hanging out" }; s.Screens.Add(screen); _editingScreenId = screen.Id; }, HistoryWords.AddedScreen);
+    private void RestoreDefaults() => Studio.Update(StudioAreas.Screens, s => { if (!s.Screens.Any(x => x.Kind == ScreenKind.StartingSoon)) s.Screens.Add(new Screen { Name = "Starting soon", Kind = ScreenKind.StartingSoon, Title = "Starting soon", Subtitle = "Grab a drink, we'll be live in a moment" }); if (!s.Screens.Any(x => x.Kind == ScreenKind.BeRightBack)) s.Screens.Add(new Screen { Name = "Be right back", Kind = ScreenKind.BeRightBack, Title = "Be right back", Subtitle = "Don't go anywhere!" }); if (!s.Screens.Any(x => x.Kind == ScreenKind.Ending)) s.Screens.Add(new Screen { Name = "Ending", Kind = ScreenKind.Ending, Title = "Thanks for watching!", Subtitle = "See you next stream" }); }, HistoryWords.BroughtBackStandardScreens);
+    private void Duplicate(string id) { Screen? copy = null; Studio.Update(StudioAreas.Screens, s => { var original = s.Screens.FirstOrDefault(x => x.Id == id); if (original is null) return; copy = StudioJson.DeepClone(original); copy.Id = StudioIds.New(); copy.Name += " copy"; s.Screens.Add(copy); }, HistoryWords.CopiedScreen); if (copy is not null) _editingScreenId = copy.Id; }
     private void ItemCommand(string id, string command)
     {
         switch (command)
@@ -128,18 +128,18 @@
         var index = State.Screens.FindIndex(s => s.Id == id); if (index < 0) return; var name = State.Screens[index].Name;
         // Taking it off the stream is a live change, kept out of the history so undoing the delete never puts it back on stream.
         if (State.ActiveScreenId == id) Studio.Update(StudioAreas.Screens, s => s.ActiveScreenId = null);
-        Studio.Update(StudioAreas.Screens, s => s.Screens.RemoveAll(x => x.Id == id), $"Deleted “{name}”"); if (_editingScreenId == id) _editingScreenId = null;
+        Studio.Update(StudioAreas.Screens, s => s.Screens.RemoveAll(x => x.Id == id), HistoryWords.Deleted(name)); if (_editingScreenId == id) _editingScreenId = null;
     }
 
     private async Task ImportBackgroundAsync(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0 || EditingScreen is null) return; var screenId = EditingScreen.Id; var result = await Media.ImportFileAsync(paths[0], MediaKind.Image); if (!result.Success) { _errors.Add(result.Error ?? "That background could not be added."); return; }
-        UpdateScreen(screenId, s => { s.Background.Kind = BackgroundKind.Media; s.Background.MediaId = result.MediaId; }, "Changed a screen's background");
+        UpdateScreen(screenId, s => { s.Background.Kind = BackgroundKind.Media; s.Background.MediaId = result.MediaId; }, HistoryWords.ChangedScreenBackground);
     }
     private async Task ImportMusicAsync(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0 || EditingScreen is null) return; var screenId = EditingScreen.Id; var result = await Media.ImportFileAsync(paths[0], MediaKind.Audio); if (!result.Success) { _errors.Add(result.Error ?? "That music could not be added."); return; }
-        UpdateScreen(screenId, s => s.MusicMediaId = result.MediaId, "Changed a screen's music");
+        UpdateScreen(screenId, s => s.MusicMediaId = result.MediaId, HistoryWords.ChangedScreenMusic);
     }
 
     private void SetTimer(string screenId, string? timerId)
@@ -147,11 +147,11 @@
         if (timerId == "__new5")
         {
             string? id = null;
-            Studio.Update(StudioAreas.All, s => { var timer = new StreamTimer { Name = "Starting in 5:00", Kind = TimerKind.Countdown, DurationMs = 5 * 60 * 1000, Label = "Starting in", Visible = false }; s.Timers.Add(timer); id = timer.Id; var screen = s.Screens.FirstOrDefault(x => x.Id == screenId); if (screen is not null) screen.TimerId = id; }, "Added a timer to a screen");
+            Studio.Update(StudioAreas.All, s => { var timer = new StreamTimer { Name = "Starting in 5:00", Kind = TimerKind.Countdown, DurationMs = 5 * 60 * 1000, Label = "Starting in", Visible = false }; s.Timers.Add(timer); id = timer.Id; var screen = s.Screens.FirstOrDefault(x => x.Id == screenId); if (screen is not null) screen.TimerId = id; }, HistoryWords.AddedTimerToScreen);
         }
         else
         {
-            UpdateScreen(screenId, s => s.TimerId = string.IsNullOrWhiteSpace(timerId) ? null : timerId, "Changed a screen's timer");
+            UpdateScreen(screenId, s => s.TimerId = string.IsNullOrWhiteSpace(timerId) ? null : timerId, HistoryWords.ChangedScreenTimer);
         }
     }
 

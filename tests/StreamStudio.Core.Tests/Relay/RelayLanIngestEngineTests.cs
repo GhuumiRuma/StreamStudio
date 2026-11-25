@@ -77,10 +77,10 @@ public sealed class RelayLanIngestEngineTests
         var before = lan.Lookups.Count;
         fx.Time.Advance(RelayEngine.LanLookupInterval);
         // A lookup from the earlier waits can still be running on a busy machine, and the engine skips a lookup while one runs.
-        // So the clock keeps moving until a new lookup has started, and then stays still while it finishes: moving it on
-        // meanwhile can run out the engine's own 5-second limit for telling the relay, which tries again and looks the name up once more.
+        // So the clock keeps moving until a new lookup has started. Reading the config can overlap the engine's write and make
+        // it fail, and the engine then tries again after 5 seconds, so the clock has to be free to move on until it lands.
         await fx.WaitForAsync(() => lan.Lookups.Count > before);
-        await fx.WaitForAsync(() => LiveIps(ReadConfig(fx)).Contains("192.168.1.31/32"), TimeSpan.Zero);
+        await fx.WaitForAsync(() => LiveIps(ReadConfig(fx)).Contains("192.168.1.31/32"));
 
         // The old address can't send any more.
         Assert.Equal([.. ThisPcOnly, "192.168.1.31/32"], LiveIps(ReadConfig(fx)));

@@ -126,6 +126,8 @@ internal sealed partial class ObsStudioService
     public async Task<ObsSceneRecipe> RemoveSceneAsync(string sceneName, CancellationToken cancellationToken = default)
     {
         RequireConnected();
+        // What was just added may not be read yet; a scene is captured whole, so it must be up to date first.
+        await RefreshAsync(cancellationToken).ConfigureAwait(false);
         var state = State;
         var scene = state.FindScene(sceneName) ?? throw new ObsGoneException("That scene isn't in OBS any more.");
         if (state.Scenes.Any(s => !ReferenceEquals(s, scene) && s.Items.Any(i => string.Equals(i.SourceName, sceneName, StringComparison.Ordinal))))
@@ -293,7 +295,7 @@ internal sealed partial class ObsStudioService
 
             // Only the first copy recreates a deleted input; later copies reference it.
             var input = restored.Add(item.SourceName) ? inputs.GetValueOrDefault(item.SourceName) : null;
-            items.Add(await CaptureItemSettingsAsync(new ObsItemRecipe(scene.Name, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, input), item.Id, cancellationToken).ConfigureAwait(false));
+            items.Add(await CaptureItemSettingsAsync(new ObsItemRecipe(scene.Name, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, input) { ItemId = item.Id }, item.Id, cancellationToken).ConfigureAwait(false));
         }
 
         return new ObsSceneRecipe(scene.Name, items, skipped);
@@ -490,7 +492,7 @@ internal sealed partial class ObsStudioService
                 await _obs.RequestAsync("SetSceneItemBlendMode", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId, ["sceneItemBlendMode"] = blend }, cancellationToken).ConfigureAwait(false);
             }
 
-            if ((recipe.ScaleFilter is not null || recipe.TikTok is not null) && caps.Supports("SetSceneItemExtras"))
+            if ((recipe.ScaleFilter is not null || recipe.TikTok is not null) && caps.HasEngineSceneItemExtras)
             {
                 var extras = new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId };
                 if (recipe.ScaleFilter is { } scale) extras["sceneItemScaleFilter"] = scale;

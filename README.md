@@ -3148,7 +3148,7 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   scene picked on the page. Tests: `Core.Tests/Studio/` (`SceneVisibilityTests`,
   `SocialLinksTests`, `LayoutPlacementTests`), `Core.Tests/Obs/SceneFollowingTests`,
   `Core.Tests/Presentation/Widgets/WidgetsPresentationTests`, `Overlay.Tests/OverlayTests`, the scene and social
-  media tests in `IntegrationTests/OverlayPlaywrightTests` (opt-in with `STREAMSTUDIO_INTEGRATION=1`),
+  media tests in `IntegrationTests/Overlay/OverlayPlaywrightTests` (opt-in with `STREAMSTUDIO_INTEGRATION=1`),
   `Overlay/overlay-scenes.test.mjs` and `Shell/TextBannersE2ETests`. That one has two opt-in tests like
   `Shell/ChatPanelE2ETests`: one gives each of three scenes its own texts and a social media bar, the other checks that
   the scene on air decides what shows and that a scene can be picked to delete.

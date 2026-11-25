@@ -1,8 +1,10 @@
 using System.Buffers.Binary;
 using Microsoft.Extensions.Time.Testing;
+using StreamStudio.Core.Audio;
 using StreamStudio.Core.Presentation.Recording;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Sounds.Recorder;
 
 namespace StreamStudio.Core.Tests.Recording;
 

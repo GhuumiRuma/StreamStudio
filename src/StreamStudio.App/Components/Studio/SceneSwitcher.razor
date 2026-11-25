@@ -291,7 +291,7 @@
         if (request.GroupId is null)
         {
             var created = new SceneGroup { Name = name };
-            Settings.Update(s => s.SceneGroups.Add(created), $"Added the group “{name}”");
+            Settings.Update(s => s.SceneGroups.Add(created), HistoryWords.AddedTheGroup(name));
             _groupId = created.Id;
         }
         else
@@ -302,7 +302,7 @@
                 {
                     group.Name = name;
                 }
-            }, $"Renamed the group to “{name}”");
+            }, HistoryWords.RenamedGroupTo(name));
         }
 
         return Task.FromResult<string?>(null);
@@ -311,7 +311,7 @@
     private void DeleteGroup(SceneGroup group)
     {
         // A group lives in the settings, so this is an ordinary recorded change (no engine involved).
-        Settings.Update(s => s.SceneGroups.RemoveAll(g => g.Id == group.Id), $"Deleted the group “{group.Name}”");
+        Settings.Update(s => s.SceneGroups.RemoveAll(g => g.Id == group.Id), HistoryWords.DeletedTheGroup(group.Name));
         _groupId = null;
     }
 
@@ -328,7 +328,7 @@
             {
                 group.Scenes.Add(sceneName);
             }
-        }, included ? $"Put “{sceneName}” in a group" : $"Took “{sceneName}” out of a group", $"scene-group:{groupId}:{sceneName}");
+        }, included ? HistoryWords.PutInGroup(sceneName) : HistoryWords.TookOutOfGroup(sceneName), $"scene-group:{groupId}:{sceneName}");
 
     private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {

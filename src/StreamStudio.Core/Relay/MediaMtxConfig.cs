@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Relay;
 
@@ -89,9 +90,7 @@ internal static class MediaMtxConfig
     /// <summary>Replaces the file in one step, so a running MediaMTX never reads half of it.</summary>
     private static void WriteAtomically(string path, string text)
     {
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(temp, path, overwrite: true);
+        AtomicFile.WriteText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 }
 

@@ -107,16 +107,15 @@ internal sealed class MediaLibrary(AppPaths paths, ILogger<MediaLibrary> logger)
         }
         finally
         {
-            TryDelete(tmp);
+            AtomicFile.TryDelete(tmp);
         }
     }
 
     public string? GetPath(string? mediaId)
     {
         if (!MediaIds.IsValid(mediaId)) return null;
-        var root = Path.GetFullPath(paths.MediaDir) + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(Path.Combine(paths.MediaDir, mediaId!));
-        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return null;
+        if (!PathGuard.IsUnder(path, paths.MediaDir) || !File.Exists(path)) return null;
         return path;
     }
 
@@ -125,7 +124,7 @@ internal sealed class MediaLibrary(AppPaths paths, ILogger<MediaLibrary> logger)
         var path = GetPath(mediaId);
         if (path is not null)
         {
-            TryDelete(path);
+            AtomicFile.TryDelete(path);
         }
     }
 
@@ -154,11 +153,6 @@ internal sealed class MediaLibrary(AppPaths paths, ILogger<MediaLibrary> logger)
         (MediaKind.Audio, MediaKind.Image or MediaKind.Video) => "That's a sound — stickers need a picture or video file (PNG, JPG, GIF, WebP or WebM).",
         _ => "That file doesn't match what this tool needs.",
     };
-
-    internal static void TryDelete(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); } catch { }
-    }
 }
 
 internal sealed class MediaCleanupHostedService(AppPaths paths, IStudioService studioService, ILogger<MediaCleanupHostedService> logger) : BackgroundService
@@ -186,14 +180,14 @@ internal sealed class MediaCleanupHostedService(AppPaths paths, IStudioService s
                 if (lastWrite > cutoff.UtcDateTime) continue;
                 if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
                 {
-                    MediaLibrary.TryDelete(file);
+                    AtomicFile.TryDelete(file);
                     deleted++;
                     continue;
                 }
 
                 if (mediaCleanupAllowed && MediaIds.IsValid(name) && !referenced.Contains(name))
                 {
-                    MediaLibrary.TryDelete(file);
+                    AtomicFile.TryDelete(file);
                     deleted++;
                 }
             }

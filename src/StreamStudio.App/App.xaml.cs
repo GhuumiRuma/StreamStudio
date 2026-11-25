@@ -6,20 +6,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using StreamStudio.App.Hosting;
 using StreamStudio.App.Shell;
-using StreamStudio.Core.Camera;
-using StreamStudio.Core.Chat;
-using StreamStudio.Core.Engine;
 using StreamStudio.Core.Logging;
-using StreamStudio.Core.Obs;
 using StreamStudio.Core.Processes;
-using StreamStudio.Core.Recording;
-using StreamStudio.Core.Relay;
-using StreamStudio.Core.Security;
-using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
-using StreamStudio.Core.Sounds;
 using StreamStudio.Core.Storage;
-using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tools;
 
 namespace StreamStudio.App;
@@ -50,19 +40,17 @@ public partial class App : Application
     private readonly CrashReportWriter _crashes;
     private readonly SessionMarker _marker;
     private readonly ToolDataMigrationResult? _toolsCheck;
-    private readonly List<string> _quitSteps = [];
+    private readonly QuitCoordinator _cleanup;
     private readonly ExitWatchdog _exitWatchdog;
+    private readonly CrashReportHooks _crashHooks;
     private WebApplication? _host;
     private ILogger<App>? _logger;
-    private HelperProcesses? _helpers;
     private CancellationTokenSource? _watchCts;
     private WindowStallLog? _stallLog;
     private Task? _quit;
     private bool _quitting;
     private bool _signingOut;
-    private bool _hostStopped;
     private bool _fatalStartup;
-    private DateTimeOffset _lastUiExceptionDialog = DateTimeOffset.MinValue;
 
     public App() : this([], SingleInstanceSignals.Unnamed(), AppPaths.FromEnvironment()) { }
 
@@ -73,35 +61,37 @@ public partial class App : Application
         _paths = paths;
         _crashes = CrashReportWriter.CreateStandalone(paths);
         _marker = new SessionMarker(paths);
+        _cleanup = new QuitCoordinator(() => MainWindow);
+        _crashHooks = new CrashReportHooks(_crashes, _marker, Dispatcher, () => MainWindow, () => _fatalStartup || _quitting);
         _toolsCheck = toolsCheck;
         _exitWatchdog = new ExitWatchdog(OnQuitStuck, ex => _logger?.LogWarning(ex, "The quit timer's last step failed."));
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
     }
 
     /// <summary>Set when the OBS that Stream Studio opened had to stay open. It's said once Stream Studio has closed.</summary>
-    internal string? ObsLeftOpenMessage { get; private set; }
+    internal string? ObsLeftOpenMessage => _cleanup.ObsLeftOpenMessage;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        DispatcherUnhandledException += OnDispatcherUnhandledException;
-        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
-        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        DispatcherUnhandledException += _crashHooks.OnDispatcherUnhandledException;
+        _crashHooks.Install();
         SessionEnding += OnSessionEnding;
 
         try
         {
             _paths.EnsureCreated();
             _marker.Begin();
-#if DEBUG
-            if (Environment.GetEnvironmentVariable("STREAMSTUDIO_TEST_FAIL_STARTUP") == "1")
+            if (SingleInstanceSignals.IsTestCopy && Environment.GetEnvironmentVariable("STREAMSTUDIO_TEST_FAIL_STARTUP") == "1")
             {
                 throw new InvalidOperationException("Test startup failure requested.");
             }
-#endif
             _host = AppHost.Build(_args, _paths, _crashes);
+            _cleanup.Host = _host;
             _logger = _host.Services.GetService<ILogger<App>>();
-            AttachCrashReports(_host.Services);
+            _cleanup.Logger = _logger;
+            _crashHooks.Logger = _logger;
+            _crashHooks.Attach(_host.Services);
             if (_logger is not null)
             {
                 _stallLog = WindowStallLog.Start(Dispatcher, _logger);
@@ -113,7 +103,7 @@ public partial class App : Application
             }
 
             // First, close anything an earlier Stream Studio left running (after Task Manager ended it, say).
-            _helpers = _host.Services.GetService<HelperProcesses>();
+            _cleanup.Helpers = _host.Services.GetService<HelperProcesses>();
             await _host.StartAsync();
             if (_quitting)
             {
@@ -131,7 +121,7 @@ public partial class App : Application
                 return;
             }
 
-            var window = new MainWindow(_host.Services);
+            var window = _host.Services.GetRequiredService<MainWindow>();
             MainWindow = window;
             WatchOtherCopies();
             if (!_args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase)))
@@ -139,9 +129,9 @@ public partial class App : Application
                 window.Show();
             }
 
-            RestoreChatWindow();
-            RestoreSoundboardWindow();
-            RestoreCameraWindow();
+            _cleanup.RestoreChatWindow();
+            _cleanup.RestoreSoundboardWindow();
+            _cleanup.RestoreCameraWindow();
         }
         catch (Exception ex)
         {
@@ -149,9 +139,17 @@ public partial class App : Application
 
             // Opening Stream Studio again now waits for this copy to close, instead of asking it for a window it doesn't have.
             TrySet(_signals.Closing);
+
+            // The note first, as in CrashReportHooks: the log may not exist yet, and a failing log call must not lose it.
+            // A start cut short by Windows signing out or by the user quitting isn't a failure, so it leaves no note.
+            if (!_quitting)
+            {
+                _crashes.Write(CrashReportWriter.FatalSource, ex);
+            }
+
             _logger?.LogCritical(ex, "Stream Studio could not start");
             ShowFatalStartupDialog(ex);
-            await StopHostBestEffortAsync(TimeSpan.FromSeconds(1));
+            await _cleanup.StopHostBestEffortAsync(TimeSpan.FromSeconds(1));
             Shutdown(-1);
         }
     }
@@ -224,12 +222,12 @@ public partial class App : Application
         TrySet(_signals.Closing);
         _marker.End();
         _watchCts?.Cancel();
-        HideWindowForQuit();
+        _cleanup.HideWindowForQuit();
         _host?.Services.GetService<CloseQuestions>()?.CancelPending();
-        await DisposeTrayIconAsync(CancellationToken.None);
+        await _cleanup.DisposeTrayIconAsync(CancellationToken.None);
         FreezeIfATestAsks();
 
-        var cleanup = CleanUpAsync(plan, beforeCleanup);
+        var cleanup = _cleanup.CleanUpAsync(plan, beforeCleanup);
 
         // Shorter when ReelForge took a while, so the last steps below still finish before the time limit.
         var cleanupWait = plan.CleanUpWait(_exitWatchdog.TimeLeft ?? plan.EndBy);
@@ -238,7 +236,7 @@ public partial class App : Application
             _logger?.LogWarning("Closing everything took longer than {Seconds} seconds, so Stream Studio stopped waiting.", Math.Round(cleanupWait.TotalSeconds, 1));
         }
 
-        if (_helpers is { } helpers)
+        if (_cleanup.Helpers is { } helpers)
         {
             try
             {
@@ -256,8 +254,8 @@ public partial class App : Application
             }
         }
 
-        _logger?.LogInformation("Shutdown cleanup completed in {ElapsedMilliseconds} ms ({Steps}).", stopwatch.ElapsedMilliseconds, QuitStepsSoFar());
-        await FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(reason == QuitReason.SignOut ? 250 : 500));
+        _logger?.LogInformation("Shutdown cleanup completed in {ElapsedMilliseconds} ms ({Steps}).", stopwatch.ElapsedMilliseconds, _cleanup.QuitStepsSoFar());
+        await _cleanup.FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(reason == QuitReason.SignOut ? 250 : 500));
         Shutdown();
     }
 
@@ -324,9 +322,9 @@ public partial class App : Application
     {
         try
         {
-            var steps = QuitStepsSoFar();
+            var steps = _cleanup.QuitStepsSoFar();
             _logger?.LogWarning("Closing took longer than {Seconds} seconds (finished: {Steps}), so Stream Studio ended itself; its helper programs ended with it.", limit.TotalSeconds, steps.Length == 0 ? "none" : steps);
-            FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(500)).Wait(TimeSpan.FromMilliseconds(750));
+            _cleanup.FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(500)).Wait(TimeSpan.FromMilliseconds(750));
         }
         finally
         {
@@ -360,7 +358,7 @@ public partial class App : Application
             try
             {
                 _logger?.LogWarning("Something kept Stream Studio running after it had closed, so it ended itself.");
-                FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(250)).Wait(TimeSpan.FromMilliseconds(500));
+                _cleanup.FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(250)).Wait(TimeSpan.FromMilliseconds(500));
             }
             finally
             {
@@ -368,445 +366,6 @@ public partial class App : Application
             }
         });
         last.Arm(LingerLimit);
-    }
-
-    private async Task CleanUpAsync(QuitPlan plan, Func<Task>? beforeCleanup)
-    {
-        var step = Stopwatch.StartNew();
-        if (beforeCleanup is not null)
-        {
-            try
-            {
-                await beforeCleanup();
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex, "Couldn't finish what had to happen before quitting");
-            }
-
-            QuitStepDone("ending the stream", step);
-        }
-
-        // All at once: the video engine ends any stream, saves the scenes and closes (its browser helpers with it), the
-        // relay stops FFmpeg and MediaMTX, and the OBS that Stream Studio opened is asked to close.
-        await Task.WhenAll(
-            StopRelayBestEffortAsync(TimeSpan.FromSeconds(2)),
-            StopEngineBestEffortAsync(plan.EngineWait),
-            CloseOwnedObsAsync(plan));
-        QuitStepDone("engine, relay and OBS", step);
-        await ReleaseWebViewAsync(TimeSpan.FromMilliseconds(1500));
-        QuitStepDone("window", step);
-        await FlushStudioBestEffortAsync(TimeSpan.FromMilliseconds(500));
-        QuitStepDone("saving", step);
-        await StopHostForQuitAsync(TimeSpan.FromMilliseconds(1500));
-        QuitStepDone("background services", step);
-        if (_helpers is not null)
-        {
-            await _helpers.WaitUntilAllClosedAsync(TimeSpan.FromSeconds(2));
-            QuitStepDone("helpers", step);
-        }
-    }
-
-    // Each step's time goes into the "Shutdown cleanup completed" line, so a slow quit shows which step was slow.
-    private void QuitStepDone(string name, Stopwatch step)
-    {
-        lock (_quitSteps)
-        {
-            _quitSteps.Add($"{name} {step.ElapsedMilliseconds} ms");
-        }
-
-        step.Restart();
-    }
-
-    // Read by the exit watchdog's thread too.
-    private string QuitStepsSoFar()
-    {
-        lock (_quitSteps)
-        {
-            return string.Join(", ", _quitSteps);
-        }
-    }
-
-    private void HideWindowForQuit()
-    {
-        CloseChatWindowForQuit();
-        CloseSoundboardWindowForQuit();
-        CloseCameraWindowForQuit();
-        CloseMagicMirrorForQuit();
-        CloseRecorderForQuit();
-        StopRecordingPlaybackForQuit();
-        try
-        {
-            if (MainWindow is StreamStudio.App.MainWindow main)
-            {
-                main.PrepareForQuit();
-            }
-            else
-            {
-                MainWindow?.Hide();
-            }
-        }
-        catch (InvalidOperationException ex)
-        {
-            // The window had already closed (the "WebView2 is missing" window closes itself).
-            _logger?.LogDebug(ex, "The window had already closed");
-        }
-    }
-
-    /// <summary>The chat window over a game opens again, where she left it, if it was open when Stream Studio last closed.</summary>
-    private void RestoreChatWindow()
-    {
-        try
-        {
-            _host?.Services.GetService<ChatWindowController>()?.RestoreAtStart();
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Couldn't open the chat window again");
-        }
-    }
-
-    /// <summary>The chat window goes with the main window, and is remembered as open for next time.</summary>
-    private void CloseChatWindowForQuit()
-    {
-        try
-        {
-            _host?.Services.GetService<ChatWindowController>()?.CloseForQuit();
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Couldn't close the chat window");
-        }
-    }
-
-    /// <summary>The pop-out soundboard opens again, where she left it, if it was open when Stream Studio last closed.</summary>
-    private void RestoreSoundboardWindow()
-    {
-        try
-        {
-            _host?.Services.GetService<SoundboardWindowController>()?.RestoreAtStart();
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Couldn't open the soundboard window again");
-        }
-    }
-
-    /// <summary>The pop-out soundboard goes with the main window, and is remembered as open for next time.</summary>
-    private void CloseSoundboardWindowForQuit()
-    {
-        try
-        {
-            _host?.Services.GetService<SoundboardWindowController>()?.CloseForQuit();
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Couldn't close the soundboard window");
-        }
-    }
-
-    /// <summary>The camera window opens again, where she left it, if it was open when Stream Studio last closed.</summary>
-    private void RestoreCameraWindow()
-    {
-        try
-        {
-            _host?.Services.GetService<CameraWindowController>()?.RestoreAtStart();
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Couldn't open the camera window again");
-        }
-    }
-
-    /// <summary>The camera window goes with the main window, and is remembered as open for next time.</summary>
-    private void CloseCameraWindowForQuit()
-    {
-        try
-        {
-            _host?.Services.GetService<CameraWindowController>()?.CloseForQuit();
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Couldn't close the camera window");
-        }
-    }
-
-    /// <summary>The Magic Mirror closes with the main window, so it doesn't keep showing the camera while the engine stops.</summary>
-    private void CloseMagicMirrorForQuit()
-    {
-        try
-        {
-            _host?.Services.GetService<IMagicMirrorWindow>()?.Close();
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Couldn't close the Magic Mirror");
-        }
-    }
-
-    /// <summary>The recorder closes with the main window; a recording that wasn't saved is let go.</summary>
-    private void CloseRecorderForQuit()
-    {
-        try
-        {
-            _host?.Services.GetService<ISoundRecorder>()?.CloseForQuit();
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Couldn't close the recorder");
-        }
-    }
-
-    /// <summary>A recording being played from My recordings stops with the main window.</summary>
-    private void StopRecordingPlaybackForQuit()
-    {
-        try
-        {
-            _host?.Services.GetService<IRecordingPlayer>()?.Stop();
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning("Couldn't stop the recording that was playing ({Problem})", ex.GetType().Name);
-        }
-    }
-
-    private async Task DisposeTrayIconAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            var tray = _host?.Services.GetService<TrayIconService>();
-            if (tray is not null)
-            {
-                await tray.StopAsync(cancellationToken).ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Tray icon shutdown did not finish cleanly");
-        }
-    }
-
-    private async Task ReleaseWebViewAsync(TimeSpan timeout)
-    {
-        if (MainWindow is not StreamStudio.App.MainWindow main)
-        {
-            return;
-        }
-
-        try
-        {
-            await main.ReleaseWebViewAsync().WaitAsync(timeout);
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogDebug(ex, "The window's browser took too long to close");
-        }
-    }
-
-    private async Task CloseOwnedObsAsync(QuitPlan plan)
-    {
-        if (!plan.CloseOwnedObs)
-        {
-            return;
-        }
-
-        var obs = _host?.Services.GetService<IObsProcess>();
-        if (obs is null)
-        {
-            return;
-        }
-
-        try
-        {
-            var result = await obs.CloseOwnedForQuitAsync(plan.ObsWait).WaitAsync(plan.ObsWait + TimeSpan.FromSeconds(1)).ConfigureAwait(false);
-            if (result.Outcome == ObsQuitOutcome.LeftOpen && plan.SayWhyObsStayedOpen)
-            {
-                ObsLeftOpenMessage = result.Message;
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Couldn't close the OBS that Stream Studio opened");
-        }
-    }
-
-    private async Task FlushStudioBestEffortAsync(TimeSpan timeout)
-    {
-        var studio = _host?.Services.GetService<IStudioService>();
-        if (studio is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await studio.FlushAsync().WaitAsync(timeout).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Studio changes did not finish saving during shutdown");
-        }
-    }
-
-    private async Task StopEngineBestEffortAsync(TimeSpan timeout)
-    {
-        var engine = _host?.Services.GetService<IEngineSupervisor>();
-        if (engine is null)
-        {
-            return;
-        }
-
-        try
-        {
-            // ShutdownAsync ends a stuck engine itself after the timeout; the extra wait is only a safety net.
-            await engine.ShutdownAsync(timeout).WaitAsync(timeout + TimeSpan.FromSeconds(3)).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "The video engine did not close cleanly");
-        }
-    }
-
-    private async Task StopRelayBestEffortAsync(TimeSpan timeout)
-    {
-        var relay = _host?.Services.GetService<IRelayEngine>();
-        if (relay is null)
-        {
-            return;
-        }
-
-        try
-        {
-            // Asked even when the relay looks stopped: it waits for a start that's under way, and MediaMTX stops too.
-            using var cts = new CancellationTokenSource(timeout);
-            await relay.StopAsync(cts.Token).WaitAsync(timeout).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Relay shutdown did not finish cleanly");
-        }
-    }
-
-    private async Task StopHostBestEffortAsync(TimeSpan timeout)
-    {
-        if (_host is null || _hostStopped)
-        {
-            return;
-        }
-
-        try
-        {
-            using var cts = new CancellationTokenSource(timeout);
-            var stopTask = Task.Run(async () =>
-            {
-                await _host.StopAsync(cts.Token);
-                await _host.DisposeAsync();
-            });
-            if (await Task.WhenAny(stopTask, Task.Delay(timeout)) == stopTask)
-            {
-                await stopTask;
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Shutdown did not finish cleanly");
-        }
-        finally
-        {
-            _hostStopped = true;
-        }
-    }
-
-    private async Task FlushLogsBestEffortAsync(TimeSpan timeout)
-    {
-        var logs = _host?.Services.GetService<ILogFlushService>();
-        if (logs is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await logs.FlushAsync(timeout).WaitAsync(timeout).ConfigureAwait(false);
-        }
-        catch
-        {
-        }
-    }
-
-    /// <summary>
-    /// Stops the background services. The host itself isn't disposed while quitting: the log and the list of helper
-    /// programs are still needed, and Windows releases everything when the process ends.
-    /// </summary>
-    private async Task StopHostForQuitAsync(TimeSpan budget)
-    {
-        if (_host is null || _hostStopped)
-        {
-            return;
-        }
-
-        try
-        {
-            using var stopCts = new CancellationTokenSource(budget);
-            var stopResult = await RunOnDedicatedThreadAsync(() => _host!.StopAsync(stopCts.Token), budget).ConfigureAwait(false);
-            if (stopResult.Completed)
-            {
-                stopResult.ThrowIfFailed();
-            }
-            else
-            {
-                _logger?.LogWarning("Host stop took longer than {TimeoutMilliseconds} ms during shutdown.", budget.TotalMilliseconds);
-                return;
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Shutdown did not finish cleanly");
-        }
-        finally
-        {
-            _hostStopped = true;
-        }
-    }
-
-    private static async Task<DedicatedThreadResult> RunOnDedicatedThreadAsync(Func<Task> action, TimeSpan timeout)
-    {
-        var completion = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                action().GetAwaiter().GetResult();
-                completion.TrySetResult(null);
-            }
-            catch (Exception ex)
-            {
-                completion.TrySetResult(ex);
-            }
-        })
-        {
-            IsBackground = true,
-            Name = "Stream Studio shutdown cleanup",
-        };
-        thread.Start();
-        var timeoutTask = Task.Delay(timeout);
-        if (await Task.WhenAny(completion.Task, timeoutTask).ConfigureAwait(false) == completion.Task)
-        {
-            return new DedicatedThreadResult(true, await completion.Task.ConfigureAwait(false));
-        }
-
-        return new DedicatedThreadResult(false, null);
-    }
-
-    private readonly record struct DedicatedThreadResult(bool Completed, Exception? Failure)
-    {
-        public void ThrowIfFailed()
-        {
-            if (Failure is not null)
-            {
-                throw Failure;
-            }
-        }
     }
 
     /// <summary>Listens for another copy of Stream Studio (asking to see the window) and for the installer (asking to quit).</summary>
@@ -909,7 +468,7 @@ public partial class App : Application
         _watchCts?.Cancel();
         _marker.End();
         _stallLog?.Dispose();
-        if (!_quitting && _host is not null && !_hostStopped)
+        if (!_quitting && _host is not null && !_cleanup.HostStopped)
         {
             try
             {
@@ -926,103 +485,6 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private void AttachCrashReports(IServiceProvider services)
-    {
-        try
-        {
-            var settings = services.GetRequiredService<ISettingsService>();
-            _crashes.Attach(
-                services.GetRequiredService<ISecretMasker>(),
-                services.GetRequiredService<ILogHistory>(),
-                () => new CrashReportOptions(settings.Current.Problems.KeepReports, settings.Current.Problems.KeepDaysOrDefault));
-            services.GetService<PreviousRunNotice>()?.Set(_marker.PreviousRunEndedUnexpectedly);
-            if (_logger is not null)
-            {
-                AppEvents.AppStarted(_logger, System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "unknown");
-                if (_marker.PreviousRunEndedUnexpectedly) AppEvents.PreviousRunEndedUnexpectedly(_logger);
-            }
-            var retention = services.GetService<ILogRetention>();
-            retention?.Apply(settings.Current.Problems.KeepDaysOrDefault);
-            if (retention is not null) retention.Detailed = settings.Current.Problems.DetailedLog;
-            var lastDays = settings.Current.Problems.KeepDaysOrDefault;
-            settings.Changed += (_, _) =>
-            {
-                if (retention is not null) retention.Detailed = settings.Current.Problems.DetailedLog;
-                var days = settings.Current.Problems.KeepDaysOrDefault;
-                if (days == lastDays) return;
-                lastDays = days;
-                retention?.Apply(days);
-                _crashes.Prune();
-            };
-            _crashes.SetContext("Video engine", settings.Current.UsesBuiltInEngine() ? "built in" : "own OBS");
-            var crashes = _crashes;
-            _ = Task.Run(() => { var cards = GraphicsCards.Read(); if (cards.Count > 0) crashes.SetContext("Graphics", string.Join("; ", cards)); });
-            try { _crashes.SetContext("WebView2", Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString()); }
-            catch (Exception ex) { _logger?.LogDebug(ex, "Could not read the WebView2 version"); }
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Problem reports will have fewer details this run");
-        }
-    }
-
-    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
-    {
-        e.Handled = true;
-        if (IsPageTeardownError(e.Exception))
-        {
-            // Components disposed after a page reload can't reach their old JS objects. Nothing is broken.
-            _logger?.LogDebug(e.Exception, "Ignored a JS clean-up error after the page reloaded");
-            return;
-        }
-        _crashes.Write("window", e.Exception);
-
-        _logger?.LogError(e.Exception, "Unhandled UI exception");
-
-        // A test copy only logs it: a message box plays a Windows sound, which could be heard on a live stream.
-        if (_fatalStartup || _quitting || SingleInstanceSignals.IsTestCopy)
-        {
-            return;
-        }
-
-        var now = DateTimeOffset.UtcNow;
-        if (now - _lastUiExceptionDialog >= TimeSpan.FromSeconds(30))
-        {
-            _lastUiExceptionDialog = now;
-            // Show it after this handler returns and owned by the main window, so the WebView isn't blocked mid-dispatch.
-            Dispatcher.BeginInvoke(() =>
-            {
-                const string message = "Something went wrong, but Stream Studio can keep running. Try that action again.";
-                if (MainWindow is { IsVisible: true } owner)
-                {
-                    MessageBox.Show(owner, message, "Stream Studio", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-                else
-                {
-                    MessageBox.Show(message, "Stream Studio", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-            });
-        }
-    }
-
-    internal static bool IsPageTeardownError(Exception exception)
-    {
-        switch (exception)
-        {
-            case System.Reflection.TargetInvocationException { InnerException: { } inner }:
-                return IsPageTeardownError(inner);
-            case AggregateException aggregate:
-                var inners = aggregate.Flatten().InnerExceptions;
-                return inners.Count > 0 && inners.All(IsPageTeardownError);
-            case Microsoft.JSInterop.JSDisconnectedException:
-                return true;
-            case Microsoft.JSInterop.JSException js:
-                return js.Message.Contains("does not exist (has it been disposed?)", StringComparison.Ordinal);
-            default:
-                return false;
-        }
-    }
-
     private void ShowFatalStartupDialog(Exception exception)
     {
         if (SingleInstanceSignals.IsTestCopy)
@@ -1033,20 +495,6 @@ public partial class App : Application
 
         var message = $"Stream Studio couldn't start.\n\nLogs: {_paths.LogsDir}";
         MessageBox.Show(message, "Stream Studio couldn't start", MessageBoxButton.OK, MessageBoxImage.Error, MessageBoxResult.OK, MessageBoxOptions.DefaultDesktopOnly);
-    }
-
-    private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
-    {
-        _logger?.LogError(e.Exception, "Unhandled background exception");
-        _crashes.Write("background task", e.Exception);
-        e.SetObserved();
-    }
-
-    private void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
-    {
-        // The report first: a failing log provider can throw out of the log call and the report would never be written.
-        _crashes.Write(CrashReportWriter.FatalSource, e.ExceptionObject as Exception);
-        _logger?.LogCritical(e.ExceptionObject as Exception, "Fatal app exception");
     }
 
     /// <summary>

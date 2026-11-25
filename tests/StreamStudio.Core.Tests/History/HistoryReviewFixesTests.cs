@@ -3,7 +3,6 @@ using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
-using StreamStudio.Core.Undo;
 
 namespace StreamStudio.Core.Tests.History;
 
@@ -30,9 +29,8 @@ public sealed class HistoryReviewFixesTests : IDisposable
     public async Task An_engine_offer_stops_applying_once_the_engine_session_changes()
     {
         using var history = CreateHistory();
-        using var undo = new UndoService(_time, NullLogger<UndoService>.Instance, history);
         var ran = false;
-        undo.OfferAsync("Added “Webcam”", () => { ran = true; return Task.CompletedTask; });
+        history.Record(new DelegateEntry("Added “Webcam”", "engine", _ => { ran = true; return Task.CompletedTask; }) { UsesEngine = true });
 
         Interlocked.Increment(ref _session);
 
@@ -46,8 +44,7 @@ public sealed class HistoryReviewFixesTests : IDisposable
     public void Invalidating_engine_entries_greys_them_without_a_new_session()
     {
         using var history = CreateHistory();
-        using var undo = new UndoService(_time, NullLogger<UndoService>.Instance, history);
-        undo.OfferAsync("Added “Webcam”", () => Task.CompletedTask);
+        history.Record(new DelegateEntry("Added “Webcam”", "engine", _ => Task.CompletedTask) { UsesEngine = true });
         history.Record(new DelegateEntry("Renamed a goal", "widgets", _ => Task.CompletedTask));
 
         history.InvalidateEngineEntries();
@@ -58,33 +55,18 @@ public sealed class HistoryReviewFixesTests : IDisposable
     }
 
     [Fact]
-    public void An_offer_leaves_the_history_when_its_bar_closes()
+    public async Task An_undo_in_progress_holds_the_queue()
     {
         using var history = CreateHistory();
-        using var undo = new UndoService(_time, NullLogger<UndoService>.Instance, history);
-        undo.Offer("Deleted “Pop”", () => { });
-        undo.OfferAsync("Added “Webcam”", () => Task.CompletedTask);
-        Assert.Equal(2, history.UndoItems.Count);
-
-        _time.Advance(TimeSpan.FromSeconds(30));
-
-        Assert.Empty(history.UndoItems);
-    }
-
-    [Fact]
-    public async Task An_undo_started_from_the_bar_runs_inside_the_queue()
-    {
-        using var history = CreateHistory();
-        using var undo = new UndoService(_time, NullLogger<UndoService>.Instance, history);
         var release = new TaskCompletionSource();
         var started = new TaskCompletionSource();
-        undo.OfferAsync("Added “Webcam”", async () =>
+        history.Record(new DelegateEntry("Added “Webcam”", "engine", async _ =>
         {
             started.TrySetResult();
             await release.Task;
-        });
+        }) { UsesEngine = true });
 
-        Assert.True(undo.UndoLatest());
+        var undoing = history.UndoAsync(TestContext.Current.CancellationToken);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.True(history.IsBusy);
 
@@ -94,6 +76,7 @@ public sealed class HistoryReviewFixesTests : IDisposable
         Assert.Empty(order);
 
         release.SetResult();
+        await undoing;
         await action.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.Equal(["action"], order);
     }

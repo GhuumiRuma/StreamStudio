@@ -1,8 +1,8 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.History;
-using StreamStudio.Core.Relay;
 using StreamStudio.Core.Presentation.Changes;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Settings;

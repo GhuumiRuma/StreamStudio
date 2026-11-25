@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- UI Automation, to press a button in the pop-out soundboard without any mouse or keyboard. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Microsoft.Playwright" />
   </ItemGroup>

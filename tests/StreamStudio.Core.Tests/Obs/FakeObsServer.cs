@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using StreamStudio.Core.Obs;
-using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Tests.Obs;
 

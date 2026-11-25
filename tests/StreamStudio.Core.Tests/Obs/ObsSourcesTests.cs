@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using StreamStudio.Core.Obs;
 
 namespace StreamStudio.Core.Tests.Obs;

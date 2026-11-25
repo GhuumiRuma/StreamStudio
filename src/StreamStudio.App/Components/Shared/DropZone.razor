@@ -9,7 +9,7 @@
 @inject IFilePickerService Picker
 @inject ISoundRecorder Recorder
 @inject IRecordingLibrary Library
-@inject IJSRuntime JS
+@inject IUiInterop Ui
 @inject IToastService Toasts
 @inject ILogger<DropZone> Logger
 
@@ -123,8 +123,7 @@
         {
             // Closing the picker leaves nothing focused; the button that opened it is where she was.
             await Task.Delay(60, _gone.Token);
-            await using var ui = await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
-            await ui.InvokeVoidAsync("focusElement", "#" + _libraryButtonId);
+            await Ui.FocusAsync("#" + _libraryButtonId);
         }
         catch (Exception ex) when (ex is JSDisconnectedException or JSException or ObjectDisposedException or OperationCanceledException)
         {

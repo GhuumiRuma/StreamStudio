@@ -12,6 +12,7 @@ public sealed partial class BuiltInObsWordingGuardTests
         @"StreamStudio.App\Components\Studio\TwitchFixCard.razor",
         @"StreamStudio.App\Components\Obs\",
         @"StreamStudio.Core\Presentation\Obs\ObsPagePresenter.cs",
+        @"StreamStudio.Core\Presentation\Obs\TwitchFixWords.cs",
     ];
 
     private static readonly string[] ModeGatedOrImportFiles =
@@ -41,8 +42,12 @@ public sealed partial class BuiltInObsWordingGuardTests
         @"StreamStudio.App\Components\Widgets\OverlayHint.razor",
         @"StreamStudio.Core\Presentation\Engine\VideoEnginePresenter.cs",
         @"StreamStudio.Core\Presentation\GoLive\GoLivePresenter.cs",
+        @"StreamStudio.Core\Presentation\GoLive\GoLiveWords.cs",
         @"StreamStudio.Core\Presentation\Settings\DiagnosticsBuilder.cs",
+        @"StreamStudio.Core\Presentation\Settings\SettingsPageWords.cs",
         @"StreamStudio.Core\Presentation\Shortcuts\ShortcutsPresenter.cs",
+        @"StreamStudio.Core\Presentation\Studio\AddSourceWords.cs",
+        @"StreamStudio.Core\Presentation\Studio\SourceSettingsWords.cs",
         @"StreamStudio.Core\Presentation\Studio\StudioPresenter.cs",
     ];
 

@@ -9,7 +9,7 @@
 @inject RecordingLibraryChanges Changes
 @inject IRecordingPlayer Player
 @inject ISoundboardImporter Importer
-@inject IJSRuntime JS
+@inject IUiInterop Ui
 @inject ILogger<RecordingsPicker> Logger
 
 <StudioDialog Open="true" Title="@RecordingsPickerPresenter.Title" Wide="true" Busy="@_busy" OnClose="CloseAsync">
@@ -236,8 +236,7 @@
             }
             else if (selector is not null)
             {
-                await using var ui = await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
-                await ui.InvokeVoidAsync("focusElement", selector);
+                await Ui.FocusAsync(selector);
             }
         }
         catch (Exception)

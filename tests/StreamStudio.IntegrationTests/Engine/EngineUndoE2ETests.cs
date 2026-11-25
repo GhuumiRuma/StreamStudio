@@ -1,6 +1,4 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Obs;
@@ -27,9 +25,10 @@ public sealed class EngineUndoE2ETests
             await BuildAsync(controller, studio, ct);
             await studio.SwitchToSceneAsync("Other", ct);
 
-            using var history = new UndoHistory(TimeProvider.System, NullLogger<UndoHistory>.Instance, () => studio.SessionGeneration);
+            var kept = new KeptLog<UndoHistory>();
+            using var history = new UndoHistory(TimeProvider.System, kept, () => studio.SessionGeneration);
             var map = new EngineMap(() => studio.SessionGeneration);
-            using var layout = new LayoutHistory(studio, TimeProvider.System, NullLogger<LayoutHistory>.Instance, null, history, map);
+            using var layout = new LayoutHistory(studio, TimeProvider.System, new KeptLog<LayoutHistory>(), null, history, map);
             var changes = new EngineChanges(studio, history, map);
 
             var start = await SnapshotAsync(controller, ct);
@@ -47,18 +46,18 @@ public sealed class EngineUndoE2ETests
 
             for (var cycle = 0; cycle < 2; cycle++)
             {
-                for (var i = 0; i < 5; i++) Assert.True((await history.UndoAsync(ct)).Done, "undo " + i);
+                for (var i = 0; i < 5; i++) { var r = await history.UndoAsync(ct); Assert.True(r.Done, kept.Describe("undo " + i, r)); }
                 var undone = await SnapshotAsync(controller, ct);
                 Save("engine-undo-2-undone", undone);
                 AssertSame(start, undone);
 
-                for (var i = 0; i < 5; i++) Assert.True((await history.RedoAsync(ct)).Done, "redo " + i);
+                for (var i = 0; i < 5; i++) { var r = await history.RedoAsync(ct); Assert.True(r.Done, kept.Describe("redo " + i, r)); }
                 var redone = await SnapshotAsync(controller, ct);
                 Save("engine-undo-3-redone", redone);
                 AssertSame(end, redone);
             }
 
-            for (var i = 0; i < 5; i++) Assert.True((await history.UndoAsync(ct)).Done, "final undo " + i);
+            for (var i = 0; i < 5; i++) { var r = await history.UndoAsync(ct); Assert.True(r.Done, kept.Describe("final undo " + i, r)); }
             AssertSame(start, await SnapshotAsync(controller, ct));
 
             // Hiding one thing, then another, then taking back just the first changes exactly that one.
@@ -66,7 +65,8 @@ public sealed class EngineUndoE2ETests
             await changes.SetItemEnabledAsync("Show", Id(studio, "Show", "Charlie"), false, ct);
             var hidden = await SnapshotAsync(controller, ct);
             var hid = history.UndoItems.Single(i => i.Description.Contains("Bravo", StringComparison.Ordinal));
-            Assert.True((await history.UndoEntryAsync(hid.Id, ct)).Done);
+            var one = await history.UndoEntryAsync(hid.Id, ct);
+            Assert.True(one.Done, kept.Describe("undo one", one));
             var after = await SnapshotAsync(controller, ct);
             Assert.Equal(Enabled(start, "Show", "Bravo"), Enabled(after, "Show", "Bravo"));
             Assert.Equal(Enabled(hidden, "Show", "Charlie"), Enabled(after, "Show", "Charlie"));

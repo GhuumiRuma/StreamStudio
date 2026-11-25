@@ -62,9 +62,6 @@ public sealed class CommentaryCutsTests
     [Fact]
     public void Recording_words_stay_plain()
     {
-        Assert.Equal("0:07", RecordWords.Clock(TimeSpan.FromSeconds(7.9)));
-        Assert.Equal("12:04", RecordWords.Clock(TimeSpan.FromSeconds(724)));
-        Assert.Equal("1:02:03", RecordWords.Clock(TimeSpan.FromSeconds(3723)));
         var lines = new List<string>
         {
             RecordWords.Marks(0), RecordWords.Marks(1), RecordWords.Marks(3),

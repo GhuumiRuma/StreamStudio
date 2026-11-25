@@ -144,14 +144,10 @@
 
                         <div class="form-grid">
                             <label>Kind
-                                <select class="ss-input" value="@text.Kind" @onchange="e => UpdateText(text.Id, t => t.Kind = EnumValue<TextKind>(e, t.Kind))">
-                                    @foreach (var kind in Enum.GetValues<TextKind>()) { <option value="@kind">@KindName(kind)</option> }
-                                </select>
+                                <EnumSelect TEnum="TextKind" Value="text.Kind" Label="KindName" ValueChanged="kind => UpdateText(text.Id, t => t.Kind = kind)" />
                             </label>
                             <label>Animation
-                                <select class="ss-input" value="@text.Animation" @onchange="e => UpdateText(text.Id, t => t.Animation = EnumValue<ShowAnimation>(e, t.Animation))">
-                                    @foreach (var animation in Enum.GetValues<ShowAnimation>()) { <option value="@animation">@animation</option> }
-                                </select>
+                                <EnumSelect TEnum="ShowAnimation" Value="text.Animation" ValueChanged="animation => UpdateText(text.Id, t => t.Animation = animation)" />
                             </label>
                             <label title="Shows for this many seconds when viewers switch to its scene, then hides. 0 keeps it up the whole time.">Only at scene start (seconds) <input class="ss-input" type="number" min="0" value="@(text.SceneIntroSeconds ?? 0)" @onchange="e => UpdateText(text.Id, t => t.SceneIntroSeconds = IntOrNull(e))" /></label>
                             <label>Auto-hide seconds <input class="ss-input" type="number" min="0" value="@(text.AutoHideSeconds ?? 0)" @onchange="e => UpdateText(text.Id, t => t.AutoHideSeconds = IntOrNull(e))" /></label>
@@ -228,7 +224,7 @@
                         <HotkeyRecorder BindingId="@($"text:{text.Id}")" Label="Global shortcut" Value="@text.Hotkey" ValueChanged="@(value => SetHotkey(text.Id, value))" />
 
                         <div class="ss-row compact-row">
-                            <PositionButtons Current="@CurrentPosition(text.Box)" OnPlace="@(pos => Place(StageItemKind.Text, text.Id, text.Box, pos))" />
+                            <PositionButtons Current="@StagePlacement.CurrentPosition(text.Box)" OnPlace="@(pos => Place(StageItemKind.Text, text.Id, text.Box, pos))" />
                             <FluentButton Appearance="@(text.Visible ? Appearance.Neutral : Appearance.Accent)" OnClick="@(() => ToggleText(text.Id))">@(text.Visible ? "Hide" : "Show")</FluentButton>
                             @if (ViewScene is not null)
                             {
@@ -372,14 +368,14 @@
             item.Box.Z = StageItems.NextZ(state);
             state.Texts.Add(item);
             _selected = new StageItemRef(StageItemKind.Text, item.Id);
-        }, "Added a text");
+        }, HistoryWords.AddedText);
     }
 
     private void SelectText(string id) => _selected = new StageItemRef(StageItemKind.Text, id);
-    private void UpdateText(string id, Action<TextItem> mutate, string description = "Changed a text", string? field = null) => Studio.Update(StudioAreas.Texts, state => { var item = state.Texts.FirstOrDefault(t => t.Id == id); if (item is not null) mutate(item); }, description, field is null ? null : $"text:{id}:{field}");
-    private Task SetHotkey(string id, string? value) { UpdateText(id, t => t.Hotkey = value, "Changed a text's shortcut"); return Task.CompletedTask; }
+    private void UpdateText(string id, Action<TextItem> mutate, string description = HistoryWords.ChangedText, string? field = null) => Studio.Update(StudioAreas.Texts, state => { var item = state.Texts.FirstOrDefault(t => t.Id == id); if (item is not null) mutate(item); }, description, field is null ? null : $"text:{id}:{field}");
+    private Task SetHotkey(string id, string? value) { UpdateText(id, t => t.Hotkey = value, HistoryWords.ChangedTextShortcut); return Task.CompletedTask; }
     private void ToggleText(string id) => Studio.Update(StudioAreas.Texts, state => StudioActions.ToggleText(state, id, Clock.GetUtcNow()));
-    private void SetShownIn(string id, string scene, bool shown) => UpdateText(id, t => SceneVisibility.Set(t, scene, shown, _sceneNames), shown ? "Showed a text in a scene" : "Took a text out of a scene");
+    private void SetShownIn(string id, string scene, bool shown) => UpdateText(id, t => SceneVisibility.Set(t, scene, shown, _sceneNames), shown ? HistoryWords.ShowedTextInScene : HistoryWords.TookTextOutOfScene);
     private void ShowInScene(string id) { if (ViewScene is { } scene) SetShownIn(id, scene, true); }
     private void RemoveFromScene(string id) { if (ViewScene is { } scene) SetShownIn(id, scene, false); }
 
@@ -399,7 +395,7 @@
             copy.Box.Z = StageItems.NextZ(state);
             state.Texts.Add(copy);
             _selected = new StageItemRef(StageItemKind.Text, copy.Id);
-        }, "Copied a text");
+        }, HistoryWords.CopiedText);
     }
 
     private void ItemCommand(string id, string command)
@@ -425,12 +421,12 @@
         var name = snapshot.Texts[index].Name;
         // Taking it off the stream is a live change, kept out of the history so undoing the delete never puts it back on stream.
         if (snapshot.Texts[index].Visible) Studio.Update(StudioAreas.Texts, state => { if (state.Texts.FirstOrDefault(t => t.Id == id) is { } shown) { shown.Visible = false; shown.ShownAt = null; } });
-        Studio.Update(StudioAreas.Texts, state => state.Texts.RemoveAll(t => t.Id == id), $"Deleted “{name}”");
+        Studio.Update(StudioAreas.Texts, state => state.Texts.RemoveAll(t => t.Id == id), HistoryWords.Deleted(name));
         if (_selected?.Id == id) _selected = null;
     }
 
     private Task DeleteFromStage(StageItemRef item) { if (item.Kind == StageItemKind.Text) DeleteText(item.Id); return Task.CompletedTask; }
-    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), "Moved a text", $"box:{kind}:{id}");
+    private void Place(StageItemKind kind, string id, LayoutBox box, StagePosition position) => Studio.Update(StageItems.AreaOf(kind), state => StageItems.SetBox(state, new StageItemRef(kind, id), StagePlacement.Place(box, position)), HistoryWords.MovedText, $"box:{kind}:{id}");
 
     private static string KindName(TextKind kind) => kind switch
     {
@@ -469,15 +465,6 @@
     }
     private static T EnumValue<T>(ChangeEventArgs e, T fallback) where T : struct, Enum => Enum.TryParse<T>(e.Value?.ToString(), out var value) ? value : fallback;
 
-    private static StagePosition? CurrentPosition(LayoutBox box)
-    {
-        foreach (var position in Enum.GetValues<StagePosition>())
-        {
-            var placed = StagePlacement.Place(box, position);
-            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
-        }
-        return null;
-    }
 
     public void Dispose()
     {

@@ -1,15 +1,12 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using StreamStudio.Core.Alerts;
-using StreamStudio.Core.Engine;
+using StreamStudio.Core.FaceLooks;
+using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Logging;
-using StreamStudio.Core.Obs;
-using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
-using StreamStudio.Core.Tools;
-using StreamStudio.Core.Undo;
+using StreamStudio.Core.History;
 
 namespace StreamStudio.Core.Tests.Logging;
 
@@ -40,6 +37,10 @@ public sealed class CoreRegistrationTests
             Assert.NotNull(provider.GetRequiredService<ILogHistory>());
             Assert.NotNull(provider.GetRequiredService<ISecretMasker>());
             Assert.NotNull(provider.GetRequiredService<ISettingsService>());
+            Assert.Same(provider.GetRequiredService<SettingsService>(), provider.GetRequiredService<ISettingsService>());
+            Assert.Same(provider.GetRequiredService<LayoutLibrary>(), provider.GetRequiredService<ILayoutLibrary>());
+            Assert.Same(provider.GetRequiredService<FaceLookLibrary>(), provider.GetRequiredService<IFaceLookLibrary>());
+            Assert.Same(provider.GetRequiredService<SecretStore>(), provider.GetRequiredService<ISecretStore>());
             Assert.NotNull(provider.GetRequiredService<ILogger<CoreRegistrationTests>>());
         }
         finally

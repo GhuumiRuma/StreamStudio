@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using StreamStudio.Core;
 
 namespace StreamStudio.Core.Storage;
 
@@ -55,24 +54,7 @@ internal static class JsonFile
     public static void Save<T>(string path, T value)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        var bak = path + ".bak";
-
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, StudioJson.File);
-        using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.WriteThrough))
-        {
-            stream.Write(bytes);
-            stream.Flush(flushToDisk: true);
-        }
-
-        if (File.Exists(path))
-        {
-            File.Replace(tmp, path, bak, ignoreMetadataErrors: true);
-        }
-        else
-        {
-            File.Move(tmp, path, overwrite: true);
-        }
+        AtomicFile.WriteDurably(path, JsonSerializer.SerializeToUtf8Bytes(value, StudioJson.File), path + ".bak");
     }
 
     private static T? TryRead<T>(string path, int currentSchemaVersion, out string? newerWarning, out bool ioFailure)

@@ -203,6 +203,95 @@ public sealed class LayoutEditorE2ETests : StudioAppTestBase
         File.WriteAllText(Paths.EngineSettingsFile, EngineSettingsJson);
     }, BuiltInAsync, TestContext.Current.CancellationToken);
 
+    /// <summary>The Add a source, source Settings and My layouts windows draw what each click changed, at once (not one click late).</summary>
+    [Fact(Timeout = 600000)]
+    public Task WindowsDrawEachClickAtOnce() => RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test the layout editor with the built-in engine.", () =>
+    {
+        WriteSettings();
+        Directory.CreateDirectory(Paths.EngineDir);
+        File.WriteAllText(Paths.EngineScenesFile, Collection().ToJsonString(Indented));
+        File.WriteAllText(Paths.EngineSettingsFile, EngineSettingsJson);
+    }, async ct =>
+    {
+        const string TileReady = "title => [...document.querySelectorAll('button.add-source-tile[aria-disabled=\"false\"] .add-source-tile-title')].some(el => el.textContent.trim() === title)";
+        const string ClickTile = "title => { for (const t of document.querySelectorAll('button.add-source-tile[aria-disabled=\"false\"]')) { if (t.querySelector('.add-source-tile-title')?.textContent.trim() === title) { t.click(); return true; } } return false; }";
+        const string FormShown = "() => !!document.querySelector('form.add-source-form')";
+        const string NoWindow = "() => !document.querySelector('button.studio-dialog-close')";
+
+        async Task Click(string scope, string text, bool prefix = false) =>
+            await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(15), text, ct, new object?[] { scope.Length == 0 ? null : scope, text, prefix });
+
+        async Task OpenAddAsync()
+        {
+            await WaitForAsync(NoWindow, TimeSpan.FromSeconds(15), "the last window to close", ct);
+            await Click(".scene-items-add", "Add a source");
+        }
+
+        async Task CancelAsync()
+        {
+            await Page.EvaluateAsync("() => document.querySelector('button.studio-dialog-close')?.click()");
+            await WaitForAsync(NoWindow, TimeSpan.FromSeconds(15), "the window to close", ct);
+        }
+
+        await OpenStudioAsync(ct);
+
+        foreach (var tile in new[] { "Picture", "Video file", "Text", "Web page", "Stream Studio overlay" })
+        {
+            await OpenAddAsync();
+            await WaitForAsync(TileReady, TimeSpan.FromSeconds(30), $"the “{tile}” choice", ct, tile);
+            Assert.True(await Page.EvaluateAsync<bool>(ClickTile, tile), $"Couldn't pick “{tile}”.");
+            await WaitForAsync(FormShown, TimeSpan.FromSeconds(5), $"the “{tile}” settings", ct);
+            await CancelAsync();
+        }
+
+        // Camera: the name field has the keyboard once the form is up.
+        await OpenAddAsync();
+        await WaitForAsync(TileReady, TimeSpan.FromSeconds(30), "the “Camera” choice", ct, "Camera");
+        Assert.True(await Page.EvaluateAsync<bool>(ClickTile, "Camera"), "Couldn't pick “Camera”.");
+        await WaitForAsync("() => document.activeElement?.classList.contains('add-source') === true && !!document.querySelector('form.add-source-form')", TimeSpan.FromSeconds(10), "the Camera form to have the keyboard", ct);
+        await CancelAsync();
+
+        // A text source, end to end, then taken back with the header Undo.
+        await OpenAddAsync();
+        await WaitForAsync(TileReady, TimeSpan.FromSeconds(30), "the “Text” choice", ct, "Text");
+        Assert.True(await Page.EvaluateAsync<bool>(ClickTile, "Text"));
+        await WaitForAsync(FormShown, TimeSpan.FromSeconds(5), "the Text settings", ct);
+        await Page.FillAsync("form.add-source-form input[id$='-name']", "Hello banner");
+        await Page.FillAsync("form.add-source-form textarea", "Welcome, friends");
+        await Click("", "Add it");
+        await WaitForAsync(ItemShownScript, TimeSpan.FromSeconds(30), "the text source in the scene list", ct, "Hello banner");
+        await WaitForAsync(NoWindow, TimeSpan.FromSeconds(15), "the window to close", ct);
+        Assert.True(await Page.EvaluateAsync<bool>("() => { const b = document.querySelector('[data-testid=undo-button]'); if (!b || b.disabled) return false; b.click(); return true; }"), "Couldn't press Undo.");
+        await WaitForAsync("name => ![...document.querySelectorAll('li.item span.item-name')].some(el => el.textContent.trim() === name)", TimeSpan.FromSeconds(30), "Undo to take the text out", ct, "Hello banner");
+
+        // Source settings never flash a "not connected" or "not in" alert while loading.
+        await Page.EvaluateAsync("() => { window.__badAlert = false; new MutationObserver(() => { for (const a of document.querySelectorAll('.ss-problem')) { const t = a.textContent || ''; if (t.includes(\"isn't connected\") || t.includes(\"isn't in\")) window.__badAlert = true; } }).observe(document.body, { childList: true, subtree: true, characterData: true }); }");
+        Assert.True(await Page.EvaluateAsync<bool>(SelectItemScript, "Logo"));
+        await WaitForAsync(ClickItemActionScript, TimeSpan.FromSeconds(15), "Settings on the logo", ct, new object?[] { "Logo", "Settings" });
+        await WaitForAsync("() => !!document.querySelector('button.studio-dialog-close')", TimeSpan.FromSeconds(10), "the Settings window", ct);
+        await Task.Delay(2000, ct);
+        Assert.False(await Page.EvaluateAsync<bool>("() => window.__badAlert"), "Settings showed “isn't connected” or “isn't in” while it loaded.");
+        await CancelAsync();
+
+        // My layouts: after a change, Save opens the name window at once; Save and Rename close it.
+        Assert.True(await Page.EvaluateAsync<bool>(SelectItemScript, "Logo"));
+        await ClickToolAsync("Flip horizontally", ct);
+        await Click("", "Save as a layout…", prefix: true);
+        await WaitForAsync("() => !!document.querySelector('.name-dialog')", TimeSpan.FromSeconds(5), "the name window on the first click", ct);
+        await Page.FillAsync(".name-dialog input", "Flipped logo");
+        await Click("", "Save");
+        await WaitForAsync("() => !document.querySelector('.name-dialog')", TimeSpan.FromSeconds(10), "the name window to close after Save", ct);
+        await WaitForAsync("() => (document.querySelector('.arrange-message')?.textContent || '').includes('Saved “Flipped logo”')", TimeSpan.FromSeconds(10), "the saved message", ct);
+
+        Assert.True(await Page.EvaluateAsync<bool>("() => { const b = document.querySelector('.arrange-saved-more'); if (!b) return false; b.click(); return true; }"), "Couldn't open the saved layout's menu.");
+        await WaitForAsync("() => [...document.querySelectorAll('[role=menuitem]')].some(el => el.textContent.trim().startsWith('Rename'))", TimeSpan.FromSeconds(10), "the Rename choice", ct);
+        Assert.True(await Page.EvaluateAsync<bool>("() => { for (const el of document.querySelectorAll('[role=menuitem]')) { if (el.textContent.trim().startsWith('Rename')) { el.click(); return true; } } return false; }"));
+        await WaitForAsync("() => !!document.querySelector('.name-dialog')", TimeSpan.FromSeconds(5), "the rename window", ct);
+        await Page.FillAsync(".name-dialog input", "Mirrored logo");
+        await Click("", "Rename");
+        await WaitForAsync("() => !document.querySelector('.name-dialog')", TimeSpan.FromSeconds(10), "the name window to close after Rename", ct);
+    }, TestContext.Current.CancellationToken);
+
     [Theory(Timeout = 600000)]
     [InlineData(FakeObsServer.Obs29Version, FakeObsServer.WebSocket52Version)]
     [InlineData("32.2.2", "5.7.4")]

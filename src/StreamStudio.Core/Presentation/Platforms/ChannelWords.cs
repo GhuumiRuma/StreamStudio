@@ -3,7 +3,7 @@ using System.Text;
 using StreamStudio.Core.Platforms;
 using StreamStudio.Core.Platforms.Twitch;
 using StreamStudio.Core.Settings;
-using StreamStudio.Core.TwitchChat;
+using StreamStudio.Core.Platforms.Twitch.Chat;
 
 namespace StreamStudio.Core.Presentation.Platforms;
 

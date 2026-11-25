@@ -12,26 +12,6 @@ public sealed record ProcessIdentity(int ProcessId, DateTime StartTimeUtc, strin
         && AsUtc(other.StartTimeUtc).Ticks == AsUtc(StartTimeUtc).Ticks
         && SamePath(other.ExecutablePath, ExecutablePath);
 
-    /// <summary>True when <paramref name="path"/> is inside <paramref name="folder"/> (or one of its subfolders).</summary>
-    public static bool IsUnder(string path, string folder)
-    {
-        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(folder))
-        {
-            return false;
-        }
-
-        try
-        {
-            var full = Path.GetFullPath(path);
-            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
-            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return false;
-        }
-    }
-
     private static bool SamePath(string a, string b)
     {
         try

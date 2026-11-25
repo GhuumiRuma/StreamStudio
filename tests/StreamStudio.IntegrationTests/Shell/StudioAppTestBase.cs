@@ -33,7 +33,7 @@ namespace StreamStudio.IntegrationTests.Shell;
 /// </summary>
 public abstract class StudioAppTestBase
 {
-    private const string TwitchKey = "live_040_TOURFAKEKEY";
+    protected const string TwitchKey = "live_040_TOURFAKEKEY";
     protected const string FakeToken = "TOURFAKETOKEN0000000000000000";
     private const string MainWindowTitle = "Stream Studio";
     private const string PagePrefix = "https://0.0.0.";
@@ -232,10 +232,60 @@ public abstract class StudioAppTestBase
     }
 
     /// <summary>Like the other overload, for a test that has to start something (a pretend OBS) before the app starts.</summary>
-    protected async Task RunAppAsync(string skipReason, Func<CancellationToken, Task> prepareAsync, Func<CancellationToken, Task> body, CancellationToken ct)
+    protected Task RunAppAsync(string skipReason, Func<CancellationToken, Task> prepareAsync, Func<CancellationToken, Task> body, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        return RunCopyAsync(skipReason, prepareAsync, async token =>
+        {
+            Start();
+            await ConnectAsync(TimeSpan.FromSeconds(120), token);
+            await body(token);
+        }, ct);
+    }
+
+    /// <summary>
+    /// For a copy that is meant to end by itself (a start that fails): starts it with the same folder, environment, job and
+    /// hidden desktop, waits for it to end and hands <paramref name="afterExit"/> its exit code. The test can then start a
+    /// normal copy in the same folder with <see cref="StartAgainAsync"/>. Teardown, the folder's deletion and the shared-state
+    /// checks are the same as for <see cref="RunAppAsync(string, Action, Func{CancellationToken, Task}, CancellationToken)"/>.
+    /// </summary>
+    protected Task RunAppUntilItEndsAsync(string skipReason, Action prepare, Func<int, CancellationToken, Task> afterExit, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(prepare);
+        ArgumentNullException.ThrowIfNull(afterExit);
+        return RunCopyAsync(skipReason, _ => { prepare(); return Task.CompletedTask; }, async token =>
+        {
+            Start();
+            var process = _process!;
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+            wait.CancelAfter(TimeSpan.FromSeconds(60));
+            try
+            {
+                await process.WaitForExitAsync(wait.Token);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Stream Studio didn't end within 60 s.\n{AppLogTail(15)}");
+            }
+
+            Log($"Stream Studio ended by itself with code {process.ExitCode}.");
+            await afterExit(process.ExitCode, token);
+        }, ct);
+    }
+
+    /// <summary>After <see cref="RunAppUntilItEndsAsync"/>: starts a normal copy in the same folder and connects to its page.</summary>
+    protected async Task StartAgainAsync(CancellationToken ct)
+    {
+        await EndLimitAsync();
+        _process?.Dispose();
+        _process = null;
+        Start();
+        await ConnectAsync(TimeSpan.FromSeconds(120), ct);
+    }
+
+    private async Task RunCopyAsync(string skipReason, Func<CancellationToken, Task> prepareAsync, Func<CancellationToken, Task> run, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(prepareAsync);
-        ArgumentNullException.ThrowIfNull(body);
         Assert.SkipUnless(Environment.GetEnvironmentVariable("STREAMSTUDIO_INTEGRATION") == "1", skipReason);
         var mediaMtxZip = GameCaptureE2ETests.RequiredFile("STREAMSTUDIO_TEST_MEDIAMTX_ZIP", "mediamtx_v1.21.1_windows_amd64.zip");
         var ffmpegZip = GameCaptureE2ETests.RequiredFile("STREAMSTUDIO_TEST_FFMPEG_ZIP", "ffmpeg-9.0.2-essentials_build.zip");
@@ -251,9 +301,7 @@ public abstract class StudioAppTestBase
             ownHookVersion = Directory.EnumerateFiles(_root, "graphics-hook64.dll", SearchOption.AllDirectories).Select(GameCaptureE2ETests.FileVersion).FirstOrDefault(v => v is not null);
             WriteMedia();
             await prepareAsync(ct);
-            Start();
-            await ConnectAsync(TimeSpan.FromSeconds(120), ct);
-            await body(ct);
+            await run(ct);
         }
         finally
         {
@@ -685,6 +733,18 @@ public abstract class StudioAppTestBase
         return false;
     });
 
+    private async Task EndLimitAsync()
+    {
+        if (_limitStop is { } limitStop)
+        {
+            await limitStop.CancelAsync();
+            if (_limitTask is { } limitTask) await limitTask;
+            limitStop.Dispose();
+            _limitStop = null;
+            _limitTask = null;
+        }
+    }
+
     private async Task TearDownAsync()
     {
         if (_browser is { } browser)
@@ -731,15 +791,7 @@ public abstract class StudioAppTestBase
             }
         }
 
-        if (_limitStop is { } limitStop)
-        {
-            await limitStop.CancelAsync();
-            if (_limitTask is { } limitTask) await limitTask;
-            limitStop.Dispose();
-            _limitStop = null;
-            _limitTask = null;
-        }
-
+        await EndLimitAsync();
         _process?.Dispose();
         _job?.Dispose();
         _playwright?.Dispose();
@@ -771,16 +823,23 @@ public abstract class StudioAppTestBase
         }
     }
 
-    /// <summary>The last lines of the app's newest log, for failure messages.</summary>
+    /// <summary>The last lines of the app's own newest log and of the engine's newest log, for failure messages.</summary>
     protected string AppLogTail(int lines)
     {
         try
         {
             var logs = new DirectoryInfo(_paths.LogsDir);
-            var newest = logs.Exists ? logs.GetFiles().OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault() : null;
-            if (newest is null) return "(Stream Studio hasn't written a log yet.)";
-            var all = QuitPathsFixture.ReadShared(newest.FullName).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            return $"Last lines of {newest.Name}:\n" + string.Join('\n', all.TakeLast(lines));
+            if (!logs.Exists) return "(Stream Studio hasn't written a log yet.)";
+            var parts = new List<string>();
+            foreach (var prefix in new[] { "streamstudio-", "engine-" })
+            {
+                var newest = logs.GetFiles(prefix + "*.log").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+                if (newest is null) continue;
+                var all = QuitPathsFixture.ReadShared(newest.FullName).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                parts.Add($"Last lines of {newest.Name}:\n" + string.Join('\n', all.TakeLast(lines)));
+            }
+
+            return parts.Count == 0 ? "(Stream Studio hasn't written a log yet.)" : string.Join("\n", parts);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
