@@ -219,8 +219,15 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         }
         else if (Volatile.Read(ref _stalled) == 0 && _time.GetElapsedTime(_lastGrowth, now) >= StallAfter)
         {
-            Volatile.Write(ref _stalled, 1);
-            _logger.LogWarning("The recording's length hasn't grown for {Seconds:0} s (stuck at {Length:0.0} s)", _time.GetElapsedTime(_lastGrowth, now).TotalSeconds, _lastLength.TotalSeconds);
+            // Checked under the gate, so a stop in between can't leave a stall that nothing closes.
+            bool stillRecording;
+            lock (_statusGate)
+            {
+                stillRecording = _status.Phase == StreamRecordingPhase.Recording && !_status.Paused;
+                if (stillRecording) Volatile.Write(ref _stalled, 1);
+            }
+
+            if (stillRecording) _logger.LogWarning("The recording's length hasn't grown for {Seconds:0} s (stuck at {Length:0.0} s)", _time.GetElapsedTime(_lastGrowth, now).TotalSeconds, _lastLength.TotalSeconds);
         }
     }
 
