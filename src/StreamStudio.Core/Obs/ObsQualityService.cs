@@ -112,6 +112,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
     private volatile bool _disposed;
     private bool _stillStarting;
     private int _retrying;
+    private long _retryWindowStart;
 
     public ObsQualityService(IObsConnection obs, IObsProcess process, IObsProfile profile, ISettingsService settings, AppPaths paths, TimeProvider time, ILogger<ObsQualityService> logger)
     {
@@ -163,12 +164,13 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
     private void RetryWhileStarting()
     {
         if (Interlocked.Exchange(ref _retrying, 1) == 1) return;
+        Interlocked.Exchange(ref _retryWindowStart, _time.GetTimestamp());
         _ = Task.Run(async () =>
         {
             try
             {
-                var started = _time.GetTimestamp();
-                while (!_disposed && _obs.IsConnected && _time.GetElapsedTime(started) < StartingRetryFor)
+                // A reconnect moves the start, so each connection gets its own ten seconds.
+                while (!_disposed && _obs.IsConnected && _time.GetElapsedTime(Interlocked.Read(ref _retryWindowStart)) < StartingRetryFor)
                 {
                     await Task.Delay(StartingRetryEvery, _time).ConfigureAwait(false);
                     if (_disposed || !_obs.IsConnected) break;
@@ -681,6 +683,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
     private void OnConnected(object? sender, EventArgs e)
     {
         if (!_watched) return;
+        Interlocked.Exchange(ref _retryWindowStart, _time.GetTimestamp());
         _ = Task.Run(async () =>
         {
             try

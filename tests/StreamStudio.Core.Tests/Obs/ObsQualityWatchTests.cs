@@ -14,7 +14,8 @@ public sealed class ObsQualityWatchTests : IDisposable
     private static readonly ObsCapabilities Caps = new("29.1.3", "5.2.3", 1, new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ss-quality-" + Guid.NewGuid().ToString("N"));
-    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+    private readonly CountingTime _time = new(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+    private int _advanced;
     private readonly StubInterface _connection;
     private readonly ObsQualityService _quality;
     private int _calls;
@@ -80,17 +81,30 @@ public sealed class ObsQualityWatchTests : IDisposable
         _connection.Set("IsConnected", true);
 
         await _quality.RefreshAsync(TestContext.Current.CancellationToken);
-        for (var i = 0; i < 40; i++)
-        {
-            _time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(5, TestContext.Current.CancellationToken);
-        }
+        await QuiesceAsync();
 
         var calls = Volatile.Read(ref _calls);
         Assert.InRange(calls, 5, 14);
         _time.Advance(TimeSpan.FromSeconds(30));
         await Task.Delay(50, TestContext.Current.CancellationToken);
         Assert.Equal(calls, Volatile.Read(ref _calls));
+    }
+
+    [Fact]
+    public async Task A_reconnect_while_the_engine_is_still_starting_gets_its_own_ten_seconds()
+    {
+        _startingAnswers = int.MaxValue;
+        _connection.Set("IsConnected", true);
+        await _quality.RefreshAsync(TestContext.Current.CancellationToken);
+        var limit = DateTime.UtcNow.AddSeconds(20);
+        while (Volatile.Read(ref _calls) < 8 && DateTime.UtcNow < limit) await StepAsync();
+
+        var before = Volatile.Read(ref _calls);
+        Connect();
+        await QuiesceAsync();
+
+        // Left alone, the first loop would have stopped about two seconds later.
+        Assert.True(Volatile.Read(ref _calls) - before >= 8, $"Only {Volatile.Read(ref _calls) - before} more reads after the reconnect.");
     }
 
     private void Connect()
@@ -123,12 +137,50 @@ public sealed class ObsQualityWatchTests : IDisposable
 
     private async Task WaitForAsync(Func<bool> done)
     {
-        for (var i = 0; i < 400 && !done(); i++)
-        {
-            _time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(5, TestContext.Current.CancellationToken);
-        }
+        var limit = DateTime.UtcNow.AddSeconds(20);
+        while (!done() && DateTime.UtcNow < limit) await StepAsync();
 
         Assert.True(done(), "The quality was never read.");
+    }
+
+    /// <summary>Moves the fake clock one second, but only once the retry loop is waiting on it; otherwise gives it a moment.</summary>
+    private async Task StepAsync()
+    {
+        if (_time.Timers > _advanced)
+        {
+            _advanced++;
+            _time.Advance(TimeSpan.FromSeconds(1));
+        }
+        else
+        {
+            await Task.Delay(1, TestContext.Current.CancellationToken);
+        }
+    }
+
+    /// <summary>Keeps the clock moving until nothing has been waiting on it for a while.</summary>
+    private async Task QuiesceAsync()
+    {
+        var armedBy = DateTime.UtcNow.AddSeconds(5);
+        while (_time.Timers <= _advanced && DateTime.UtcNow < armedBy) await Task.Delay(1, TestContext.Current.CancellationToken);
+        var idleSince = DateTime.UtcNow;
+        while (DateTime.UtcNow - idleSince < TimeSpan.FromSeconds(1))
+        {
+            if (_time.Timers > _advanced) idleSince = DateTime.UtcNow;
+            await StepAsync();
+        }
+    }
+
+    private sealed class CountingTime(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        private int _timers;
+
+        public int Timers => Volatile.Read(ref _timers);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            Interlocked.Increment(ref _timers);
+            return timer;
+        }
     }
 }
