@@ -249,7 +249,10 @@
 
     private ArrangeToolsModel Model => Service;
 
-    private ArrangeToolsState S => Model.State;
+    // One snapshot per render, so the markup never mixes two states.
+    private ArrangeToolsState _snapshot = ArrangeToolsState.Initial;
+
+    private ArrangeToolsState S => _snapshot;
 
     private LayoutSelection Current => Selection ?? LayoutSelection.None;
 
@@ -283,18 +286,26 @@
         _ => $"{picked.Count} things selected",
     };
 
-    protected override void OnInitialized() => Model.Changed += OnModelChanged;
+    protected override void OnInitialized()
+    {
+        _snapshot = Model.State;
+        Model.Changed += OnModelChanged;
+    }
 
     private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {
         if (!_disposed) StateHasChanged();
     });
 
-    protected override void OnParametersSet() =>
+    protected override void OnParametersSet()
+    {
         _skipRender = Model.SetParameters(new ArrangeParameters(SceneName, Picture, Current, KeepShape, Snap, ShowSafeZone, BuiltIn));
+        _snapshot = Model.State;
+    }
 
     protected override bool ShouldRender()
     {
+        _snapshot = Model.State;
         if (!_skipRender) return true;
         _skipRender = false;
         return false;

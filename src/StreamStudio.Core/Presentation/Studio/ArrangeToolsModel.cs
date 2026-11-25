@@ -84,6 +84,8 @@ public sealed class ArrangeToolsModel : IDisposable
     private bool _renderedBuiltIn;
     private long? _lastRefresh;
     private bool _refreshQueued;
+    private int _readVersion;
+    private int _peekVersion;
     private string? _saveScene;
     private HashSet<int> _saveIds = [];
     private bool _disposed;
@@ -227,6 +229,9 @@ public sealed class ArrangeToolsModel : IDisposable
     /// <summary>Reads the scene again. True when anything the panel shows may have changed.</summary>
     private bool ReadState(bool notify = true)
     {
+        // Reads can overlap (the pool and the UI thread), so only the newest one started may be applied.
+        int version;
+        lock (_lock) version = ++_readVersion;
         var p = Parameters;
         var tikTokView = p.IsTikTok && _tikTok.View is { } v && string.Equals(v.SceneName, p.SceneName, StringComparison.Ordinal) ? v : null;
         var problem = p.IsTikTok && string.Equals(_tikTok.Editing, p.SceneName, StringComparison.Ordinal) ? _tikTok.Problem : null;
@@ -247,6 +252,7 @@ public sealed class ArrangeToolsModel : IDisposable
         var changed = false;
         Apply(s =>
         {
+            if (version != _readVersion) return s;
             changed = !ReferenceEquals(scene, s.Scene) || context != s.Context || !ReferenceEquals(tikTokView, s.View) || problem != s.TikTokProblem;
             return changed ? s with { Scene = scene, Context = context, View = tikTokView, TikTokProblem = problem } : s;
         }, notify: false);
@@ -256,11 +262,14 @@ public sealed class ArrangeToolsModel : IDisposable
 
     private bool Peek(bool notify = true)
     {
+        int version;
+        lock (_lock) version = ++_peekVersion;
         var undo = _globalHistory.NextUndo;
         var redo = _globalHistory.NextRedo;
         var changed = false;
         Apply(s =>
         {
+            if (version != _peekVersion) return s;
             changed = undo != s.Undo || redo != s.Redo;
             return changed ? s with { Undo = undo, Redo = redo } : s;
         }, notify: false);

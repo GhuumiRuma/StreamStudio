@@ -119,17 +119,86 @@ public sealed class ArrangeToolsModelTests : IDisposable
         Assert.Equal(before, raised);
     }
 
+    [Fact]
+    public async Task A_read_that_started_before_the_page_changed_cannot_overwrite_the_newer_one()
+    {
+        await using var server = await StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = await StudioAsync(controller);
+        var tiktok = new GatedTikTok(new FakeTikTokLayout(studio));
+        using var rig = new Rig(studio, _time, _root, tiktok);
+        var camera = Find(studio, "Camera");
+        await tiktok.EditAsync("Scene");
+        var tall = new ArrangeParameters("Scene", LayoutPicture.TikTok, LayoutSelection.One(camera.Id), true, true, false, false);
+        rig.Model.SetParameters(tall);
+        Assert.NotNull(rig.Model.State.View);
+
+        _time.Advance(TimeSpan.FromSeconds(1)); // The throttle has passed, so the read starts at once.
+        tiktok.Arm();
+        var stale = Task.Run(() => tiktok.Raise());
+        Assert.True(tiktok.Entered.Wait(TimeSpan.FromSeconds(10)));
+        rig.Model.SetParameters(rig.Pick(camera.Id));
+        tiktok.Release.Set();
+        await stale;
+
+        Assert.Null(rig.Model.State.View);
+    }
+
+    private sealed class GatedTikTok(FakeTikTokLayout inner) : ITikTokLayout
+    {
+        private int _armed;
+
+        public ManualResetEventSlim Entered { get; } = new();
+
+        public ManualResetEventSlim Release { get; } = new();
+
+        public string? Editing => inner.Editing;
+
+        public string? Problem => inner.Problem;
+
+        public TikTokLayoutView? View
+        {
+            get
+            {
+                var view = inner.View;
+                if (Interlocked.Exchange(ref _armed, 0) == 1)
+                {
+                    Entered.Set();
+                    Release.Wait(TimeSpan.FromSeconds(10));
+                }
+
+                return view;
+            }
+        }
+
+        public event EventHandler? Changed
+        {
+            add => inner.Changed += value;
+            remove => inner.Changed -= value;
+        }
+
+        public void Arm() => Volatile.Write(ref _armed, 1);
+
+        public void Raise() => inner.RaiseChanged();
+
+        public Task EditAsync(string? sceneName, CancellationToken cancellationToken = default) => inner.EditAsync(sceneName, cancellationToken);
+
+        public Task<TikTokLayoutView?> GetAsync(string sceneName, CancellationToken cancellationToken = default) => inner.GetAsync(sceneName, cancellationToken);
+
+        public Task ApplyAsync(string sceneName, IReadOnlyList<TikTokItemChange> changes, CancellationToken cancellationToken = default) => inner.ApplyAsync(sceneName, changes, cancellationToken);
+    }
+
     private sealed class Rig : IDisposable
     {
         private readonly LayoutHistory _history;
         private readonly UndoHistory _global;
         private readonly LayoutLibrary _library;
 
-        public Rig(ObsStudioService studio, FakeTimeProvider time, string root)
+        public Rig(ObsStudioService studio, FakeTimeProvider time, string root, ITikTokLayout? tikTokLayout = null)
         {
             var paths = AppPaths.ForRoot(root);
             paths.EnsureCreated();
-            var tiktok = new FakeTikTokLayout(studio);
+            var tiktok = tikTokLayout ?? new FakeTikTokLayout(studio);
             _global = new UndoHistory(time, NullLogger<UndoHistory>.Instance, null);
             _history = new LayoutHistory(studio, time, NullLogger<LayoutHistory>.Instance, tiktok, _global);
             _library = new LayoutLibrary(paths, NullLogger<LayoutLibrary>.Instance);
