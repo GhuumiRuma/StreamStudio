@@ -1,0 +1,69 @@
+using StreamStudio.Core.Settings;
+
+namespace StreamStudio.IntegrationTests.Shell;
+
+/// <summary>
+/// Opt-in end-to-end smoke test of ShallotStudio in the real, built app (made-up data only): the page opens and draws with
+/// no page error, and removing a story from the rundown can be taken back with the header's Undo. The screenshots
+/// (STREAMSTUDIO_SHOTS_DIR) show the page and the change.
+/// </summary>
+public sealed class ShallotStudioE2ETests : StudioAppTestBase
+{
+    private const string UndoTitle = "() => document.querySelector('[data-testid=undo-button]')?.title ?? ''";
+    private const string RedoTitle = "() => document.querySelector('[data-testid=redo-button]')?.title ?? ''";
+
+    protected override string RootPrefix => "ss-shallot-e2e-";
+
+    protected override TimeSpan? AppTimeLimit => TimeSpan.FromSeconds(180);
+
+    [Fact(Timeout = 300000)]
+    public async Task OpensAndDrawsAndARemovedStoryComesBackWithUndo()
+    {
+        await RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test ShallotStudio in the real app.", () =>
+        {
+            WriteSettings(s => s.VideoEngine = VideoEngineKind.OwnObs);
+        }, async ct =>
+        {
+            async Task ExpectTitle(string script, string contains, string what) =>
+                await WaitForAsync($"() => ({script})().includes({System.Text.Json.JsonSerializer.Serialize(contains)})", TimeSpan.FromSeconds(15), what, ct);
+
+            async Task<bool> SavedHasStory(string slug, bool expected)
+            {
+                var deadline = DateTime.UtcNow.AddSeconds(15);
+                while (true)
+                {
+                    var has = File.Exists(Paths.ShallotFile) && System.Text.RegularExpressions.Regex.IsMatch(QuitPathsFixture.ReadShared(Paths.ShallotFile), $"\"slug\"\\s*:\\s*\"{slug}\"");
+                    if (has == expected || DateTime.UtcNow > deadline) return has;
+                    await Task.Delay(200, ct);
+                }
+            }
+
+            await NavigateAsync("/shallot");
+            await WaitForAsync("() => location.pathname === '/shallot' && document.body.innerText.includes('Top story')", TimeSpan.FromSeconds(30), "the ShallotStudio page", ct);
+            await ShootAsync("shallot-01-page", ct);
+
+            await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(30), "Delete", ct, new object?[] { null, "Delete", false });
+            await ExpectTitle(UndoTitle, "Undo: Removed “Open” from the rundown (Ctrl+Z)", "the removal in the Undo button");
+            Assert.False(await SavedHasStory("Open", expected: false), "The removed story is still in the saved rundown.");
+            await ShootAsync("shallot-02-removed", ct);
+
+            await Page.Locator("[data-testid=undo-button]").ClickAsync();
+            await ExpectTitle(RedoTitle, "Redo: Removed “Open” from the rundown (Ctrl+Y)", "the removal in the Redo button");
+            Assert.True(await SavedHasStory("Open", expected: true), "Undo didn't bring the story back.");
+            await ShootAsync("shallot-03-undone", ct);
+
+            var problems = AppLogText().Split('\n')
+                .Where(line => line.Contains(" ERR ", StringComparison.Ordinal) || line.Contains("A page script problem", StringComparison.Ordinal))
+                .ToArray();
+            Assert.Empty(problems);
+        }, TestContext.Current.CancellationToken);
+    }
+
+    private string AppLogText()
+    {
+        var logs = new DirectoryInfo(Paths.LogsDir);
+        return logs.Exists
+            ? string.Join('\n', logs.GetFiles().OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => QuitPathsFixture.ReadShared(f.FullName)))
+            : string.Empty;
+    }
+}

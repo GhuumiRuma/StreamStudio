@@ -26,6 +26,7 @@ public static class UndoRegistration
         services.AddSingleton<FaceLookLibraryChanges>();
         services.AddSingleton<RecordingLibraryChanges>();
         services.AddSingleton<RewardChanges>();
+        services.AddSingleton<ShallotChanges>();
         services.AddSingleton(sp => new ClipChanges(sp.GetRequiredService<IUndoHistory>(), sp.GetRequiredService<ILogger<ClipChanges>>(), sp.GetRequiredService<StreamStudio.Core.Storage.AppPaths>().StreamClipsDir));
         services.AddSingleton<HistoryFileJanitor>();
         services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<HistoryFileJanitor>());

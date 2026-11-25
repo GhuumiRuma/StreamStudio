@@ -277,6 +277,7 @@ public static class HistoryWords
 
     public static string RenamedRecording(string from, string to) => $"Renamed the recording “{from}” to “{to}”";
 
+    public static string RemovedFromRundown(string slug) => $"Removed “{slug}” from the rundown";
     public static string DeletedRecording(string name) => $"Deleted the recording “{name}”";
 
     public static string AddedRecording(string name) => $"Added the recording “{name}”";
