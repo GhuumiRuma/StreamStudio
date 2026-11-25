@@ -6,6 +6,7 @@ using StreamStudio.Core.Engine.Import.Reimport;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Changes;
+using StreamStudio.Core.Presentation.Logging;
 using StreamStudio.Core.Presentation.Settings;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
@@ -154,6 +155,39 @@ public sealed class SettingsPageModelTests
         Assert.False(string.IsNullOrEmpty(rig.Model.State.Message));
         rig.Model.DeleteReports();
         Assert.Equal(0, rig.Model.ReportCount);
+    }
+
+    [Fact]
+    public async Task Saving_a_problem_report_suggests_a_name_does_nothing_on_cancel_and_says_so_on_success_or_failure()
+    {
+        var rig = new Rig();
+        Directory.CreateDirectory(rig.Paths.LogsDir);
+        File.WriteAllText(Path.Combine(rig.Paths.LogsDir, "streamstudio-2026-01-01.log"), "line sk-live-abcdef1234567890\n");
+        string? suggested = null;
+
+        await rig.Model.SaveProblemReportAsync((_, _, name) => { suggested = name; return Task.FromResult<string?>(null); });
+        Assert.Matches(@"^Stream Studio problem report \d{4}-\d{2}-\d{2}\.zip$", suggested);
+        Assert.Null(rig.Model.State.Message);
+        Assert.Empty(rig.Settings.Descriptions);
+
+        var target = Path.Combine(Path.GetTempPath(), "ss-report-" + Guid.NewGuid().ToString("N") + ".zip");
+        try
+        {
+            await rig.Model.SaveProblemReportAsync((_, _, _) => Task.FromResult<string?>(target));
+            Assert.Equal(ProblemsWords.SavedReport, rig.Model.State.Message);
+            using var zip = System.IO.Compression.ZipFile.OpenRead(target);
+            Assert.Contains(zip.Entries, e => e.FullName == "help-info.txt");
+            Assert.Contains(zip.Entries, e => e.FullName == "logs/streamstudio-2026-01-01.log");
+        }
+        finally
+        {
+            File.Delete(target);
+        }
+
+        var missing = Path.Combine(Path.GetTempPath(), "ss-nope-" + Guid.NewGuid().ToString("N"), "report.zip");
+        await rig.Model.SaveProblemReportAsync((_, _, _) => Task.FromResult<string?>(missing));
+        Assert.Equal(ProblemsWords.ReportFailed, rig.Model.State.Message);
+        Assert.Empty(rig.Settings.Descriptions);
     }
 
     [Fact]

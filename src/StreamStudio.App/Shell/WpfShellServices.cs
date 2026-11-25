@@ -18,8 +18,16 @@ internal sealed class WpfFilePickerService : IFilePickerService
         return Task.FromResult(result);
     }
 
+    internal const string TestSavePathVariable = "STREAMSTUDIO_TEST_SAVE_PATH";
+
     public Task<string?> PickSaveFileAsync(string title, string filter, string? defaultName, CancellationToken cancellationToken = default)
     {
+        // A test copy of the app (own data folder) has no one to click a dialog, so a test names the file instead.
+        if (SingleInstanceSignals.IsTestCopy && Environment.GetEnvironmentVariable(TestSavePathVariable) is { Length: > 0 } testPath)
+        {
+            return Task.FromResult<string?>(testPath);
+        }
+
         var dialog = new SaveFileDialog { Title = title, Filter = NormalizeFilter(filter), FileName = defaultName ?? string.Empty, AddExtension = true };
         return Task.FromResult(dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null);
     }

@@ -171,6 +171,7 @@
         <p class="ss-muted" role="status">@ProblemsWords.ReportCount(Model.ReportCount)</p>
         <div class="ss-row">
             <FluentButton Appearance="Appearance.Accent" OnClick="CopyDiagnosticsAsync">@ProblemsWords.CopyDiagnostics</FluentButton>
+            <FluentButton id="save-problem-report" Appearance="Appearance.Accent" OnClick="SaveReportAsync">@(state.Message == ProblemsWords.ReportFailed ? ProblemsWords.TryAgain : ProblemsWords.SaveReport)</FluentButton>
             <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenFolder(Model.ReportsDirectory)">@ProblemsWords.OpenReportsFolder</FluentButton>
             <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenFolder(Model.LogDirectory)">@ProblemsWords.OpenLogFolder</FluentButton>
             <FluentButton Appearance="Appearance.Outline" OnClick="Model.DeleteReports">@ProblemsWords.DeleteReports</FluentButton>
@@ -237,6 +238,12 @@
         var model = Model; // The page may close while the clipboard is used.
         await Clipboard.SetTextAsync(model.BuildDiagnostics());
         model.NoteDiagnosticsCopied();
+    }
+
+    private Task SaveReportAsync()
+    {
+        var model = Model; // The page may close while the picker is open.
+        return model.SaveProblemReportAsync((title, filter, name) => Picker.PickSaveFileAsync(title, filter, name));
     }
 
     private void RunSetupAgain()
