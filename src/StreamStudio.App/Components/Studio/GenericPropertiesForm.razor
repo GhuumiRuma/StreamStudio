@@ -11,7 +11,7 @@ else
     <div class="generic-settings-form">
         @foreach (var field in Fields)
         {
-            @FieldEditor(field)
+            <PropertyFieldRenderer Field="@field" Disabled="@Disabled" Values="@_values" OnEdit="OnEdit" OnButtonPressed="OnButtonPressed" />
         }
     </div>
 }
@@ -37,154 +37,6 @@ else
         }
     }
 
-    private RenderFragment FieldEditor(ObsPropertyField field) => builder =>
-    {
-        if (!field.Visible) return;
-        var sequence = 0;
-        builder.OpenElement(sequence++, "div");
-        builder.AddAttribute(sequence++, "class", "generic-settings-field" + (field.Enabled ? null : " is-disabled"));
-        if (field.Type == "group")
-        {
-            builder.OpenElement(sequence++, "fieldset");
-            builder.AddAttribute(sequence++, "class", "ss-fieldset generic-settings-group");
-            builder.OpenElement(sequence++, "legend");
-            builder.AddContent(sequence++, field.Label);
-            builder.CloseElement();
-            foreach (var child in field.Children)
-            {
-                builder.AddContent(sequence++, FieldEditor(child));
-            }
-            builder.CloseElement();
-        }
-        else if (field.Type == "bool")
-        {
-            builder.OpenElement(sequence++, "label");
-            builder.AddAttribute(sequence++, "class", "ss-check");
-            builder.OpenElement(sequence++, "input");
-            builder.AddAttribute(sequence++, "type", "checkbox");
-            builder.AddAttribute(sequence++, "checked", BoolValue(field));
-            builder.AddAttribute(sequence++, "disabled", Disabled || !field.Enabled);
-            builder.AddAttribute(sequence++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e => Change(field, e.Value is true)));
-            builder.CloseElement();
-            builder.AddContent(sequence++, field.Label);
-            builder.CloseElement();
-        }
-        else if (field.Type == "button")
-        {
-            builder.OpenComponent<FluentButton>(sequence++);
-            builder.AddAttribute(sequence++, "Appearance", Appearance.Outline);
-            builder.AddAttribute(sequence++, "Disabled", Disabled || !field.Enabled);
-            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => OnButtonPressed.InvokeAsync(field.Name)));
-            builder.AddAttribute(sequence++, "ChildContent", (RenderFragment)(b => b.AddContent(0, field.Label)));
-            builder.CloseComponent();
-        }
-        else if (field.Type == "text" && field.Info)
-        {
-            builder.OpenElement(sequence++, "p");
-            builder.AddAttribute(sequence++, "class", "ss-note generic-settings-info");
-            builder.AddContent(sequence++, StringValue(field));
-            builder.CloseElement();
-        }
-        else
-        {
-            builder.OpenElement(sequence++, "label");
-            builder.AddAttribute(sequence++, "class", "generic-settings-label");
-            builder.AddContent(sequence++, field.Label);
-            builder.CloseElement();
-            builder.AddContent(sequence++, InputFor(field));
-            if (!string.IsNullOrEmpty(field.Suffix))
-            {
-                builder.OpenElement(sequence++, "span");
-                builder.AddAttribute(sequence++, "class", "ss-field-hint");
-                builder.AddContent(sequence++, field.Suffix);
-                builder.CloseElement();
-            }
-        }
-        builder.CloseElement();
-    };
-
-    private RenderFragment InputFor(ObsPropertyField field) => builder =>
-    {
-        var sequence = 0;
-        switch (field.Type)
-        {
-            case "int":
-            case "float":
-                builder.OpenElement(sequence++, "input");
-                builder.AddAttribute(sequence++, "class", "ss-input");
-                builder.AddAttribute(sequence++, "type", field.Slider ? "range" : "number");
-                builder.AddAttribute(sequence++, "aria-label", field.Label);
-                if (field.Min is { } min) builder.AddAttribute(sequence++, "min", min.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                if (field.Max is { } max) builder.AddAttribute(sequence++, "max", max.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                if (field.Step is { } step) builder.AddAttribute(sequence++, "step", step.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                builder.AddAttribute(sequence++, "value", NumberValue(field));
-                builder.AddAttribute(sequence++, "disabled", Disabled || !field.Enabled);
-                builder.AddAttribute(sequence++, "oninput", EventCallback.Factory.Create<ChangeEventArgs>(this, e => Change(field, e.Value?.ToString(), debounce: true)));
-                builder.CloseElement();
-                break;
-            case "list":
-                builder.OpenElement(sequence++, "select");
-                builder.AddAttribute(sequence++, "class", "ss-input");
-                builder.AddAttribute(sequence++, "aria-label", field.Label);
-                builder.AddAttribute(sequence++, "value", RawValue(field));
-                builder.AddAttribute(sequence++, "disabled", Disabled || !field.Enabled);
-                builder.AddAttribute(sequence++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e => ChangeRaw(field, e.Value?.ToString())));
-                foreach (var item in field.Items)
-                {
-                    builder.OpenElement(sequence++, "option");
-                    builder.AddAttribute(sequence++, "value", item.Value.GetRawText());
-                    builder.AddAttribute(sequence++, "disabled", !item.Enabled);
-                    builder.AddContent(sequence++, string.IsNullOrWhiteSpace(item.Name) ? ValueText(item.Value) : item.Name);
-                    builder.CloseElement();
-                }
-                builder.CloseElement();
-                break;
-            case "color":
-            case "color-alpha":
-                builder.OpenElement(sequence++, "input");
-                builder.AddAttribute(sequence++, "class", "ss-input generic-settings-color");
-                builder.AddAttribute(sequence++, "type", "color");
-                builder.AddAttribute(sequence++, "aria-label", field.Label);
-                builder.AddAttribute(sequence++, "value", ColorValue(field));
-                builder.AddAttribute(sequence++, "disabled", Disabled || !field.Enabled);
-                builder.AddAttribute(sequence++, "oninput", EventCallback.Factory.Create<ChangeEventArgs>(this, e => Change(field, ObsEffects.HexToObsColor(e.Value?.ToString() ?? "#000000"), debounce: true)));
-                builder.CloseElement();
-                break;
-            case "text":
-                if (field.Multiline)
-                {
-                    builder.OpenElement(sequence++, "textarea");
-                    builder.AddAttribute(sequence++, "class", "ss-input generic-settings-textarea");
-                    builder.AddAttribute(sequence++, "aria-label", field.Label);
-                    builder.AddAttribute(sequence++, "disabled", Disabled || !field.Enabled);
-                    builder.AddAttribute(sequence++, "oninput", EventCallback.Factory.Create<ChangeEventArgs>(this, e => Change(field, e.Value?.ToString() ?? string.Empty, debounce: true)));
-                    builder.AddContent(sequence++, StringValue(field));
-                    builder.CloseElement();
-                }
-                else
-                {
-                    builder.OpenElement(sequence++, "input");
-                    builder.AddAttribute(sequence++, "class", "ss-input");
-                    builder.AddAttribute(sequence++, "type", field.Password ? "password" : "text");
-                    builder.AddAttribute(sequence++, "aria-label", field.Label);
-                    builder.AddAttribute(sequence++, "value", StringValue(field));
-                    builder.AddAttribute(sequence++, "disabled", Disabled || !field.Enabled);
-                    builder.AddAttribute(sequence++, "oninput", EventCallback.Factory.Create<ChangeEventArgs>(this, e => Change(field, e.Value?.ToString() ?? string.Empty, debounce: true)));
-                    builder.CloseElement();
-                }
-                break;
-            default:
-                builder.OpenElement(sequence++, "textarea");
-                builder.AddAttribute(sequence++, "class", "ss-input generic-settings-textarea");
-                builder.AddAttribute(sequence++, "aria-label", field.Label);
-                builder.AddAttribute(sequence++, "value", RawValue(field));
-                builder.AddAttribute(sequence++, "disabled", Disabled || !field.Enabled);
-                builder.AddAttribute(sequence++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e => ChangeRaw(field, e.Value?.ToString())));
-                builder.CloseElement();
-                break;
-        }
-    };
-
     private static IEnumerable<ObsPropertyField> Flatten(IEnumerable<ObsPropertyField> fields)
     {
         foreach (var field in fields)
@@ -200,39 +52,16 @@ else
         }
     }
 
-    private bool BoolValue(ObsPropertyField field) => _values.TryGetValue(field.Name, out var value) && value is JsonValue json && json.TryGetValue(out bool b) && b;
-    private string StringValue(ObsPropertyField field) => _values.TryGetValue(field.Name, out var value) && value is JsonValue json && json.TryGetValue(out string? s) ? s ?? string.Empty : string.Empty;
-    private string NumberValue(ObsPropertyField field) => _values.TryGetValue(field.Name, out var value) ? ValueText(value) : "0";
-    private string RawValue(ObsPropertyField field) => _values.TryGetValue(field.Name, out var value) ? value?.ToJsonString() ?? "null" : field.Value?.GetRawText() ?? "null";
-    private string ColorValue(ObsPropertyField field) => _values.TryGetValue(field.Name, out var value) && value is JsonValue json && json.TryGetValue(out int i) ? ColorFromObs(i) : "#000000";
-
-    private static string ValueText(JsonNode? node)
+    private void OnEdit(PropertyEdit edit)
     {
-        if (node is JsonValue value)
+        if (edit.Raw)
         {
-            if (value.TryGetValue(out string? s)) return s ?? string.Empty;
-            if (value.TryGetValue(out int i)) return i.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (value.TryGetValue(out double d)) return d.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (value.TryGetValue(out bool b)) return b ? "true" : "false";
+            ChangeRaw(edit.Field, edit.Value as string);
         }
-        return node?.ToJsonString() ?? string.Empty;
-    }
-
-    private static string ValueText(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.String => value.GetString() ?? string.Empty,
-        JsonValueKind.Number => value.GetRawText(),
-        JsonValueKind.True => "true",
-        JsonValueKind.False => "false",
-        _ => value.GetRawText(),
-    };
-
-    private static string ColorFromObs(int value)
-    {
-        var r = value & 0xff;
-        var g = (value >> 8) & 0xff;
-        var b = (value >> 16) & 0xff;
-        return $"#{r:x2}{g:x2}{b:x2}";
+        else
+        {
+            Change(edit.Field, edit.Value, edit.Debounce);
+        }
     }
 
     private void ChangeRaw(ObsPropertyField field, string? raw)

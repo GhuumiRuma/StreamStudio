@@ -1,6 +1,5 @@
 @using System.Text.Json
 @using System.Text.Json.Nodes
-@using Microsoft.AspNetCore.Components.Rendering
 @inject IObsStudio ObsStudio
 @inject IObsAudio Audio
 @inject EngineChanges Changes
@@ -129,84 +128,42 @@
         }
     }
 
-    private RenderFragment EffectList(ObsEffectChannel channel) => builder =>
+    private void Select(ObsSourceFilterInfo filter) => _selected = filter;
+
+    private RenderFragment EffectList(ObsEffectChannel channel)
     {
-        var sequence = 0;
         var list = _filters.Where(f => ChannelFor(f.Kind) == channel || (channel == ObsEffectChannel.Video && ChannelFor(f.Kind) is null && HasVideo)).OrderBy(f => f.Index).ToArray();
         if (list.Length == 0)
         {
-            builder.OpenElement(sequence++, "p");
-            builder.AddAttribute(sequence++, "class", "ss-muted effects-empty");
-            builder.AddContent(sequence++, channel == ObsEffectChannel.Video ? "No video effects yet." : "No sound effects yet.");
-            builder.CloseElement();
-            return;
+            return @<p class="ss-muted effects-empty">@(channel == ObsEffectChannel.Video ? "No video effects yet." : "No sound effects yet.")</p>;
         }
 
-        builder.OpenElement(sequence++, "ul");
-        builder.AddAttribute(sequence++, "class", "effects-list");
-        builder.AddAttribute(sequence++, "role", "list");
-        for (var i = 0; i < list.Length; i++)
-        {
-            var filter = list[i];
-            var kind = ObsEffects.FriendlyName(filter.Kind);
-            builder.OpenElement(sequence++, "li");
-            builder.AddAttribute(sequence++, "class", "effects-row" + (_selected?.Name == filter.Name ? " is-selected" : null));
-            builder.OpenElement(sequence++, "button");
-            builder.AddAttribute(sequence++, "type", "button");
-            builder.AddAttribute(sequence++, "class", "effects-main");
-            builder.AddAttribute(sequence++, "aria-current", _selected?.Name == filter.Name ? "true" : null);
-            builder.AddAttribute(sequence++, "onclick", EventCallback.Factory.Create(this, () => _selected = filter));
-            builder.OpenElement(sequence++, "span");
-            builder.AddAttribute(sequence++, "class", "effects-name");
-            builder.AddContent(sequence++, filter.Name);
-            builder.CloseElement();
-            if (!string.Equals(kind, filter.Name, StringComparison.OrdinalIgnoreCase))
+        return @<ul class="effects-list" role="list">
+            @for (var i = 0; i < list.Length; i++)
             {
-                builder.OpenElement(sequence++, "span");
-                builder.AddAttribute(sequence++, "class", "effects-kind");
-                builder.AddContent(sequence++, kind);
-                builder.CloseElement();
+                var index = i;
+                var filter = list[index];
+                var kind = ObsEffects.FriendlyName(filter.Kind);
+                var selected = _selected?.Name == filter.Name;
+                <li class="@("effects-row" + (selected ? " is-selected" : null))">
+                    <button type="button" class="effects-main" aria-current="@(selected ? "true" : null)" @onclick="() => Select(filter)">
+                        <span class="effects-name">@filter.Name</span>
+                        @if (!string.Equals(kind, filter.Name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            <span class="effects-kind">@kind</span>
+                        }
+                    </button>
+                    <button type="button" class="@("item-toggle" + (filter.Enabled ? null : " is-off"))" title="@(filter.Enabled ? "On. Click to turn it off." : "Off. Click to turn it on.")" disabled="@_busy" @onclick="() => ToggleAsync(filter)">@(filter.Enabled ? "On" : "Off")</button>
+                    <FluentButton Appearance="Appearance.Stealth" Disabled="@(_busy || index == 0)" OnClick="() => MoveAsync(filter, -1)">Up</FluentButton>
+                    <FluentButton Appearance="Appearance.Stealth" Disabled="@(_busy || index == list.Length - 1)" OnClick="() => MoveAsync(filter, 1)">Down</FluentButton>
+                    <FluentButton Appearance="Appearance.Stealth" Disabled="@_busy" OnClick="() => RemoveAsync(filter)">Remove</FluentButton>
+                </li>
             }
-            else
-            {
-                // Keeps the sequence numbers of the buttons that follow the same either way.
-                sequence += 3;
-            }
-            builder.CloseElement();
-            builder.OpenElement(sequence++, "button");
-            builder.AddAttribute(sequence++, "type", "button");
-            builder.AddAttribute(sequence++, "class", "item-toggle" + (filter.Enabled ? null : " is-off"));
-            builder.AddAttribute(sequence++, "title", filter.Enabled ? "On. Click to turn it off." : "Off. Click to turn it on.");
-            builder.AddAttribute(sequence++, "disabled", _busy);
-            builder.AddAttribute(sequence++, "onclick", EventCallback.Factory.Create(this, () => ToggleAsync(filter)));
-            builder.AddContent(sequence++, filter.Enabled ? "On" : "Off");
-            builder.CloseElement();
-            builder.OpenComponent<FluentButton>(sequence++);
-            builder.AddAttribute(sequence++, "Appearance", Appearance.Stealth);
-            builder.AddAttribute(sequence++, "Disabled", _busy || i == 0);
-            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => MoveAsync(filter, -1)));
-            builder.AddAttribute(sequence++, "ChildContent", (RenderFragment)(b => b.AddContent(0, "Up")));
-            builder.CloseComponent();
-            builder.OpenComponent<FluentButton>(sequence++);
-            builder.AddAttribute(sequence++, "Appearance", Appearance.Stealth);
-            builder.AddAttribute(sequence++, "Disabled", _busy || i == list.Length - 1);
-            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => MoveAsync(filter, 1)));
-            builder.AddAttribute(sequence++, "ChildContent", (RenderFragment)(b => b.AddContent(0, "Down")));
-            builder.CloseComponent();
-            builder.OpenComponent<FluentButton>(sequence++);
-            builder.AddAttribute(sequence++, "Appearance", Appearance.Stealth);
-            builder.AddAttribute(sequence++, "Disabled", _busy);
-            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => RemoveAsync(filter)));
-            builder.AddAttribute(sequence++, "ChildContent", (RenderFragment)(b => b.AddContent(0, "Remove")));
-            builder.CloseComponent();
-            builder.CloseElement();
-        }
-        builder.CloseElement();
-    };
+        </ul>;
+    }
 
-    private RenderFragment AddButtons(ObsEffectChannel channel) => builder =>
+    private RenderFragment AddButtons(ObsEffectChannel channel)
     {
-        var sequence = 0;
         var available = ObsEffects.Available(_kinds, channel);
         if (_filters.Any(f => FaceLookFilter.IsMakeup(f.Kind)))
         {
@@ -216,68 +173,38 @@
 
         if (available.Count == 0)
         {
-            builder.OpenElement(sequence++, "p");
-            builder.AddAttribute(sequence++, "class", "ss-muted effects-empty");
-            builder.AddContent(sequence++, "No more effects are installed for this source.");
-            builder.CloseElement();
-            return;
+            return @<p class="ss-muted effects-empty">No more effects are installed for this source.</p>;
         }
-        builder.OpenElement(sequence++, "div");
-        builder.AddAttribute(sequence++, "class", "effects-add");
-        foreach (var item in available)
-        {
-            builder.OpenComponent<FluentButton>(sequence++);
-            builder.AddAttribute(sequence++, "Appearance", Appearance.Outline);
-            builder.AddAttribute(sequence++, "Disabled", _busy);
-            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => AddAsync(item)));
-            builder.AddAttribute(sequence++, "ChildContent", (RenderFragment)(b => b.AddContent(0, "Add " + item.FriendlyName)));
-            builder.CloseComponent();
-        }
-        builder.CloseElement();
-    };
 
-    private RenderFragment GreenScreenEditor(ObsSourceFilterInfo filter) => builder =>
+        return @<div class="effects-add">
+            @foreach (var item in available)
+            {
+                <FluentButton Appearance="Appearance.Outline" Disabled="@_busy" OnClick="() => AddAsync(item)">Add @item.FriendlyName</FluentButton>
+            }
+        </div>;
+    }
+
+    private RenderFragment GreenScreenEditor(ObsSourceFilterInfo filter)
     {
-        var sequence = 0;
         var colorType = ObsEffects.ColorType(filter.Settings);
-        builder.OpenElement(sequence++, "div");
-        builder.AddAttribute(sequence++, "class", "green-screen-form");
-        builder.OpenElement(sequence++, "label");
-        builder.AddAttribute(sequence++, "class", "generic-settings-label");
-        builder.AddContent(sequence++, "Key colour");
-        builder.CloseElement();
-        builder.OpenElement(sequence++, "select");
-        builder.AddAttribute(sequence++, "class", "ss-input");
-        builder.AddAttribute(sequence++, "aria-label", "Key colour");
-        builder.AddAttribute(sequence++, "value", colorType);
-        builder.AddAttribute(sequence++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e => SaveGreenAsync(filter, e.Value?.ToString() ?? "green", null, null, null, null)));
-        foreach (var option in new[] { ("green", "Green"), ("blue", "Blue"), ("magenta", "Magenta"), ("custom", "Custom") })
-        {
-            builder.OpenElement(sequence++, "option");
-            builder.AddAttribute(sequence++, "value", option.Item1);
-            builder.AddContent(sequence++, option.Item2);
-            builder.CloseElement();
-        }
-        builder.CloseElement();
-        if (string.Equals(colorType, "custom", StringComparison.OrdinalIgnoreCase))
-        {
-            builder.OpenElement(sequence++, "label");
-            builder.AddAttribute(sequence++, "class", "generic-settings-label");
-            builder.AddContent(sequence++, "Custom colour");
-            builder.CloseElement();
-            builder.OpenElement(sequence++, "input");
-            builder.AddAttribute(sequence++, "class", "ss-input generic-settings-color");
-            builder.AddAttribute(sequence++, "type", "color");
-            builder.AddAttribute(sequence++, "aria-label", "Custom key colour");
-            builder.AddAttribute(sequence++, "value", ObsEffects.ObsColorToHex(filter.Settings));
-            builder.AddAttribute(sequence++, "oninput", EventCallback.Factory.Create<ChangeEventArgs>(this, e => SaveGreenAsync(filter, "custom", e.Value?.ToString(), null, null, null)));
-            builder.CloseElement();
-        }
-        Number(sequence++, builder, filter, "Similarity", ObsEffects.Similarity(filter.Settings), v => SaveGreenAsync(filter, null, null, v, null, null));
-        Number(sequence++, builder, filter, "Smoothness", ObsEffects.Smoothness(filter.Settings), v => SaveGreenAsync(filter, null, null, null, v, null));
-        Number(sequence++, builder, filter, "Key colour spill reduction", ObsEffects.Spill(filter.Settings), v => SaveGreenAsync(filter, null, null, null, null, v));
-        builder.CloseElement();
-    };
+        return @<div class="green-screen-form">
+            <label class="generic-settings-label">Key colour</label>
+            <select class="ss-input" aria-label="Key colour" value="@colorType" @onchange="@(e => SaveGreenAsync(filter, e.Value?.ToString() ?? "green", null, null, null, null))">
+                <option value="green">Green</option>
+                <option value="blue">Blue</option>
+                <option value="magenta">Magenta</option>
+                <option value="custom">Custom</option>
+            </select>
+            @if (string.Equals(colorType, "custom", StringComparison.OrdinalIgnoreCase))
+            {
+                <label class="generic-settings-label">Custom colour</label>
+                <input class="ss-input generic-settings-color" type="color" aria-label="Custom key colour" value="@ObsEffects.ObsColorToHex(filter.Settings)" @oninput="@(e => SaveGreenAsync(filter, "custom", e.Value?.ToString(), null, null, null))" />
+            }
+            @Number("Similarity", ObsEffects.Similarity(filter.Settings), v => SaveGreenAsync(filter, null, null, v, null, null))
+            @Number("Smoothness", ObsEffects.Smoothness(filter.Settings), v => SaveGreenAsync(filter, null, null, null, v, null))
+            @Number("Key colour spill reduction", ObsEffects.Spill(filter.Settings), v => SaveGreenAsync(filter, null, null, null, null, v))
+        </div>;
+    }
 
     private static ObsEffectChannel? ChannelFor(string kind) => kind.Contains("noise", StringComparison.Ordinal) || kind.Contains("gate", StringComparison.Ordinal)
         || kind.Contains("gain", StringComparison.Ordinal) || kind.Contains("compressor", StringComparison.Ordinal) || kind.Contains("limiter", StringComparison.Ordinal)
@@ -285,22 +212,9 @@
         ? ObsEffectChannel.Sound
         : kind.Contains("filter", StringComparison.Ordinal) ? ObsEffectChannel.Video : null;
 
-    private static void Number(int sequence, RenderTreeBuilder builder, ObsSourceFilterInfo filter, string label, int value, Func<int, Task> save)
-    {
-        builder.OpenElement(sequence++, "label");
-        builder.AddAttribute(sequence++, "class", "generic-settings-label");
-        builder.AddContent(sequence++, label);
-        builder.CloseElement();
-        builder.OpenElement(sequence++, "input");
-        builder.AddAttribute(sequence++, "class", "ss-input");
-        builder.AddAttribute(sequence++, "type", "range");
-        builder.AddAttribute(sequence++, "aria-label", label);
-        builder.AddAttribute(sequence++, "min", "1");
-        builder.AddAttribute(sequence++, "max", "1000");
-        builder.AddAttribute(sequence++, "step", "1");
-        builder.AddAttribute(sequence++, "value", value.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        builder.AddAttribute(sequence++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(filter, e => int.TryParse(e.Value?.ToString(), out var v) ? save(v) : Task.CompletedTask));
-        builder.CloseElement();
+    private RenderFragment Number(string label, int value,     Func<int, Task> save)
+        {
+            return @<text><label class="generic-settings-label">@label</label><input class="ss-input" type="range" aria-label="@label" min="1" max="1000" step="1" value="@value.ToString(System.Globalization.CultureInfo.InvariantCulture)" @onchange="@(e => int.TryParse(e.Value?.ToString(), out var v) ? save(v) : Task.CompletedTask)" /></text>;
     }
 
     private ObsSourceFilterInfo? FirstToShow() =>

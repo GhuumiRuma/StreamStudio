@@ -3,31 +3,25 @@
    of source, and the less common settings, are under More settings with the built-in engine, or open in OBS. *@
 @using System.Text.Json
 @using System.Text.Json.Nodes
-@implements IDisposable
-@inject IObsStudio ObsStudio
-@inject IObsProcess ObsProcess
-@inject IMediaLibrary Media
-@inject AppPaths Paths
+@inherits OwningComponentBase<SourceSettingsModel>
 @inject IFilePickerService FilePicker
-@inject EngineChanges Changes
-@inject IToastService Toasts
 
-<StudioDialog Open="@Open" Title="@DialogTitle" Wide="@(Kind is ObsSourceKind.Picture or ObsSourceKind.Text)" Busy="@_saving" OnClose="CloseAsync">
+<StudioDialog Open="@Open" Title="@S.DialogTitle" Wide="@(Kind is ObsSourceKind.Picture or ObsSourceKind.Text)" Busy="@S.Saving" OnClose="CloseAsync">
     <ChildContent>
         <div class="source-settings">
-            @if (!_state.Connected)
+            @if (!S.Studio.Connected)
             {
                 <p class="ss-problem" role="alert">@StudioUi.Say("OBS isn't connected, so this can't be changed right now.")</p>
             }
-            else if (Input is null)
+            else if (S.Input is null)
             {
                 <p class="ss-problem" role="alert">@StudioUi.Say($"“{InputName}” isn't in OBS any more.")</p>
             }
             else
             {
-                @if (Uses > 1)
+                @if (S.Uses > 1)
                 {
-                    <p class="ss-muted source-settings-tight">It's in @Uses scenes, so changes show in all of them.</p>
+                    <p class="ss-muted source-settings-tight">It's in @S.Uses scenes, so changes show in all of them.</p>
                 }
 
                 @if (Kind == ObsSourceKind.Overlay)
@@ -41,7 +35,7 @@
                         }
                     </ul>
                 }
-                else if (!HasForm)
+                else if (!S.HasForm)
                 {
                     @if (StudioUi.BuiltInEngine())
                     {
@@ -51,18 +45,18 @@
                     {
                         <p class="source-settings-tight">Stream Studio can't change this kind of source yet, so its settings are in OBS.</p>
                         <div class="ss-row">
-                            <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size20.Open())" Disabled="@_opening" OnClick="OpenInObsAsync">Open in OBS</FluentButton>
+                            <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size20.Open())" Disabled="@S.Opening" OnClick="OpenInObsAsync">Open in OBS</FluentButton>
                         </div>
                     }
                 }
-                else if (_loadError is not null)
+                else if (S.LoadError is not null)
                 {
                     <div class="ss-problem source-settings-note" role="alert">
-                        <p>@StudioUi.Say(_loadError)</p>
+                        <p>@StudioUi.Say(S.LoadError)</p>
                         <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.ArrowSync())" OnClick="LoadAsync">Try again</FluentButton>
                     </div>
                 }
-                else if (_form is null || _before is null || _loading)
+                else if (S.Form is null || S.Before is null || S.Loading)
                 {
                     <p class="source-settings-loading ss-muted" role="status">
                         <FluentProgressRing Style="width: 16px; height: 16px;" />
@@ -71,19 +65,19 @@
                 }
                 else
                 {
-                    var form = _form;
-                    var before = _before;
+                    var form = S.Form;
+                    var before = S.Before;
                     <form class="source-settings-form" @onsubmit="SaveAsync" @onsubmit:preventDefault="true">
-                        @if (Kind == ObsSourceKind.Camera && _devicesLoaded && ObsSources.IsCameraMissing(before.Device, _rawDevices))
+                        @if (Kind == ObsSourceKind.Camera && S.DevicesLoaded && ObsSources.IsCameraMissing(before.Device, S.RawDevices))
                         {
                             <div class="ss-problem source-settings-note" role="alert">
                                 @if (before.Device.Length == 0)
                                 {
                                     <p><strong>No camera is picked yet.</strong> Pick your camera below and press Save.</p>
                                 }
-                                else if (_autoPicked is not null)
+                                else if (S.AutoPicked is not null)
                                 {
-                                    <p><strong>Camera not found.</strong> Stream Studio picked “@_autoPicked”, the only free camera it can see. Press Save to use it, or pick another one below.</p>
+                                    <p><strong>Camera not found.</strong> Stream Studio picked “@S.AutoPicked”, the only free camera it can see. Press Save to use it, or pick another one below.</p>
                                 }
                                 else
                                 {
@@ -93,50 +87,50 @@
                             </div>
                         }
 
-                        @if (DeviceType is { } type)
+                        @if (S.DeviceType is { } type)
                         {
-                            <DeviceSelect Label="@StudioUi.DeviceLabel(type)" Items="@_devices" Value="@form.Device" ValueChanged="OnDeviceChanged"
-                                          Placeholder="@DevicePlaceholder(type, form.Device)" MissingText="@MissingDeviceText" Loading="@_devicesLoading"
+                            <DeviceSelect Label="@StudioUi.DeviceLabel(type)" Items="@S.Devices" Value="@form.Device" ValueChanged="OnDeviceChanged"
+                                          Placeholder="@DevicePlaceholder(type, form.Device)" MissingText="@S.MissingDeviceText" Loading="@S.DevicesLoading"
                                           LoadingText="@StudioUi.DeviceLoadingText(type)" EmptyText="@StudioUi.DeviceEmptyText(type)" Hint="@StudioUi.DeviceHint(type)"
-                                          Disabled="@_saving" OnRefresh="RefreshDevicesAsync" />
-                            @if (_deviceError is not null)
+                                          Disabled="@S.Saving" OnRefresh="RefreshDevicesAsync" />
+                            @if (S.DeviceError is not null)
                             {
-                                <p class="ss-problem" role="alert">@StudioUi.Say(_deviceError)</p>
+                                <p class="ss-problem" role="alert">@StudioUi.Say(S.DeviceError)</p>
                             }
                         }
 
-                        @if (Kind == ObsSourceKind.Camera && !_devicesLoading)
+                        @if (Kind == ObsSourceKind.Camera && !S.DevicesLoading)
                         {
-                            @if (CameraUser is { } user)
+                            @if (S.CameraUser is { } user)
                             {
                                 <p class="ss-warning" role="status">“@user” already uses this camera. A camera works in only one source at a time, so one of them would stay black. To show it in more scenes, add “@user” to them instead.</p>
                             }
 
-                            @if (DeviceChanged)
+                            @if (S.DeviceChanged)
                             {
                                 <p class="ss-field-hint source-settings-tight">After you save, you can pick the picture size for this camera.</p>
                             }
-                            else if (_sizes.Count > 0)
+                            else if (S.Sizes.Count > 0)
                             {
-                                <DeviceSelect Label="Picture size" Items="@_sizes" Value="@form.Resolution" ValueChanged="OnSizeChanged"
+                                <DeviceSelect Label="Picture size" Items="@S.Sizes" Value="@form.Resolution" ValueChanged="OnSizeChanged"
                                               Placeholder="Whatever the camera picks" MissingText="@($"{form.Resolution} (picked before)")"
                                               Hint="Bigger looks sharper but needs more from your PC. Most cameras look best at 1280x720 or 1920x1080."
-                                              Disabled="@_saving" />
+                                              Disabled="@S.Saving" />
                             }
 
-                            @if (StudioUi.BuiltInEngine() && !DeviceChanged && form.DShow is { } dshow)
+                            @if (StudioUi.BuiltInEngine() && !S.DeviceChanged && form.DShow is { } dshow)
                             {
                                 var deviceName = CaptureDevices.NameFromDeviceId(form.Device);
                                 var captureCard = CaptureDevices.LooksLikeCaptureCard(deviceName);
                                 <fieldset class="ss-fieldset">
                                     <legend>Sound</legend>
                                     <div class="ss-choices" role="radiogroup" aria-label="Sound">
-                                        <label class="ss-check"><input type="radio" name="@(_id + "-sound")" checked="@(!dshow.UseCustomAudioDevice)" disabled="@_saving" @onchange="_ => OnDShowAudioModeChanged(false)" /> Use the device's own sound</label>
-                                        <label class="ss-check"><input type="radio" name="@(_id + "-sound")" checked="@dshow.UseCustomAudioDevice" disabled="@_saving" @onchange="_ => OnDShowAudioModeChanged(true)" /> Use a different sound device</label>
+                                        <label class="ss-check"><input type="radio" name="@(_id + "-sound")" checked="@(!dshow.UseCustomAudioDevice)" disabled="@S.Saving" @onchange="_ => OnDShowAudioModeChanged(false)" /> Use the device's own sound</label>
+                                        <label class="ss-check"><input type="radio" name="@(_id + "-sound")" checked="@dshow.UseCustomAudioDevice" disabled="@S.Saving" @onchange="_ => OnDShowAudioModeChanged(true)" /> Use a different sound device</label>
                                     </div>
                                     @if (dshow.UseCustomAudioDevice)
                                     {
-                                        <DeviceSelect Label="Sound device" Items="@_audioDevices" Value="@dshow.AudioDeviceId" ValueChanged="OnDShowAudioDeviceChanged" Placeholder="Pick a sound device…" MissingText="Sound device picked before" Loading="@_dshowListsLoading" EmptyText="No sound devices found." Hint="The sound shows up in Stream Studio's mixer with mute, volume and headphones controls." Disabled="@_saving" />
+                                        <DeviceSelect Label="Sound device" Items="@S.AudioDevices" Value="@dshow.AudioDeviceId" ValueChanged="OnDShowAudioDeviceChanged" Placeholder="Pick a sound device…" MissingText="Sound device picked before" Loading="@S.DShowListsLoading" EmptyText="No sound devices found." Hint="The sound shows up in Stream Studio's mixer with mute, volume and headphones controls." Disabled="@S.Saving" />
                                     }
                                     else
                                     {
@@ -145,41 +139,41 @@
                                 </fieldset>
                                 <fieldset class="ss-fieldset">
                                     <legend>Picture</legend>
-                                    @if (_frameRates.Count > 0 || _videoFormats.Count > 0)
+                                    @if (S.FrameRates.Count > 0 || S.VideoFormats.Count > 0)
                                     {
                                         <div class="ss-pair">
-                                            @if (_frameRates.Count > 0)
+                                            @if (S.FrameRates.Count > 0)
                                             {
-                                                <DeviceSelect Label="Frame rate" Items="@_frameRates" Value="@dshow.FrameInterval.ToString(System.Globalization.CultureInfo.InvariantCulture)" ValueChanged="OnDShowFrameRateChanged" Placeholder="Match the stream" Loading="@_dshowListsLoading" Disabled="@_saving" />
+                                                <DeviceSelect Label="Frame rate" Items="@S.FrameRates" Value="@dshow.FrameInterval.ToString(System.Globalization.CultureInfo.InvariantCulture)" ValueChanged="OnDShowFrameRateChanged" Placeholder="Match the stream" Loading="@S.DShowListsLoading" Disabled="@S.Saving" />
                                             }
-                                            @if (_videoFormats.Count > 0)
+                                            @if (S.VideoFormats.Count > 0)
                                             {
-                                                <DeviceSelect Label="Video format" Items="@_videoFormats" Value="@dshow.VideoFormat.ToString(System.Globalization.CultureInfo.InvariantCulture)" ValueChanged="OnDShowVideoFormatChanged" Placeholder="Any" Loading="@_dshowListsLoading" Disabled="@_saving" />
+                                                <DeviceSelect Label="Video format" Items="@S.VideoFormats" Value="@dshow.VideoFormat.ToString(System.Globalization.CultureInfo.InvariantCulture)" ValueChanged="OnDShowVideoFormatChanged" Placeholder="Any" Loading="@S.DShowListsLoading" Disabled="@S.Saving" />
                                             }
                                         </div>
                                     }
                                     <div>
                                         <label class="ss-field-label" for="@(_id + "-buffering")">Buffering</label>
-                                        <select id="@(_id + "-buffering")" class="ss-input source-settings-short" value="@dshow.Buffering" disabled="@_saving" @onchange="OnDShowBufferingChanged"><option value="0">Auto</option><option value="1">On</option><option value="2">Off</option></select>
+                                        <select id="@(_id + "-buffering")" class="ss-input source-settings-short" value="@dshow.Buffering" disabled="@S.Saving" @onchange="OnDShowBufferingChanged"><option value="0">Auto</option><option value="1">On</option><option value="2">Off</option></select>
                                         @if (captureCard) { <p class="ss-field-hint">Off keeps picture and sound in sync for capture cards.</p> }
                                     </div>
                                     <div class="ss-choices">
                                         <div>
-                                            <label class="ss-check"><input type="checkbox" checked="@dshow.KeepRunningWhenHidden" disabled="@_saving" @onchange="OnDShowKeepRunningChanged" /> Keep running when hidden</label>
+                                            <label class="ss-check"><input type="checkbox" checked="@dshow.KeepRunningWhenHidden" disabled="@S.Saving" @onchange="OnDShowKeepRunningChanged" /> Keep running when hidden</label>
                                             <p class="ss-field-hint">This switches scenes faster.</p>
                                         </div>
-                                        <label class="ss-check"><input type="checkbox" checked="@dshow.FlipVertically" disabled="@_saving" @onchange="OnDShowFlipChanged" /> Flip upside down</label>
+                                        <label class="ss-check"><input type="checkbox" checked="@dshow.FlipVertically" disabled="@S.Saving" @onchange="OnDShowFlipChanged" /> Flip upside down</label>
                                     </div>
                                     @if (CaptureDevices.MayReceiveHdr(deviceName)) { <p class="ss-note">If the picture looks washed out, turn HDR off on the console or PC feeding this capture card, or use the card's own HDR tone mapping.</p> }
                                     <details class="ss-details"><summary>Advanced colour</summary>
                                         <div class="ss-pair">
                                             <div>
                                                 <label class="ss-field-label" for="@(_id + "-color-space")">Colour space</label>
-                                                <select id="@(_id + "-color-space")" class="ss-input" value="@dshow.ColorSpace" disabled="@_saving" @onchange="OnDShowColorSpaceChanged"><option value="default">Default</option><option value="709">Rec. 709</option><option value="601">Rec. 601</option><option value="2100PQ">Rec. 2100 PQ</option><option value="2100HLG">Rec. 2100 HLG</option></select>
+                                                <select id="@(_id + "-color-space")" class="ss-input" value="@dshow.ColorSpace" disabled="@S.Saving" @onchange="OnDShowColorSpaceChanged"><option value="default">Default</option><option value="709">Rec. 709</option><option value="601">Rec. 601</option><option value="2100PQ">Rec. 2100 PQ</option><option value="2100HLG">Rec. 2100 HLG</option></select>
                                             </div>
                                             <div>
                                                 <label class="ss-field-label" for="@(_id + "-color-range")">Colour range</label>
-                                                <select id="@(_id + "-color-range")" class="ss-input" value="@dshow.ColorRange" disabled="@_saving" @onchange="OnDShowColorRangeChanged"><option value="default">Default</option><option value="partial">Partial</option><option value="full">Full</option></select>
+                                                <select id="@(_id + "-color-range")" class="ss-input" value="@dshow.ColorRange" disabled="@S.Saving" @onchange="OnDShowColorRangeChanged"><option value="default">Default</option><option value="partial">Partial</option><option value="full">Full</option></select>
                                             </div>
                                         </div>
                                     </details>
@@ -189,19 +183,19 @@
 
                         @if (Kind == ObsSourceKind.Picture)
                         {
-                            <PicturePicker MediaId="@_pictureMediaId" FilePath="@form.FilePath" Disabled="@_saving" OnPicked="OnPicturePicked" />
+                            <PicturePicker MediaId="@S.PictureMediaId" FilePath="@form.FilePath" Disabled="@S.Saving" OnPicked="OnPicturePicked" />
                         }
 
                         @if (Kind == ObsSourceKind.Video)
                         {
-                            @if (ObsSources.ReadBool(_current, "is_local_file") == false)
+                            @if (ObsSources.ReadBool(S.Current, "is_local_file") == false)
                             {
                                 <p class="ss-note">This plays from a web address. Choosing a video here plays that file instead.</p>
                             }
                             <div>
                                 <span class="ss-field-label">Which video</span>
                                 <div class="ss-row">
-                                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.FolderOpen())" Disabled="@_saving" OnClick="PickVideoFileAsync">Choose a video on your PC…</FluentButton>
+                                    <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.FolderOpen())" Disabled="@S.Saving" OnClick="PickVideoFileAsync">Choose a video on your PC…</FluentButton>
                                     @if (form.FilePath.Length > 0)
                                     {
                                         <span class="source-settings-file" title="@form.FilePath">@System.IO.Path.GetFileName(form.FilePath)</span>
@@ -209,87 +203,87 @@
                                 </div>
                             </div>
                             <label class="ss-check">
-                                <input type="checkbox" checked="@form.Loop" disabled="@_saving" @onchange="OnLoopChanged" />
+                                <input type="checkbox" checked="@form.Loop" disabled="@S.Saving" @onchange="OnLoopChanged" />
                                 Play it on repeat
                             </label>
                         }
 
                         @if (Kind == ObsSourceKind.Text)
                         {
-                            @if (ReadsFromFile)
+                            @if (S.ReadsFromFile)
                             {
-                                <p class="ss-note">@FileTextNote</p>
+                                <p class="ss-note">@S.FileTextNote</p>
                             }
-                            <TextStyleFields Value="@(form.Text ?? ObsSources.DefaultTextStyle)" ValueChanged="OnTextChanged" Disabled="@_saving" />
+                            <TextStyleFields Value="@(form.Text ?? ObsSources.DefaultTextStyle)" ValueChanged="OnTextChanged" Disabled="@S.Saving" />
                         }
 
                         @if (Kind == ObsSourceKind.WebPage)
                         {
-                            @if (ObsSources.ReadBool(_current, "is_local_file") == true)
+                            @if (ObsSources.ReadBool(S.Current, "is_local_file") == true)
                             {
                                 <p class="ss-note">This web page shows a file from your PC. Typing a web address here shows that page instead.</p>
                             }
-                            @if (PrivateLinkHidden && !_changingPrivateLink)
+                            @if (S.PrivateLinkHidden && !S.ChangingPrivateLink)
                             {
-                                <p class="ss-note">@PrivateLinkText</p>
-                                <FluentButton Appearance="Appearance.Outline" Disabled="@_saving" OnClick="ChangePrivateLink">Change link</FluentButton>
+                                <p class="ss-note">@S.PrivateLinkText</p>
+                                <FluentButton Appearance="Appearance.Outline" Disabled="@S.Saving" OnClick="ChangePrivateLink">Change link</FluentButton>
                             }
                             else
                             {
-                                <SecretField Label="Web address" Value="@_url" ValueChanged="OnUrlChanged" Placeholder="https://" ShowPaste="true" Disabled="@_saving">
+                                <SecretField Label="Web address" Value="@S.Url" ValueChanged="OnUrlChanged" Placeholder="https://" ShowPaste="true" Disabled="@S.Saving">
                                     <Hint>Hidden because links like these are often private: anyone who has one can use it. Press Show to see it.</Hint>
                                 </SecretField>
                             }
                             <div class="source-settings-size">
                                 <div>
                                     <label class="ss-field-label" for="@(_id + "-width")">Width</label>
-                                    <input id="@(_id + "-width")" class="ss-input" type="number" min="16" max="7680" step="1" value="@form.Width" disabled="@_saving" @onchange="OnWidthChanged" />
+                                    <input id="@(_id + "-width")" class="ss-input" type="number" min="16" max="7680" step="1" value="@form.Width" disabled="@S.Saving" @onchange="OnWidthChanged" />
                                 </div>
                                 <div>
                                     <label class="ss-field-label" for="@(_id + "-height")">Height</label>
-                                    <input id="@(_id + "-height")" class="ss-input" type="number" min="16" max="4320" step="1" value="@form.Height" disabled="@_saving" @onchange="OnHeightChanged" />
+                                    <input id="@(_id + "-height")" class="ss-input" type="number" min="16" max="4320" step="1" value="@form.Height" disabled="@S.Saving" @onchange="OnHeightChanged" />
                                 </div>
                             </div>
                             <p class="ss-field-hint source-settings-tight">The page is drawn at this size, in pixels. Alerts and chat boxes usually want the size of your whole picture.</p>
                         }
 
                         @* Enter in a text box saves, like the button. *@
-                        <button type="submit" class="ss-visually-hidden" tabindex="-1" aria-hidden="true" disabled="@(!CanSave)">Save</button>
+                        <button type="submit" class="ss-visually-hidden" tabindex="-1" aria-hidden="true" disabled="@(!S.CanSave)">Save</button>
                     </form>
                 }
 
-                @if (_obsMessage is not null)
+                @if (S.ObsMessage is not null)
                 {
-                    <p class="ss-note" role="status">@_obsMessage</p>
+                    <p class="ss-note" role="status">@S.ObsMessage</p>
                 }
 
-                @if (_error is not null)
+                @if (S.Error is not null)
                 {
-                    <p class="ss-problem" role="alert">@StudioUi.Say(_error)</p>
+                    <p class="ss-problem" role="alert">@StudioUi.Say(S.Error)</p>
                 }
 
                 @if (StudioUi.BuiltInEngine() && InputName is { Length: > 0 } sourceName && Kind != ObsSourceKind.Overlay)
                 {
-                    <MoreSettingsPanel SourceName="@sourceName" Title="More settings" OpenByDefault="@(!HasForm)" />
+                    <MoreSettingsPanel SourceName="@sourceName" Title="More settings" OpenByDefault="@(!S.HasForm)" />
                 }
             }
         </div>
     </ChildContent>
     <Footer>
-        <span class="source-settings-status ss-muted" role="status">@StudioUi.Say(StatusText)</span>
+        <span class="source-settings-status ss-muted" role="status">@StudioUi.Say(S.StatusText)</span>
         @if (InputName is { Length: > 0 } && Kind is not (ObsSourceKind.Scene or ObsSourceKind.Group or ObsSourceKind.Overlay))
         {
-            <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Wand())" Disabled="@_saving" OnClick="() => _effectsOpen = true">Effects…</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.Wand())" Disabled="@S.Saving" OnClick="() => _effectsOpen = true">Effects…</FluentButton>
         }
-        @if (HasForm && _state.Connected && Input is not null)
+        @if (S.HasForm && S.Studio.Connected && S.Input is not null)
         {
             @if (!StudioUi.BuiltInEngine())
             {
-                <FluentButton Appearance="Appearance.Stealth" IconStart="@(new Icons.Regular.Size20.Open())" Disabled="@(_opening || _saving)"
+                <FluentButton Appearance="Appearance.Stealth" IconStart="@(new Icons.Regular.Size20.Open())" Disabled="@(S.Opening || S.Saving)"
                               Title="Open in OBS: for the settings Stream Studio doesn't show" OnClick="OpenInObsAsync">Open in OBS</FluentButton>
             }
-            <FluentButton Appearance="Appearance.Outline" Disabled="@_saving" OnClick="CloseAsync">Cancel</FluentButton>
-            <FluentButton Appearance="Appearance.Accent" Disabled="@(!CanSave)" OnClick="SaveAsync">@(_saving ? "Saving…" : "Save")</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" Disabled="@S.Saving" OnClick="CloseAsync">Cancel</FluentButton>
+            <FluentButton Appearance="Appearance.Accent" Disabled="@(!S.CanSave)" OnClick="SaveAsync">@(S.Saving ? "Saving…" : "Save")</FluentButton>
         }
         else
         {
@@ -299,6 +293,7 @@
 </StudioDialog>
 
 <EffectsDialog Open="@_effectsOpen" SourceName="@InputName" Kind="@Kind" OnClose="() => _effectsOpen = false" />
+
 
 @code {
     private const string VideoFilter = "Videos (*.mp4;*.mov;*.mkv;*.webm;*.avi)|*.mp4;*.mov;*.mkv;*.webm;*.avi";
@@ -314,43 +309,16 @@
     ];
 
     private readonly string _id = "source-settings-" + Guid.NewGuid().ToString("N")[..8];
-    private ObsStudioState _state = ObsStudioState.Disconnected("");
+    private SourceSettingsState _snapshot = SourceSettingsState.Initial;
     private bool _wasOpen;
     private string? _openedFor;
-    private bool _subscribed;
-    private bool _disposed;
-    private int _loadVersion;
-
-    private bool _loading;
-    private string? _loadError;
-    private JsonElement _current;
-    private ObsSourceForm? _before;
-    private ObsSourceForm? _form;
-    private string _url = "";
-    private string? _privateUrlLabel;
-    private string? _privateUrlError;
-    private bool _changingPrivateLink;
-    private string? _pictureMediaId;
-
-    private IReadOnlyList<ObsListItem> _rawDevices = [];
-    private IReadOnlyList<ObsListItem> _devices = [];
-    private IReadOnlyList<ObsListItem> _sizes = [];
-    private IReadOnlyDictionary<string, string> _cameraUsers = new Dictionary<string, string>();
-    private IReadOnlyList<ObsListItem> _audioDevices = [];
-    private IReadOnlyList<ObsListItem> _frameRates = [];
-    private IReadOnlyList<ObsListItem> _videoFormats = [];
-    private bool _dshowListsLoading;
-    private bool _devicesLoading;
-    private bool _devicesLoaded;
-    private string? _deviceError;
-    private string? _autoPicked;
-
-    private bool _saving;
-    private bool _opening;
     private bool _effectsOpen;
-    private string? _error;
-    private string? _savedNote;
-    private string? _obsMessage;
+    private bool _disposed;
+
+    private SourceSettingsModel Model => Service;
+
+    /// <summary>One consistent copy of the window's state for this whole render.</summary>
+    private SourceSettingsState S => _snapshot;
 
     [Parameter] public bool Open { get; set; }
 
@@ -364,316 +332,74 @@
 
     [Parameter] public EventCallback OnClose { get; set; }
 
-    private string DialogTitle => InputName is null ? "Settings" : $"Settings for “{InputName}”";
+    protected override void OnInitialized()
+    {
+        _snapshot = Model.State;
+        Model.Changed += OnModelChanged;
+    }
 
-    private ObsInputInfo? Input => _state.FindInput(InputName);
+    private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (!_disposed) StateHasChanged();
+    });
 
-    private int Uses => InputName is null ? 0 : _state.UsageCount(InputName);
-
-    /// <summary>Whether Stream Studio has a form for this source (else: Open in OBS).</summary>
-    private bool HasForm => ObsSources.HasFriendlySettings(Kind) && ObsSources.HasFriendlyForm(Input?.Kind);
-
-    private ObsNewSourceType? DeviceType => ObsSources.DevicePropertyNames(Kind).Count > 0 ? ObsSources.TypeFor(Kind) : null;
-
-    private bool DeviceChanged => _form is { } form && _before is { } before && !string.Equals(form.Device, before.Device, StringComparison.Ordinal);
-
-    private bool ReadsFromFile => ObsSources.ReadBool(_current, "read_from_file") == true;
-
-    private string FileTextNote =>
-        (ObsSources.ReadString(_current, "file") is { Length: > 0 } file
-            ? $"These words come from a file on your PC (“{System.IO.Path.GetFileName(file)}”), so change them in that file."
-            : "These words come from a file on your PC, so change them in that file.")
-        + " The font and colours can be changed here.";
+    protected override bool ShouldRender()
+    {
+        _snapshot = Model.State;
+        return true;
+    }
 
     protected override async Task OnParametersSetAsync()
     {
+        var model = Model;
+        model.SetContext(InputName, Kind, SceneName);
         if (Open && (!_wasOpen || !string.Equals(_openedFor, InputName, StringComparison.Ordinal)))
         {
             _wasOpen = true;
             _openedFor = InputName;
-            Subscribe();
-            Reset();
-            _state = ObsStudio.State;
-            await LoadAsync();
+            _effectsOpen = false;
+            await model.OpenedAsync();
         }
         else if (!Open && _wasOpen)
         {
             _wasOpen = false;
             _openedFor = null;
-            Unsubscribe();
-            Reset();
-        }
-    }
-
-    private void Subscribe()
-    {
-        if (!_subscribed)
-        {
-            ObsStudio.StateChanged += OnStudioChanged;
-            _subscribed = true;
-        }
-    }
-
-    private void Unsubscribe()
-    {
-        if (_subscribed)
-        {
-            ObsStudio.StateChanged -= OnStudioChanged;
-            _subscribed = false;
-        }
-    }
-
-    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
-    {
-        if (_disposed || !Open)
-        {
-            return;
+            _effectsOpen = false;
+            model.Closed();
         }
 
-        var reconnected = !_state.Connected && ObsStudio.State.Connected;
-        _state = ObsStudio.State;
-        StateHasChanged();
-
-        // Opened before OBS was connected, or OBS dropped while loading: load now.
-        if (_state.Connected && _form is null && !_loading && !_saving && (_loadError is null || reconnected))
-        {
-            await LoadAsync();
-        }
-    });
-
-    // ---------- Loading ----------
-
-    private async Task LoadAsync()
-    {
-        if (!Open || _disposed || InputName is not { } name || !HasForm || !_state.Connected)
-        {
-            return;
-        }
-
-        var version = ++_loadVersion;
-        _loading = true;
-        _loadError = null;
-        JsonElement current;
-        try
-        {
-            current = await ObsStudio.GetInputSettingsAsync(name);
-        }
-        catch (Exception ex)
-        {
-            if (version == _loadVersion && !_disposed)
-            {
-                _loading = false;
-                _loadError = "Couldn't get its settings from OBS. " + StudioUi.Describe(ex);
-            }
-
-            return;
-        }
-
-        if (version != _loadVersion || _disposed)
-        {
-            return;
-        }
-
-        _current = current;
-        _before = ObsSources.ReadForm(Kind, current);
-        _form = _before;
-        _privateUrlLabel = ObsSources.ReadString(current, "ss_url_label");
-        _privateUrlError = ObsSources.ReadString(current, "ss_url_error");
-        _changingPrivateLink = false;
-        _url = PrivateLinkHidden ? string.Empty : _before.Url;
-        _pictureMediaId = null;
-        _autoPicked = null;
-        _loading = false;
-        if (DeviceType is not null)
-        {
-            StateHasChanged();
-            await LoadDevicesAsync(version);
-        }
-    }
-
-    private Task RefreshDevicesAsync() => _form is null || _saving ? Task.CompletedTask : LoadDevicesAsync(++_loadVersion);
-
-    private async Task LoadDevicesAsync(int version)
-    {
-        if (InputName is not { } name || DeviceType is not { } type)
-        {
-            return;
-        }
-
-        _devicesLoading = true;
-        _deviceError = null;
-        StateHasChanged();
-
-        IReadOnlyList<ObsListItem> raw = [];
-        IReadOnlyList<ObsListItem> sizes = [];
-        IReadOnlyDictionary<string, string> users = new Dictionary<string, string>();
-        string? error = null;
-        try
-        {
-            raw = await ObsStudio.ListDeviceChoicesAsync(type, name);
-        }
-        catch (Exception ex)
-        {
-            error = "Couldn't get the list from OBS. " + StudioUi.Describe(ex);
-        }
-
-        if (Kind == ObsSourceKind.Camera && error is null)
-        {
-            try
-            {
-                sizes = ObsSources.CameraSizes(await ObsStudio.GetListItemsAsync(name, "resolution"));
-            }
-            catch (Exception)
-            {
-                // No sizes: the camera keeps picking its own.
-            }
-
-            await LoadDShowListsAsync(name);
-
-            try
-            {
-                users = await ObsStudio.GetCameraUsersAsync();
-            }
-            catch (Exception)
-            {
-                // Not knowing only means no "already used" warning.
-            }
-        }
-
-        if (version != _loadVersion || _disposed || !Open)
-        {
-            return;
-        }
-
-        _rawDevices = raw;
-        _devices = ObsSources.PickableChoices(raw);
-        _sizes = sizes;
-        _cameraUsers = users;
-        _devicesLoading = false;
-        _devicesLoaded = error is null;
-        _deviceError = error;
-        SuggestCameraIfLost(name);
-    }
-
-
-    private async Task LoadDShowListsAsync(string name)
-    {
-        _dshowListsLoading = true;
-        try { _audioDevices = ObsSources.PickableChoices(await ObsStudio.GetListItemsAsync(name, "audio_device_id")); }
-        catch (Exception) { _audioDevices = []; }
-        try { _frameRates = FriendlyList(await ObsStudio.GetListItemsAsync(name, "frame_interval"), v => v == "-1" ? "Match the stream" : v == "0" ? "Highest" : null); }
-        catch (Exception) { _frameRates = []; }
-        try { _videoFormats = FriendlyList(await ObsStudio.GetListItemsAsync(name, "video_format"), v => v == "0" ? "Any" : null); }
-        catch (Exception) { _videoFormats = []; }
-        _dshowListsLoading = false;
-    }
-
-    private static IReadOnlyList<ObsListItem> FriendlyList(IReadOnlyList<ObsListItem> items, Func<string, string?> rename) =>
-        ObsSources.PickableChoices(items).Select(i => i with { Name = rename(i.Value) ?? i.Name }).ToArray();
-
-    /// <summary>A camera source that lost its camera gets the only free camera picked for it (saved only when she presses Save).</summary>
-    private void SuggestCameraIfLost(string inputName)
-    {
-        if (Kind != ObsSourceKind.Camera || _form is not { } form || _before is not { } before || DeviceChanged
-            || !_devicesLoaded || before.Device.Length == 0 || !ObsSources.IsCameraMissing(before.Device, _rawDevices))
-        {
-            return;
-        }
-
-        if (ObsSources.SuggestCamera(_rawDevices, _cameraUsers, inputName) is { } suggested)
-        {
-            _form = form with { Device = suggested };
-            _autoPicked = _devices.FirstOrDefault(d => string.Equals(d.Value, suggested, StringComparison.Ordinal))?.Name
-                ?? ObsStudioExtensions.CameraName(suggested)
-                ?? "your camera";
-        }
+        _snapshot = model.State;
     }
 
     // ---------- The form ----------
 
+    private Task LoadAsync() => Model.LoadAsync();
+
+    private Task RefreshDevicesAsync() => Model.RefreshDevicesAsync();
+
     private static string? DevicePlaceholder(ObsNewSourceType type, string device) =>
         StudioUi.DevicePlaceholder(type) ?? (device.Length > 0 ? null : type == ObsNewSourceType.Camera ? "Pick your camera…" : "Pick one…");
 
-    /// <summary>How the saved choice is listed when OBS can't see it now (an unplugged camera, a closed window).</summary>
-    private string MissingDeviceText
-    {
-        get
-        {
-            var device = _form?.Device ?? "";
-            var saved = _rawDevices.FirstOrDefault(d => string.Equals(d.Value, device, StringComparison.Ordinal));
-            var known = saved is not null && saved.Name.Length > 0 && !string.Equals(saved.Name, saved.Value, StringComparison.Ordinal) ? saved.Name : null;
-            return Kind switch
-            {
-                ObsSourceKind.Camera => $"{ObsStudioExtensions.CameraName(device) ?? known ?? "The camera picked before"} (not found)",
-                ObsSourceKind.Window or ObsSourceKind.Game or ObsSourceKind.AppAudio => $"{known ?? "The window picked before"} (not open now)",
-                ObsSourceKind.Screen => "The screen picked before (not found now)",
-                ObsSourceKind.Microphone => $"{known ?? "The microphone picked before"} (not found now)",
-                ObsSourceKind.DesktopAudio => $"{known ?? "The speakers or headphones picked before"} (not found now)",
-                _ => "The one picked before (not found now)",
-            };
-        }
-    }
+    private void OnDeviceChanged(string value) => Model.SetDevice(value);
 
-    /// <summary>"Already uses this camera": another source shows the camera picked here.</summary>
-    private string? CameraUser =>
-        Kind == ObsSourceKind.Camera && _form is { Device.Length: > 0 } form && _cameraUsers.TryGetValue(form.Device, out var user)
-        && !string.Equals(user, InputName, StringComparison.Ordinal) && _state.FindInput(user) is not null
-            ? user
-            : null;
+    private void OnSizeChanged(string value) => Model.SetSize(value);
 
-    private void Edit(ObsSourceForm form)
-    {
-        _form = form;
-        _error = null;
-        _savedNote = null;
-    }
+    private void OnDShowAudioModeChanged(bool custom) => Model.SetDShowAudioMode(custom);
+    private void OnDShowAudioDeviceChanged(string value) => Model.SetDShowAudioDevice(value);
+    private void OnDShowFrameRateChanged(string value) => Model.SetDShowFrameRate(value);
+    private void OnDShowVideoFormatChanged(string value) => Model.SetDShowVideoFormat(value);
+    private void OnDShowBufferingChanged(ChangeEventArgs e) => Model.SetDShowBuffering(e.Value?.ToString());
+    private void OnDShowKeepRunningChanged(ChangeEventArgs e) => Model.SetDShowKeepRunning(e.Value is true);
+    private void OnDShowFlipChanged(ChangeEventArgs e) => Model.SetDShowFlip(e.Value is true);
+    private void OnDShowColorSpaceChanged(ChangeEventArgs e) => Model.SetDShowColorSpace(e.Value?.ToString());
+    private void OnDShowColorRangeChanged(ChangeEventArgs e) => Model.SetDShowColorRange(e.Value?.ToString());
 
-    private void OnDeviceChanged(string value)
-    {
-        if (_form is { } form)
-        {
-            Edit(form with { Device = value });
-            _autoPicked = null;
-        }
-    }
-
-    private void OnSizeChanged(string value)
-    {
-        if (_form is { } form)
-        {
-            Edit(form with { Resolution = value });
-        }
-    }
-
-    private void EditDShow(Func<ObsDShowSettings, ObsDShowSettings> change)
-    {
-        if (_form is { DShow: { } dshow } form) Edit(form with { DShow = change(dshow) });
-    }
-
-    private void OnDShowAudioModeChanged(bool custom) => EditDShow(d => d with { UseCustomAudioDevice = custom });
-    private void OnDShowAudioDeviceChanged(string value) => EditDShow(d => d with { AudioDeviceId = value });
-    private void OnDShowFrameRateChanged(string value) { if (long.TryParse(value, out var parsed)) EditDShow(d => d with { FrameInterval = parsed }); }
-    private void OnDShowVideoFormatChanged(string value) { if (int.TryParse(value, out var parsed)) EditDShow(d => d with { VideoFormat = parsed }); }
-    private void OnDShowBufferingChanged(ChangeEventArgs e) { if (int.TryParse(e.Value?.ToString(), out var parsed)) EditDShow(d => d with { Buffering = parsed }); }
-    private void OnDShowKeepRunningChanged(ChangeEventArgs e) => EditDShow(d => d with { KeepRunningWhenHidden = e.Value is true });
-    private void OnDShowFlipChanged(ChangeEventArgs e) => EditDShow(d => d with { FlipVertically = e.Value is true });
-    private void OnDShowColorSpaceChanged(ChangeEventArgs e) => EditDShow(d => d with { ColorSpace = e.Value?.ToString() ?? "default" });
-    private void OnDShowColorRangeChanged(ChangeEventArgs e) => EditDShow(d => d with { ColorRange = e.Value?.ToString() ?? "default" });
-
-    private void OnPicturePicked(PicturePick pick)
-    {
-        if (_form is not { } form)
-        {
-            return;
-        }
-
-        _pictureMediaId = pick.MediaId;
-        Edit(pick.MediaId is null && pick.FilePath is { Length: > 0 } file ? form with { FilePath = file } : form);
-    }
+    private void OnPicturePicked(PicturePick pick) => Model.PicturePicked(pick.MediaId, pick.FilePath);
 
     private async Task PickVideoFileAsync()
     {
-        _error = null;
+        var model = Model;
+        model.ClearError();
         IReadOnlyList<string> files;
         try
         {
@@ -681,269 +407,43 @@
         }
         catch (Exception)
         {
-            _error = "Couldn't open the file picker. Try again.";
+            model.FilePickerFailed();
             return;
         }
 
-        if (files.Count > 0 && _form is { } form)
+        if (files.Count > 0)
         {
-            Edit(form with { FilePath = files[0] });
+            model.VideoFilePicked(files[0]);
         }
     }
 
-    private void OnLoopChanged(ChangeEventArgs e)
-    {
-        if (_form is { } form)
-        {
-            Edit(form with { Loop = e.Value is true });
-        }
-    }
+    private void OnLoopChanged(ChangeEventArgs e) => Model.SetLoop(e.Value is true);
 
-    private void OnTextChanged(ObsTextStyle style)
-    {
-        if (_form is { } form)
-        {
-            Edit(form with { Text = style });
-        }
-    }
+    private void OnTextChanged(ObsTextStyle style) => Model.SetText(style);
 
-    private void OnUrlChanged(string? value)
-    {
-        _url = value ?? "";
-        _error = null;
-        _savedNote = null;
-    }
+    private void OnUrlChanged(string? value) => Model.SetUrl(value);
 
-    private void ChangePrivateLink()
-    {
-        _changingPrivateLink = true;
-        _url = string.Empty;
-        _error = null;
-        _savedNote = null;
-    }
+    private void ChangePrivateLink() => Model.ChangePrivateLink();
 
-    private void OnWidthChanged(ChangeEventArgs e)
-    {
-        if (_form is { } form && TryReadNumber(e, out var value))
-        {
-            Edit(form with { Width = Math.Clamp(value, 16, 7680) });
-        }
-    }
+    private void OnWidthChanged(ChangeEventArgs e) => Model.SetWidth(e.Value?.ToString());
 
-    private void OnHeightChanged(ChangeEventArgs e)
-    {
-        if (_form is { } form && TryReadNumber(e, out var value))
-        {
-            Edit(form with { Height = Math.Clamp(value, 16, 4320) });
-        }
-    }
+    private void OnHeightChanged(ChangeEventArgs e) => Model.SetHeight(e.Value?.ToString());
 
-    private static bool TryReadNumber(ChangeEventArgs e, out int value) =>
-        int.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out value);
-
-    private bool PrivateLinkHidden => !string.IsNullOrWhiteSpace(_privateUrlLabel) || !string.IsNullOrWhiteSpace(_privateUrlError);
-    private string PrivateLinkText => !string.IsNullOrWhiteSpace(_privateUrlError)
-        ? _privateUrlError!
-        : $"{_privateUrlLabel} · private link hidden";
-
-    private bool UrlEdited => _before is { } before
-        && (!PrivateLinkHidden || _changingPrivateLink)
-        && !string.Equals(_url.Trim(), before.Url, StringComparison.Ordinal);
-
-    /// <summary>The form as it would be saved (a typed web address made ready for OBS).</summary>
-    private ObsSourceForm? Pending =>
-        _form is not { } form ? null
-        : Kind == ObsSourceKind.WebPage && UrlEdited ? form with { Url = ObsSources.WebAddress(_url) ?? _url.Trim() }
-        : Kind == ObsSourceKind.WebPage && _before is { } before ? form with { Url = before.Url }
-        : form;
-
-    private bool HasChanges =>
-        _before is { } before && Pending is { } pending && (_pictureMediaId is not null || ObsSources.FormChanges(before, pending, _current).Count > 0);
-
-    /// <summary>Why it can't be saved yet, in plain words, or null when it can.</summary>
-    private string? BlockedReason
-    {
-        get
-        {
-            if (!_state.Connected)
-            {
-                return "Connect to OBS first.";
-            }
-
-            if (Input is null)
-            {
-                return "It isn't in OBS any more.";
-            }
-
-            if (_form is not { } form)
-            {
-                return null;
-            }
-
-            if (DeviceType is { } type && form.Device.Length == 0)
-            {
-                switch (type)
-                {
-                    case ObsNewSourceType.Camera: return "Pick your camera first.";
-                    case ObsNewSourceType.Screen: return "Pick a screen first.";
-                    case ObsNewSourceType.Window: return "Pick a window first.";
-                    case ObsNewSourceType.AppAudio: return "Pick an app first.";
-                }
-            }
-
-            return Kind switch
-            {
-                ObsSourceKind.Picture when _pictureMediaId is null && form.FilePath.Length == 0 => "Pick a picture first.",
-                ObsSourceKind.Text when !ReadsFromFile && string.IsNullOrWhiteSpace(form.Text?.Text) => "Type some text first.",
-                ObsSourceKind.WebPage when UrlEdited && _url.Trim().Length == 0 => "Type the page's web address.",
-                ObsSourceKind.WebPage when UrlEdited && ObsSources.WebAddress(_url) is null => "That doesn't look like a web address. It usually starts with https://",
-                _ => null,
-            };
-        }
-    }
-
-    private bool CanSave => HasForm && !_saving && !_loading && _form is not null && BlockedReason is null && HasChanges;
-
-    private string? StatusText =>
-        _saving ? "Saving…"
-        : _savedNote is not null ? _savedNote
-        : _form is not null && !_loading ? BlockedReason
-        : null;
-
-    // ---------- Saving ----------
+    // ---------- Saving and leaving ----------
 
     private async Task SaveAsync()
     {
-        if (!CanSave || InputName is not { } name || _before is not { } before || Pending is not { } pending)
+        if (await Model.SaveAsync())
         {
-            return;
-        }
-
-        _saving = true;
-        _error = null;
-        _savedNote = null;
-        _obsMessage = null;
-        var current = _current;
-        var cameraChanged = false;
-        try
-        {
-            var after = pending;
-            if (Kind == ObsSourceKind.Picture && _pictureMediaId is { } mediaId)
-            {
-                after = after with { FilePath = await StudioUi.CopyPictureForObsAsync(Media, Paths, mediaId) };
-            }
-
-            var changes = ObsSources.FormChanges(before, after, current);
-            cameraChanged = Kind == ObsSourceKind.Camera && !string.Equals(before.Device, after.Device, StringComparison.Ordinal);
-            if (changes.Count > 0)
-            {
-                var undo = ObsSources.UndoSettings(current, changes);
-                await Changes.ChangeInputSettingsAsync(name, changes, undo, followUp: cameraChanged
-                    ? _ => FallBackCameraSizeAsync(name, after.Resolution, current, undo)
-                    : null);
-            }
-        }
-        catch (Exception ex)
-        {
-            _error = "Couldn't save it. " + StudioUi.Describe(ex);
-            _saving = false;
-            return;
-        }
-
-        _saving = false;
-        if (cameraChanged)
-        {
-            // Stay open: the new camera's sizes can only be listed once OBS uses it.
-            await LoadAsync();
-            _savedNote = _sizes.Count > 0 ? "Saved. You can pick the picture size for this camera now." : "Saved.";
-            return;
-        }
-
-        await OnClose.InvokeAsync();
-    }
-
-    /// <summary>
-    /// A custom size the new camera can't do makes OBS show nothing, so it goes back to the camera's own size.
-    /// The undo puts the old size back too.
-    /// </summary>
-    private async Task<JsonObject?> FallBackCameraSizeAsync(string name, string resolution, JsonElement current, JsonObject undo)
-    {
-        IReadOnlyList<ObsListItem> sizes;
-        try
-        {
-            sizes = await ObsStudio.GetListItemsAsync(name, "resolution");
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-
-        if (ObsSources.CameraSizeFallback(resolution, sizes) is not { } fallback)
-        {
-            return null;
-        }
-
-        foreach (var (key, value) in ObsSources.UndoSettings(current, fallback))
-        {
-            if (!undo.ContainsKey(key))
-            {
-                undo[key] = value?.DeepClone();
-            }
-        }
-
-        await ObsStudio.SetInputSettingsAsync(name, fallback);
-        return fallback;
-    }
-
-    // ---------- OBS itself ----------
-
-    /// <summary>Brings OBS forward and opens this source's settings there, or says where to find them if OBS can't.</summary>
-    private async Task OpenInObsAsync()
-    {
-        if (_opening || InputName is not { } name)
-        {
-            return;
-        }
-
-        _opening = true;
-        _obsMessage = null;
-        try
-        {
-            var shown = await ObsProcess.ShowAsync();
-            var opened = false;
-            if (_state.Connected)
-            {
-                try
-                {
-                    opened = await ObsStudio.OpenSourcePropertiesAsync(name);
-                }
-                catch (Exception)
-                {
-                    // Say where to find it instead.
-                }
-            }
-
-            _obsMessage = opened
-                ? "Its settings are open in OBS. Press OK there when you're done."
-                : shown.Ok
-                    ? "OBS is open. " + StudioPresenter.FindInObs(_state, SceneName, name)
-                    : shown.Message;
-        }
-        catch (Exception ex)
-        {
-            _obsMessage = "Couldn't open OBS. " + StudioUi.Describe(ex);
-        }
-        finally
-        {
-            _opening = false;
+            await OnClose.InvokeAsync();
         }
     }
 
-    // ---------- Leaving ----------
+    private Task OpenInObsAsync() => Model.OpenInObsAsync();
 
     private async Task CloseAsync()
     {
-        if (_saving)
+        if (Model.State.Saving)
         {
             return;
         }
@@ -951,39 +451,14 @@
         await OnClose.InvokeAsync();
     }
 
-    private void Reset()
+    protected override void Dispose(bool disposing)
     {
-        _loadVersion++;
-        _loading = false;
-        _loadError = null;
-        _current = default;
-        _before = null;
-        _form = null;
-        _url = "";
-        _pictureMediaId = null;
-        _rawDevices = [];
-        _devices = [];
-        _sizes = [];
-        _cameraUsers = new Dictionary<string, string>();
-        _audioDevices = [];
-        _frameRates = [];
-        _videoFormats = [];
-        _dshowListsLoading = false;
-        _devicesLoading = false;
-        _devicesLoaded = false;
-        _deviceError = null;
-        _autoPicked = null;
-        _opening = false;
-        _effectsOpen = false;
-        _error = null;
-        _savedNote = null;
-        _obsMessage = null;
-    }
+        if (disposing)
+        {
+            _disposed = true;
+            Model.Changed -= OnModelChanged;
+        }
 
-    public void Dispose()
-    {
-        _disposed = true;
-        _loadVersion++;
-        Unsubscribe();
+        base.Dispose(disposing);
     }
 }
