@@ -133,36 +133,27 @@ public sealed class ArrangeToolsModelTests : IDisposable
         rig.Model.SetParameters(tall);
         Assert.NotNull(rig.Model.State.View);
 
-        _time.Advance(TimeSpan.FromSeconds(1)); // The throttle has passed, so the read starts at once.
-        tiktok.Arm();
-        var stale = Task.Run(() => tiktok.Raise());
-        // A refresh already waiting out its throttle must be let through, from a thread that isn't this one:
-        // the read blocks until released, and this thread is the one that releases it.
-        var testThread = Environment.CurrentManagedThreadId;
-        var clock = Task.Factory.StartNew(() =>
-        {
-            for (var i = 0; i < 200 && !tiktok.Entered.Wait(50); i++) _time.Advance(TimeSpan.FromSeconds(1));
-        }, TaskCreationOptions.LongRunning);
-        await clock;
+        // Let any refresh still waiting out its throttle run now, unarmed, so the next read starts at once.
+        _time.Advance(TimeSpan.FromSeconds(1));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var raiser = Task.Factory.StartNew(() => tiktok.RaiseAndBlockHere(), TaskCreationOptions.LongRunning);
 
-        Assert.True(tiktok.Entered.IsSet);
-        Assert.NotEqual(testThread, tiktok.EnteredOnThread);
+        // If the read had been queued rather than started inline, this fails fast instead of passing without overlap.
+        Assert.True(tiktok.Entered.Wait(TimeSpan.FromSeconds(10)));
         rig.Model.SetParameters(rig.Pick(camera.Id));
         tiktok.Release.Set();
-        await stale;
+        await raiser;
 
         Assert.Null(rig.Model.State.View);
     }
 
     private sealed class GatedTikTok(FakeTikTokLayout inner) : ITikTokLayout
     {
-        private int _armed;
+        private int _gatedThread;
 
         public ManualResetEventSlim Entered { get; } = new();
 
         public ManualResetEventSlim Release { get; } = new();
-
-        public int EnteredOnThread { get; private set; }
 
         public string? Editing => inner.Editing;
 
@@ -173,9 +164,8 @@ public sealed class ArrangeToolsModelTests : IDisposable
             get
             {
                 var view = inner.View;
-                if (Interlocked.Exchange(ref _armed, 0) == 1)
+                if (Volatile.Read(ref _gatedThread) == Environment.CurrentManagedThreadId)
                 {
-                    EnteredOnThread = Environment.CurrentManagedThreadId;
                     Entered.Set();
                     Release.Wait(TimeSpan.FromSeconds(10));
                 }
@@ -190,9 +180,14 @@ public sealed class ArrangeToolsModelTests : IDisposable
             remove => inner.Changed -= value;
         }
 
-        public void Arm() => Volatile.Write(ref _armed, 1);
-
         public void Raise() => inner.RaiseChanged();
+
+        public void RaiseAndBlockHere()
+        {
+            Volatile.Write(ref _gatedThread, Environment.CurrentManagedThreadId);
+            try { inner.RaiseChanged(); }
+            finally { Volatile.Write(ref _gatedThread, 0); }
+        }
 
         public Task EditAsync(string? sceneName, CancellationToken cancellationToken = default) => inner.EditAsync(sceneName, cancellationToken);
 
