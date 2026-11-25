@@ -18,6 +18,10 @@ internal sealed partial class EngineSession
         _router.Add("GetCurrentPreviewScene", GetCurrentPreviewScene);
         _router.Add("SetCurrentPreviewScene", SetCurrentPreviewScene, RouteFlags.Mutates);
         _router.Add("TriggerStudioModeTransition", TriggerStudioModeTransition, RouteFlags.Mutates);
+        _router.Add("GetSceneTransitionList", GetSceneTransitionList);
+        _router.Add("GetCurrentSceneTransition", GetCurrentSceneTransition);
+        _router.Add("SetCurrentSceneTransition", SetCurrentSceneTransition, RouteFlags.Mutates);
+        _router.Add("SetCurrentSceneTransitionDuration", SetCurrentSceneTransitionDuration, RouteFlags.Mutates);
         _router.Add("CreateScene", CreateScene, RouteFlags.Mutates);
         _router.Add("RemoveScene", RemoveScene, RouteFlags.Mutates);
         _router.Add("SetSceneName", SetSceneName, RouteFlags.Mutates);
@@ -129,6 +133,41 @@ internal sealed partial class EngineSession
         }
 
         Collection.TriggerTransition();
+        return null;
+    }
+
+    private JsonNode? GetSceneTransitionList(RequestArgs args)
+    {
+        var collection = Collection;
+        return new JsonObject
+        {
+            ["currentSceneTransitionName"] = collection.TransitionName,
+            ["currentSceneTransitionKind"] = collection.TransitionKind,
+            ["currentSceneTransitionUuid"] = collection.TransitionUuid,
+            ["transitions"] = collection.TransitionListJson(),
+        };
+    }
+
+    private JsonNode? GetCurrentSceneTransition(RequestArgs args) => Collection.CurrentTransitionJson();
+
+    private JsonNode? SetCurrentSceneTransition(RequestArgs args)
+    {
+        var name = args.String("transitionName");
+        if (!Collection.SetTransition(name))
+        {
+            throw new RequestFailure(EngineStatus.ResourceNotFound, $"No transition was found by the name of `{name}`.");
+        }
+
+        return null;
+    }
+
+    private JsonNode? SetCurrentSceneTransitionDuration(RequestArgs args)
+    {
+        var durationMs = (int)args.Long(
+            "transitionDuration",
+            SceneCollection.MinTransitionDurationMs,
+            SceneCollection.MaxTransitionDurationMs);
+        Collection.TransitionDurationMs = durationMs;
         return null;
     }
 

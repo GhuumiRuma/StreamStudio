@@ -1,3 +1,4 @@
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Shallot;
@@ -74,6 +75,7 @@ public sealed class ShallotState
     public string? SelectedRundownId { get; set; }
     public string? OnAirRundownId { get; set; }
     public string? RecordingRundownId { get; set; }
+    public string? RecordingFilePath { get; set; }
     public string TransitionName { get; set; } = "Fade";
     public int TransitionDurationMs { get; set; } = 400;
     public ShallotGraphics Graphics { get; set; } = new();
@@ -147,5 +149,42 @@ public sealed class ShallotState
             Rundown = rundown,
             SelectedRundownId = rundown[0].Id,
         };
+    }
+}
+
+public static class ShallotRecordingAssociation
+{
+    public static bool TryBind(ShallotState state, string rundownId, OfflineRecordingStatus status)
+    {
+        if (!status.Active
+            || status.FilePath is not { Length: > 0 } path
+            || state.Rundown.All(item => item.Id != rundownId))
+        {
+            return false;
+        }
+
+        state.RecordingRundownId = rundownId;
+        state.RecordingFilePath = path;
+        return true;
+    }
+
+    public static bool TryReconcile(ShallotState state, OfflineRecordingStatus status, bool fileExists)
+    {
+        if (!fileExists
+            || status.Active
+            || status.FilePath is not { } path
+            || state.RecordingFilePath is not { } expectedPath
+            || !string.Equals(path, expectedPath, StringComparison.Ordinal)
+            || state.RecordingRundownId is not { } id
+            || state.Rundown.FirstOrDefault(item => item.Id == id) is not { } item)
+        {
+            return false;
+        }
+
+        item.RecordingPath = path;
+        item.Refined = false;
+        state.RecordingRundownId = null;
+        state.RecordingFilePath = null;
+        return true;
     }
 }

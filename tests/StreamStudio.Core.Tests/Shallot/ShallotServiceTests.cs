@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Shallot;
 using StreamStudio.Core.Storage;
 
@@ -58,7 +59,7 @@ public sealed class ShallotServiceTests : IDisposable
                 TickerLines = ["   ", new string('h', 300)],
             },
             Prompter = new ShallotPrompter { FontSize = 500, ScrollSpeed = -20 },
-            TransitionDurationMs = 20_000,
+            TransitionDurationMs = 20_001,
         };
 
         var normalized = ShallotService.Normalize(state);
@@ -73,6 +74,83 @@ public sealed class ShallotServiceTests : IDisposable
         Assert.Single(normalized.Graphics.TickerLines);
         Assert.Equal(240, normalized.Graphics.TickerLines[0].Length);
         Assert.Equal((80d, 12d), (normalized.Prompter.FontSize, normalized.Prompter.ScrollSpeed));
-        Assert.Equal(5000, normalized.TransitionDurationMs);
+        Assert.Equal(20_000, normalized.TransitionDurationMs);
+    }
+
+    [Theory]
+    [InlineData(int.MinValue)]
+    [InlineData(0)]
+    [InlineData(49)]
+    public void Normalizes_too_short_transition_durations(int durationMs)
+    {
+        var normalized = ShallotService.Normalize(new ShallotState { TransitionDurationMs = durationMs });
+
+        Assert.Equal(50, normalized.TransitionDurationMs);
+    }
+
+    [Fact]
+    public void Recording_is_reconciled_only_with_its_bound_file()
+    {
+        var state = ShallotState.CreateDefault();
+        var previous = state.Rundown[0];
+        var next = state.Rundown[1];
+        previous.RecordingPath = "previous.mp4";
+        previous.Refined = true;
+        next.RecordingPath = "older-next-take.mp4";
+        next.Refined = true;
+
+        Assert.False(ShallotRecordingAssociation.TryBind(
+            state,
+            next.Id,
+            new OfflineRecordingStatus(StreamRecordingPhase.Idle, "previous.mp4")));
+        Assert.Null(state.RecordingRundownId);
+        Assert.Null(state.RecordingFilePath);
+        Assert.False(ShallotRecordingAssociation.TryReconcile(
+            state,
+            new OfflineRecordingStatus(StreamRecordingPhase.Idle, "previous.mp4"),
+            fileExists: true));
+        Assert.Equal("previous.mp4", previous.RecordingPath);
+        Assert.Equal("older-next-take.mp4", next.RecordingPath);
+
+        Assert.True(ShallotRecordingAssociation.TryBind(
+            state,
+            next.Id,
+            new OfflineRecordingStatus(StreamRecordingPhase.Starting, "next.mp4")));
+        Assert.Equal(next.Id, state.RecordingRundownId);
+        Assert.Equal("next.mp4", state.RecordingFilePath);
+        Assert.Equal("older-next-take.mp4", next.RecordingPath);
+        Assert.True(next.Refined);
+
+        Assert.False(ShallotRecordingAssociation.TryReconcile(
+            state,
+            new OfflineRecordingStatus(StreamRecordingPhase.Idle, "previous.mp4"),
+            fileExists: true));
+        Assert.False(ShallotRecordingAssociation.TryReconcile(
+            state,
+            new OfflineRecordingStatus(StreamRecordingPhase.Recording, "next.mp4"),
+            fileExists: true));
+
+        Assert.True(ShallotRecordingAssociation.TryReconcile(
+            state,
+            new OfflineRecordingStatus(StreamRecordingPhase.Idle, "next.mp4"),
+            fileExists: true));
+        Assert.Equal("next.mp4", next.RecordingPath);
+        Assert.False(next.Refined);
+        Assert.Null(state.RecordingRundownId);
+        Assert.Null(state.RecordingFilePath);
+        Assert.Equal("previous.mp4", previous.RecordingPath);
+        Assert.True(previous.Refined);
+    }
+
+    [Fact]
+    public void Normalizing_drops_a_recording_association_without_an_exact_path()
+    {
+        var state = ShallotState.CreateDefault();
+        state.RecordingRundownId = state.Rundown[0].Id;
+
+        var normalized = ShallotService.Normalize(state);
+
+        Assert.Null(normalized.RecordingRundownId);
+        Assert.Null(normalized.RecordingFilePath);
     }
 }

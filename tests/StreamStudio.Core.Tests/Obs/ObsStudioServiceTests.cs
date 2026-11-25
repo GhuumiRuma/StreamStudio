@@ -78,22 +78,76 @@ public sealed class ObsStudioServiceTests : IDisposable
         await using var server = await FakeObsServer.StartAsync(configure: s =>
         {
             s.TransitionNames = ["Cut", "Fade", "Stinger"];
-            s.CurrentTransitionName = "Cut";
-            s.CurrentTransitionDuration = 0;
+            s.CurrentTransitionName = "Fade";
+            s.CurrentTransitionDuration = 425;
         });
         await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
         using var studio = CreateStudio(controller);
         await studio.RefreshAsync(TestContext.Current.CancellationToken);
 
         var transitions = await studio.GetSceneTransitionsAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(("Cut", 0), (transitions.CurrentName, transitions.CurrentDurationMs));
+        Assert.Equal(("Fade", 425), (transitions.CurrentName, transitions.CurrentDurationMs));
         Assert.Equal(["Cut", "Fade", "Stinger"], transitions.Transitions.Select(item => item.Name).ToArray());
+        Assert.Contains("GetCurrentSceneTransition", server.RequestTypes);
+        Assert.False(server.Payload("GetSceneTransitionList").TryGetProperty("currentSceneTransitionDuration", out _));
 
         await studio.SetSceneTransitionAsync("Fade", 650, TestContext.Current.CancellationToken);
 
         Assert.Equal(("Fade", 650), (server.CurrentTransitionName, server.CurrentTransitionDuration));
         Assert.Equal("Fade", server.Payload("SetCurrentSceneTransition").GetProperty("transitionName").GetString());
         Assert.Equal(650, server.Payload("SetCurrentSceneTransitionDuration").GetProperty("transitionDuration").GetInt32());
+    }
+
+    [Fact]
+    public async Task Fixed_scene_transition_reports_no_duration()
+    {
+        await using var server = await FakeObsServer.StartAsync(configure: s =>
+        {
+            s.CurrentTransitionName = "Cut";
+            s.CurrentTransitionDuration = 425;
+        });
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        var transitions = await studio.GetSceneTransitionsAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("Cut", transitions.CurrentName);
+        Assert.Null(transitions.CurrentDurationMs);
+    }
+
+    [Theory]
+    [InlineData(int.MinValue, 50)]
+    [InlineData(0, 50)]
+    [InlineData(49, 50)]
+    [InlineData(20_001, 20_000)]
+    [InlineData(int.MaxValue, 20_000)]
+    public async Task Scene_transition_duration_is_limited_to_the_OBS_range(int requested, int expected)
+    {
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        await studio.SetSceneTransitionAsync("Fade", requested, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, server.Payload("SetCurrentSceneTransitionDuration").GetProperty("transitionDuration").GetInt32());
+        Assert.Equal(expected, server.CurrentTransitionDuration);
+    }
+
+    [Fact]
+    public async Task Scene_transition_duration_is_zero_when_current_transition_request_is_unavailable()
+    {
+        await using var server = await FakeObsServer.StartAsync(
+            availableRequests: FakeObsServer.AllRequestTypes.Where(type => type != "GetCurrentSceneTransition").ToArray());
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        var transitions = await studio.GetSceneTransitionsAsync(TestContext.Current.CancellationToken);
+
+        Assert.Null(transitions.CurrentDurationMs);
+        Assert.DoesNotContain("GetCurrentSceneTransition", server.RequestTypes);
     }
 
     [Fact]

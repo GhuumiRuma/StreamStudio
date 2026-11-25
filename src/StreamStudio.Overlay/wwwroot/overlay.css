@@ -28,6 +28,7 @@ html, body, .streamstudio-overlay-page { margin: 0; width: 100%; height: 100%; o
 .ss-text small { display: block; font-size: .48em; font-weight: 600; opacity: .9; }
 .ss-ticker-text { display: inline-block; white-space: nowrap; animation: ssTicker linear infinite; padding-left: 0; }
 @keyframes ssTicker { from { transform: translateX(12%); } to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .ss-ticker-text { animation-play-state: paused; } }
 .ss-chat-message { display: block; border-radius: 16px; padding: 8px 10px; background: rgba(15,23,42,.48); line-height: 1.25; text-shadow: 0 2px 8px rgba(0,0,0,.5); transition: opacity .4s ease; }
 .ss-chat-faded { opacity: 0; }
 .ss-chat-name { font-weight: 900; margin-right: 8px; }

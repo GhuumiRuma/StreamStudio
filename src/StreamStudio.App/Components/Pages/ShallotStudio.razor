@@ -6,6 +6,7 @@
 @using StreamStudio.Core.Presentation.Recording
 @using StreamStudio.Core.Recording
 @using StreamStudio.Core.Shallot
+@using StreamStudio.Core.Studio
 @inject IShallotService Shallot
 @inject IStudioService Studio
 @inject IObsStudio ObsStudio
@@ -146,46 +147,21 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             </div>
 
             <div class="shallot-picture">
-                <LivePicture SceneName="@(_monitorPreview ? MonitorScene : null)" Fps="3">
-                    <ChildContent>
-                        @if (_monitorPreview && Selected is { } previewStory)
-                        {
-                            <div class="shallot-composition" aria-hidden="true">
-                                <span class="shallot-program-flag @(Recorder.Status.Active ? "is-recording" : Live ? "is-live" : null)">
-                                    @(Recorder.Status.Active ? "REC" : Live ? "LIVE" : "PREVIEW")
-                                </span>
-                                @if (State.Graphics.UseNetworkBug && !string.IsNullOrWhiteSpace(State.Graphics.NetworkBug))
-                                {
-                                    <span class="shallot-network-bug">@State.Graphics.NetworkBug</span>
-                                }
-                                @if (State.Graphics.UseLowerThird)
-                                {
-                                    <div class="shallot-lower-third">
-                                        <strong>@previewStory.Presenter</strong>
-                                        <span>@LowerThirdSubtitle(previewStory)</span>
-                                    </div>
-                                }
-                                @if (State.Graphics.UseTicker)
-                                {
-                                    <div class="shallot-ticker" style="@TickerStyle">
-                                        <span class="shallot-ticker-label">@State.Graphics.TickerLabel</span>
-                                        <span class="shallot-ticker-track">
-                                            <span class="shallot-ticker-copy">@TickerCopy&nbsp; • &nbsp;</span>
-                                            <span class="shallot-ticker-copy" aria-hidden="true">@TickerCopy&nbsp; • &nbsp;</span>
-                                        </span>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <div class="shallot-ticker is-placeholder">
-                                        <span class="shallot-ticker-label">SAMPLE</span>
-                                        <span class="shallot-ticker-placeholder">Ticker is off. Switch it on after replacing the sample headlines.</span>
-                                    </div>
-                                }
+                @if (_monitorPreview && Selected is not null)
+                {
+                    <StagePreview Scene="@MonitorScene" PreviewState="@PreviewOverlayState" Class="shallot-stage-preview">
+                        <Background>
+                            <div class="shallot-preview-backdrop" aria-hidden="true">
+                                <span class="shallot-program-flag">PREVIEW</span>
+                                <span class="shallot-preview-scene">@(MonitorScene ?? "Current scene")</span>
                             </div>
-                        }
-                    </ChildContent>
-                </LivePicture>
+                        </Background>
+                    </StagePreview>
+                }
+                else
+                {
+                    <LivePicture Fps="3" />
+                }
             </div>
 
             <div class="shallot-takebar">
@@ -212,7 +188,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                 </label>
                 <label class="shallot-transition-time" title="How long the scene transition lasts">
                     <span>Duration</span>
-                    <div><input class="ss-input" type="number" min="0" max="5000" step="50" value="@State.TransitionDurationMs"
+                    <div><input class="ss-input" type="number" min="50" max="20000" step="50" value="@State.TransitionDurationMs"
                                 disabled="@(_transitions.Transitions.Count == 0)" @onchange="SetTransitionDuration" /><small>ms</small></div>
                 </label>
                 <button type="button" class="shallot-take" disabled="@(!CanTake)" @onclick="TakeSelectedAsync">
@@ -462,6 +438,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private bool _prompting;
     private bool _taking;
     private bool _disposed;
+    private string? _pendingRecordingRundownId;
 
     private ShallotState State => Shallot.Current;
     private ShallotRundownItem? Selected => State.Selected;
@@ -479,8 +456,9 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private bool CanUpdateGraphics => !_taking && _obs.Connected;
     private string RecordingContext => Selected is { } story ? $"Record “{story.Slug}”" : "Record a segment";
     private string TickerText => string.Join(Environment.NewLine, State.Graphics.TickerLines);
-    private string TickerCopy => string.Join("  •  ", State.Graphics.TickerLines.Where(static line => !string.IsNullOrWhiteSpace(line)));
-    private string TickerStyle => $"--shallot-ticker-duration:{Math.Clamp(18 + TickerCopy.Length / Math.Max(30, State.Graphics.TickerSpeed) * 5, 12, 120).ToString(CultureInfo.InvariantCulture)}s";
+    private StudioState? PreviewOverlayState => Selected is { } story
+        ? ShallotBroadcast.Preview(Studio.Current, State, story, Clock.GetUtcNow())
+        : null;
     private string PrompterStyle => $"font-size:{State.Prompter.FontSize.ToString(CultureInfo.InvariantCulture)}px";
 
     protected override void OnInitialized()
@@ -511,14 +489,14 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                 _promptedStoryId = Selected.Id;
                 _prompting = false;
             }
+            await _prompterModule.InvokeVoidAsync("setSpeed", PrompterElementId, State.Prompter.ScrollSpeed);
             if (_prompting)
             {
-                await _prompterModule.InvokeVoidAsync("attach", PrompterElementId, State.Prompter.ScrollSpeed);
                 await _prompterModule.InvokeVoidAsync("play", PrompterElementId);
             }
-            else if (!firstRender && _promptedStoryId == Selected.Id)
+            else
             {
-                await _prompterModule.InvokeVoidAsync("setSpeed", PrompterElementId, State.Prompter.ScrollSpeed);
+                await _prompterModule.InvokeVoidAsync("pause", PrompterElementId);
             }
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
@@ -564,9 +542,9 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             if (chosen is not null && loaded.Transitions.All(item => item.Name != State.TransitionName))
             {
                 UpdateState(state => state.TransitionName = chosen);
-                if (loaded.CurrentDurationMs > 0)
+                if (loaded.CurrentDurationMs is { } duration)
                 {
-                    UpdateState(state => state.TransitionDurationMs = loaded.CurrentDurationMs);
+                    UpdateState(state => state.TransitionDurationMs = duration);
                 }
             }
         }
@@ -577,29 +555,27 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         }
     }
 
-    private void ReconcileRecording()
+    private void ReconcileRecording(OfflineRecordingStatus? status = null)
     {
+        status ??= Recorder.Status;
         var state = State;
         if (state.RecordingRundownId is not { } id
-            || Recorder.Status.Active
-            || Recorder.Status.FilePath is not { } path
+            || state.RecordingFilePath is not { } expectedPath
+            || status.FilePath is not { } path
+            || !string.Equals(path, expectedPath, StringComparison.Ordinal)
+            || status.Active
             || !File.Exists(path)
-            || state.Rundown.All(item => item.Id != id))
+            || state.Rundown.FirstOrDefault(item => item.Id == id) is not { } item)
         {
             return;
         }
 
-        var status = Recorder.Status;
-        Shallot.Update(next =>
+        var reconciled = false;
+        Shallot.Update(next => reconciled = ShallotRecordingAssociation.TryReconcile(next, status, fileExists: true));
+        if (reconciled)
         {
-            if (next.Rundown.FirstOrDefault(item => item.Id == id) is { } item)
-            {
-                item.RecordingPath = path;
-                item.Refined = false;
-            }
-            next.RecordingRundownId = null;
-        });
-        Toasts.ShowSuccess($"Saved “{state.Rundown.First(item => item.Id == id).Slug}” ({RecordWords.Clock(status.Elapsed)}).");
+            Toasts.ShowSuccess($"Saved “{item.Slug}” ({RecordWords.Clock(status.Elapsed)}).");
+        }
     }
 
     private void UpdateState(Action<ShallotState> mutate)
@@ -679,24 +655,32 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 
     private Task PrepareRecordingAsync()
     {
-        if (Selected is null)
+        if (Selected is not { } selected)
         {
             throw new InvalidOperationException("Add a story before recording a segment.");
         }
 
-        if (Selected.Id == State.RecordingRundownId)
-        {
-            return Task.CompletedTask;
-        }
-
-        UpdateState(state => state.RecordingRundownId = state.SelectedRundownId);
+        ReconcileRecording();
+        _pendingRecordingRundownId = selected.Id;
         return Task.CompletedTask;
     }
 
     private async Task OnRecordingStartedAsync(OfflineRecordingStatus status)
     {
-        var id = State.RecordingRundownId ?? State.SelectedRundownId;
-        if (id is null) return;
+        var id = _pendingRecordingRundownId;
+        _pendingRecordingRundownId = null;
+        var bound = false;
+        if (id is not null)
+        {
+            UpdateState(state => bound = ShallotRecordingAssociation.TryBind(state, id, status));
+        }
+        if (!bound)
+        {
+            _problem = "The recording started, but it could not be associated with the selected story. It was stopped before the wrong take was saved.";
+            await Recorder.StopAsync();
+            return;
+        }
+
         if (!await TakeSelectedCoreAsync(markOnAir: false))
         {
             _problem = "The recording started, but its scene could not be taken. It was stopped before the wrong picture was saved.";
@@ -706,7 +690,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 
     private void OnRecordingFinishedAsync(OfflineRecordingStatus status)
     {
-        ReconcileRecording();
+        ReconcileRecording(status);
     }
 
     private void OnEditOpened()
@@ -863,7 +847,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         UpdateState(state => state.TransitionName = Text(e, state.TransitionName));
 
     private void SetTransitionDuration(ChangeEventArgs e) =>
-        UpdateState(state => state.TransitionDurationMs = Math.Clamp(Number(e, state.TransitionDurationMs), 0, 5000));
+        UpdateState(state => state.TransitionDurationMs = Math.Clamp(Number(e, state.TransitionDurationMs), 50, 20_000));
 
     private void SetTickerSpeed(ChangeEventArgs e) =>
         UpdateState(state => state.Graphics.TickerSpeed = Math.Clamp(Double(e, state.Graphics.TickerSpeed), 30, 320));
@@ -910,9 +894,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         _ => "Close",
     };
     private static string FormatDuration(int seconds) => TimeSpan.FromSeconds(seconds).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
-    private static string LowerThirdSubtitle(ShallotRundownItem item) =>
-        string.IsNullOrWhiteSpace(item.Location) ? item.Role : $"{item.Role} · {item.Location}";
-
     private static readonly BroadcastKitPart[] BroadcastKit =
     [
         new("Rundown", "The ordered plan and target time for every segment.", "A producer-style run of show: slug, timing, scene and script.", "/shallot"),

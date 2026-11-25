@@ -4,6 +4,7 @@ export function attach(target, speed) {
     const viewport = resolve(target);
     if (!viewport) return;
     detach(viewport);
+    viewport.scrollTop = 0;
     instances.set(viewport, {
         speed: Number.isFinite(speed) ? speed : 42,
         playing: false,
@@ -52,7 +53,9 @@ export function detach(target) {
     if (!viewport) return;
     const state = instances.get(viewport);
     if (!state) return;
+    state.playing = false;
     clearInterval(state.timer);
+    state.previous = 0;
     instances.delete(viewport);
 }
 

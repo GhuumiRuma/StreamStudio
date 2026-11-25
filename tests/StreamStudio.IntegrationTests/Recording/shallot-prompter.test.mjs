@@ -44,3 +44,44 @@ test('teleprompter scrolls at its chosen speed, pauses, and resets', async () =>
     globalThis.clearInterval = originalClear;
   }
 });
+
+test('attaching a new story resets and stops the previous playback', async () => {
+  const originalInterval = globalThis.setInterval;
+  const originalClear = globalThis.clearInterval;
+  const ticks = [];
+  const cleared = [];
+  globalThis.setInterval = callback => {
+    ticks.push(callback);
+    return ticks.length;
+  };
+  globalThis.clearInterval = timer => {
+    cleared.push(timer);
+  };
+
+  const viewport = {
+    scrollTop: 0,
+    scrollHeight: 1000,
+    clientHeight: 200,
+  };
+  try {
+    attach(viewport, 80);
+    play(viewport);
+    const oldTick = ticks[0];
+    oldTick();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    oldTick();
+    assert.ok(viewport.scrollTop > 0);
+
+    attach(viewport, 20);
+    assert.equal(viewport.scrollTop, 0);
+    assert.deepEqual(cleared, [1]);
+
+    await new Promise(resolve => setTimeout(resolve, 20));
+    oldTick();
+    assert.equal(viewport.scrollTop, 0);
+  } finally {
+    detach(viewport);
+    globalThis.setInterval = originalInterval;
+    globalThis.clearInterval = originalClear;
+  }
+});

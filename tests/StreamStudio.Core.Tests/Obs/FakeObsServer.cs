@@ -103,7 +103,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         "GetProfileParameter", "SetProfileParameter", "GetProfileList", "GetInputList", "GetInputSettings", "SetInputSettings",
         "GetSceneList", "CreateInput", "SetInputAudioMonitorType", "GetSceneItemId", "CreateSceneItem", "GetSceneItemList",
         "StartStream", "StopStream", "GetStudioModeEnabled", "SetStudioModeEnabled", "SetCurrentProgramScene", "CreateScene", "SetSceneName",
-        "GetSceneTransitionList", "SetCurrentSceneTransition", "SetCurrentSceneTransitionDuration",
+        "GetSceneTransitionList", "GetCurrentSceneTransition", "SetCurrentSceneTransition", "SetCurrentSceneTransitionDuration",
         "RemoveScene", "DuplicateSceneItem", "SetSceneItemEnabled", "SetSceneItemLocked", "SetSceneItemIndex", "RemoveSceneItem",
         "SetInputName", "GetSceneItemTransform", "SetSceneItemTransform", "GetInputKindList", "GetInputDefaultSettings",
         "GetInputPropertiesListPropertyItems", "RemoveInput", "GetSourceFilterList", "CreateSourceFilter", "SetSourceFilterEnabled",
@@ -436,16 +436,35 @@ internal sealed class FakeObsServer : IAsyncDisposable
                 response = new JsonObject
                 {
                     ["currentSceneTransitionName"] = _currentTransitionName,
-                    ["currentSceneTransitionDuration"] = _currentTransitionDuration,
+                    ["currentSceneTransitionKind"] = TransitionKind(_currentTransitionName),
                     ["transitions"] = new JsonArray(TransitionNames.Select(name => (JsonNode)new JsonObject
                     {
                         ["transitionName"] = name,
-                        ["transitionKind"] = name == "Cut" ? "cut_transition" : name + "_transition",
+                        ["transitionKind"] = TransitionKind(name),
+                        ["transitionFixed"] = name == "Cut",
+                        ["transitionConfigurable"] = false,
                     }).ToArray()),
                 };
                 break;
+            case "GetCurrentSceneTransition":
+                response = new JsonObject
+                {
+                    ["transitionName"] = _currentTransitionName,
+                    ["transitionKind"] = TransitionKind(_currentTransitionName),
+                    ["transitionFixed"] = _currentTransitionName == "Cut",
+                    ["transitionDuration"] = _currentTransitionName == "Cut" ? null : _currentTransitionDuration,
+                    ["transitionConfigurable"] = false,
+                    ["transitionSettings"] = new JsonObject(),
+                };
+                break;
             case "SetCurrentSceneTransition": _currentTransitionName = RequiredS(data, "transitionName"); break;
-            case "SetCurrentSceneTransitionDuration": _currentTransitionDuration = I(data, "transitionDuration") ?? _currentTransitionDuration; break;
+            case "SetCurrentSceneTransitionDuration":
+                {
+                    var duration = I(data, "transitionDuration") ?? _currentTransitionDuration;
+                    if (duration is < 50 or > 20_000) throw new ObsRequestException(type, 402, "transitionDuration is out of range");
+                    _currentTransitionDuration = duration;
+                    break;
+                }
             case "SetCurrentProgramScene": _programScene = RequiredS(data, "sceneName"); break;
             case "CreateScene": CreateSceneCore(RequiredS(data, "sceneName")); break;
             case "SetSceneName": RenameScene(RequiredS(data, "sceneName"), RequiredS(data, "newSceneName")); break;
@@ -480,7 +499,6 @@ internal sealed class FakeObsServer : IAsyncDisposable
                     var item = FindItem(data);
                     foreach (var field in tr.EnumerateObject()) item.Transform[field.Name] = JsonNode.Parse(field.Value.GetRawText());
                 }
-
                 break;
             case "GetInputPropertiesListPropertyItems": response = PropertyItems(S(data, "propertyName")); break;
             case "GetSourceFilterList":
@@ -510,6 +528,10 @@ internal sealed class FakeObsServer : IAsyncDisposable
 
         return (true, 100, null, response);
     }
+
+    private static string TransitionKind(string name) => name == "Cut"
+        ? "cut_transition"
+        : name == "Fade" ? "fade_transition" : name + "_transition";
 
     private string? ProfileValueNoLock(string category, string name) =>
         category == "Output" && name == "Mode" ? (_advancedOutput ? "Advanced" : "Simple") : _profileValues.GetValueOrDefault((category, name));

@@ -68,4 +68,73 @@ public sealed class ShallotBroadcastTests
         Assert.False(studio.Texts.Single(text => text.Id == shallot.Graphics.LowerThirdTextId).Visible);
         Assert.True(studio.Texts.Single(text => text.Id == shallot.Graphics.TickerTextId).Visible);
     }
+
+    [Fact]
+    public void Full_take_hides_managed_graphics_that_are_no_longer_enabled()
+    {
+        var studio = new StudioState();
+        var shallot = ShallotState.CreateDefault();
+        shallot.Graphics.UseTicker = true;
+        ShallotBroadcast.Take(studio, shallot, shallot.Selected!, DateTimeOffset.UtcNow);
+        shallot.Graphics.UseNetworkBug = false;
+        shallot.Graphics.UseLowerThird = false;
+        shallot.Graphics.UseTicker = false;
+
+        ShallotBroadcast.Take(studio, shallot, shallot.Selected!, DateTimeOffset.UtcNow.AddSeconds(1));
+
+        var managed = studio.Texts.Where(text =>
+            text.Id == shallot.Graphics.NetworkBugTextId
+            || text.Id == shallot.Graphics.LowerThirdTextId
+            || text.Id == shallot.Graphics.TickerTextId).ToArray();
+        Assert.Equal(3, managed.Length);
+        Assert.All(managed, text => Assert.False(text.Visible));
+    }
+
+    [Fact]
+    public void Selective_take_leaves_disabled_unrequested_graphics_alone()
+    {
+        var studio = new StudioState();
+        var shallot = ShallotState.CreateDefault();
+        shallot.Graphics.UseTicker = true;
+        ShallotBroadcast.Take(studio, shallot, shallot.Selected!, DateTimeOffset.UtcNow);
+        shallot.Graphics.UseNetworkBug = false;
+        shallot.Graphics.UseLowerThird = false;
+        shallot.Graphics.UseTicker = false;
+
+        ShallotBroadcast.TakeBug(studio, shallot, DateTimeOffset.UtcNow.AddSeconds(1));
+        ShallotBroadcast.TakeLowerThird(studio, shallot, shallot.Selected!, DateTimeOffset.UtcNow.AddSeconds(2));
+        ShallotBroadcast.TakeTicker(studio, shallot, DateTimeOffset.UtcNow.AddSeconds(3));
+
+        Assert.True(studio.Texts.Single(text => text.Id == shallot.Graphics.NetworkBugTextId).Visible);
+        Assert.True(studio.Texts.Single(text => text.Id == shallot.Graphics.LowerThirdTextId).Visible);
+        Assert.True(studio.Texts.Single(text => text.Id == shallot.Graphics.TickerTextId).Visible);
+    }
+
+    [Fact]
+    public void Preview_uses_public_fields_and_preserves_live_state()
+    {
+        var studio = new StudioState();
+        var shallot = ShallotState.CreateDefault();
+        shallot.Graphics.UseTicker = true;
+        var story = shallot.Selected!;
+        ShallotBroadcast.Take(studio, shallot, story, DateTimeOffset.UtcNow);
+        var lower = studio.Texts.Single(text => text.Id == shallot.Graphics.LowerThirdTextId);
+        lower.Box.X = 123;
+        lower.Style.FontSize = 57;
+        story.Presenter = "New presenter";
+        story.Script = "PRIVATE PREVIEW SCRIPT";
+        shallot.Graphics.UseTicker = false;
+
+        var preview = ShallotBroadcast.Preview(studio, shallot, story, DateTimeOffset.UtcNow.AddSeconds(1));
+
+        var draftLower = preview.Texts.Single(text => text.Id == shallot.Graphics.LowerThirdTextId);
+        Assert.NotSame(studio, preview);
+        Assert.Equal("Anchor", lower.Text);
+        Assert.True(lower.Visible);
+        Assert.Equal("New presenter", draftLower.Text);
+        Assert.Equal(123, draftLower.Box.X);
+        Assert.Equal(57, draftLower.Style.FontSize);
+        Assert.False(preview.Texts.Single(text => text.Id == shallot.Graphics.TickerTextId).Visible);
+        Assert.DoesNotContain("PRIVATE PREVIEW SCRIPT", JsonSerializer.Serialize(preview, StudioJson.Wire));
+    }
 }

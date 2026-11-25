@@ -141,11 +141,15 @@ internal sealed class ShallotService : IShallotService, IDisposable
             ? Math.Clamp(state.Prompter.ScrollSpeed, 12, 160)
             : 42;
         state.TransitionName = Clean(state.TransitionName, "Fade", 200);
-        state.TransitionDurationMs = Math.Clamp(state.TransitionDurationMs, 0, 5000);
+        state.TransitionDurationMs = Math.Clamp(state.TransitionDurationMs, 50, 20_000);
 
         state.SelectedRundownId = ExistingId(state.SelectedRundownId, state.Rundown) ?? state.Rundown.FirstOrDefault()?.Id;
         state.OnAirRundownId = ExistingId(state.OnAirRundownId, state.Rundown);
         state.RecordingRundownId = ExistingId(state.RecordingRundownId, state.Rundown);
+        state.RecordingFilePath = state.RecordingRundownId is null
+            ? null
+            : CleanOptional(state.RecordingFilePath, 2000);
+        if (state.RecordingFilePath is null) state.RecordingRundownId = null;
         return state;
     }
 

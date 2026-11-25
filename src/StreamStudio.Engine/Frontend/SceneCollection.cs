@@ -20,6 +20,8 @@ internal sealed unsafe class SceneCollection : IDisposable
     public const string FadeName = "Fade";
     public const string CutName = "Cut";
     public const int DefaultTransitionMs = 300;
+    public const int MinTransitionDurationMs = 50;
+    public const int MaxTransitionDurationMs = 20_000;
 
     /// <summary>The global audio channels and the keys OBS saves them under.</summary>
     internal static readonly (uint Channel, string Key)[] AudioChannels =
@@ -46,6 +48,7 @@ internal sealed unsafe class SceneCollection : IDisposable
     private nint _fade;
     private nint _cut;
     private nint _transition;
+    private int _transitionDurationMs = DefaultTransitionMs;
     private nint _program;
     private nint _preview;
     private JsonObject _extras = new();
@@ -56,7 +59,7 @@ internal sealed unsafe class SceneCollection : IDisposable
     {
         _fade = Obs.obs_source_create_private("fade_transition", FadeName, 0);
         _cut = Obs.obs_source_create_private("cut_transition", CutName, 0);
-        _transition = _fade != 0 ? _fade : _cut;
+        SelectFallbackTransition();
         if (_transition == 0)
         {
             EngineLog.Current.Warn("Scenes", "No transitions are available, so scenes will switch without one.");
@@ -93,7 +96,19 @@ internal sealed unsafe class SceneCollection : IDisposable
     /// <summary>Whether item positions are kept in pixels (an older collection made for another canvas size).</summary>
     public bool Absolute { get; private set; }
 
-    public int TransitionDurationMs { get; set; } = DefaultTransitionMs;
+    public int TransitionDurationMs
+    {
+        get => _transitionDurationMs;
+        set => _transitionDurationMs = NormalizeTransitionDuration(value);
+    }
+
+    public string? TransitionName => _transition == 0 ? null : _transitionName;
+
+    public string? TransitionUuid => _transition == 0 ? null : UuidOf(_transition);
+
+    public string? TransitionKind => _transition == _cut && _cut != 0
+        ? "cut_transition"
+        : _transition == _fade && _fade != 0 ? "fade_transition" : null;
 
     /// <summary>Whether the last scene change was instant (a cut) rather than a fade, so a second picture can match it.</summary>
     public bool LastSwitchInstant { get; private set; } = true;
@@ -219,10 +234,17 @@ internal sealed unsafe class SceneCollection : IDisposable
             _preview = 0;
         }
 
-        _transitionName = ObsJson.ReadString(root, "current_transition") is { Length: > 0 } transitionName ? transitionName : FadeName;
-        _transition = string.Equals(_transitionName, CutName, StringComparison.OrdinalIgnoreCase) && _cut != 0
-            ? _cut
-            : _fade != 0 ? _fade : _cut;
+        var transitionName = ObsJson.ReadString(root, "current_transition");
+        if (!TryGetTransition(transitionName, out var transition, out var canonicalName))
+        {
+            SelectFallbackTransition();
+        }
+        else
+        {
+            _transition = transition;
+            _transitionName = canonicalName;
+        }
+
         var duration = ObsJson.ReadLong(root, "transition_duration") ?? 0;
         TransitionDurationMs = duration is > 0 and <= int.MaxValue ? (int)duration : DefaultTransitionMs;
 
@@ -241,8 +263,7 @@ internal sealed unsafe class SceneCollection : IDisposable
         Name = DefaultName;
         Absolute = false;
         _extras = new JsonObject();
-        _transitionName = FadeName;
-        _transition = _fade != 0 ? _fade : _cut;
+        SelectFallbackTransition();
         TransitionDurationMs = DefaultTransitionMs;
         StudioMode = false;
         ObsRuntime.SetAbsoluteCoordinates(false);
@@ -431,6 +452,51 @@ internal sealed unsafe class SceneCollection : IDisposable
         }
 
         return true;
+    }
+
+    public bool SetTransition(string name)
+    {
+        if (!TryGetTransition(name, out var transition, out var canonicalName))
+        {
+            return false;
+        }
+
+        var changed = transition != _transition || !string.Equals(canonicalName, _transitionName, StringComparison.Ordinal);
+        _transition = transition;
+        _transitionName = canonicalName;
+        if (changed && _program != 0)
+        {
+            Show(_program, force: true);
+        }
+
+        return true;
+    }
+
+    public JsonArray TransitionListJson()
+    {
+        var transitions = new JsonArray();
+        if (_fade != 0)
+        {
+            transitions.Add((JsonNode)TransitionJson(_fade, FadeName, "fade_transition", fixedDuration: false));
+        }
+
+        if (_cut != 0)
+        {
+            transitions.Add((JsonNode)TransitionJson(_cut, CutName, "cut_transition", fixedDuration: true));
+        }
+
+        return transitions;
+    }
+
+    public JsonObject CurrentTransitionJson()
+    {
+        var fixedDuration = _transition != 0 && _transition == _cut;
+        return CurrentTransitionJson(
+            TransitionName,
+            TransitionUuid,
+            TransitionKind,
+            fixedDuration,
+            _transition == 0 ? null : TransitionDurationMs);
     }
 
     /// <summary>Creates a scene right below the current one, as OBS does.</summary>
@@ -622,6 +688,81 @@ internal sealed unsafe class SceneCollection : IDisposable
         }
 
         return names;
+    }
+
+    internal static int NormalizeTransitionDuration(int durationMs) =>
+        Math.Clamp(durationMs, MinTransitionDurationMs, MaxTransitionDurationMs);
+
+    internal static JsonObject CurrentTransitionJson(
+        string? name,
+        string? uuid,
+        string? kind,
+        bool fixedDuration,
+        int? durationMs)
+    {
+        var transition = new JsonObject
+        {
+            ["transitionName"] = name,
+            ["transitionUuid"] = uuid,
+            ["transitionKind"] = kind,
+            ["transitionFixed"] = fixedDuration,
+            ["transitionConfigurable"] = false,
+            ["transitionSettings"] = new JsonObject(),
+        };
+        transition["transitionDuration"] = fixedDuration ? null : durationMs;
+        return transition;
+    }
+
+    internal static JsonObject TransitionJson(string name, string uuid, string kind, bool fixedDuration) => new()
+    {
+        ["transitionName"] = name,
+        ["transitionUuid"] = uuid,
+        ["transitionKind"] = kind,
+        ["transitionFixed"] = fixedDuration,
+        ["transitionConfigurable"] = false,
+    };
+
+    private static JsonObject TransitionJson(nint transition, string name, string kind, bool fixedDuration) =>
+        TransitionJson(name, UuidOf(transition), kind, fixedDuration);
+
+    private void SelectFallbackTransition()
+    {
+        if (_fade != 0)
+        {
+            _transition = _fade;
+            _transitionName = FadeName;
+        }
+        else if (_cut != 0)
+        {
+            _transition = _cut;
+            _transitionName = CutName;
+        }
+        else
+        {
+            _transition = 0;
+            _transitionName = FadeName;
+        }
+    }
+
+    private bool TryGetTransition(string? name, out nint transition, out string canonicalName)
+    {
+        if (string.Equals(name, FadeName, StringComparison.OrdinalIgnoreCase) && _fade != 0)
+        {
+            transition = _fade;
+            canonicalName = FadeName;
+            return true;
+        }
+
+        if (string.Equals(name, CutName, StringComparison.OrdinalIgnoreCase) && _cut != 0)
+        {
+            transition = _cut;
+            canonicalName = CutName;
+            return true;
+        }
+
+        transition = 0;
+        canonicalName = string.Empty;
+        return false;
     }
 
     /// <summary>Puts loaded scenes in the saved order; scenes the order doesn't mention follow in load order.</summary>

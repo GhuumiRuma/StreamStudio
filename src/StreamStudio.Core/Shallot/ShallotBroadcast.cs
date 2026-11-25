@@ -10,7 +10,26 @@ public static class ShallotBroadcast
     public const string TickerName = "ShallotStudio ticker";
 
     public static void Take(StudioState studio, ShallotState shallot, ShallotRundownItem item, DateTimeOffset now) =>
-        Take(studio, shallot, item, now, includeBug: true, includeLowerThird: true, includeTicker: true);
+        Take(studio, shallot, item, now, includeBug: true, includeLowerThird: true, includeTicker: true, hideDisabled: true);
+
+    /// <summary>Builds an overlay-only preview from public fields without changing either live state.</summary>
+    public static StudioState Preview(StudioState studio, ShallotState shallot, ShallotRundownItem item, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(studio);
+        ArgumentNullException.ThrowIfNull(shallot);
+        ArgumentNullException.ThrowIfNull(item);
+
+        var preview = StudioJson.DeepClone(studio);
+        var draft = new ShallotState
+        {
+            Graphics = StudioJson.DeepClone(shallot.Graphics),
+        };
+        draft.Graphics.NetworkBugTextId ??= PreviewId(preview, "shallot-preview-network-bug");
+        draft.Graphics.LowerThirdTextId ??= PreviewId(preview, "shallot-preview-lower-third");
+        draft.Graphics.TickerTextId ??= PreviewId(preview, "shallot-preview-ticker");
+        Take(preview, draft, item, now);
+        return preview;
+    }
 
     public static void TakeTicker(StudioState studio, ShallotState shallot, DateTimeOffset now) =>
         Take(studio, shallot, shallot.Selected ?? new ShallotRundownItem(), now, includeBug: false, includeLowerThird: false);
@@ -38,12 +57,17 @@ public static class ShallotBroadcast
         DateTimeOffset now,
         bool includeBug = true,
         bool includeLowerThird = true,
-        bool includeTicker = true)
+        bool includeTicker = true,
+        bool hideDisabled = false)
     {
         ArgumentNullException.ThrowIfNull(studio);
         ArgumentNullException.ThrowIfNull(shallot);
         ArgumentNullException.ThrowIfNull(item);
-        if (includeBug && shallot.Graphics.UseNetworkBug)
+        if (includeBug && !shallot.Graphics.UseNetworkBug && hideDisabled)
+        {
+            Hide(studio, shallot.Graphics.NetworkBugTextId);
+        }
+        else if (includeBug && shallot.Graphics.UseNetworkBug)
         {
             var bug = GetOrAdd(studio, shallot.Graphics.NetworkBugTextId, TextKind.Banner, NetworkBugName, NetworkBugBox);
             shallot.Graphics.NetworkBugTextId = bug.Id;
@@ -51,7 +75,11 @@ public static class ShallotBroadcast
             Show(bug, now);
         }
 
-        if (includeLowerThird && shallot.Graphics.UseLowerThird)
+        if (includeLowerThird && !shallot.Graphics.UseLowerThird && hideDisabled)
+        {
+            Hide(studio, shallot.Graphics.LowerThirdTextId);
+        }
+        else if (includeLowerThird && shallot.Graphics.UseLowerThird)
         {
             var lower = GetOrAdd(studio, shallot.Graphics.LowerThirdTextId, TextKind.LowerThird, LowerThirdName, LowerThirdBox);
             shallot.Graphics.LowerThirdTextId = lower.Id;
@@ -60,7 +88,11 @@ public static class ShallotBroadcast
             Show(lower, now);
         }
 
-        if (includeTicker && shallot.Graphics.UseTicker)
+        if (includeTicker && !shallot.Graphics.UseTicker && hideDisabled)
+        {
+            Hide(studio, shallot.Graphics.TickerTextId);
+        }
+        else if (includeTicker && shallot.Graphics.UseTicker)
         {
             var ticker = GetOrAdd(studio, shallot.Graphics.TickerTextId, TextKind.Ticker, TickerName, TickerBox);
             shallot.Graphics.TickerTextId = ticker.Id;
@@ -152,6 +184,13 @@ public static class ShallotBroadcast
     {
         var boxes = studio.OccupiedBoxes().Select(box => box.Z).ToArray();
         return boxes.Length == 0 ? 1000 : boxes.Max() + 1;
+    }
+
+    private static string PreviewId(StudioState studio, string preferred)
+    {
+        var id = preferred;
+        while (studio.Texts.Any(text => text.Id == id)) id += "-";
+        return id;
     }
 
     private static LayoutBox NetworkBugBox(int z) => new() { X = 1620, Y = 48, Width = 248, Height = 72, Z = z };

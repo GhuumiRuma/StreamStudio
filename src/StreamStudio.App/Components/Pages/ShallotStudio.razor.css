@@ -89,21 +89,11 @@
 .shallot-picture ::deep .live-picture-head { display: none; }
 .shallot-picture ::deep .live-picture-detail { display: none; }
 .shallot-picture ::deep .live-picture-frame { border-radius: 3px; outline: 1px solid #343a45; }
-.shallot-composition { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+.shallot-picture ::deep .streamstudio-stage-preview-frame { border-radius: 3px; outline: 1px solid #343a45; }
+.shallot-preview-backdrop { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(145deg, #151a22, #080b10); }
 .shallot-program-flag { position: absolute; top: 3.5%; left: 3%; display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 2px; background: rgba(10,13,18,.86); color: #fff; font: 800 clamp(9px, .85vw, 13px)/1 "Bahnschrift", sans-serif; letter-spacing: .08em; }
 .shallot-program-flag::before { content: ""; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: currentColor; }
-.shallot-program-flag.is-live, .shallot-program-flag.is-recording { background: #b52231; }
-.shallot-network-bug { position: absolute; top: 3.5%; right: 3%; padding: 5px 10px 4px; background: rgba(182,34,49,.94); color: #fff; font: 800 clamp(9px, 1vw, 15px)/1 "Bahnschrift Condensed", "Bahnschrift", sans-serif; letter-spacing: .05em; }
-.shallot-lower-third { position: absolute; left: 4%; bottom: 13%; width: min(70%, 760px); min-height: 13%; display: flex; flex-direction: column; justify-content: center; padding: 1.2% 1.7% 1.2% 2.2%; background: rgba(9,15,23,.95); color: #fff; clip-path: polygon(0 0, 96% 0, 100% 100%, 0 100%); }
-.shallot-lower-third strong { font: 750 clamp(13px, 1.8vw, 30px)/1 "Bahnschrift Condensed", "Bahnschrift", sans-serif; text-transform: uppercase; }
-.shallot-lower-third span { margin-top: .25em; color: #e4e7ec; font: 600 clamp(8px, .82vw, 13px)/1.15 "Segoe UI Variable", sans-serif; }
-.shallot-ticker { position: absolute; right: 0; bottom: 0; left: 0; height: 9%; display: flex; align-items: center; overflow: hidden; background: #05070a; color: #fff; font-family: "Bahnschrift Condensed", "Bahnschrift", sans-serif; }
-.shallot-ticker-label { z-index: 1; display: grid; align-self: stretch; place-items: center; flex: 0 0 auto; padding: 0 2.2%; background: #b52231; font-size: clamp(8px, .8vw, 13px); font-weight: 800; letter-spacing: .04em; }
-.shallot-ticker-track { display: flex; flex: 0 0 auto; width: max-content; white-space: nowrap; animation: shallot-ticker var(--shallot-ticker-duration, 30s) linear infinite; }
-.shallot-ticker-copy { flex: 0 0 auto; min-width: 50vw; padding-left: 3%; white-space: nowrap; font-size: clamp(9px, 1vw, 15px); font-weight: 650; }
-.shallot-ticker-placeholder { padding: 0 3%; color: #d5dae2; font-size: clamp(8px, .82vw, 13px); font-weight: 550; }
-.shallot-ticker.is-placeholder .shallot-ticker-label { background: #555e6d; }
-@keyframes shallot-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.shallot-preview-scene { position: absolute; top: 50%; left: 50%; color: rgba(255,255,255,.16); font: 750 clamp(20px, 3vw, 48px)/1 "Bahnschrift", sans-serif; transform: translate(-50%, -50%); }
 
 .shallot-takebar { display: grid; grid-template-columns: minmax(130px, 1fr) 120px 92px minmax(126px, auto); gap: 10px; align-items: end; padding: 12px; border-top: 1px solid #2d333e; background: #141820; }
 .shallot-next-story { min-width: 0; display: flex; flex-direction: column; }
@@ -191,7 +181,6 @@
 .shallot-kit-part a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 @media (prefers-reduced-motion: reduce) {
-    .shallot-ticker-copy { animation-play-state: paused; }
     .shallot-take, .shallot-primary-soft, .shallot-secondary, .shallot-text-button, .shallot-mode-button { transition: none; }
 }
 

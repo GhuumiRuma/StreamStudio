@@ -39,8 +39,18 @@ internal sealed partial class ObsStudioService
         }
 
         var currentName = ObsSources.ReadString(response, "currentSceneTransitionName");
-        var duration = ObsSources.ReadInt(response, "currentSceneTransitionDuration") ?? 0;
-        return new ObsSceneTransitionState(currentName, Math.Clamp(duration, 0, 60_000), transitions);
+        int? duration = null;
+        if (State.Capabilities.Supports("GetCurrentSceneTransition"))
+        {
+            var current = await _obs.RequestAsync("GetCurrentSceneTransition", cancellationToken: cancellationToken).ConfigureAwait(false);
+            var reportedDuration = ObsSources.ReadInt(current, "transitionDuration");
+            if (reportedDuration is >= 1)
+            {
+                duration = Math.Clamp(reportedDuration.Value, 50, 20_000);
+            }
+        }
+
+        return new ObsSceneTransitionState(currentName, duration, transitions);
     }
 
     public async Task SetSceneTransitionAsync(string transitionName, int durationMs, CancellationToken cancellationToken = default)
@@ -64,7 +74,7 @@ internal sealed partial class ObsStudioService
         {
             await _obs.RequestAsync(
                 "SetCurrentSceneTransitionDuration",
-                new JsonObject { ["transitionDuration"] = Math.Clamp(durationMs, 0, 60_000) },
+                new JsonObject { ["transitionDuration"] = Math.Clamp(durationMs, 50, 20_000) },
                 cancellationToken).ConfigureAwait(false);
         }
     }
