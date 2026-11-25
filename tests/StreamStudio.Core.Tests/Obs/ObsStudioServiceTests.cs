@@ -73,6 +73,42 @@ public sealed class ObsStudioServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Scene_transitions_can_be_read_and_changed_before_a_take()
+    {
+        await using var server = await FakeObsServer.StartAsync(configure: s =>
+        {
+            s.TransitionNames = ["Cut", "Fade", "Stinger"];
+            s.CurrentTransitionName = "Cut";
+            s.CurrentTransitionDuration = 0;
+        });
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        var transitions = await studio.GetSceneTransitionsAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(("Cut", 0), (transitions.CurrentName, transitions.CurrentDurationMs));
+        Assert.Equal(["Cut", "Fade", "Stinger"], transitions.Transitions.Select(item => item.Name).ToArray());
+
+        await studio.SetSceneTransitionAsync("Fade", 650, TestContext.Current.CancellationToken);
+
+        Assert.Equal(("Fade", 650), (server.CurrentTransitionName, server.CurrentTransitionDuration));
+        Assert.Equal("Fade", server.Payload("SetCurrentSceneTransition").GetProperty("transitionName").GetString());
+        Assert.Equal(650, server.Payload("SetCurrentSceneTransitionDuration").GetProperty("transitionDuration").GetInt32());
+    }
+
+    [Fact]
+    public async Task Scene_transitions_are_empty_when_the_engine_does_not_offer_them()
+    {
+        await using var server = await FakeObsServer.StartAsync(
+            availableRequests: FakeObsServer.AllRequestTypes.Where(type => type != "GetSceneTransitionList").ToArray());
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(ObsSceneTransitionState.Empty, await studio.GetSceneTransitionsAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task SceneCrudAndRestoreRoundTripsItemsAndTransforms()
     {
         await using var server = await FakeObsServer.StartAsync(configure: s =>

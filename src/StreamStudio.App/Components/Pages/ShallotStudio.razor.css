@@ -1,0 +1,238 @@
+/* A dim control room with a literal paper rundown: the scene, cue and script can be scanned without a cursor. */
+.shallot-header-link { color: var(--app-accent); font-size: 13.5px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.shallot-problem { align-items: center; margin-bottom: 12px; }
+.shallot-dismiss { margin-left: auto; padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
+
+.shallot-modebar {
+    display: grid;
+    grid-template-columns: minmax(260px, 1fr) auto auto;
+    align-items: center;
+    gap: 18px;
+    margin-bottom: 14px;
+    padding: 10px 12px 10px 16px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--app-panel) 90%, #080b11);
+}
+.shallot-edition { min-width: 0; display: flex; align-items: center; gap: 10px; color: var(--app-muted); font-size: 12px; font-weight: 700; }
+.shallot-edition-name { min-width: 0; width: 100%; padding: 2px 0; border: 0; border-bottom: 1px solid transparent; background: transparent; color: var(--app-text); font: 700 18px/1.3 "Bahnschrift", "Segoe UI Variable", sans-serif; }
+.shallot-edition-name:hover { border-bottom-color: var(--app-border); }
+.shallot-edition-name:focus { border-bottom-color: var(--app-live); outline: 0; }
+.shallot-mode-switch { display: inline-flex; padding: 3px; border: 1px solid var(--app-border); border-radius: 8px; background: color-mix(in srgb, var(--app-bg) 70%, black); }
+.shallot-mode-button { min-height: 32px; padding: 0 14px; border: 0; border-radius: 6px; background: transparent; color: var(--app-muted); font: 600 13px "Segoe UI Variable", sans-serif; cursor: pointer; }
+.shallot-mode-button.is-active { background: var(--app-panel-2); color: var(--app-text); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.shallot-strip-state { display: inline-flex; align-items: center; gap: 8px; min-width: 136px; justify-content: flex-end; color: var(--app-muted); font-size: 13px; font-weight: 650; }
+.shallot-state-light { width: 9px; height: 9px; border-radius: 50%; background: #7b8392; }
+.shallot-state-light.is-live, .shallot-state-light.is-recording { background: var(--app-live); box-shadow: 0 0 0 4px color-mix(in srgb, var(--app-live) 18%, transparent); }
+
+.shallot-desk { display: grid; grid-template-columns: minmax(220px, .7fr) minmax(430px, 1.65fr) minmax(270px, .94fr); gap: 14px; align-items: start; }
+.shallot-rundown, .shallot-program-column, .shallot-prompt-column { min-width: 0; }
+.shallot-program-column, .shallot-prompt-column { display: flex; flex-direction: column; gap: 14px; }
+
+.shallot-rundown {
+    position: sticky;
+    top: 12px;
+    overflow: hidden;
+    border: 1px solid #c8c1b4;
+    border-radius: 8px;
+    background: #ede8de;
+    color: #17191d;
+    box-shadow: 0 16px 32px rgba(0,0,0,.16);
+}
+.shallot-panel-head { display: flex; align-items: flex-start; gap: 10px; padding: 16px 16px 12px; border-bottom: 1px solid rgba(23,25,29,.18); }
+.shallot-panel-head h2, .shallot-section-head h2, .shallot-program-head h2 { margin: 0; font: 720 18px/1.15 "Bahnschrift", "Segoe UI Variable", sans-serif; }
+.shallot-panel-head p, .shallot-section-head p, .shallot-program-head p { margin: 4px 0 0; color: inherit; opacity: .68; font-size: 12.5px; line-height: 1.4; }
+.shallot-icon-button { display: grid; place-items: center; width: 30px; height: 30px; margin-left: auto; padding: 0; border: 1px solid rgba(23,25,29,.28); border-radius: 6px; background: rgba(255,255,255,.48); color: #17191d; font: 500 20px/1 "Segoe UI Variable", sans-serif; cursor: pointer; }
+.shallot-icon-button:hover { background: #fff; }
+.shallot-story-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.shallot-story-row { border-bottom: 1px solid rgba(23,25,29,.12); }
+.shallot-story-row:last-child { border-bottom: 0; }
+.shallot-story-pick { width: 100%; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; grid-template-areas: "order copy time" "order copy status"; gap: 4px 9px; padding: 11px 12px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.shallot-story-pick:hover { background: rgba(255,255,255,.6); }
+.shallot-story-pick:disabled { cursor: default; opacity: .58; }
+.shallot-icon-button:disabled { cursor: default; opacity: .42; }
+.shallot-story-row.is-selected .shallot-story-pick { background: #fff; box-shadow: inset 0 0 0 2px #b72c3a; }
+.shallot-story-row.is-on-air .shallot-story-pick { box-shadow: inset 0 0 0 2px #151922; }
+.shallot-story-order { grid-area: order; color: #69645d; font: 700 12px/1.4 "Bahnschrift", "Segoe UI Variable", sans-serif; }
+.shallot-story-copy { grid-area: copy; display: flex; flex-direction: column; min-width: 0; }
+.shallot-story-slug { font-size: 14px; font-weight: 750; line-height: 1.2; }
+.shallot-story-headline { margin-top: 3px; overflow: hidden; color: #4f4c47; font-size: 12px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.shallot-story-meta { margin-top: 3px; color: #777168; font-size: 10.5px; line-height: 1.2; overflow-wrap: anywhere; }
+.shallot-story-time { grid-area: time; color: #37393e; font: 700 12px/1.3 "Bahnschrift", "Segoe UI Variable", sans-serif; font-variant-numeric: tabular-nums; }
+.shallot-story-status { grid-area: status; justify-self: end; color: #736d64; font-size: 8.5px; font-weight: 800; letter-spacing: .08em; }
+.shallot-story-row.is-selected .shallot-story-status, .shallot-story-row.is-on-air .shallot-story-status { color: #ae2230; }
+.shallot-rundown-actions { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid rgba(23,25,29,.14); }
+.shallot-rundown-actions .shallot-text-button { color: #47433d; }
+.shallot-rundown-actions .shallot-text-button:disabled { opacity: .38; }
+.shallot-rundown-actions .is-danger { margin-left: auto; color: #a2222d; }
+.shallot-rundown-legend { display: flex; flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; border-top: 1px solid rgba(23,25,29,.14); color: #6b665f; font-size: 10.5px; }
+.shallot-rundown-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.shallot-rundown-legend i { width: 7px; height: 7px; border-radius: 50%; background: #9a958c; }
+.shallot-rundown-legend .is-edit { background: #d2942a; }
+.shallot-rundown-legend .is-ready { background: #2d8258; }
+.shallot-empty { display: grid; place-items: center; gap: 8px; padding: 30px 16px; text-align: center; }
+.shallot-empty p { margin: 0; color: inherit; opacity: .72; }
+
+.shallot-program-panel, .shallot-graphics-desk, .shallot-prompter, .shallot-story-editor, .shallot-refine-panel, .shallot-live-panel {
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-panel);
+    box-shadow: 0 10px 28px rgba(0,0,0,.1);
+}
+.shallot-program-panel { overflow: hidden; background: #0d1016; color: #f7f8fa; border-color: #303642; }
+.shallot-program-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; }
+.shallot-program-head p { color: #aab1bc; opacity: 1; }
+.shallot-monitor-switch { display: inline-flex; padding: 3px; border: 1px solid #303642; border-radius: 7px; background: #07090d; }
+.shallot-monitor-switch button { min-height: 28px; padding: 0 11px; border: 0; border-radius: 5px; background: transparent; color: #9ca4b1; font: 600 12px "Segoe UI Variable", sans-serif; cursor: pointer; }
+.shallot-monitor-switch button.is-active { background: #252b35; color: #fff; }
+.shallot-picture { padding: 0 12px 12px; }
+.shallot-picture ::deep .live-picture-head { display: none; }
+.shallot-picture ::deep .live-picture-detail { display: none; }
+.shallot-picture ::deep .live-picture-frame { border-radius: 3px; outline: 1px solid #343a45; }
+.shallot-composition { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+.shallot-program-flag { position: absolute; top: 3.5%; left: 3%; display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 2px; background: rgba(10,13,18,.86); color: #fff; font: 800 clamp(9px, .85vw, 13px)/1 "Bahnschrift", sans-serif; letter-spacing: .08em; }
+.shallot-program-flag::before { content: ""; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: currentColor; }
+.shallot-program-flag.is-live, .shallot-program-flag.is-recording { background: #b52231; }
+.shallot-network-bug { position: absolute; top: 3.5%; right: 3%; padding: 5px 10px 4px; background: rgba(182,34,49,.94); color: #fff; font: 800 clamp(9px, 1vw, 15px)/1 "Bahnschrift Condensed", "Bahnschrift", sans-serif; letter-spacing: .05em; }
+.shallot-lower-third { position: absolute; left: 4%; bottom: 13%; width: min(70%, 760px); min-height: 13%; display: flex; flex-direction: column; justify-content: center; padding: 1.2% 1.7% 1.2% 2.2%; background: rgba(9,15,23,.95); color: #fff; clip-path: polygon(0 0, 96% 0, 100% 100%, 0 100%); }
+.shallot-lower-third strong { font: 750 clamp(13px, 1.8vw, 30px)/1 "Bahnschrift Condensed", "Bahnschrift", sans-serif; text-transform: uppercase; }
+.shallot-lower-third span { margin-top: .25em; color: #e4e7ec; font: 600 clamp(8px, .82vw, 13px)/1.15 "Segoe UI Variable", sans-serif; }
+.shallot-ticker { position: absolute; right: 0; bottom: 0; left: 0; height: 9%; display: flex; align-items: center; overflow: hidden; background: #05070a; color: #fff; font-family: "Bahnschrift Condensed", "Bahnschrift", sans-serif; }
+.shallot-ticker-label { z-index: 1; display: grid; align-self: stretch; place-items: center; flex: 0 0 auto; padding: 0 2.2%; background: #b52231; font-size: clamp(8px, .8vw, 13px); font-weight: 800; letter-spacing: .04em; }
+.shallot-ticker-track { display: flex; flex: 0 0 auto; width: max-content; white-space: nowrap; animation: shallot-ticker var(--shallot-ticker-duration, 30s) linear infinite; }
+.shallot-ticker-copy { flex: 0 0 auto; min-width: 50vw; padding-left: 3%; white-space: nowrap; font-size: clamp(9px, 1vw, 15px); font-weight: 650; }
+.shallot-ticker-placeholder { padding: 0 3%; color: #d5dae2; font-size: clamp(8px, .82vw, 13px); font-weight: 550; }
+.shallot-ticker.is-placeholder .shallot-ticker-label { background: #555e6d; }
+@keyframes shallot-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+.shallot-takebar { display: grid; grid-template-columns: minmax(130px, 1fr) 120px 92px minmax(126px, auto); gap: 10px; align-items: end; padding: 12px; border-top: 1px solid #2d333e; background: #141820; }
+.shallot-next-story { min-width: 0; display: flex; flex-direction: column; }
+.shallot-next-story > span, .shallot-transition > span, .shallot-transition-time > span { color: #929aa8; font-size: 10.5px; font-weight: 650; }
+.shallot-next-story strong { overflow: hidden; margin-top: 2px; color: #fff; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.shallot-next-story small { margin-top: 2px; color: #9ca4b1; font-size: 10.5px; }
+.shallot-transition, .shallot-transition-time { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.shallot-transition-time > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px; }
+.shallot-transition-time small { color: #929aa8; font-size: 10px; }
+.shallot-take, .shallot-primary-link, .shallot-primary-soft, .shallot-secondary, .shallot-text-button, .shallot-icon-button { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out; }
+.shallot-take { min-height: 40px; padding: 0 17px; border: 1px solid #ce3544; border-radius: 6px; background: #b52231; color: #fff; font: 750 14px/1 "Segoe UI Variable", sans-serif; cursor: pointer; box-shadow: 0 3px 12px rgba(181,34,49,.25); }
+.shallot-take:hover:not(:disabled) { background: #ce3544; }
+.shallot-take:disabled { opacity: .46; cursor: default; }
+.shallot-private-note { margin: 0; padding: 8px 12px 11px; border-top: 1px solid #252b35; color: #9ca4b1; font-size: 11.5px; line-height: 1.4; }
+
+.shallot-graphics-desk { padding: 16px; }
+.shallot-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.shallot-section-head p { color: var(--app-muted); opacity: 1; }
+.shallot-graphic-grid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, .9fr) minmax(0, 1.5fr); gap: 0; margin-top: 8px; }
+.shallot-graphic-control { display: flex; flex-direction: column; gap: 11px; min-width: 0; padding: 4px 14px; border-right: 1px solid var(--app-border); }
+.shallot-graphic-control:first-child { padding-left: 0; }
+.shallot-graphic-control:last-child { padding-right: 0; border-right: 0; }
+.shallot-control-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shallot-control-title strong { font-size: 14px; }
+.shallot-control-copy { margin: 0; color: var(--app-muted); font-size: 12.5px; line-height: 1.45; }
+.shallot-graphic-control label, .shallot-prompter-settings label, .shallot-story-form label { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--app-muted); font-size: 12px; font-weight: 650; }
+.shallot-graphic-control textarea { min-height: 80px; }
+.shallot-ticker-fields { display: grid; grid-template-columns: minmax(0, .85fr) minmax(90px, 1fr); gap: 8px; }
+.shallot-secondary, .shallot-primary-soft { min-height: 34px; padding: 0 12px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-panel-2); color: var(--app-text); font: 650 12.5px "Segoe UI Variable", sans-serif; cursor: pointer; }
+.shallot-secondary:hover:not(:disabled) { border-color: color-mix(in srgb, var(--app-accent) 55%, var(--app-border)); }
+.shallot-secondary:disabled { opacity: .48; cursor: default; }
+.shallot-primary-soft { border-color: color-mix(in srgb, var(--app-accent) 52%, var(--app-border)); background: color-mix(in srgb, var(--app-accent) 16%, var(--app-panel)); }
+.shallot-text-button { padding: 3px 4px; border: 0; background: transparent; color: var(--app-muted); font: 600 12px "Segoe UI Variable", sans-serif; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+.shallot-prompter { overflow: hidden; padding: 14px; background: #11141a; color: #f3f5f8; border-color: #2b313c; }
+.shallot-prompter .shallot-section-head p { color: #9ea6b3; }
+.shallot-prompter .shallot-text-button { color: #b8c0cc; }
+.shallot-prompter-window { position: relative; height: clamp(300px, 42vh, 500px); overflow-y: auto; border: 1px solid #2d333d; border-radius: 4px; background: #050608; scrollbar-width: thin; scrollbar-color: #3b424f #090b0f; }
+.shallot-prompter-script { min-height: 100%; padding: 100px 18px 58%; color: #d8dce3; font-family: "Bahnschrift", "Segoe UI Variable", sans-serif; font-weight: 500; line-height: 1.5; white-space: pre-wrap; transform-origin: center; }
+.shallot-prompter-script.is-mirrored { transform: scaleX(-1); }
+.shallot-prompter-window.is-high-contrast .shallot-prompter-script { color: #fff; }
+.shallot-readline { position: absolute; top: 31%; right: 10px; left: 10px; height: 1px; background: rgba(229,72,77,.72); pointer-events: none; }
+.shallot-readline::before { content: ""; position: absolute; top: -3px; left: 0; width: 7px; height: 7px; background: #e5484d; transform: rotate(45deg); }
+.shallot-prompter-actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 10px; }
+.shallot-script-edit { display: block; }
+.shallot-script-edit textarea { min-height: clamp(300px, 42vh, 500px); border-radius: 4px; background: #07090d; color: #fff; font-family: "Bahnschrift", "Segoe UI Variable", sans-serif; font-size: 18px; line-height: 1.5; }
+.shallot-prompter-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 13px; padding-top: 12px; border-top: 1px solid #2b313c; }
+.shallot-prompter-settings label { color: #9ea6b3; }
+.shallot-prompter-settings .shallot-switch-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; color: #e2e6ed; font-size: 12.5px; }
+.shallot-switch-line > span { color: #e2e6ed; }
+
+.shallot-live-panel { padding: 18px; }
+.shallot-live-panel h2 { margin: 8px 0 6px; font-size: 18px; }
+.shallot-live-panel p { margin: 0 0 15px; color: var(--app-muted); font-size: 13px; line-height: 1.5; }
+.shallot-live-indicator { display: inline-flex; align-items: center; gap: 7px; color: var(--app-muted); font-size: 11px; font-weight: 800; letter-spacing: .08em; }
+.shallot-live-indicator::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.shallot-live-indicator.is-live { color: var(--app-live); }
+.shallot-primary-link { display: inline-flex; align-items: center; min-height: 36px; padding: 0 13px; border-radius: 6px; background: var(--app-accent); color: white; font-size: 13px; font-weight: 650; text-decoration: none; }
+
+.shallot-story-editor, .shallot-refine-panel, .shallot-standard { margin-top: 16px; padding: 18px 20px; }
+.shallot-story-form { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(140px, .8fr) minmax(180px, 1fr) minmax(120px, .55fr) ; gap: 12px; }
+.shallot-span-two { grid-column: span 2; }
+.shallot-unit-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.shallot-unit-field small { color: var(--app-muted); font-size: 11px; }
+.shallot-on-air-label, .shallot-step-label { color: var(--app-live); font-size: 11px; font-weight: 800; letter-spacing: .08em; }
+
+.shallot-refine-panel { display: grid; grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr); gap: 24px; align-items: center; border-color: color-mix(in srgb, var(--app-accent) 40%, var(--app-border)); background: color-mix(in srgb, var(--app-panel) 86%, var(--app-accent)); }
+.shallot-refine-copy h2 { margin: 5px 0 6px; font-size: 20px; }
+.shallot-refine-copy p { margin: 0; color: var(--app-muted); font-size: 13.5px; line-height: 1.5; }
+.shallot-refine-actions { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.shallot-refine-actions ::deep .edit-options { min-width: min(100%, 380px); margin-right: auto; }
+.shallot-next-segment { white-space: nowrap; }
+
+.shallot-standard { border: 1px solid var(--app-border); border-radius: 10px; background: color-mix(in srgb, var(--app-panel) 92%, var(--app-bg)); }
+.shallot-standard-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.shallot-standard-head h2 { margin: 0; font-size: 22px; }
+.shallot-standard-head p { margin: 4px 0 0; color: var(--app-muted); font-size: 13px; }
+.shallot-standard-head > span { color: var(--app-muted); font-size: 11px; font-weight: 700; }
+.shallot-kit-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 20px; }
+.shallot-kit-part { display: grid; grid-template-columns: minmax(110px, .72fr) minmax(160px, 1.1fr); gap: 8px 14px; padding: 14px 0; border-top: 1px solid var(--app-border); }
+.shallot-kit-part h3 { margin: 0; font-size: 14px; }
+.shallot-kit-part > div span { display: block; margin-top: 3px; color: var(--app-muted); font-size: 11px; }
+.shallot-kit-part p { margin: 0; color: var(--app-muted); font-size: 12px; line-height: 1.45; }
+.shallot-kit-part a { grid-column: 2; color: var(--app-accent); font-size: 11.5px; font-weight: 600; line-height: 1.35; text-decoration: none; }
+.shallot-kit-part a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .shallot-ticker-copy { animation-play-state: paused; }
+    .shallot-take, .shallot-primary-soft, .shallot-secondary, .shallot-text-button, .shallot-mode-button { transition: none; }
+}
+
+@media (max-width: 1360px) {
+    .shallot-desk { grid-template-columns: minmax(220px, .72fr) minmax(0, 1.75fr); }
+    .shallot-rundown { position: static; }
+    .shallot-prompt-column { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); align-items: start; }
+    .shallot-story-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .shallot-kit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 980px) {
+    .shallot-modebar { grid-template-columns: 1fr auto; }
+    .shallot-strip-state { grid-column: 1 / -1; justify-content: flex-start; }
+    .shallot-desk { grid-template-columns: minmax(0, 1fr); }
+    .shallot-prompt-column { grid-column: auto; }
+    .shallot-graphic-grid { grid-template-columns: minmax(0, 1fr); }
+    .shallot-graphic-control { padding: 13px 0; border-right: 0; border-bottom: 1px solid var(--app-border); }
+    .shallot-graphic-control:last-child { border-bottom: 0; }
+    .shallot-takebar { grid-template-columns: 1fr 1fr; }
+    .shallot-take { grid-column: 1 / -1; }
+    .shallot-refine-panel { grid-template-columns: minmax(0, 1fr); }
+    .shallot-refine-actions { justify-content: flex-start; }
+}
+
+@media (max-width: 720px) {
+    .shallot-modebar { grid-template-columns: minmax(0, 1fr); }
+    .shallot-mode-switch { width: 100%; }
+    .shallot-mode-button { flex: 1 1 50%; }
+    .shallot-strip-state { grid-column: auto; }
+    .shallot-prompt-column { display: flex; }
+    .shallot-story-form { grid-template-columns: minmax(0, 1fr); }
+    .shallot-span-two { grid-column: auto; }
+    .shallot-kit-grid { grid-template-columns: minmax(0, 1fr); }
+    .shallot-kit-part { grid-template-columns: 115px minmax(0, 1fr); }
+    .shallot-standard-head { align-items: flex-start; flex-direction: column; }
+    .shallot-takebar { grid-template-columns: minmax(0, 1fr); }
+    .shallot-take { grid-column: auto; }
+}
+
+@media (forced-colors: active) {
+    .shallot-rundown, .shallot-program-panel, .shallot-prompter, .shallot-take, .shallot-mode-button.is-active { forced-color-adjust: none; }
+    .shallot-story-row.is-selected .shallot-story-pick { box-shadow: inset 0 0 0 2px Highlight; }
+}

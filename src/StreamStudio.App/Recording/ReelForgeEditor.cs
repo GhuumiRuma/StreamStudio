@@ -14,7 +14,10 @@ namespace StreamStudio.App.Recording;
 public interface IReelForgeEditor
 {
     /// <param name="segments">Pieces of the video to keep (jump cuts); null opens the whole video.</param>
-    Task OpenAsync(string? filePath = null, IReadOnlyList<Core.Recording.EditSegment>? segments = null);
+    Task OpenAsync(
+        string? filePath = null,
+        IReadOnlyList<Core.Recording.EditSegment>? segments = null,
+        string? projectName = null);
     Task<bool> CloseAsync(bool force = false);
 }
 
@@ -22,7 +25,10 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
 {
     private EditorWindow? _window;
 
-    public Task OpenAsync(string? filePath = null, IReadOnlyList<Core.Recording.EditSegment>? segments = null) => Application.Current.Dispatcher.InvokeAsync(async () =>
+    public Task OpenAsync(
+        string? filePath = null,
+        IReadOnlyList<Core.Recording.EditSegment>? segments = null,
+        string? projectName = null) => Application.Current.Dispatcher.InvokeAsync(async () =>
     {
         if (_window is null)
         {
@@ -32,7 +38,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();
-        try { await _window.OpenAsync(filePath, segments); }
+        try { await _window.OpenAsync(filePath, segments, projectName); }
         catch (COMException ex) { throw new InvalidOperationException("ReelForge could not open. Close its window and try again.", ex); }
     }).Task.Unwrap();
 
@@ -65,6 +71,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
         private bool _importing;
         private string? _pending;
         private IReadOnlyList<Core.Recording.EditSegment>? _pendingSegments;
+        private string? _pendingProjectName;
         private bool _closed;
         private bool _allowClose;
         private bool _closing;
@@ -183,7 +190,10 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
             return saved;
         }
 
-        public async Task OpenAsync(string? file, IReadOnlyList<Core.Recording.EditSegment>? segments = null)
+        public async Task OpenAsync(
+            string? file,
+            IReadOnlyList<Core.Recording.EditSegment>? segments = null,
+            string? projectName = null)
         {
             if (_closeAttempt is not null)
                 throw new InvalidOperationException("Wait for ReelForge to finish saving before opening another recording.");
@@ -194,6 +204,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
                     throw new IOException("Choose an MP4 recording that is still on this PC.");
                 _pending = Path.GetFullPath(file);
                 _pendingSegments = segments;
+                _pendingProjectName = projectName?.Trim();
             }
             _initializing ??= InitializeAsync();
             await _initializing;
@@ -279,15 +290,23 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
         {
             if (!_ready || _pending is not { } file || _closed) return;
             var segments = _pendingSegments;
+            var projectName = _pendingProjectName;
             _pending = null;
             _pendingSegments = null;
+            _pendingProjectName = null;
             _importing = true;
             _open.IsEnabled = false;
             _status.Text = segments is null ? "Opening your recording..." : "Opening your recording with your pauses cut...";
             try
             {
                 var core = _view.CoreWebView2;
-                var plan = segments is null ? "null" : JsonSerializer.Serialize(new { segments = segments.Select(s => new { start = s.Start, end = s.End }) });
+                var plan = segments is null && projectName is null
+                    ? "null"
+                    : JsonSerializer.Serialize(new
+                    {
+                        name = projectName,
+                        segments = segments?.Select(s => new { start = s.Start, end = s.End }),
+                    });
                 await core.ExecuteScriptAsync($"window.streamstudioSetPlan && window.streamstudioSetPlan({plan})").WaitAsync(PageAnswerLimit);
                 using var document = JsonDocument.Parse(await core.CallDevToolsProtocolMethodAsync("DOM.getDocument", "{}"));
                 var root = document.RootElement.GetProperty("root").GetProperty("nodeId").GetInt32();

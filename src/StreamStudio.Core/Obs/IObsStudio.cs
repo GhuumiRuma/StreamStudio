@@ -45,6 +45,8 @@ public interface IObsStudio
 
     // Scenes
     Task SwitchToSceneAsync(string sceneName, CancellationToken cancellationToken = default);
+    Task<ObsSceneTransitionState> GetSceneTransitionsAsync(CancellationToken cancellationToken = default);
+    Task SetSceneTransitionAsync(string transitionName, int durationMs, CancellationToken cancellationToken = default);
     Task SetStudioModeAsync(bool enabled, CancellationToken cancellationToken = default);
     Task<string> AddSceneAsync(string sceneName, bool includeOverlay, CancellationToken cancellationToken = default);
     Task RenameSceneAsync(string sceneName, string newName, CancellationToken cancellationToken = default);

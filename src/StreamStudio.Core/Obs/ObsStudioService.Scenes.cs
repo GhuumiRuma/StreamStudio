@@ -14,6 +14,61 @@ internal sealed partial class ObsStudioService
         Update(s => s with { ProgramScene = sceneName, SelectedScene = null, FollowProgram = true });
     }
 
+    public async Task<ObsSceneTransitionState> GetSceneTransitionsAsync(CancellationToken cancellationToken = default)
+    {
+        RequireConnected();
+        if (!State.Capabilities.Supports("GetSceneTransitionList"))
+        {
+            return ObsSceneTransitionState.Empty;
+        }
+
+        var response = await _obs.RequestAsync("GetSceneTransitionList", cancellationToken: cancellationToken).ConfigureAwait(false);
+        var transitions = new List<ObsSceneTransition>();
+        if (response.TryGetProperty("transitions", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var value in list.EnumerateArray())
+            {
+                var name = ObsSources.ReadString(value, "transitionName");
+                if (string.IsNullOrWhiteSpace(name) || transitions.Any(item => item.Name == name))
+                {
+                    continue;
+                }
+
+                transitions.Add(new ObsSceneTransition(name, ObsSources.ReadString(value, "transitionKind") ?? name));
+            }
+        }
+
+        var currentName = ObsSources.ReadString(response, "currentSceneTransitionName");
+        var duration = ObsSources.ReadInt(response, "currentSceneTransitionDuration") ?? 0;
+        return new ObsSceneTransitionState(currentName, Math.Clamp(duration, 0, 60_000), transitions);
+    }
+
+    public async Task SetSceneTransitionAsync(string transitionName, int durationMs, CancellationToken cancellationToken = default)
+    {
+        RequireConnected();
+        if (string.IsNullOrWhiteSpace(transitionName))
+        {
+            throw new ArgumentException("Pick a scene transition.", nameof(transitionName));
+        }
+
+        if (!State.Capabilities.Supports("SetCurrentSceneTransition"))
+        {
+            throw new InvalidOperationException("This video engine can't change scene transitions.");
+        }
+
+        await _obs.RequestAsync(
+            "SetCurrentSceneTransition",
+            new JsonObject { ["transitionName"] = transitionName.Trim() },
+            cancellationToken).ConfigureAwait(false);
+        if (State.Capabilities.Supports("SetCurrentSceneTransitionDuration"))
+        {
+            await _obs.RequestAsync(
+                "SetCurrentSceneTransitionDuration",
+                new JsonObject { ["transitionDuration"] = Math.Clamp(durationMs, 0, 60_000) },
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     public async Task SetStudioModeAsync(bool enabled, CancellationToken cancellationToken = default)
     {
         RequireConnected();

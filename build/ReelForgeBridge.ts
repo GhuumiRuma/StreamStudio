@@ -10,7 +10,8 @@ import type { VideoItem } from './types';
 
 /** Pieces of the recording to keep, in seconds of the source video (from Stream Studio's commentary tools). */
 interface EditPlan {
-  segments: { start: number; end: number }[];
+  name?: string;
+  segments?: { start: number; end: number }[];
 }
 
 declare global {
@@ -44,7 +45,7 @@ async function importRecording(file: File) {
     const currentProjectId = useEditor.getState().project?.id;
     if (!(await saveCurrentProject(currentProjectId)))
       throw new Error('The current editing project could not be saved.');
-    const project = newProject(file.name.replace(/\.mp4$/i, ''), '16:9');
+    const project = newProject(plan?.name || file.name.replace(/\.mp4$/i, ''), '16:9');
     await saveProject(project);
     void requestPersistence();
     openProject(project.id);
@@ -55,7 +56,7 @@ async function importRecording(file: File) {
     if (useEditor.getState().project?.id !== project.id)
       throw new Error('The editing project changed while the recording was importing.');
     insertMedia(assets.filter((asset) => asset.kind === 'video'), 'main', { autoAspect: true });
-    if (plan) applyPlan(plan);
+    if (plan?.segments) applyPlan(plan.segments);
     const imported = useEditor.getState().project;
     if (imported?.id !== project.id || !imported.main.some((item) => item.type === 'video'))
       throw new Error('The recording did not import.');
@@ -73,12 +74,12 @@ async function importRecording(file: File) {
  * Replaces the whole recording on the main track with only the pieces to keep, back to back (jump cuts). Each piece
  * is an ordinary clip, so she can trim, delete or put back any cut in the editor.
  */
-function applyPlan(plan: EditPlan) {
+function applyPlan(segments: { start: number; end: number }[]) {
   const project = useEditor.getState().project;
   const base = project?.main.find((item): item is VideoItem => item.type === 'video');
   if (!project || !base) return;
   const length = base.in + base.duration * base.speed;
-  const pieces = plan.segments
+  const pieces = segments
     .map((s) => ({ start: Math.max(0, s.start), end: Math.min(length, s.end) }))
     .filter((s) => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end - s.start >= 0.1);
   if (!pieces.length) return;
@@ -143,7 +144,7 @@ window.streamstudioSetInteractionEnabled = (enabled) => {
 };
 
 window.streamstudioSetPlan = (plan) => {
-  pendingPlan = plan && Array.isArray(plan.segments) ? plan : null;
+  pendingPlan = plan && (typeof plan.name === 'string' || Array.isArray(plan.segments)) ? plan : null;
 };
 
 window.chrome?.webview?.postMessage({ type: 'ready' });
