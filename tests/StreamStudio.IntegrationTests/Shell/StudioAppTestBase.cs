@@ -302,7 +302,6 @@ public abstract class StudioAppTestBase
             WriteMedia();
             await prepareAsync(ct);
             await run(ct);
-
         }
         finally
         {
@@ -794,7 +793,6 @@ public abstract class StudioAppTestBase
 
         await EndLimitAsync();
         _process?.Dispose();
-
         _job?.Dispose();
         _playwright?.Dispose();
         _desktop?.Dispose();
