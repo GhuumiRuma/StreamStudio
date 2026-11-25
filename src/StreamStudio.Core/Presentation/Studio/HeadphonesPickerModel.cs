@@ -76,7 +76,7 @@ public sealed class HeadphonesPickerModel : IDisposable
         }
         catch (Exception ex)
         {
-            Apply(version, s => s with { Problem = "Couldn't find your headphones. " + ObsErrors.Describe(ex, builtInEngine: true) });
+            Apply(version, s => s with { Problem = HeadphonesWords.NotFound + ObsErrors.Describe(ex, builtInEngine: true) });
         }
         finally
         {
@@ -106,13 +106,13 @@ public sealed class HeadphonesPickerModel : IDisposable
             _history.Record(new DelegateEntry(HistoryWords.ChoseHeadphones(name), "audio",
                 _ => _headphones.SetAsync(previous, previousName), _ => _headphones.SetAsync(id, name)));
             var note = string.Equals(id, HeadphonesChoice.DefaultId, StringComparison.Ordinal)
-                ? "Listening in now plays through whatever Windows uses for sound."
-                : $"Listening in now plays through {name}.";
+                ? HeadphonesWords.PlaysThroughWindowsDefault
+                : HeadphonesWords.PlaysThrough(name);
             Update(s => s with { Note = note });
         }
         catch (Exception ex)
         {
-            Update(s => s with { CurrentId = previous, CurrentName = previousName, Problem = $"Couldn't switch to {name}. " + ObsErrors.Describe(ex, builtInEngine: true) });
+            Update(s => s with { CurrentId = previous, CurrentName = previousName, Problem = HeadphonesWords.CouldntSwitch(name) + ObsErrors.Describe(ex, builtInEngine: true) });
         }
         finally
         {
