@@ -34,7 +34,7 @@ node --test (Get-ChildItem tests -Recurse -Filter *.test.mjs | Where-Object Full
 | Folder | What's in it |
 |---|---|
 | `src\StreamStudio.App` | The Windows app: the WPF window, tray icon, hotkeys and the Blazor pages you see. |
-| `src\StreamStudio.Core` | The brains: settings, secrets, Twitch, alerts, chat, the relay, tool downloads and more. `Presentation\` holds the words and view models for each screen. |
+| `src\StreamStudio.Core` | The brains: settings, secrets, Twitch, alerts, chat, the relay, tool downloads and more. See the table below. |
 | `src\StreamStudio.Engine` | The built-in video engine: a windowless process that runs libobs. |
 | `src\StreamStudio.Engine.Contracts` | What the app and the engine share (their pipe protocol, for example). |
 | `src\StreamStudio.Overlay` | The overlay server and renderer that show up on stream. |
@@ -45,6 +45,24 @@ node --test (Get-ChildItem tests -Recurse -Filter *.test.mjs | Where-Object Full
 | `build\` | `package.ps1` builds the installer (see "Packaging" in the README). `reelforge.ps1` builds the bundled video editor. `github-security.ps1` checks the repository's GitHub security settings (the owner runs it). `make-icon.ps1` makes the app icon. |
 | `.github\` | The CI, release and code-scanning workflows, the issue forms and the pull request template. Pin every action to a full commit hash with its version in a comment, like the ones already there (Dependabot keeps them current). |
 
+Inside `src\StreamStudio.Core`, a folder and its namespace match (`History\` is `StreamStudio.Core.History`):
+
+| Folder | What's in it |
+|---|---|
+| `Alerts\`, `Chat\`, `Sounds\`, `Camera\`, `FaceLooks\` | Alerts, the chat feed, the soundboard (`Sounds\Recorder\` is the voice recorder), the camera window and face looks. |
+| `Audio\` | Small sound-file helpers: `WavFile`, `AudioResampler`, `Waveform`. |
+| `Platforms\Twitch\` | Twitch: `TwitchAccount` (one class in partial files: `.Connect`, `.Session`), its API, and `Chat\` for Twitch chat. |
+| `Engine\`, `Obs\` | The built-in engine's client side, and the OBS side. `Engine\Import\` brings scenes over from OBS or Streamlabs (`SceneImportComparer` is split into named steps). |
+| `Studio\`, `Layouts\`, `Hotkeys\` | The studio's scenes and items, saved layouts, and keyboard shortcuts. |
+| `History\` | The one undo history: every user action records its undo here. What the Recent changes list says lives in `Presentation\Changes\HistoryWords.cs`. |
+| `Presentation\` | The words and page models for each screen, in one folder per screen (`Presentation\Studio\`, `Presentation\Settings\`, `Presentation\GoLive\`, and so on). Page models such as `AddSourceModel` and `ArrangeToolsModel` hold a page's state; the Razor pages only draw it. |
+| `Recording\` | The recordings library: `RecordingLibrary` (the face), `RecordingIndexStore` and `RecordingImporter`, plus clips and the recorders. |
+| `Tools\` | Downloading and installing the helper programs: `ToolsManager` (the face), `ToolDownloader`, `ToolInstaller`, `ToolVerifier` and `ToolStatusTracker`. |
+| `Relay\` | Sending the stream on to other places (MediaMTX, FFmpeg, LAN ingest). |
+| `Settings\`, `Security\`, `Storage\` | Saved settings, secrets and masking, and file helpers (`AtomicFile`, `PathGuard`, `JsonFile`, `AppPaths`). |
+| `Logging\`, `Processes\`, `Shell\` | Logs and crash reports, helper-process tracking, and quit, window-placement and page-safety logic that doesn't need Windows. |
+
+Each folder with services has a `*Registration.cs` that adds them to the app's service list (for example `src\StreamStudio.Core\History\UndoRegistration.cs`). `src\StreamStudio.App\Hosting\ShellRegistration.cs` adds the Windows parts, and `src\StreamStudio.Overlay\OverlayRegistration.cs` adds the overlay server. `OverlayHub` is split into partial files by concern (`OverlayHub.Sounds.cs`, `OverlayHub.Shows.cs`, `OverlayHub.GoalsAndTimers.cs`, `OverlayHub.Broadcast.cs`).
 ## Code and test style
 
 There is no `.editorconfig` and no extra analyzer package, so the simple rule is: **match the code around you.** This is what the code does today:
