@@ -112,7 +112,7 @@ public sealed class TwitchFixModel : IDisposable
         if (!await confirm(ask).ConfigureAwait(false)) return;
 
         Update(s => s with { Working = true, Message = null, Progress = TwitchFixWords.BackingUp });
-        var progress = new Progress<string>(text => Update(s => s.Working ? s with { Progress = text } : s));
+        var progress = new InOrderProgress<string>(text => Update(s => s.Working ? s with { Progress = text } : s));
         try
         {
             var result = await _profile.FixTwitchSignInAsync(progress).ConfigureAwait(false);

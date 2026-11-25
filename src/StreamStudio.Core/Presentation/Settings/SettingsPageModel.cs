@@ -186,7 +186,7 @@ public sealed class SettingsPageModel : IDisposable
     {
         try
         {
-            await _tools.InstallAsync(new Progress<ToolInstallProgress>(p => Update(s => s with { Progress = p })));
+            await _tools.InstallAsync(new InOrderProgress<ToolInstallProgress>(p => Update(s => s with { Progress = p })));
             Update(s => s with { Message = SettingsPageWords.ToolsReady });
         }
         catch (Exception ex)
@@ -202,7 +202,7 @@ public sealed class SettingsPageModel : IDisposable
 
     public async Task ImportZipsAsync(IReadOnlyList<string> paths)
     {
-        foreach (var path in paths) await _tools.ImportZipAsync(path, new Progress<ToolInstallProgress>(p => Update(s => s with { Progress = p })));
+        foreach (var path in paths) await _tools.ImportZipAsync(path, new InOrderProgress<ToolInstallProgress>(p => Update(s => s with { Progress = p })));
         Update(s => s with { Progress = null, Message = paths.Count == 0 ? null : SettingsPageWords.ToolsImported });
     }
 
