@@ -155,6 +155,33 @@ public sealed class OfflineRecordingTests
     }
 
     [Fact]
+    public async Task A_logged_stall_that_ends_because_the_recording_stopped_is_closed_in_the_log_once()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-offline-" + Guid.NewGuid().ToString("N"));
+        var connection = new FakeConnection();
+        var time = new FakeTimeProvider();
+        var log = new CaptureLogger<OfflineRecording>();
+        using var recording = new OfflineRecording(connection, new FakeController(), new TestRelay(), AppPaths.ForRoot(root), log, null, time);
+        try
+        {
+            connection.Answer = (type, _) => type == "GetRecordStatus"
+                ? new { outputPath = recording.Status.FilePath, outputDuration = 4_000, outputPaused = false }
+                : new { };
+            await recording.StartAsync();
+            var file = recording.Status.FilePath!;
+            connection.Emit(file, true, true);
+            for (var i = 0; i < 17; i++) time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Single(log.Messages, m => m.StartsWith("Warning", StringComparison.Ordinal));
+
+            connection.Emit(file, false, false);
+            time.Advance(TimeSpan.FromSeconds(1));
+
+            Assert.Single(log.Messages, m => m.Contains("stopped being watched", StringComparison.Ordinal));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task An_answer_and_an_engine_event_arriving_together_never_undo_each_other()
     {
         var root = Path.Combine(Path.GetTempPath(), "ss-offline-" + Guid.NewGuid().ToString("N"));

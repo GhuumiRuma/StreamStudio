@@ -69,7 +69,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
     private int _ticking;
     private TimeSpan _lastLength;
     private long _lastGrowth;
-    private bool _stalled;
+    private int _stalled; // 1 while a stall has been logged; ends with a log line however the recording leaves Recording
 
     public OfflineRecording(IObsConnection connection, IObsController obs, IRelayEngine relay, AppPaths paths, ILogger<OfflineRecording> logger, IObsAudio? audio = null, TimeProvider? time = null)
     {
@@ -106,7 +106,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
             Set(new(StreamRecordingPhase.Starting, file));
             _lastLength = TimeSpan.Zero;
             _lastGrowth = _time.GetTimestamp();
-            _stalled = false;
+            Volatile.Write(ref _stalled, 0);
             var voices = new JsonArray(OfflineRecordingVoices.Names(_audio?.State).Select(n => (JsonNode?)JsonValue.Create(n)).ToArray());
             var answer = await _connection.RequestAsync("EngineStartRecording", new JsonObject { ["path"] = file, ["voiceSources"] = voices }, cancellationToken).ConfigureAwait(false);
             var voiceTrack = answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("voiceTrack", out var voice) && voice.ValueKind == JsonValueKind.True;
@@ -205,23 +205,21 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         var now = _time.GetTimestamp();
         if (status.Phase != StreamRecordingPhase.Recording || status.Paused)
         {
-            if (_stalled) _logger.LogInformation("The recording's length stopped being watched while it was paused or stopped ({Length:0.0} s)", _lastLength.TotalSeconds);
+            if (Interlocked.Exchange(ref _stalled, 0) == 1) _logger.LogInformation("The recording's length stopped being watched while it was paused or stopped ({Length:0.0} s)", _lastLength.TotalSeconds);
             _lastLength = status.Elapsed;
             _lastGrowth = now;
-            _stalled = false;
             return;
         }
 
         if (status.Elapsed > _lastLength)
         {
-            if (_stalled) _logger.LogInformation("The recording's length is growing again ({Length:0.0} s)", status.Elapsed.TotalSeconds);
-            _stalled = false;
+            if (Interlocked.Exchange(ref _stalled, 0) == 1) _logger.LogInformation("The recording's length is growing again ({Length:0.0} s)", status.Elapsed.TotalSeconds);
             _lastLength = status.Elapsed;
             _lastGrowth = now;
         }
-        else if (!_stalled && _time.GetElapsedTime(_lastGrowth, now) >= StallAfter)
+        else if (Volatile.Read(ref _stalled) == 0 && _time.GetElapsedTime(_lastGrowth, now) >= StallAfter)
         {
-            _stalled = true;
+            Volatile.Write(ref _stalled, 1);
             _logger.LogWarning("The recording's length hasn't grown for {Seconds:0} s (stuck at {Length:0.0} s)", _time.GetElapsedTime(_lastGrowth, now).TotalSeconds, _lastLength.TotalSeconds);
         }
     }
@@ -330,13 +328,18 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
     /// </summary>
     private void Update(Func<OfflineRecordingStatus, OfflineRecordingStatus> change)
     {
+        var stallEnded = false;
+        double length;
         lock (_statusGate)
         {
             var next = change(_status);
             if (_status == next) return;
             _status = next;
+            length = _lastLength.TotalSeconds;
+            stallEnded = next.Phase != StreamRecordingPhase.Recording && Interlocked.Exchange(ref _stalled, 0) == 1;
         }
 
+        if (stallEnded) _logger.LogInformation("The recording's length stopped being watched because the recording ended ({Length:0.0} s)", length);
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
