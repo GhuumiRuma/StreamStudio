@@ -136,12 +136,17 @@ public sealed class ArrangeToolsModelTests : IDisposable
         _time.Advance(TimeSpan.FromSeconds(1)); // The throttle has passed, so the read starts at once.
         tiktok.Arm();
         var stale = Task.Run(() => tiktok.Raise());
-        for (var i = 0; i < 200 && !tiktok.Entered.Wait(50); i++)
+        // A refresh already waiting out its throttle must be let through, from a thread that isn't this one:
+        // the read blocks until released, and this thread is the one that releases it.
+        var testThread = Environment.CurrentManagedThreadId;
+        var clock = Task.Factory.StartNew(() =>
         {
-            _time.Advance(TimeSpan.FromSeconds(1)); // A refresh already waiting out its throttle must be let through.
-        }
+            for (var i = 0; i < 200 && !tiktok.Entered.Wait(50); i++) _time.Advance(TimeSpan.FromSeconds(1));
+        }, TaskCreationOptions.LongRunning);
+        await clock;
 
         Assert.True(tiktok.Entered.IsSet);
+        Assert.NotEqual(testThread, tiktok.EnteredOnThread);
         rig.Model.SetParameters(rig.Pick(camera.Id));
         tiktok.Release.Set();
         await stale;
@@ -157,6 +162,8 @@ public sealed class ArrangeToolsModelTests : IDisposable
 
         public ManualResetEventSlim Release { get; } = new();
 
+        public int EnteredOnThread { get; private set; }
+
         public string? Editing => inner.Editing;
 
         public string? Problem => inner.Problem;
@@ -168,6 +175,7 @@ public sealed class ArrangeToolsModelTests : IDisposable
                 var view = inner.View;
                 if (Interlocked.Exchange(ref _armed, 0) == 1)
                 {
+                    EnteredOnThread = Environment.CurrentManagedThreadId;
                     Entered.Set();
                     Release.Wait(TimeSpan.FromSeconds(10));
                 }
