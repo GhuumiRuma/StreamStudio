@@ -1,23 +1,7 @@
 using System.Buffers;
-using System.Collections.Concurrent;
-using System.Net;
-using System.Net.Sockets;
-using System.Net.WebSockets;
-using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using System.Threading.Channels;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using StreamStudio.Core;
-using StreamStudio.Core.Alerts;
-using StreamStudio.Core.Security;
-using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Chat;
-using StreamStudio.Core.Logging;
-using StreamStudio.Core.Obs;
-using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Overlay;
 

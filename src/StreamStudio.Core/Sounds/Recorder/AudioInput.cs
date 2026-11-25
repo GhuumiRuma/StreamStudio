@@ -1,5 +1,3 @@
-using StreamStudio.Core.Recording;
-
 namespace StreamStudio.Core.Sounds.Recorder;
 
 /// <summary>What the recorder listens to.</summary>

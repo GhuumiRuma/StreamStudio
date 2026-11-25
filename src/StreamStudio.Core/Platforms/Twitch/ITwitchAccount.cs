@@ -1,5 +1,3 @@
-using StreamStudio.Core.Settings;
-
 namespace StreamStudio.Core.Platforms.Twitch;
 
 /// <summary>The permissions to ask Twitch for besides the stream title's: the ones her alerts need (0.12.0).</summary>

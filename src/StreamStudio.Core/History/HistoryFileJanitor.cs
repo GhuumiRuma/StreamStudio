@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using StreamStudio.Core.Logging;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 

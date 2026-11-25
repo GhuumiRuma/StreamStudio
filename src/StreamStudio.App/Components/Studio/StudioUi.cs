@@ -1,6 +1,5 @@
 using Microsoft.FluentUI.AspNetCore.Components;
 using StreamStudio.App.Components.Shared;
-using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Studio;
 using StreamStudio.Core.Storage;

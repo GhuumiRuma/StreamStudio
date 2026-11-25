@@ -1,5 +1,4 @@
 using System.Globalization;
-using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Presentation.Tools;
 using StreamStudio.Core.Presentation.Widgets;
 using StreamStudio.Core.Studio;

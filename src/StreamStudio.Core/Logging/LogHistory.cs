@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace StreamStudio.Core.Logging;
 
 internal sealed class LogHistory(string logDirectory) : ILogHistory

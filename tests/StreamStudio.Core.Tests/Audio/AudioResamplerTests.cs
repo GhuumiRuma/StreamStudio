@@ -1,5 +1,4 @@
 using StreamStudio.Core.Audio;
-using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Tests.Recording;
 
 namespace StreamStudio.Core.Tests.Audio;

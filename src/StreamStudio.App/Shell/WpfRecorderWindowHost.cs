@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
 using StreamStudio.App.Recording;
-using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds.Recorder;
 
 namespace StreamStudio.App.Shell;

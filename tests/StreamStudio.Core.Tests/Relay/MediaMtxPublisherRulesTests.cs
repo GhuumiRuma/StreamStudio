@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
-using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Tests.Relay;
 

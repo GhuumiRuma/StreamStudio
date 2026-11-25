@@ -1,10 +1,8 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Processes;
@@ -13,7 +11,6 @@ using StreamStudio.Core.Relay.Native;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
-using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tools;
 using StreamStudio.Core.Logging;
 

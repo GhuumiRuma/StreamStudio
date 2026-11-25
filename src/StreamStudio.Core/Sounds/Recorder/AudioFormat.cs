@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using StreamStudio.Core.Recording;
 
 namespace StreamStudio.Core.Sounds.Recorder;
 

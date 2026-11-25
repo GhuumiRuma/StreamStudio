@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using StreamStudio.Core.Chat;
-using StreamStudio.Core.Presentation.Chat;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Platforms.Twitch.Chat;
 using StreamStudio.IntegrationTests.Chat;

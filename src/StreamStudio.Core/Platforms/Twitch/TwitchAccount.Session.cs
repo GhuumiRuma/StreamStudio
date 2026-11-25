@@ -1,9 +1,5 @@
-using System.Collections.Frozen;
 using Microsoft.Extensions.Logging;
-using StreamStudio.Core.Alerts;
-using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
-using StreamStudio.Core.Logging;
 
 namespace StreamStudio.Core.Platforms.Twitch;
 

@@ -1,4 +1,3 @@
-using System.Globalization;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Relay;

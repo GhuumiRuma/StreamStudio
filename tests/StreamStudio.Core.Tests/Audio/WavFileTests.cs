@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Text;
 using StreamStudio.Core.Audio;
 using StreamStudio.Core.Recording;
-using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Recording;

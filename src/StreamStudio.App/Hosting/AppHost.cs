@@ -14,7 +14,6 @@ using StreamStudio.Core.Platforms;
 using StreamStudio.Core.Presentation;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
-using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
 using StreamStudio.Core.Chat;

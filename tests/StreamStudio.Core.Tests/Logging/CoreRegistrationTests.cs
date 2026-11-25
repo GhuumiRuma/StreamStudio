@@ -1,16 +1,11 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using StreamStudio.Core.Alerts;
-using StreamStudio.Core.Engine;
 using StreamStudio.Core.FaceLooks;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Logging;
-using StreamStudio.Core.Obs;
-using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
-using StreamStudio.Core.Tools;
 using StreamStudio.Core.History;
 
 namespace StreamStudio.Core.Tests.Logging;

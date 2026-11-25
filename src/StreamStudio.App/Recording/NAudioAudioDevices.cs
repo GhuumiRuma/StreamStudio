@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Logging;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
-using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds.Recorder;
 
 namespace StreamStudio.App.Recording;

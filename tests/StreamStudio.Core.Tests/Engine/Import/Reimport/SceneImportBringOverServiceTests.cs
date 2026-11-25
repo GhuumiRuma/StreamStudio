@@ -6,7 +6,6 @@ using StreamStudio.Core.Engine.Import;
 using StreamStudio.Core.Engine.Import.Reimport;
 using StreamStudio.Core.Engine.Import.Streamlabs;
 using StreamStudio.Core.Relay;
-using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Obs;
 using StreamStudio.Engine.Contracts.Secrets;
 

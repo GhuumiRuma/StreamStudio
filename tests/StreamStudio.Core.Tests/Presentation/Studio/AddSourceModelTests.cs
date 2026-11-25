@@ -4,7 +4,6 @@ using StreamStudio.Core.Engine;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Studio;
-using StreamStudio.Core.Relay;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Obs;
 using StreamStudio.Core.Tools;

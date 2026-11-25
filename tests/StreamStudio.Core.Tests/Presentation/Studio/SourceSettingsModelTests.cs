@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using StreamStudio.Core.Engine;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Studio;

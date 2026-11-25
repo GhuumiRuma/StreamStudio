@@ -1,10 +1,5 @@
 using System.ComponentModel;
-using System.Diagnostics;
-using System.IO.Compression;
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
-using System.Text.Json;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
