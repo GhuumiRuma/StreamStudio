@@ -82,12 +82,10 @@ public partial class App : Application
         {
             _paths.EnsureCreated();
             _marker.Begin();
-#if DEBUG
-            if (Environment.GetEnvironmentVariable("STREAMSTUDIO_TEST_FAIL_STARTUP") == "1")
+            if (SingleInstanceSignals.IsTestCopy && Environment.GetEnvironmentVariable("STREAMSTUDIO_TEST_FAIL_STARTUP") == "1")
             {
                 throw new InvalidOperationException("Test startup failure requested.");
             }
-#endif
             _host = AppHost.Build(_args, _paths, _crashes);
             _cleanup.Host = _host;
             _logger = _host.Services.GetService<ILogger<App>>();
@@ -141,6 +139,14 @@ public partial class App : Application
 
             // Opening Stream Studio again now waits for this copy to close, instead of asking it for a window it doesn't have.
             TrySet(_signals.Closing);
+
+            // The note first, as in CrashReportHooks: the log may not exist yet, and a failing log call must not lose it.
+            // A start cut short by Windows signing out or by the user quitting isn't a failure, so it leaves no note.
+            if (!_quitting)
+            {
+                _crashes.Write(CrashReportWriter.FatalSource, ex);
+            }
+
             _logger?.LogCritical(ex, "Stream Studio could not start");
             ShowFatalStartupDialog(ex);
             await _cleanup.StopHostBestEffortAsync(TimeSpan.FromSeconds(1));
