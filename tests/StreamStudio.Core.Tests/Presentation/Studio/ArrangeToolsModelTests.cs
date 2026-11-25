@@ -136,7 +136,12 @@ public sealed class ArrangeToolsModelTests : IDisposable
         _time.Advance(TimeSpan.FromSeconds(1)); // The throttle has passed, so the read starts at once.
         tiktok.Arm();
         var stale = Task.Run(() => tiktok.Raise());
-        Assert.True(tiktok.Entered.Wait(TimeSpan.FromSeconds(10)));
+        for (var i = 0; i < 200 && !tiktok.Entered.Wait(50); i++)
+        {
+            _time.Advance(TimeSpan.FromSeconds(1)); // A refresh already waiting out its throttle must be let through.
+        }
+
+        Assert.True(tiktok.Entered.IsSet);
         rig.Model.SetParameters(rig.Pick(camera.Id));
         tiktok.Release.Set();
         await stale;

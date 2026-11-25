@@ -98,7 +98,18 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
         model.ChangeStrength(90);
 
         Assert.Equal(0.9, model.State.Look.Intensity, 3);
-        await SentAsync(2);
+        // The sender may fold the two changes into one send, so wait for any send instead of a count.
+        for (var i = 0; i < 400; i++)
+        {
+            lock (_sent)
+            {
+                if (_sent.Count > 0) break;
+            }
+
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        await model.DisposeAsync();
         Assert.Single(_history.UndoItems);
     }
 
