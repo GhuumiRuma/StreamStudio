@@ -63,6 +63,7 @@ Inside `src\StreamStudio.Core`, a folder and its namespace match (`History\` is 
 | `Logging\`, `Processes\`, `Shell\` | Logs and crash reports, helper-process tracking, and quit, window-placement and page-safety logic that doesn't need Windows. |
 
 Each folder with services has a `*Registration.cs` that adds them to the app's service list (for example `src\StreamStudio.Core\History\UndoRegistration.cs`). `src\StreamStudio.App\Hosting\ShellRegistration.cs` adds the Windows parts, and `src\StreamStudio.Overlay\OverlayRegistration.cs` adds the overlay server. `OverlayHub` is split into partial files by concern (`OverlayHub.Sounds.cs`, `OverlayHub.Shows.cs`, `OverlayHub.GoalsAndTimers.cs`, `OverlayHub.Broadcast.cs`).
+
 ## Code and test style
 
 There is no `.editorconfig` and no extra analyzer package, so the simple rule is: **match the code around you.** This is what the code does today:
