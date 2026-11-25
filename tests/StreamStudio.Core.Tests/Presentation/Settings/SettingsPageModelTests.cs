@@ -48,28 +48,28 @@ public sealed class SettingsPageModelTests
     }
 
     [Fact]
-    public void Choosing_the_other_engine_waits_for_a_yes_and_never_while_live()
+    public async Task Choosing_the_other_engine_waits_for_a_yes_and_never_while_live()
     {
         var rig = new Rig();
         rig.Settings.Current.VideoEngine = VideoEngineKind.BuiltIn;
         rig.Settings.Current.FirstRunCompleted = true;
 
-        var declined = rig.Model.ChooseEngineAsync(VideoEngineKind.OwnObs, _ => Task.FromResult(false)).Result;
+        var declined = await rig.Model.ChooseEngineAsync(VideoEngineKind.OwnObs, _ => Task.FromResult(false));
         Assert.Equal(EngineChoiceOutcome.Nothing, declined);
         Assert.Equal(VideoEngineKind.BuiltIn, rig.Settings.Current.VideoEngine);
         Assert.False(rig.Model.State.Switching);
 
-        var accepted = rig.Model.ChooseEngineAsync(VideoEngineKind.OwnObs, _ =>
+        var accepted = await rig.Model.ChooseEngineAsync(VideoEngineKind.OwnObs, _ =>
         {
             Assert.True(rig.Model.State.Switching);
             return Task.FromResult(true);
-        }).Result;
+        });
         Assert.Equal(EngineChoiceOutcome.SwitchedToOwnObs, accepted);
         Assert.Equal(VideoEngineKind.OwnObs, rig.Settings.Current.VideoEngine);
         Assert.Contains(HistoryWords.SwitchedVideoEngine, rig.Settings.Descriptions);
 
         rig.ActivityStub.Set("Busy", StudioBusy.Streaming);
-        Assert.Equal(EngineChoiceOutcome.Nothing, rig.Model.ChooseEngineAsync(VideoEngineKind.BuiltIn, _ => Task.FromResult(true)).Result);
+        Assert.Equal(EngineChoiceOutcome.Nothing, await rig.Model.ChooseEngineAsync(VideoEngineKind.BuiltIn, _ => Task.FromResult(true)));
     }
 
     [Fact]

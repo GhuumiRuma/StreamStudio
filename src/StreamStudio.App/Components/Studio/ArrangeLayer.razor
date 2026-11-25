@@ -50,7 +50,7 @@
     private const string LayerHelp = "Click something on the picture to select it, or Ctrl+click to select more than one. Drag to move. Drag a corner or an edge to resize; hold Shift to change whether it keeps its shape. Hold Alt while dragging an edge to crop. Hold Ctrl while dragging to switch snapping the other way for that drag. Arrow keys move by 1 pixel, or 10 with Shift. Right-click, or press Shift+F10, for everything else. Escape unselects.";
 
     /// <summary>Said when she tries to change the front-to-back order on TikTok's picture.</summary>
-    public const string TikTokOrder = "TikTok shows things in the same front-to-back order as Twitch. Switch to Twitch to change it.";
+    public const string TikTokOrder = ArrangeToolsWords.TikTokOrder;
 
     private readonly string _helpId = $"arrange-help-{Guid.NewGuid():N}";
     private readonly Dictionary<int, ObsTransform> _lastSent = [];
