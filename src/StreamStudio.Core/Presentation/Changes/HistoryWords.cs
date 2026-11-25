@@ -147,7 +147,7 @@ public static class HistoryWords
         HistoryAreas.Layouts => "Saved layouts",
         HistoryAreas.Scenes => "Scenes",
         HistoryAreas.Sources => "Sources",
-        HistoryAreas.Looks => "Magic Mirror",
+        HistoryAreas.Looks => FaceLooks.FaceLookWords.SavedTitle,
         HistoryAreas.Clips => "Recordings & clips",
         HistoryAreas.Recordings => "Recordings & clips",
         HistoryAreas.Shallot => "ShallotStudio",

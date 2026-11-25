@@ -19,6 +19,12 @@ public sealed class HistoryAreasTests
     }
 
     [Fact]
+    public void Looks_use_the_apps_own_name_for_them_because_they_are_also_edited_in_the_Studio()
+    {
+        Assert.Equal(StreamStudio.Core.Presentation.FaceLooks.FaceLookWords.SavedTitle, HistoryWords.AreaName(HistoryAreas.Looks));
+    }
+
+    [Fact]
     public void Areas_are_unique()
     {
         Assert.Equal(HistoryAreas.All.Count, HistoryAreas.All.Distinct().Count());
