@@ -47,6 +47,22 @@ public sealed class HistoryFileJanitorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_release_during_a_pass_triggers_exactly_one_more_pass_and_then_the_loop_ends()
+    {
+        var studio = new BlockedStudio();
+        var janitor = new HistoryFileJanitor(_history, studio, new NoMedia(), NullLogger<HistoryFileJanitor>.Instance);
+        await janitor.StartAsync(TestContext.Current.CancellationToken);
+        _history.ReleaseFiles([FileA]);
+        await studio.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        _history.ReleaseFiles([FileA]);
+        studio.Release.SetResult(false);
+
+        await janitor.StopAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal(2, studio.Calls);
+    }
+
+    [Fact]
     public async Task Stopping_with_nothing_running_returns_at_once()
     {
         var janitor = new HistoryFileJanitor(_history, new BlockedStudio(), new NoMedia(), NullLogger<HistoryFileJanitor>.Instance);
@@ -71,8 +87,13 @@ public sealed class HistoryFileJanitorTests : IDisposable
 
         public StudioState Update(string area, Action<StudioState> mutate) => Current;
 
+        public int Calls => Volatile.Read(ref _calls);
+
+        private int _calls;
+
         public Task<bool> FlushAndConfirmAsync()
         {
+            Interlocked.Increment(ref _calls);
             Entered.TrySetResult();
             return Release.Task;
         }

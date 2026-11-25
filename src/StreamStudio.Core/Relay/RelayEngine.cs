@@ -685,8 +685,8 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
 
     /// <summary>
     /// Works out a change from the current picture, then applies it only if no other status change landed meanwhile,
-    ///     so a slow publish can't put an old destination list back after a stop. After a few tries the stale update is
-        /// discarded, because whatever changed the status installed fresh data.
+    /// so a slow publish can't put an old destination list back after a stop. After a few tries the stale update is
+    /// discarded, because whatever changed the status installed fresh data.
     /// </summary>
     private void PublishComputed(Func<Func<RelayStatus, RelayStatus>> compute)
     {

@@ -110,7 +110,7 @@ internal sealed class HistoryFileJanitor : IHostedService
             // _running and _loop change together, so StopAsync never sees one without the other.
             // The sweep is its own work: it must not inherit this step's place in the queue or its action group.
             using var _ = ExecutionContext.SuppressFlow();
-                _loop = Task.Run(async () =>
+            _loop = Task.Run(async () =>
             {
                 while (true)
                 {
@@ -131,9 +131,9 @@ internal sealed class HistoryFileJanitor : IHostedService
                             return;
                         }
 
-            });
+                        _again = false;
+                    }
                 }
-            }
             });
         }
     }
