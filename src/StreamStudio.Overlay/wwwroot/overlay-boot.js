@@ -21,15 +21,20 @@
   function connect() {
     if (stopped) { return; }
     var scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
-    ws = new WebSocket(scheme + location.host + '/overlay/ws?token=' + encodeURIComponent(token));
+    var socket = ws = new WebSocket(scheme + location.host + '/overlay/ws?token=' + encodeURIComponent(token));
+    var sink = function (body) { if (socket.readyState === WebSocket.OPEN) { socket.send(body); } };
     ws.onopen = function () {
       delay = 1000;
-      window.__ssProblemSink = function (body) { if (ws && ws.readyState === WebSocket.OPEN) { ws.send(body); } };
+      window.__ssProblemSink = sink;
       if (window.__ssFlushProblems) { window.__ssFlushProblems(); }
       ws.send(JSON.stringify({ type: 'hello', obs: !!window.obsstudio, version: window.StreamStudioOverlay.version, width: window.innerWidth, height: window.innerHeight }));
     };
     ws.onmessage = function (event) { renderer.handleMessage(event.data); };
-    ws.onclose = function () { scheduleReconnect(); };
+    // Once this socket is gone, problems wait in overlay-errors.js until the next one opens.
+    ws.onclose = function () {
+      if (window.__ssProblemSink === sink) { window.__ssProblemSink = null; }
+      scheduleReconnect();
+    };
     ws.onerror = function () { try { ws.close(); } catch (e) { } };
   }
 
