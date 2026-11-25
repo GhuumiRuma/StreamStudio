@@ -24,7 +24,7 @@ public sealed class SettingsPageModelTests
     [Fact]
     public void Redraws_for_a_change_in_any_service_and_stops_after_dispose()
     {
-        var rig = new Rig();
+        using var rig = new Rig();
         var raised = 0;
         rig.Model.Changed += (_, _) => raised++;
 
@@ -51,7 +51,7 @@ public sealed class SettingsPageModelTests
     [Fact]
     public async Task Choosing_the_other_engine_waits_for_a_yes_and_never_while_live()
     {
-        var rig = new Rig();
+        using var rig = new Rig();
         rig.Settings.Current.VideoEngine = VideoEngineKind.BuiltIn;
         rig.Settings.Current.FirstRunCompleted = true;
 
@@ -76,7 +76,7 @@ public sealed class SettingsPageModelTests
     [Fact]
     public async Task The_built_in_engine_needs_its_setup_first_when_it_has_no_scenes()
     {
-        var rig = new Rig();
+        using var rig = new Rig();
         rig.Settings.Current.VideoEngine = VideoEngineKind.OwnObs;
         Assert.Equal(EngineChoiceOutcome.OpenEngineSetup, await rig.Model.ChooseEngineAsync(VideoEngineKind.BuiltIn, _ => Task.FromResult(true)));
         Assert.Equal(VideoEngineKind.OwnObs, rig.Settings.Current.VideoEngine);
@@ -85,7 +85,7 @@ public sealed class SettingsPageModelTests
     [Fact]
     public async Task A_port_typed_is_kept_in_range_and_applied_at_once_or_after_the_stream_stops()
     {
-        var rig = new Rig();
+        using var rig = new Rig();
         var starts = 0;
         rig.RelayStub.On("StartAsync", _ => { starts++; return Task.CompletedTask; });
 
@@ -106,7 +106,7 @@ public sealed class SettingsPageModelTests
     [Fact]
     public async Task A_relay_that_will_not_start_shows_its_message_with_keys_masked()
     {
-        var rig = new Rig();
+        using var rig = new Rig();
         rig.RelayStub.On("StartAsync", _ => throw new InvalidOperationException("nope"));
         await rig.Model.SetPortAsync("1936");
         Assert.Equal("nope", rig.Model.State.Message);
@@ -115,7 +115,7 @@ public sealed class SettingsPageModelTests
     [Fact]
     public void A_bad_other_PC_name_shows_a_hint_and_is_not_saved()
     {
-        var rig = new Rig();
+        using var rig = new Rig();
         rig.Model.SetLanPublisher("bad name!!");
         Assert.Equal(SettingsPageWords.LanNameProblem, rig.Model.State.LanNameProblem);
         Assert.Empty(rig.Settings.Descriptions);
@@ -129,7 +129,7 @@ public sealed class SettingsPageModelTests
     [Fact]
     public async Task Tool_changes_show_their_message_and_progress_is_cleared()
     {
-        var rig = new Rig();
+        using var rig = new Rig();
         await rig.Model.RepairToolsAsync();
         Assert.Equal(SettingsPageWords.ToolsReady, rig.Model.State.Message);
         Assert.Null(rig.Model.State.Progress);
@@ -148,7 +148,7 @@ public sealed class SettingsPageModelTests
     [Fact]
     public void Copied_diagnostics_hide_keys_and_the_reports_count_comes_from_the_folder()
     {
-        var rig = new Rig();
+        using var rig = new Rig();
         rig.Secrets.Set("some-key", "sk-live-abcdef1234567890");
         Assert.DoesNotContain("sk-live-abcdef1234567890", rig.Model.BuildDiagnostics());
         rig.Model.NoteDiagnosticsCopied();
@@ -160,7 +160,7 @@ public sealed class SettingsPageModelTests
     [Fact]
     public async Task Saving_a_problem_report_suggests_a_name_does_nothing_on_cancel_and_says_so_on_success_or_failure()
     {
-        var rig = new Rig();
+        using var rig = new Rig();
         Directory.CreateDirectory(rig.Paths.LogsDir);
         File.WriteAllText(Path.Combine(rig.Paths.LogsDir, "streamstudio-2026-01-01.log"), "line sk-live-abcdef1234567890\n");
         string? suggested = null;
@@ -193,7 +193,7 @@ public sealed class SettingsPageModelTests
     [Fact]
     public void Each_setting_is_recorded_as_one_undo_step_with_its_own_words()
     {
-        var rig = new Rig();
+        using var rig = new Rig();
         rig.Model.SetTheme("Dark");
         rig.Model.SetEncoder("X264");
         rig.Model.SetCloseWindow("Tray");
@@ -221,7 +221,7 @@ public sealed class SettingsPageModelTests
         }
     }
 
-    private sealed class Rig
+    private sealed class Rig : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "ss-settingsmodel-" + Guid.NewGuid().ToString("N"));
 
@@ -253,6 +253,11 @@ public sealed class SettingsPageModelTests
             Model = new SettingsPageModel(
                 Settings, activity, Secrets, studio, tools, relay, obs, engine, import, bring, obsProcess, Paths, overlay, logs, crashes,
                 new SecretMasker(null), NullLogger<SettingsPageModel>.Instance);
+        }
+
+        public void Dispose()
+        {
+            try { Directory.Delete(_root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
 
         public bool WatchDisposed { get; private set; }
