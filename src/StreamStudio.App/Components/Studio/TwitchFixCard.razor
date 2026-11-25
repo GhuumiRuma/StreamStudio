@@ -5,7 +5,8 @@
 @inherits OwningComponentBase<TwitchFixModel>
 @inject IDialogService Dialogs
 
-@if (Model.State is { View: { } view } state && !(Compact && Model.Hidden && !state.Working))
+@{ var fix = Model.State; }
+@if (fix is { View: { } view } state && !(Compact && Model.Hidden && !state.Working))
 {
     @if (Compact && !_expanded)
     {
@@ -67,9 +68,9 @@
     }
 }
 
-@if (Model.State.Message is { } message)
+@if (fix.Message is { } message)
 {
-    <div class="@(Model.State.MessageOk ? "ss-note" : "ss-problem")" role="alert">
+    <div class="@(fix.MessageOk ? "ss-note" : "ss-problem")" role="alert">
         <span>@message</span>
         <button type="button" class="twitch-fix-dismiss" aria-label="Dismiss" title="Dismiss" @onclick="Model.DismissMessage">×</button>
     </div>

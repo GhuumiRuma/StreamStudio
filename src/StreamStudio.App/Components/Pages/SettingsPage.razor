@@ -18,13 +18,13 @@
 {
     <div class="ss-warning">⚠ <span>@Model.LoadWarning</span></div>
 }
-@if (Model.State.Message is not null)
+@{ var state = Model.State; var card = Model.Card; }
+@if (state.Message is not null)
 {
-    <div class="ss-note" aria-live="polite">ℹ <span>@Model.State.Message</span></div>
+    <div class="ss-note" aria-live="polite">ℹ <span>@state.Message</span></div>
 }
 
 <section class="settings-grid">
-    @{ var card = Model.Card; var state = Model.State; }
     <article class="ss-card ss-stack engine-card" aria-labelledby="settings-engine-title">
         <h2 class="ss-card-title" id="settings-engine-title">Video engine</h2>
         <VideoEngineChoice Selected="@card.Selected" LegendHidden="true" Disabled="@(card.LockedReason is not null || state.Switching)" ShowOwnObsDetails="@(!Model.BuiltIn)"
