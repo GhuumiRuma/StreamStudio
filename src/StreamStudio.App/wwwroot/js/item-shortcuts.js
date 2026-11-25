@@ -54,11 +54,14 @@ export function attach(button, dotNet) {
   };
   item.addEventListener('keydown', handler);
   handlers.set(button, { item, handler });
+  // Shows the keys are live, so a test (or anything else) can wait for it.
+  item.setAttribute('data-item-keys', '');
 }
 
 export function detach(button) {
   const entry = handlers.get(button);
   if (!entry) { return; }
   entry.item.removeEventListener('keydown', entry.handler);
+  entry.item.removeAttribute('data-item-keys');
   handlers.delete(button);
 }
