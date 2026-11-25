@@ -19,6 +19,7 @@ public static class PresentationRegistration
         services.AddTransient<GoLiveModel>();
         services.AddTransient<SettingsPageModel>();
         services.AddTransient<ArrangeToolsModel>();
+        services.AddTransient<AddSourceModel>();
         return services;
     }
 }

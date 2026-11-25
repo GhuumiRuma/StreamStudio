@@ -95,19 +95,7 @@ internal static class StudioUi
     };
 
     /// <summary>Every name OBS already uses: scenes and sources share one list of names.</summary>
-    public static IReadOnlyCollection<string> AllNames(ObsStudioState state)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var scene in state.Scenes)
-        {
-            names.Add(scene.Name);
-            foreach (var item in scene.Items) names.Add(item.SourceName);
-        }
-
-        foreach (var input in state.Inputs) names.Add(input.Name);
-        return names;
-    }
+    public static IReadOnlyCollection<string> AllNames(ObsStudioState state) => ObsSources.AllNames(state);
 
     /// <summary>
     /// Whether the built-in video engine does the video work, so messages say "the video engine" or "Stream Studio"
@@ -143,21 +131,8 @@ internal static class StudioUi
     /// Copies a picture from Stream Studio's media into the folder OBS shows pictures from, so OBS keeps showing it even
     /// if the sticker is deleted. Returns the copy's path; throws with a plain message when it can't.
     /// </summary>
-    public static async Task<string> CopyPictureForObsAsync(IMediaLibrary media, AppPaths paths, string mediaId)
-    {
-        ArgumentNullException.ThrowIfNull(media);
-        ArgumentNullException.ThrowIfNull(paths);
-        var path = media.GetPath(mediaId) ?? throw new InvalidOperationException("That picture isn't in your media any more. Pick another one.");
-        var folder = paths.ObsPicturesDir;
-        try
-        {
-            return await Task.Run(() => ObsPictureFiles.CopyForObs(path, folder));
-        }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
-        {
-            throw new InvalidOperationException(Say("Couldn't copy the picture for OBS. Check there's space on your PC and try again."), ex);
-        }
-    }
+    public static Task<string> CopyPictureForObsAsync(IMediaLibrary media, AppPaths paths, string mediaId) =>
+        ObsPictureFiles.CopyFromMediaAsync(media, paths, mediaId, BuiltInEngine());
 }
 
 /// <summary>A picture chosen in <see cref="PicturePicker"/>: from the media (MediaId) or a file on the PC (FilePath).</summary>

@@ -1,3 +1,5 @@
+using StreamStudio.Core.Storage;
+
 namespace StreamStudio.Core.Obs;
 
 /// <summary>
@@ -6,6 +8,27 @@ namespace StreamStudio.Core.Obs;
 /// </summary>
 public static class ObsPictureFiles
 {
+    /// <summary>
+    /// Copies a picture from Stream Studio's media into the folder OBS shows pictures from, so OBS keeps showing it even
+    /// if the sticker is deleted. Returns the copy's path; throws with a plain message when it can't.
+    /// </summary>
+    public static async Task<string> CopyFromMediaAsync(IMediaLibrary media, AppPaths paths, string mediaId, bool builtIn)
+    {
+        ArgumentNullException.ThrowIfNull(media);
+        ArgumentNullException.ThrowIfNull(paths);
+        var path = media.GetPath(mediaId) ?? throw new InvalidOperationException("That picture isn't in your media any more. Pick another one.");
+        var folder = paths.ObsPicturesDir;
+        try
+        {
+            return await Task.Run(() => CopyForObs(path, folder));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            const string message = "Couldn't copy the picture for OBS. Check there's space on your PC and try again.";
+            throw new InvalidOperationException(builtIn ? EngineWording.ForEngine(message) : message, ex);
+        }
+    }
+
     /// <summary>Copies <paramref name="sourcePath"/> into <paramref name="picturesDir"/> (reusing an identical copy) and returns the copy's path.</summary>
     public static string CopyForObs(string sourcePath, string picturesDir)
     {
