@@ -23,6 +23,38 @@ public sealed class ShallotHistoryTests : IDisposable
         _shallot.Update(state => state.Rundown.Clear());
     }
 
+    [Fact]
+    public void CopyInto_copies_every_public_settable_property_so_a_new_one_cannot_be_dropped_on_undo()
+    {
+        var copyInto = typeof(ShallotService).GetMethod("CopyInto", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var properties = typeof(ShallotState).GetProperties().Where(p => p.CanRead && p.SetMethod is { IsPublic: true }).ToList();
+        Assert.NotEmpty(properties);
+
+        foreach (var property in properties)
+        {
+            var source = new ShallotState();
+            var target = new ShallotState();
+            var other = Different(property.PropertyType, property.GetValue(source));
+            property.SetValue(source, other);
+
+            copyInto.Invoke(null, [target, source]);
+
+            Assert.True(Equals(other, property.GetValue(target)), $"CopyInto leaves out {property.Name}, so Undo would lose it.");
+        }
+    }
+
+    private static object? Different(Type type, object? current)
+    {
+        if (type == typeof(string)) return "different";
+        if (type == typeof(bool)) return !(bool)current!;
+        if (type.IsEnum) return Enum.GetValues(type).Cast<object>().First(v => !Equals(v, current));
+        if (type == typeof(int)) return (int)current! + 7;
+        if (type == typeof(long)) return (long)current! + 7;
+        if (type == typeof(double)) return (double)current! + 7;
+        if (Nullable.GetUnderlyingType(type) is { } inner) return Different(inner, Activator.CreateInstance(inner));
+        return Activator.CreateInstance(type);
+    }
+
     public void Dispose()
     {
         _shallot.Dispose();
