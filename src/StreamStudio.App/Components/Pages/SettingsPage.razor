@@ -217,23 +217,26 @@
 
     private async Task PickZipAsync()
     {
+        var model = Model; // The page may close while the picker is open.
         var paths = await Picker.PickFilesAsync("Choose tool zips", "Zip files (*.zip)|*.zip", true);
-        await Model.ImportZipsAsync(paths);
+        await model.ImportZipsAsync(paths);
     }
 
     private async Task BrowseFfmpegAsync()
     {
+        var model = Model; // The page may close while the picker is open.
         var paths = await Picker.PickFilesAsync("Choose ffmpeg.exe", "FFmpeg (ffmpeg.exe)|ffmpeg.exe", false);
         if (paths.Count == 0) return;
-        await Model.UseFfmpegAsync(paths[0]);
+        await model.UseFfmpegAsync(paths[0]);
     }
 
     private Task UseDownloadedFfmpegAsync() => Model.UseFfmpegAsync(null);
 
     private async Task CopyDiagnosticsAsync()
     {
-        await Clipboard.SetTextAsync(Model.BuildDiagnostics());
-        Model.NoteDiagnosticsCopied();
+        var model = Model; // The page may close while the clipboard is used.
+        await Clipboard.SetTextAsync(model.BuildDiagnostics());
+        model.NoteDiagnosticsCopied();
     }
 
     private void RunSetupAgain()
