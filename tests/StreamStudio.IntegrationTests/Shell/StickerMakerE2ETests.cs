@@ -46,6 +46,21 @@ public sealed class StickerMakerE2ETests : StudioAppTestBase
                 Assert.True(await Page.EvaluateAsync<bool>(ClickButtonScript, new object?[] { null, "Use this moment", false }));
                 await WaitForAsync("() => !document.querySelector('section[aria-label=\"Choose the part to keep\"]').hidden",
                     TimeSpan.FromSeconds(15), "the crop editor", ct);
+
+                // Nothing else is pressed or clicked: the notes must appear by themselves once the work is done.
+                Assert.True(await Page.EvaluateAsync<bool>(ClickButtonScript, new object?[] { null, "Make a sticker", false }));                await WaitForAsync("() => document.body.innerText.includes('Sticker added')",
+                    TimeSpan.FromSeconds(30), "the Sticker added note", ct);
+
+                await Page.EvaluateAsync("() => { const s = document.querySelector('select.ss-input'); s.value = 'square'; s.dispatchEvent(new Event('change', { bubbles: true })); }");
+                await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(15), "the emote button to be ready", ct,
+                    new object?[] { null, "Save emote files", false });
+                await WaitForAsync("() => document.body.innerText.includes('Saved to')",
+                    TimeSpan.FromSeconds(30), "the Saved to note", ct);
+                foreach (var size in new[] { 28, 56, 112 })
+                {
+                    Assert.Contains(Directory.EnumerateFiles(Paths.EmotesDir, "*.png", SearchOption.AllDirectories),
+                        f => f.Contains(size.ToString(), StringComparison.Ordinal));
+                }
             }, TestContext.Current.CancellationToken);
         }
         finally
