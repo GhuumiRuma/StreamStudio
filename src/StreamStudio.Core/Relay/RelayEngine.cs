@@ -685,16 +685,31 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
 
     /// <summary>
     /// Works out a change from the current picture, then applies it only if no other status change landed meanwhile,
-    /// so a slow publish can't put an old destination list back after a stop. After a few tries it applies anyway.
+    /// so a slow publish can't put an old destination list back after a stop. After a few tries it applies anyway, but
+    /// never onto a different phase, because a phase change always installs a freshly built status.
     /// </summary>
     private void PublishComputed(Func<Func<RelayStatus, RelayStatus>> compute)
     {
         for (var attempt = 0; ; attempt++)
         {
             int version;
-            lock (_gate) version = _statusVersion;
+            RelayPhase phase;
+            lock (_gate)
+            {
+                version = _statusVersion;
+                phase = Status.Phase;
+            }
+
             var change = compute();
-            if (SetStatus(change, force: false, attempt < 2 ? version : null)) return;
+            if (attempt < 2)
+            {
+                if (SetStatus(change, force: false, version)) return;
+            }
+            else
+            {
+                SetStatus(s => s.Phase == phase ? change(s) : s, force: false);
+                return;
+            }
         }
     }
 
