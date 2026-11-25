@@ -52,11 +52,13 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
         }, description, mergeKey, out _);
     }
 
-    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone)
+    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes,     bool undo, out int leftAlone, out IReadOnlyList<PropertyChange> refreshed)
     {
         var skipped = 0;
-        Commit(area, state => PropertyChanges.Apply(state, changes, undo, out skipped), null, null, out _);
+            IReadOnlyList<PropertyChange> swapped = changes;
+            Commit(area, state => PropertyChanges.Apply(state, changes, undo, out skipped, out swapped), null, null, out _);
         leftAlone = skipped;
+            refreshed = swapped;
     }
 
     private StudioState Commit(string area, Func<StudioState, StudioState> transform, string? description, string? mergeKey, out StudioState previous)

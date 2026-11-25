@@ -61,6 +61,32 @@ public sealed class ShallotHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_take_recorded_after_undoing_a_removal_survives_redo_then_undo()
+    {
+        var item = Seed("Lead story");
+        var index = _shallot.Current.Rundown.IndexOf(item);
+        _shallot.Edit(state => ShallotRundownEdits.RemoveFrom(state, item.Id, index));
+        await _history.UndoAsync();
+
+        // A live control saved a finished take, and a field history doesn't track, while the story was back.
+        _shallot.Update(state =>
+        {
+            var story = state.Rundown.Single(x => x.Id == item.Id);
+            story.RecordingPath = @"C:\takes\new-take.mp4";
+            story.Refined = true;
+        });
+
+        await _history.RedoAsync();
+        Assert.DoesNotContain(_shallot.Current.Rundown, x => x.Id == item.Id);
+        await _history.UndoAsync();
+
+        var back = _shallot.Current.Rundown.Single(x => x.Id == item.Id);
+        Assert.Equal(@"C:\takes\new-take.mp4", back.RecordingPath);
+        Assert.True(back.Refined);
+        Assert.Equal("PRIVATE SCRIPT", back.Script);
+    }
+
+    [Fact]
     public async Task Adding_a_story_undoes_and_redoes()
     {
         _shallot.Edit(state => state.Rundown.Add(new ShallotRundownItem { Slug = "Fresh" }));
