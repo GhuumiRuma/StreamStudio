@@ -165,6 +165,14 @@ internal static unsafe partial class E2ENative
         return monitors.Select(monitor => new ScreenDpi(MonitorBox(monitor), MonitorDpi(monitor))).ToList();
     }
 
+    /// <summary>How much bigger than 96 dpi the main screen draws, or 1 when Windows can't say.</summary>
+    public static double MainScreenScale()
+    {
+        var main = InScreenPixels(MainScreen);
+        var dpi = InScreenPixels(Screens).FirstOrDefault(s => s.Box == main)?.Dpi ?? 0;
+        return dpi == 0 ? 1 : dpi / 96.0;
+    }
+
     /// <summary>The DPI of the screen the window is (mostly) on, or 0 when Windows can't say.</summary>
     public static uint ScreenDpiOf(nint window) => MonitorDpi(MonitorFromWindow(window, MonitorDefaultToNearest));
 

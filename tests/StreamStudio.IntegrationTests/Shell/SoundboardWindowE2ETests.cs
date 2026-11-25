@@ -130,9 +130,11 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
     public async Task OpensAgainWhereSheLeftItWhenItWasOpenAsStreamStudioQuit()
     {
         E2ENative.Box main = default;
+        var scale = 1.0;
         await RunAppAsync(SkipReason, () =>
         {
             main = E2ENative.InScreenPixels(E2ENative.MainScreen);
+            scale = E2ENative.MainScreenScale();
             Assert.True(main.Width > 0 && main.Height > 0, "Couldn't read the main screen.");
             Prepare(s =>
             {
@@ -142,7 +144,7 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
                 // Mostly past the right edge of the main screen, as after a screen was moved or its scaling changed.
                 s.SoundboardWindow.Placement = new WindowPlacement { Left = main.Right - 150, Top = main.Top + 200, Width = 400, Height = 340 };
             });
-        }, ct => OpensAgainAsync(main, ct), TestContext.Current.CancellationToken);
+        }, ct => OpensAgainAsync(main, scale, ct), TestContext.Current.CancellationToken);
     }
 
     private async Task PopOutAsync(CancellationToken ct)
@@ -242,7 +244,7 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         LogRunTime();
     }
 
-    private async Task OpensAgainAsync(E2ENative.Box main, CancellationToken ct)
+    private async Task OpensAgainAsync(E2ENative.Box main, double scale, CancellationToken ct)
     {
         // It was open when Stream Studio last quit: it opens again at start without her asking, moved fully onto the screen.
         var handle = await WaitForSoundboardWindowAsync(TimeSpan.FromSeconds(60), ct);
@@ -250,8 +252,11 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         Log($"The soundboard window opened at start: {window}.");
         AssertStyle(window.ExStyle);
         Assert.True(window.Screen.Contains(window.Box), $"The soundboard window ({window.Box}) should be all on its screen ({window.Screen}).");
-        Assert.InRange(window.Box.Width, 399, 401);
-        Assert.InRange(window.Box.Height, 339, 341);
+        // A big, sharp screen makes the window's smallest size bigger than what she saved, and the window keeps to it.
+        var width = Math.Max(400, (int)Math.Ceiling(WindowPlacementMath.SoundboardWindowMinWidth * scale));
+        var height = Math.Max(340, (int)Math.Ceiling(WindowPlacementMath.SoundboardWindowMinHeight * scale));
+        Assert.InRange(window.Box.Width, width - 1, width + 1);
+        Assert.InRange(window.Box.Height, height - 1, height + 1);
         if (window.Screen == main)
         {
             Assert.Equal(main.Right, window.Box.Right);
