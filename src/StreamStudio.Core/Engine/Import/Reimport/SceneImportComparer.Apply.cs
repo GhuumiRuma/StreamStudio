@@ -23,7 +23,56 @@ internal static partial class SceneImportComparer
         var roots = new List<JsonObject>();
         var addedScenes = new List<(string ResultName, string IncomingName)>();
 
-        // Keep both on a source: the incoming one takes the app's suffix, so the scenes that come over use that copy.
+        KeepBothOnSources(chosen, p, origin, reserved);
+        UseTheirSources(chosen, p, result, roots);
+        p.RebuildMine();
+        UseTheirChannels(chosen, p, result, origin, reserved, added);
+
+        var resultNames = new HashSet<string>(p.MineIndex.ByName.Keys, StringComparer.Ordinal);
+        var sources = EnsureArray(result, SourcesKey);
+        var tikTokFromThem = new HashSet<string>(StringComparer.Ordinal);
+        var replacedScenes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (change, choice) in chosen)
+        {
+            if (choice == ChoiceKind.UseTheirs && TryName(change.Id, TikTokPrefix, out var sceneName))
+            {
+                tikTokFromThem.Add(sceneName);
+            }
+        }
+
+        ApplyScenes(chosen, p, result, origin, reserved, added, roots, addedScenes, resultNames, sources, tikTokFromThem, replacedScenes);
+
+        foreach (var (change, choice) in chosen)
+        {
+            if (choice == ChoiceKind.RemoveMine && TryName(change.Id, RemovedScenePrefix, out var name))
+            {
+                RemoveScene(result, name);
+            }
+        }
+
+        if (tikTokFromThem.Count > 0)
+        {
+            var now = NameIndex.Build(result);
+            foreach (var name in tikTokFromThem)
+            {
+                if (!replacedScenes.Contains(name)
+                    && now.Find(name, Category.Scene) is { } mine
+                    && p.TheirIndex.Find(name, Category.Scene) is { } theirs)
+                {
+                    UseTheirTikTokLayout(mine.Source, theirs.Source);
+                }
+            }
+        }
+
+        BringAlongWhatTheyShow(p, result, roots, added, addedScenes);
+        AddToSceneOrder(p, result, addedScenes);
+        TidyUuids(result, added);
+        return result;
+    }
+
+    /// <summary>Keep both on a source: the incoming one takes the app's suffix, so the scenes that come over use that copy.</summary>
+    private static void KeepBothOnSources(List<(SceneImportChange Change, ChoiceKind Choice)> chosen, Prepared p, SceneImportOrigin origin, HashSet<string> reserved)
+    {
         foreach (var (change, choice) in chosen)
         {
             if (choice == ChoiceKind.KeepBoth && TryName(change.Id, SourcePrefix, out var name)
@@ -35,7 +84,11 @@ internal static partial class SceneImportComparer
                 p.RebuildTheirs();
             }
         }
+    }
 
+    /// <summary>Sources she chose to replace with the incoming version.</summary>
+    private static void UseTheirSources(List<(SceneImportChange Change, ChoiceKind Choice)> chosen, Prepared p, JsonObject result, List<JsonObject> roots)
+    {
         foreach (var (change, choice) in chosen)
         {
             if (choice == ChoiceKind.UseTheirs && TryName(change.Id, SourcePrefix, out var name)
@@ -49,8 +102,11 @@ internal static partial class SceneImportComparer
                 }
             }
         }
+    }
 
-        p.RebuildMine();
+    /// <summary>Shared audio channels she chose to replace with the incoming version.</summary>
+    private static void UseTheirChannels(List<(SceneImportChange Change, ChoiceKind Choice)> chosen, Prepared p, JsonObject result, SceneImportOrigin origin, HashSet<string> reserved, HashSet<JsonObject> added)
+    {
         foreach (var (change, choice) in chosen)
         {
             if (choice != ChoiceKind.UseTheirs || !TryName(change.Id, ChannelPrefix, out var key)
@@ -78,19 +134,11 @@ internal static partial class SceneImportComparer
             result[key] = clone;
             p.RebuildMine();
         }
+    }
 
-        var resultNames = new HashSet<string>(p.MineIndex.ByName.Keys, StringComparer.Ordinal);
-        var sources = EnsureArray(result, SourcesKey);
-        var tikTokFromThem = new HashSet<string>(StringComparer.Ordinal);
-        var replacedScenes = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (change, choice) in chosen)
-        {
-            if (choice == ChoiceKind.UseTheirs && TryName(change.Id, TikTokPrefix, out var sceneName))
-            {
-                tikTokFromThem.Add(sceneName);
-            }
-        }
-
+    /// <summary>New, renamed and changed scenes, as she chose.</summary>
+    private static void ApplyScenes(List<(SceneImportChange Change, ChoiceKind Choice)> chosen, Prepared p, JsonObject result, SceneImportOrigin origin, HashSet<string> reserved, HashSet<JsonObject> added, List<JsonObject> roots, List<(string ResultName, string IncomingName)> addedScenes, HashSet<string> resultNames, JsonArray sources, HashSet<string> tikTokFromThem, HashSet<string> replacedScenes)
+    {
         void AddScene(JsonObject clone, string resultName, string incomingName)
         {
             sources.Add(clone);
@@ -155,33 +203,6 @@ internal static partial class SceneImportComparer
                 resultNames.Add(name);
             }
         }
-
-        foreach (var (change, choice) in chosen)
-        {
-            if (choice == ChoiceKind.RemoveMine && TryName(change.Id, RemovedScenePrefix, out var name))
-            {
-                RemoveScene(result, name);
-            }
-        }
-
-        if (tikTokFromThem.Count > 0)
-        {
-            var now = NameIndex.Build(result);
-            foreach (var name in tikTokFromThem)
-            {
-                if (!replacedScenes.Contains(name)
-                    && now.Find(name, Category.Scene) is { } mine
-                    && p.TheirIndex.Find(name, Category.Scene) is { } theirs)
-                {
-                    UseTheirTikTokLayout(mine.Source, theirs.Source);
-                }
-            }
-        }
-
-        BringAlongWhatTheyShow(p, result, roots, added, addedScenes);
-        AddToSceneOrder(p, result, addedScenes);
-        TidyUuids(result, added);
-        return result;
     }
 
     /// <summary>What both sides look like right after a bring-over, so the next one can tell who changed what.</summary>
