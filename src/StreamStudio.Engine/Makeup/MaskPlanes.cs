@@ -100,7 +100,8 @@ internal readonly record struct FaceShape(
     float LinerThickness,
     float LinerWing,
     float LashLength,
-    float BrowThickness)
+    float BrowThickness,
+    float HighlightSoftness)
 {
     public static FaceShape From(FaceLook look) => new(
         (float)look.Number("blush", "size"),
@@ -109,5 +110,6 @@ internal readonly record struct FaceShape(
         (float)look.Number("eyeliner", "thickness"),
         (float)look.Number("eyeliner", "wing"),
         (float)look.Number("lashes", "length"),
-        (float)look.Number("brows", "thickness"));
+        (float)look.Number("brows", "thickness"),
+        (float)look.Number("highlight", "softness"));
 }

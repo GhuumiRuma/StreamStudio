@@ -339,6 +339,60 @@ public sealed class FaceMasksTests
     }
 
     [Fact]
+    public void A_softer_highlight_fades_into_the_skin_instead_of_ending_in_a_clear_shape()
+    {
+        // Across the middle of the nose: how far the highlight takes to drop from three quarters of its strength to a quarter of it.
+        static float Fade(double softness)
+        {
+            var look = new FaceLook();
+            look.SetNumber("highlight", "softness", softness);
+            var face = new Placed(shape: FaceShape.From(look));
+            var middle = Vector2.Lerp(face.Of(FaceRegions.NoseBridge), face.Of(FaceRegions.NoseTip), 0.45f);
+            var peak = face.At(MaskPlanes.Highlight, middle);
+            Assert.True(peak > 0.3f, $"the highlight is on the nose at softness {softness}: {peak}");
+
+            var high = -1f;
+            for (var step = 0; step < 100; step++)
+            {
+                var distance = step * 0.002f * FaceWidth;
+                var value = face.At(MaskPlanes.Highlight, middle + new Vector2(distance, 0f));
+                if (high < 0f && value <= peak * 0.75f)
+                {
+                    high = distance;
+                }
+
+                if (value <= peak * 0.25f)
+                {
+                    return distance - Math.Max(high, 0f);
+                }
+            }
+
+            return 0.2f * FaceWidth;
+        }
+
+        var crisp = Fade(0d);
+        var soft = Fade(0.6d);
+
+        Assert.True(crisp < 0.03f * FaceWidth, $"the crisp highlight ends in {crisp / FaceWidth} of the face's width");
+        Assert.True(soft > crisp * 2f, $"fading takes {crisp / FaceWidth} of the face's width when crisp, but only {soft / FaceWidth} when soft");
+    }
+
+    [Fact]
+    public void Even_the_softest_highlight_stays_on_the_skin_and_in_range()
+    {
+        var look = new FaceLook();
+        look.SetNumber("highlight", "softness", 1d);
+        var face = new Placed(shape: FaceShape.From(look));
+
+        Assert.True(face.At(MaskPlanes.Highlight, Vector2.Lerp(face.Of(FaceRegions.NoseBridge), face.Of(FaceRegions.NoseTip), 0.45f)) > 0.3f, "down the nose");
+        Assert.True(face.At(MaskPlanes.Highlight, Vector2.Lerp(face.Of(FaceRegions.Forehead), face.Of(FaceRegions.NoseBridge), 0.4f)) > 0.3f, "forehead");
+        Assert.True(face.At(MaskPlanes.Highlight, face.Of(468)) < 0.01f, "on the iris");
+        Assert.True(face.At(MaskPlanes.Highlight, face.Mid(0, 13)) < 0.01f, "on the lip");
+        Assert.True(face.At(MaskPlanes.Highlight, face.Of(105)) < 0.05f, "on the brow");
+        Assert.All(face.Masks.Plane(MaskPlanes.Highlight), v => Assert.InRange(v, 0f, 1f));
+    }
+
+    [Fact]
     public void Every_plane_draws_something_and_every_value_is_between_0_and_1()
     {
         var face = new Placed(bend: OpenMouth);
@@ -453,6 +507,7 @@ public sealed class FaceMasksTests
         ["eyeliner.wing"] = new(face => face.Leftmost(MaskPlanes.Liner), (low, high) => high < low - 0.05f * FaceWidth, "a flick that reaches further past the corner of the eye"),
         ["lashes.length"] = new(face => face.Total(MaskPlanes.Lashes), (low, high) => high > low * 1.5f, "longer lashes"),
         ["brows.thickness"] = new(face => face.Total(MaskPlanes.Brows), (low, high) => high > low * 1.5f, "thicker brows"),
+        ["highlight.softness"] = new(face => face.Total(MaskPlanes.Highlight), (low, high) => high > low * 1.5f, "a wider highlight that spreads further into the skin"),
     };
 
     public static IEnumerable<object[]> ShapeSettings => s_shapeChecks.Keys.Select(setting => new object[] { setting });

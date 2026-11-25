@@ -1,3 +1,4 @@
+using System.Numerics;
 using StreamStudio.Engine.Makeup;
 
 namespace StreamStudio.Engine.Tests;
@@ -127,6 +128,56 @@ public sealed class FaceCellTests
         var spotY = rows[4] * (322f * 2f) + rows[5] * (233f * 2f) + rows[6];
         Assert.Equal(0.5f, spotX, 0.001f);
         Assert.Equal(0.5f, spotY, 0.001f);
+    }
+
+    [Fact]
+    public void The_turn_swings_the_cell_round_its_own_middle_the_way_a_head_tilts_clockwise()
+    {
+        var cell = new FaceCell(300f, 200f, 0f, 100f, 150f, 80f);
+        var rows = new float[8];
+
+        // A quarter turn clockwise: along the head is now down the picture and across it is now to the left.
+        cell.WriteRows(rows, 2f, 2f, 0f, 0f, 1f, MathF.PI / 2f);
+
+        // 50 pixels below the middle is 50 along the head, half the cell's width, and none across it.
+        var below = Spot(rows, 2f, 300f, 250f);
+        Assert.Equal(1f, below.X, 0.001f);
+        Assert.Equal(0.5f, below.Y, 0.001f);
+
+        // 30 pixels to the left is 30 across the head, a fifth of the cell's height.
+        var left = Spot(rows, 2f, 270f, 200f);
+        Assert.Equal(0.5f, left.X, 0.001f);
+        Assert.Equal(0.7f, left.Y, 0.001f);
+    }
+
+    [Theory]
+    [InlineData(0f, 0.1f)]
+    [InlineData(0.4f, -0.15f)]
+    [InlineData(-0.7f, 0.1f)]
+    public void A_cell_that_has_been_turned_holds_a_face_where_the_turned_face_would_be(float roll, float turn)
+    {
+        var cell = new FaceCell(310f, 240f, roll, 260f, 300f, 200f);
+        var rows = new float[8];
+
+        cell.WriteRows(rows, 2f, 2f, 5f, -3f, 1f, turn);
+
+        // The face a moment on has its middle moved by the shift and its tilt turned by the turn.
+        var later = cell with { CentreX = 315f, CentreY = 237f, Roll = roll + turn };
+        foreach (var aligned in new[] { Vector2.Zero, new Vector2(60f, -40f), new Vector2(-90f, 70f) })
+        {
+            var at = later.Unalign(aligned);
+            var spot = Spot(rows, 2f, at.X, at.Y);
+            Assert.Equal(aligned.X / 260f + 0.5f, spot.X, 0.001f);
+            Assert.Equal(aligned.Y / 300f + 0.5f, spot.Y, 0.001f);
+        }
+    }
+
+    // Where a position in the small picture falls in the cell, from 0 to 1 each way.
+    private static Vector2 Spot(float[] rows, float frameScale, float x, float y)
+    {
+        var frameX = x * frameScale;
+        var frameY = y * frameScale;
+        return new Vector2(rows[0] * frameX + rows[1] * frameY + rows[2], rows[4] * frameX + rows[5] * frameY + rows[6]);
     }
 
     [Fact]

@@ -29,7 +29,7 @@ internal sealed class TrackedFace(int id)
 
     internal FaceRoi Roi;
     internal int Misses;
-    internal OneEuroFilter Filter { get; } = new(FaceLandmarkLayout.Length);
+    internal OneEuroFilter Filter { get; } = new(FaceLandmarkLayout.Length, FaceTightness.PerValue);
 }
 
 /// <summary>
@@ -63,8 +63,17 @@ internal sealed class FaceTracker(IFaceDetector detector, IFaceLandmarker landma
     private const float SameFace = 0.3f;
     private const float Duplicate = 0.55f;
 
-    // How quickly the steadying lets go when a face really moves (hertz for each face width a second).
-    private const float Beta = 20f;
+    // How quickly the steadying lets go when a face really moves (hertz for each face width a second above StillSpeed).
+    private const float Beta = 60f;
+
+    // Slower than this (face widths a second) counts as holding still: the model's own wobble reads as about this much
+    // speed, and shouldn't loosen the steadying.
+    private const float StillSpeed = 0.12f;
+
+    // The furthest the steadied mesh may trail the model's answer, in face widths: a little at the quick end of the
+    // steadiness setting, more at the calm end. Without it a blink or a glance is smoothed away before it is seen.
+    private const float TrailLeast = 0.003f;
+    private const float TrailMost = 0.012f;
 
     private readonly List<TrackedFace> _faces = [];
     private readonly List<FaceDetection> _candidates = [];
@@ -86,6 +95,8 @@ internal sealed class FaceTracker(IFaceDetector detector, IFaceLandmarker landma
 
     // From 4 hertz (barely steadied) down to half a hertz (very calm), spaced evenly on a log scale.
     private float MinCutoff => 4f * MathF.Pow(0.125f, Math.Clamp(Steadiness, 0f, 1f));
+
+    private float Trail => TrailLeast + (TrailMost - TrailLeast) * Math.Clamp(Steadiness, 0f, 1f);
 
     /// <summary>Forgets every face, as when the picture changes size.</summary>
     public void Reset()
@@ -146,7 +157,7 @@ internal sealed class FaceTracker(IFaceDetector detector, IFaceLandmarker landma
         var seconds = (float)(now - face.LastSeen);
         if (seconds > 0.5f)
             face.Filter.Reset();
-        face.Filter.Apply(_raw, seconds, MinCutoff, Beta, Math.Max(FaceGeometry.Width(_raw), 1f));
+        face.Filter.Apply(_raw, seconds, MinCutoff, Beta, Math.Max(FaceGeometry.Width(_raw), 1f), StillSpeed, Trail);
         _raw.CopyTo(face.Points, 0);
 
         face.LastSeen = now;
