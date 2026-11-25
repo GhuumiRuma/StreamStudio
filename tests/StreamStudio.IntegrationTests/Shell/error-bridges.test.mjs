@@ -7,6 +7,7 @@ import vm from 'node:vm';
 // the page loads it, in a context with a fake window.
 const appSource = readFileSync(new URL('../../../src/StreamStudio.App/wwwroot/js/error-bridge.js', import.meta.url), 'utf8');
 const overlaySource = readFileSync(new URL('../../../src/StreamStudio.Overlay/wwwroot/overlay-errors.js', import.meta.url), 'utf8');
+const bootSource = readFileSync(new URL('../../../src/StreamStudio.Overlay/wwwroot/overlay-boot.js', import.meta.url), 'utf8');
 
 function load(source, extra = {}) {
   const listeners = {};
@@ -65,4 +66,49 @@ test('a rejected value only tells its kind; an Error tells its name and message'
   overlay.unhandledrejection({ reason: 'a secret string' });
   overlay.unhandledrejection({ reason: new RangeError('far') });
   assert.deepEqual(sent.map(p => p.message), ['string', 'RangeError: far']);
+});
+
+test('the overlay keeps problems while its connection is down and sends them on the next one', () => {
+  const sockets = [];
+  class FakeSocket {
+    constructor() { this.sent = []; this.readyState = 0; sockets.push(this); }
+    send(text) { this.sent.push(JSON.parse(text)); }
+    close() { }
+  }
+  FakeSocket.OPEN = 1;
+  const timers = [];
+  const listeners = {};
+  const window = {
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+    location: { search: '' },
+    innerWidth: 1920,
+    innerHeight: 1080,
+    StreamStudioOverlay: { version: 'test', create: () => ({ handleMessage() { }, destroy() { } }) }
+  };
+  const context = {
+    window, String, JSON, Error, Math, URLSearchParams, encodeURIComponent,
+    WebSocket: FakeSocket,
+    location: { protocol: 'http:', host: 'localhost', search: '' },
+    document: { getElementById: () => ({}) }
+  };
+  context.setTimeout = window.setTimeout = (callback) => { timers.push(callback); return timers.length; };
+  vm.createContext(context);
+  vm.runInContext(overlaySource, context);
+  vm.runInContext(bootSource, context);
+  const problems = () => sockets.map(s => s.sent.filter(m => m.type === 'scriptProblem').map(m => m.message));
+
+  sockets[0].readyState = 1;
+  sockets[0].onopen();
+  listeners.error({ message: 'first' });
+  assert.deepEqual(problems(), [['first']]);
+
+  sockets[0].readyState = 3;
+  sockets[0].onclose();
+  listeners.error({ message: 'while down' });
+  assert.deepEqual(problems(), [['first']]);
+
+  timers.shift()();
+  sockets[1].readyState = 1;
+  sockets[1].onopen();
+  assert.deepEqual(problems(), [['first'], ['while down']]);
 });

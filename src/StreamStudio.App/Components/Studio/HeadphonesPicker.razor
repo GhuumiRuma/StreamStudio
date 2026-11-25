@@ -1,123 +1,53 @@
 @* Built-in engine: which headphones "Hear it in my headphones" plays through (OBS's monitoring device). With her own
    OBS, OBS's Settings pick it. *@
-@implements IDisposable
-@inject IEngineHeadphones Headphones
-@inject IEngineSupervisor Engine
-@inject IUndoHistory History
+@inherits OwningComponentBase<HeadphonesPickerModel>
+@{
+    _snapshot = Model.State;
+}
 
 <div class="headphones-picker">
-    <DeviceSelect Label="Your headphones" Items="@_devices" Value="@_current" ValueChanged="PickAsync"
-                  Loading="@_loading" LoadingText="Looking for your headphones…" MissingText="@($"{_currentName} (not connected now)")"
+    <DeviceSelect Label="Your headphones" Items="@S.Devices" Value="@S.CurrentId" ValueChanged="Model.PickAsync"
+                  Loading="@S.Loading" LoadingText="Looking for your headphones…" MissingText="@($"{S.CurrentName} (not connected now)")"
                   Hint="Sounds set to “Hear it in my headphones” play here. “Windows default” follows the speakers or headphones Windows uses. This doesn't change what viewers hear."
-                  EmptyText="Press Look again to try again." Disabled="@_saving" OnRefresh="LoadAsync" />
-    @if (_error is not null)
+                  EmptyText="Press Look again to try again." Disabled="@S.Saving" OnRefresh="Model.LoadAsync" />
+    @if (S.Problem is not null)
     {
-        <p class="ss-problem headphones-picker-note" role="alert">@_error</p>
+        <p class="ss-problem headphones-picker-note" role="alert">@S.Problem</p>
     }
-    else if (_saved is not null)
+    else if (S.Note is not null)
     {
-        <p class="ss-muted headphones-picker-note" role="status">@_saved</p>
+        <p class="ss-muted headphones-picker-note" role="status">@S.Note</p>
     }
 </div>
 
 @code {
-    private IReadOnlyList<ObsListItem> _devices = [];
-    private string _current = "";
-    private string _currentName = "";
-    private bool _loading = true;
-    private bool _saving;
+    private HeadphonesPickerModel Model => Service;
+
+    // One snapshot per render, so the markup never mixes two states.
+    private HeadphonesPickerState _snapshot = HeadphonesPickerState.Initial;
+    private HeadphonesPickerState S => _snapshot;
     private bool _disposed;
-    private int _version;
-    private string? _error;
-    private string? _saved;
 
     protected override Task OnInitializedAsync()
     {
-        Engine.StatusChanged += OnEngineChanged;
-        return LoadAsync();
+        _snapshot = Model.State;
+        Model.Changed += OnModelChanged;
+        return Model.LoadAsync();
     }
 
-    private async Task LoadAsync()
+    private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {
-        if (_saving)
-        {
-            return;
-        }
-
-        var version = ++_version;
-        _loading = true;
-        _error = null;
-        _saved = null;
-        try
-        {
-            var choice = await Headphones.GetAsync();
-            if (version != _version || _disposed) return;
-            _devices = choice.Devices;
-            _current = choice.CurrentId;
-            _currentName = choice.CurrentName;
-        }
-        catch (Exception ex)
-        {
-            if (version != _version || _disposed) return;
-            _error = "Couldn't find your headphones. " + StudioUi.Describe(ex);
-        }
-        finally
-        {
-            if (version == _version) _loading = false;
-        }
-    }
-
-    private async Task PickAsync(string id)
-    {
-        if (_saving || string.IsNullOrEmpty(id) || string.Equals(id, _current, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        var picked = _devices.FirstOrDefault(d => string.Equals(d.Value, id, StringComparison.Ordinal));
-        var name = picked?.Name ?? id;
-        var (previous, previousName) = (_current, _currentName);
-        _saving = true;
-        _error = null;
-        _saved = null;
-        _current = id;
-        _currentName = name;
-        try
-        {
-            await Headphones.SetAsync(id, name);
-            if (!string.Equals(previous, id, StringComparison.Ordinal))
-            {
-                History.Record(new DelegateEntry(HistoryWords.ChoseHeadphones(name), HistoryAreas.Audio,
-                    _ => Headphones.SetAsync(previous, previousName), _ => Headphones.SetAsync(id, name)));
-            }
-            _saved = string.Equals(id, HeadphonesChoice.DefaultId, StringComparison.Ordinal)
-                ? "Listening in now plays through whatever Windows uses for sound."
-                : $"Listening in now plays through {name}.";
-        }
-        catch (Exception ex)
-        {
-            (_current, _currentName) = (previous, previousName);
-            _error = $"Couldn't switch to {name}. " + StudioUi.Describe(ex);
-        }
-        finally
-        {
-            _saving = false;
-        }
-    }
-
-    // Asked while the engine was starting or restarting: ask again once it's back.
-    private void OnEngineChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
-    {
-        if (!_disposed && Engine.Status.IsRunning && _error is not null && !_loading && !_saving)
-        {
-            await LoadAsync();
-            StateHasChanged();
-        }
+        if (!_disposed) StateHasChanged();
     });
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        _disposed = true;
-        Engine.StatusChanged -= OnEngineChanged;
+        if (disposing)
+        {
+            _disposed = true;
+            Model.Changed -= OnModelChanged;
+        }
+
+        base.Dispose(disposing);
     }
 }

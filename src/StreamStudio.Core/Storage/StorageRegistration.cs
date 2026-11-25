@@ -73,6 +73,7 @@ public static class StorageRegistration
         services.AddSingleton<MediaLibrary>();
         services.AddSingleton<IMediaLibrary>(sp => sp.GetRequiredService<MediaLibrary>());
         services.AddSingleton<IEmoteExporter>(sp => new EmoteExporter(
+            sp.GetRequiredService<AppPaths>().EmotesDir,
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EmoteExporter>>()));
         services.AddSingleton<IHostedService>(sp => new MediaCleanupHostedService(
             sp.GetRequiredService<AppPaths>(),

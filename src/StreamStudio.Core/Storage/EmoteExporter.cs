@@ -43,11 +43,6 @@ public static class EmoteRules
 
 internal sealed class EmoteExporter(string rootFolder, ILogger<EmoteExporter> logger) : IEmoteExporter
 {
-    public EmoteExporter(ILogger<EmoteExporter> logger)
-        : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Stream Studio emotes"), logger)
-    {
-    }
-
     public string RootFolder { get; } = rootFolder;
 
     public EmoteExportResult Save(string name, IReadOnlyDictionary<int, byte[]> imageBySize, bool animated = false)
