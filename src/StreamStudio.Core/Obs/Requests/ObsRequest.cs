@@ -14,7 +14,6 @@ internal interface IObsRequest
     JsonObject? RequestData();
 }
 
-/// <summary>A request whose answer is read as a <typeparamref name="TResponse"/>.</summary>
 internal interface IObsRequest<out TResponse> : IObsRequest
 {
     TResponse ReadResponse(JsonElement response);

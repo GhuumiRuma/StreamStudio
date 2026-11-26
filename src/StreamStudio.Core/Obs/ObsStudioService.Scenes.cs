@@ -426,16 +426,14 @@ internal sealed partial class ObsStudioService
         }
         else if ((recipe.Input ?? recipe.Backup) is { } input && await MustCreateInputAsync(input, recipe.Input is not null, cancellationToken).ConfigureAwait(false))
         {
-            var created = await _obs.SendAsync(new CreateInput(recipe.SceneName, input.Name, input.Kind, ToNode(input.Settings), false), cancellationToken).ConfigureAwait(false);
-            itemId = created ?? throw new ObsException("OBS didn't say where it put the source.");
+            itemId = await _obs.SendAsync(new CreateInput(recipe.SceneName, input.Name, input.Kind, ToNode(input.Settings), false), cancellationToken).ConfigureAwait(false) ?? throw new ObsException("OBS didn't say where it put the source.");
             part.Id = itemId;
             await ApplyInputExtrasAsync(input, cancellationToken).ConfigureAwait(false);
             part.InputReady = true;
         }
         else
         {
-            var created = await _obs.SendAsync(new CreateSceneItem(recipe.SceneName, recipe.SourceName, false), cancellationToken).ConfigureAwait(false);
-            itemId = created ?? throw new ObsException("OBS didn't say where it put the source.");
+            itemId = await _obs.SendAsync(new CreateSceneItem(recipe.SceneName, recipe.SourceName, false), cancellationToken).ConfigureAwait(false) ?? throw new ObsException("OBS didn't say where it put the source.");
             part.Id = itemId;
         }
 

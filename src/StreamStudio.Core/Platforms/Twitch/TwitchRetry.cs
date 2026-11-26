@@ -11,7 +11,6 @@ internal readonly record struct TwitchTry<T>(bool Settled, T Result, TimeSpan Wa
 /// <summary>Asks Twitch again and again until an answer settles it, waiting between tries as each one says.</summary>
 internal static class TwitchRetry
 {
-    /// <summary>Try again after <paramref name="wait"/>.</summary>
     public static Pause After(TimeSpan wait) => new(wait);
 
     /// <summary>
