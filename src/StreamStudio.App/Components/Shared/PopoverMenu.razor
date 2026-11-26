@@ -144,7 +144,7 @@
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
-        await _script.ReleaseAsync(_open ? "close" : null, _menu);
+        await _script.ReleaseAsync("close", _menu);
         _self?.Dispose();
     }
 }

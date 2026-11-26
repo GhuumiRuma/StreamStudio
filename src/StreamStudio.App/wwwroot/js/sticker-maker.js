@@ -2,6 +2,8 @@
 // One editor per page. Everything stays on this PC; pictures never leave the app.
 
 let editor = null;
+// Goes up each time the page lets the editor go, so an open() still loading its picture then doesn't start one.
+let disposals = 0;
 
 const HANDLE = 14;
 
@@ -252,6 +254,11 @@ function pickColor(point) {
 }
 
 export function dispose() {
+    disposals++;
+    stop();
+}
+
+function stop() {
     if (!editor) return;
     clearTimeout(editor.timer);
     editor.canvas.removeEventListener("pointerdown", onDown);
@@ -293,13 +300,17 @@ function previewTick() {
     editor.timer = setTimeout(previewTick, editor.frames[editor.previewIndex].delay);
 }
 
-// Starts (or restarts) the editor on a picture. Returns its size and frame count, or throws if it can't be opened.
+// Starts (or restarts) the editor on a picture, unless the page lets it go while the picture loads. Returns the
+// picture's size and frame count, or throws if it can't be opened.
 export async function open(canvas, preview, src, options, dotnet) {
-    dispose();
+    stop();
+    const disposalsBefore = disposals;
     const img = await loadImage(src);
     const w = img.naturalWidth, h = img.naturalHeight;
     if (!w || !h) throw new Error("That picture is empty.");
     const frames = await decodeFrames(src, img);
+    const info = { width: w, height: h, frames: frames.length };
+    if (disposals !== disposalsBefore) return info;
     const maxWidth = Math.max(240, canvas.parentElement?.clientWidth || 640);
     const scale = Math.min(1, maxWidth / w, 480 / h);
     canvas.width = Math.max(1, Math.round(w * scale));
@@ -316,7 +327,7 @@ export async function open(canvas, preview, src, options, dotnet) {
     canvas.addEventListener("pointercancel", onUp);
     draw();
     if (frames.length > 1) editor.timer = setTimeout(previewTick, frames[0].delay);
-    return { width: w, height: h, frames: frames.length };
+    return info;
 }
 
 export function setOptions(options) {

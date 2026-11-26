@@ -33,7 +33,7 @@ node --test (Get-ChildItem tests -Recurse -Filter *.test.mjs | Where-Object Full
 
 | Folder | What's in it |
 |---|---|
-| `src\StreamStudio.App` | The Windows app: the WPF window, tray icon, hotkeys and the Blazor pages you see. A page drawn from a page model derives from `ModelComponent<TModel>`, and copies `Model.State` once at the start of each render. Another component that listens to services derives from `SubscribingComponent`: `Watch` draws it again on a change, `Listen` runs other work, and both stop when it goes. `JsModule` loads a page script, calls it while the component is on the page and lets it go; its Try calls, like letting go, don't throw when the page has gone. |
+| `src\StreamStudio.App` | The Windows app: the WPF window, tray icon, hotkeys and the Blazor pages you see. A page drawn from a page model derives from `ModelComponent<TModel>`, and copies `Model.State` once at the start of each render. Another component that listens to services derives from `SubscribingComponent`: `Watch` draws it again on a change, `Listen` runs other work, and both stop when it goes. `JsModule` loads a page script, calls it while the component is on the page and lets it go; its Try calls, like letting go, don't throw when the page has gone, and once it's let go of no call reaches the page. |
 | `src\StreamStudio.Core` | The brains: settings, secrets, Twitch, alerts, chat, the relay, tool downloads and more. See the table below. |
 | `src\StreamStudio.Engine` | The built-in video engine: a windowless process that runs libobs. `Frontend\ObsRef.cs` has `ObsRef<TKind>`, one libobs reference it owns (`SourceRef`, `SceneRef`, `DataRef` and the rest are its names), and `RefList<T>`, a list of them that `ObsEnum` returns: dispose it with `using`. In `Runtime\`, the stream and the recording derive from `ObsOutputBase` (signals, `EncoderSet`, letting go in order), and the preview and the camera window from `MainRenderedHook`, copying their picture through a `StagingRing`. |
 | `src\StreamStudio.Engine.Contracts` | What the app and the engine share (their pipe protocol, for example). `Json\JsonRead` reads one field of a JSON object without throwing; each reader is named for what it gives back for a missing or odd value. |
@@ -75,7 +75,7 @@ A new feature builds on the same types as the ones already there, so they all be
 | saves things by name ("My layouts") | `NamedItemLibrary<TItem>`, with `SavedLibraryChanges<TItem>` for undo and `SavedLibraryModel<TItem>` for its menus |
 | has a value that changes on more than one thread | `ObservableState<T>`, shown to others as `INotifyChanged`, with its events raised through `SafeEvents` |
 | has a page | a `PageModel<TState>`, drawn by a `ModelComponent<TModel>`; another component that listens to services derives from `SubscribingComponent` |
-| talks to a page script | `JsModule`: its Try calls while the component is on the page, `ReleaseAsync` when it goes |
+| talks to a page script | `JsModule`: its Try calls while the component is on the page, `ReleaseAsync` (with its last call, such as "detach") when it goes |
 | reads form fields | `FormValues` |
 | keeps a list of studio things | `StudioItemList<T>`, or `StageItemList<T>` for things on the stage (`IStageItem`) |
 | opens a window of its own | `PopOutWindowController<TState>`, listed with `AddRestorableWindow` and shown by a `ReconcilingWindowHost<TWindow, TState>`; a window over a game derives from `OverlayGameWindow`, and Windows calls for it go through `User32` |
