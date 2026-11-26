@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Recording;
@@ -236,6 +237,24 @@ public sealed class ShallotServiceTests : IDisposable
 
         Assert.Equal("Saved news", service.Current.BroadcastName);
         Assert.Equal("Your ShallotStudio file was damaged, so Stream Studio restored the last good copy.", service.LoadWarning);
+    }
+
+    [Fact]
+    public async Task Flush_waits_for_a_save_that_is_already_writing_so_quitting_cannot_beat_it()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+        var gate = (SemaphoreSlim)typeof(JsonStateStore<ShallotState>).GetField("_saveGate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!;
+        await gate.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Nothing is waiting, but a save may be writing: flushing waits for it.
+        var flush = service.FlushAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(flush.IsCompleted);
+
+        gate.Release();
+        await flush.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 
     private static async Task WaitUntilAsync(Func<bool> done)

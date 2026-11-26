@@ -1,14 +1,16 @@
+using StreamStudio.Core.Storage;
+
 namespace StreamStudio.Core.Studio;
 
 /// <summary>
-/// Write side of the studio model (studio.json). <see cref="Update"/> clones <see cref="IStudioStateProvider.Current"/>,
-/// applies the change to the clone, saves it (debounced, atomic), publishes the clone as the new snapshot and
-/// raises <see cref="IStudioStateProvider.Changed"/>. Thread-safe.
+/// Write side of the studio model (studio.json). <see cref="Update(string, Action{StudioState})"/> clones
+/// <see cref="IStateSource{TState}.Current"/>, applies the change to the clone, saves it (debounced, atomic), publishes the
+/// clone as the new snapshot and raises <see cref="Changed"/>. Thread-safe.
 /// </summary>
-public interface IStudioService : IStudioStateProvider
+public interface IStudioService : IStudioStateProvider, IStateStore<StudioState>
 {
-    /// <summary>Plain-language problem found while loading (e.g. the file was corrupt and defaults were used), or null.</summary>
-    string? LoadWarning { get; }
+    /// <summary>Raised after the snapshot has been replaced, saying which area changed.</summary>
+    new event EventHandler<StudioChangedEventArgs>? Changed;
 
     /// <param name="area">One of <see cref="StudioAreas"/>; tells listeners what changed.</param>
     StudioState Update(string area, Action<StudioState> mutate);
@@ -18,6 +20,9 @@ public interface IStudioService : IStudioStateProvider
     /// action group it joins that action's entry). Live controls call the overload without a description, so they never enter the history.
     /// </summary>
     StudioState Update(string area, Action<StudioState> mutate, string? description, string? mergeKey = null) => Update(area, mutate);
+
+    /// <summary>A change that doesn't say its area tells listeners anything may have changed (<see cref="StudioAreas.All"/>).</summary>
+    StudioState IStateStore<StudioState>.Update(Action<StudioState> mutate) => Update(StudioAreas.All, mutate);
 
     /// <summary>Writes any debounced in-memory changes to studio.json immediately.</summary>
     Task FlushAsync() => Task.CompletedTask;

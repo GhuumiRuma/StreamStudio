@@ -241,6 +241,25 @@ public sealed class StudioServiceTests : IDisposable
         Assert.DoesNotContain("Sample goal", File.ReadAllText(paths.StudioFile));
     }
 
+    [Fact]
+    public void Through_the_shared_store_view_a_change_without_an_area_tells_everyone_anything_may_have_changed()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        IStateStore<StudioState> store = service;
+        var areas = new List<string>();
+        var plain = new List<EventArgs>();
+        service.Changed += (_, e) => areas.Add(e.Area);
+        store.Changed += (_, e) => plain.Add(e);
+
+        var next = store.Update(s => s.MasterVolume = 0.5);
+
+        Assert.Equal([StudioAreas.All], areas);
+        Assert.Equal(StudioAreas.All, Assert.IsType<StudioChangedEventArgs>(Assert.Single(plain)).Area);
+        Assert.Same(next, service.Current);
+        Assert.Equal(0.5, store.Current.MasterVolume);
+    }
+
     /// <summary>A private field of the service or of the class it is built on.</summary>
     private static FieldInfo PrivateField(string name)
     {

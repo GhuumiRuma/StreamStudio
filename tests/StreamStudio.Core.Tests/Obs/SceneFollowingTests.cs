@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -233,7 +234,7 @@ public sealed class SceneRenameFollowerTests : IDisposable
     [Fact]
     public async Task A_rename_that_cannot_be_saved_does_not_break_the_obs_connection()
     {
-        await StartAsync(new FailingStudio());
+        await StartAsync(new InMemoryStudio(new StudioState { Texts = [new TextItem { Scenes = ["Game"] }] }) { Fail = true });
 
         _connection.Emit("SceneNameChanged", new { oldSceneName = "Game", sceneName = "Playing" });
     }
@@ -246,15 +247,6 @@ public sealed class SceneRenameFollowerTests : IDisposable
     }
 
     private TextItem Text(string id) => _studio.Current.Texts.Single(t => t.Id == id);
-
-    private sealed class FailingStudio : IStudioService
-    {
-        public StudioState Current { get; } = new() { Texts = [new TextItem { Scenes = ["Game"] }] };
-        public string? LoadWarning => null;
-        public event EventHandler<StudioChangedEventArgs>? Changed;
-        public StudioState Update(string area, Action<StudioState> mutate) => throw new IOException("The disk is full.");
-        public Task<bool> FlushAndConfirmAsync() => Task.FromResult(true);
-    }
 
     private sealed class FakeConnection : IObsConnection
     {
