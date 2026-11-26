@@ -53,13 +53,14 @@ export function attach(root, dotNet) {
   return id;
 }
 
-export function detach(id) {
-  const state = instances.get(id);
+/** Stops a layer, found by its root or by the id attach() returned (the root works even before attach() has answered). */
+export function detach(idOrRoot) {
+  const state = instances.get(idOrRoot) ?? [...instances.values()].find(s => s.root === idOrRoot);
   if (!state) { return; }
   EVENTS.forEach(type => state.root.removeEventListener(type, state.handlers[type]));
   if (state.raf) { cancelAnimationFrame(state.raf); }
   if (state.holdTimer) { clearTimeout(state.holdTimer); }
-  instances.delete(id);
+  instances.delete(state.id);
 }
 
 /**

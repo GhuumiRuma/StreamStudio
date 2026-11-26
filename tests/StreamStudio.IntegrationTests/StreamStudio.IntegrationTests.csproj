@@ -67,6 +67,12 @@
     <Compile Include="..\..\src\StreamStudio.App\Shell\ReconcilingWindowHost.cs" Link="Shell\ReconcilingWindowHost.cs" />
   </ItemGroup>
 
+  <!-- The app's helper for a component's script on the page, so how it lets the script go while the page is still busy
+       is checked without the app. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\StreamStudio.App\Components\JsModule.cs" Link="Components\JsModule.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>

@@ -642,7 +642,7 @@
     {
         _watch?.Dispose();
         _pendingFlush?.Dispose();
-        await _script.ReleaseAsync(_instance != 0 ? "detach" : null, _instance);
+        await _script.ReleaseAsync("detach", _root);
         _self?.Dispose();
     }
 

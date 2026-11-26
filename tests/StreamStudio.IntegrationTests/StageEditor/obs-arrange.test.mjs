@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bounds, contains, cropBox, guideLines, keepVisible, resize, snapMove, snapResize, unionBounds } from '../../../src/StreamStudio.App/wwwroot/js/obs-arrange.js';
+import { attach, bounds, contains, cropBox, detach, getMetrics, guideLines, keepVisible, resize, snapMove, snapResize, unionBounds } from '../../../src/StreamStudio.App/wwwroot/js/obs-arrange.js';
 import { position } from '../../../src/StreamStudio.App/wwwroot/js/popover-menu.js';
 
 const canvas = { canvasWidth: 1920, canvasHeight: 1080 };
@@ -116,6 +116,22 @@ test('something dragged off the picture keeps a corner on it', () => {
   assert.deepEqual(keepVisible(canvas, box(-500, 100, 100, 100)), box(-68, 100, 100, 100));
   assert.deepEqual(keepVisible(canvas, box(1950, 1100, 100, 100)), box(1888, 1048, 100, 100));
   assert.deepEqual(keepVisible(canvas, box(10, 10, 100, 100)), box(10, 10, 100, 100));
+});
+
+test('a layer stops by its id, or by its root when it goes before attach has answered', () => {
+  const listening = new Set();
+  const layer = () => ({ addEventListener: (type, handler) => listening.add(handler), removeEventListener: (type, handler) => listening.delete(handler) });
+  const byId = attach(layer(), null);
+  const root = layer();
+  const byRoot = attach(root, null);
+
+  detach(root);
+  assert.equal(getMetrics(byRoot), null);
+  assert.notEqual(getMetrics(byId), null, 'only that layer stops');
+
+  detach(byId);
+  assert.equal(getMetrics(byId), null);
+  assert.equal(listening.size, 0, 'nothing listens any more');
 });
 
 test('menus open beside the pointer or under their button, and stay inside the window', () => {
