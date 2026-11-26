@@ -22,7 +22,7 @@ internal sealed class MakeupWorker : IDisposable
 
     private readonly Func<FaceAnalyser?> _createAnalyser;
     private readonly SemaphoreSlim _signal = new(0);
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private Thread? _thread;
     private TapImage? _input;
     private MakeupSettings _settings = MakeupSettings.Neutral;

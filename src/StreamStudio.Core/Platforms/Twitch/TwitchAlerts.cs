@@ -89,7 +89,7 @@ internal sealed class TwitchAlerts : ITwitchAlerts, IAsyncDisposable
     private readonly IAlertQueue _queue;
     private readonly TimeProvider _time;
     private readonly ILogger<TwitchAlerts> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly HashSet<AlertKind> _subscribed = [];
     private readonly HashSet<AlertKind> _pending = [];
     private readonly HashSet<AlertKind> _refused = [];

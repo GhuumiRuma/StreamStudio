@@ -147,7 +147,7 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
     public const int MaxSteps = UndoHistory.MaxEntries;
     public static readonly TimeSpan MergeWindow = UndoHistory.MergeWindow;
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<LayoutTarget, Dictionary<int, string>?> _names = [];
     private readonly HashSet<LayoutEntry> _live = [];
     private readonly IUndoHistory _history;

@@ -219,7 +219,7 @@ internal sealed class NAudioAudioDevices(TimeProvider time, ILogger<NAudioAudioD
     /// <summary>One device being listened to. Its sound goes straight on to whoever asked for it.</summary>
     private sealed class NAudioInput : IAudioInput
     {
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly WasapiRecorder _recorder;
         private readonly MMDevice _device;
         private readonly TimeProvider _time;

@@ -9,7 +9,7 @@ namespace StreamStudio.Core.Chat;
 /// </summary>
 public sealed class ChatShortcutWatch
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private string? _toldAbout;
 
     /// <summary>

@@ -52,7 +52,7 @@ internal sealed class FakeAudioInput(RecorderSource source, string? deviceId, Ca
 /// <summary>Opens fake devices, and remembers every one it opened.</summary>
 internal sealed class FakeAudioInputFactory : IAudioInputFactory
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<FakeAudioInput> _inputs = [];
 
     public CaptureFormat MicrophoneFormat { get; set; } = new(48000, 2, 32, true);

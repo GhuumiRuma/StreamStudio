@@ -105,7 +105,7 @@ public sealed class CameraWindowController : PopOutWindowController<bool>, ICame
     private readonly ICameraWindowHost _host;
 
     // Taken in this order when nested: remember (RememberGate), then choice, then the window (Gate).
-    private readonly object _choiceGate = new();
+    private readonly Lock _choiceGate = new();
     private bool _disposed;
     private IReadOnlyList<string> _cameras = [];
     private FrameFeedChoice _showing = FrameFeedChoice.Nothing;

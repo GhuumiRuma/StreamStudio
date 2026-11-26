@@ -5,7 +5,7 @@ namespace StreamStudio.Core.Tests.Recording;
 /// <summary>My recordings, in memory: it keeps what it's told to, remembers what it was asked and fails when a test says so.</summary>
 internal sealed class FakeRecordingLibrary : IRecordingLibrary
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<(string Path, string Name)> _added = [];
     private readonly List<IReadOnlyList<ImportCandidate>> _imports = [];
     private IReadOnlyList<SavedRecording> _items = [];
@@ -141,7 +141,7 @@ internal sealed class FakeRecordingLibrary : IRecordingLibrary
 /// <summary>A pretend speaker: it keeps a list of what it was told to do and never makes a sound.</summary>
 internal sealed class FakeRecordingOutput : IRecordingOutput
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<string> _calls = [];
 
     /// <summary>The kinds of sound it says it can play.</summary>

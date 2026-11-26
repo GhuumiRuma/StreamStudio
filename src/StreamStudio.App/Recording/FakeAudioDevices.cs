@@ -83,7 +83,7 @@ internal sealed class FakeAudioDevices(TimeProvider time, ILogger<FakeAudioDevic
     /// <summary>A made-up device: a thread that hands over a steady tone as it would be heard, in real time, in pieces of 10 milliseconds.</summary>
     private sealed class FakeInput(TimeProvider time, string name, double hertz, TimeSpan quietFor) : IAudioInput
     {
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly CancellationTokenSource _stop = new();
         private Thread? _thread;
         private bool _closed;

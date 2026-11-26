@@ -24,7 +24,7 @@ public interface IStudioActivity : INotifyChanged
 /// <summary>Busy while the stream is live, her own OBS is streaming, or a recording is being made (here, or on the Record page).</summary>
 internal sealed class StudioActivity(IServiceProvider services) : IStudioActivity
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private EventHandler? _changed;
     private bool _watching;
 

@@ -30,7 +30,7 @@ internal sealed class MakeupNotices(TimeProvider? time = null)
     private static readonly TimeSpan Between = TimeSpan.FromMinutes(10);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<string, DateTimeOffset> _told = [];
 
     /// <summary>What to tell the owner about this log line, or null when it isn't worth a notice (or she was told lately).</summary>

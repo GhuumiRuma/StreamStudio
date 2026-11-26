@@ -662,7 +662,7 @@ public sealed class CameraWindowControllerTests
     /// <summary>Her sources. Only what the camera window reads is there; everything else throws.</summary>
     public class StudioProxy : DispatchProxy
     {
-        private readonly object _lock = new();
+        private readonly Lock _lock = new();
         private ObsStudioState _state = ObsStudioState.Disconnected("Stream Studio overlay");
         private EventHandler? _stateChanged;
 

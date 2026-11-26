@@ -8,7 +8,7 @@ namespace StreamStudio.App.Shell;
 /// </summary>
 internal sealed class WpfAppVisibility : IAppVisibility
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<string, bool> _windows = new(StringComparer.Ordinal);
     private volatile bool _visible = true;
 

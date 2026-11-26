@@ -50,7 +50,7 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
     private readonly TimeProvider _time;
     private readonly Action<RecorderSettings>? _remember;
     private readonly ILogger _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Slot _microphone;
     private readonly Slot _speakers;
     private readonly Slot[] _slots;

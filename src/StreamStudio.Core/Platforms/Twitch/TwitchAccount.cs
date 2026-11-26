@@ -35,7 +35,7 @@ internal sealed partial class TwitchAccount : ITwitchAccount, IDisposable
     private readonly ILogger<TwitchAccount> _logger;
     private readonly ITwitchScopeNeeds? _needs;
     private readonly string? _builtIn;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
 
     // Saving or deleting the sign-in happens one at a time: connecting, renewing, losing it and disconnecting.
     private readonly SemaphoreSlim _change = new(1, 1);

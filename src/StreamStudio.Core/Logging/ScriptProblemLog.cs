@@ -16,7 +16,7 @@ public sealed partial class ScriptProblemLog(ILogger logger, TimeProvider? time 
     private const int MaxMessage = 200;
     private const int MaxName = 60;
     private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private DateTimeOffset _windowStart;
     private int _inWindow;
 

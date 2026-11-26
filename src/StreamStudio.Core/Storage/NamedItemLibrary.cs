@@ -47,7 +47,7 @@ public interface INamedItemLibrary<TItem> : INotifyChanged
 internal abstract class NamedItemLibrary<TItem> : INamedItemLibrary<TItem>
     where TItem : class, INamedItem
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly string _path;
     private readonly string _itemsName;
     private readonly int _capacity;

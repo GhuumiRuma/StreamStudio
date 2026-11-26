@@ -66,7 +66,7 @@ public sealed class SoundRecorder : ISoundRecorder
     private readonly IRecordingLibrary _library;
     private readonly TimeProvider _time;
     private readonly ILogger<SoundRecorder> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private RecorderSession? _session;
     private bool _stopped;
 

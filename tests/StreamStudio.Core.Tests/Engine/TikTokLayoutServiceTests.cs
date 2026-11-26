@@ -337,7 +337,7 @@ public sealed class TikTokLayoutServiceTests : IDisposable
         private static readonly (bool Ok, int Code, string? Comment, JsonNode? Response) NotFound =
             (false, EngineStatus.ResourceNotFound, "No scene with that name.", null);
 
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly Dictionary<int, (ObsTransform? Place, bool Shown)> _items = [];
         private readonly List<string> _previews = [];
         private readonly List<JsonObject> _sets = [];

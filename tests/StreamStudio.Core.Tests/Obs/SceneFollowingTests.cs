@@ -150,7 +150,7 @@ public sealed class LiveSceneTrackerTests
     /// <summary>OBS's scenes. Only the state and its change event exist; everything else throws.</summary>
     public class ObsProxy : DispatchProxy
     {
-        private readonly object _lock = new();
+        private readonly Lock _lock = new();
         private ObsStudioState _state = ObsStudioState.Disconnected("Stream Studio overlay");
         private EventHandler? _stateChanged;
 

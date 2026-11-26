@@ -44,7 +44,7 @@ internal sealed class TwitchChannel : IChannelPlatform, IDisposable
     private readonly ISecretMasker _masker;
     private readonly TimeProvider _time;
     private readonly ILogger<TwitchChannel> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private ChannelStatus _status;
     private CancellationTokenSource? _poll;
     private int _pollRound;

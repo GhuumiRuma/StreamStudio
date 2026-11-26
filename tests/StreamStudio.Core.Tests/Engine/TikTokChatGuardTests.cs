@@ -336,7 +336,7 @@ public sealed class TikTokChatGuardTests
     /// <summary>The engine's side of chat on TikTok, answered the way the real engine answers.</summary>
     private sealed class ChatEngine
     {
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly List<JsonObject> _sets = [];
         private JsonObject _answer = new() { ["chatBoxes"] = new JsonArray() };
         private int _gets;

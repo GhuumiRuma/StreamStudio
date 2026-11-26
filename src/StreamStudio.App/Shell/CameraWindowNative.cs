@@ -55,7 +55,7 @@ internal static unsafe partial class CameraWindowNative
     private const int SmCySmallIcon = 50;
     private const int IdcArrow = 32512;
 
-    private static readonly object s_registerGate = new();
+    private static readonly Lock s_registerGate = new();
     private static bool s_registered;
 
     [StructLayout(LayoutKind.Sequential)]

@@ -198,7 +198,7 @@ public sealed class ObsAdditionalProtocolTests
     private sealed class FlexibleObsServer : IAsyncDisposable
     {
         private readonly WebApplication _app;
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly SemaphoreSlim _send = new(1, 1);
         private WebSocket? _socket;
         private (string RequestType, bool Active)? _streamEventBeforeAnswer;

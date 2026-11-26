@@ -7,7 +7,7 @@ internal sealed partial class SecretMasker : ISecretMasker
 {
     private const string ProfilePlaceholder = "%USERPROFILE%";
     private static readonly RegexOptions Options = RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly HashSet<string> _secrets = new(StringComparer.Ordinal);
     private readonly string? _profileFolder;
     private volatile Matcher _matcher = Matcher.Empty;

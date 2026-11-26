@@ -10,7 +10,7 @@ public sealed class ChatRedraw : IDisposable
     public static readonly TimeSpan DefaultInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly Action _redraw;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly ITimer _timer;
     private bool _scheduled;
     private bool _disposed;

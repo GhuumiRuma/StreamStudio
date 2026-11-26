@@ -11,7 +11,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
     public static readonly TimeSpan MergeWindow = TimeSpan.FromSeconds(1.5);
     private const string StaleReason = "The video engine was restarted since then, so this can't be put back.";
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly List<HistoryEntry> _undo = [];
     private readonly List<HistoryEntry> _redo = [];
     private readonly List<Func<Task>> _flushes = [];
@@ -198,7 +198,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
     }
 
     // Exclusive on purpose: a save's "publish, then record" and the clean-up's check-then-delete must never overlap.
-    private readonly object _fileLock = new();
+    private readonly Lock _fileLock = new();
     private int _fileHolds;
 
     public IDisposable HoldFiles()

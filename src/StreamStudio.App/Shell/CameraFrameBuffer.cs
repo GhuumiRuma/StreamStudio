@@ -15,7 +15,7 @@ internal sealed unsafe class CameraFrameBuffer : IDisposable
     public const int CapacityWidth = 1920;
     public const int CapacityHeight = 1080;
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly MemoryMappedFile _file;
     private readonly MemoryMappedViewAccessor _view;
     private readonly EventWaitHandle _signal;

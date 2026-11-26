@@ -22,7 +22,7 @@ public sealed class ChangeFeedback : IDisposable, INotifyChanged
     private readonly IUndoHistory _history;
     private readonly TimeProvider _time;
     private readonly ILogger<ChangeFeedback>? _log;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly HashSet<Guid> _seen = [];
     private ChangeNotice? _notice;
     private DateTimeOffset? _heldSince;

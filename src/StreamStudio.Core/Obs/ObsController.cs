@@ -32,7 +32,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     private readonly IEngineSupervisor? _engine;
     private readonly SemaphoreSlim _connectGate = new(1, 1);
     private readonly SemaphoreSlim _subscriptionGate = new(1, 1);
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
     private readonly List<EventLease> _leases = [];
     private IObsTransport? _client;
     private IObsTransport? _announcedClient;

@@ -84,7 +84,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
     private readonly TimeProvider _time;
     private readonly CancellationTokenSource _stopping = new();
     private readonly List<EngineNotice> _recentNotices = [];
-    private readonly object _startGate = new();
+    private readonly Lock _startGate = new();
 
     private TaskCompletionSource _wake = NewSignal();
     private TaskCompletionSource _pulse = NewSignal();

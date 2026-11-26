@@ -25,7 +25,7 @@ public sealed class HelperProcesses : IDisposable
     private readonly AppPaths _paths;
     private readonly ILogger _logger;
     private readonly IProcessInspector _inspector;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<int, Entry> _known = [];
     private readonly MarkedProcess? _self;
     private readonly Timer _timer;
