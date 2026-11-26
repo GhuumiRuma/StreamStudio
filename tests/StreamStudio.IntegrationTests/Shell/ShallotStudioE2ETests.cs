@@ -1,11 +1,12 @@
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shallot;
 
 namespace StreamStudio.IntegrationTests.Shell;
 
 /// <summary>
-/// Opt-in end-to-end smoke test of ShallotStudio in the real, built app (made-up data only): the page opens and draws with
-/// no page error, and removing a story from the rundown can be taken back with the header's Undo. The screenshots
-/// (STREAMSTUDIO_SHOTS_DIR) show the page and the change.
+/// Opt-in end-to-end smoke test of News (ShallotStudio in code) in the real, built app (made-up data only): the page opens
+/// and draws with no page error, removing a story from the rundown can be taken back with the header's Undo, and the theme
+/// can be changed. The screenshots (STREAMSTUDIO_SHOTS_DIR) show the page, the change and both themes.
 /// </summary>
 public sealed class ShallotStudioE2ETests : StudioAppTestBase
 {
@@ -19,7 +20,7 @@ public sealed class ShallotStudioE2ETests : StudioAppTestBase
     [Fact(Timeout = 300000)]
     public async Task OpensAndDrawsAndARemovedStoryComesBackWithUndo()
     {
-        await RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test ShallotStudio in the real app.", () =>
+        await RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test News in the real app.", () =>
         {
             WriteSettings(s => s.VideoEngine = VideoEngineKind.OwnObs);
         }, async ct =>
@@ -39,7 +40,7 @@ public sealed class ShallotStudioE2ETests : StudioAppTestBase
             }
 
             await NavigateAsync("/shallot");
-            await WaitForAsync("() => location.pathname === '/shallot' && document.body.innerText.includes('Top story')", TimeSpan.FromSeconds(30), "the ShallotStudio page", ct);
+            await WaitForAsync("() => location.pathname === '/shallot' && document.body.innerText.includes('Top story')", TimeSpan.FromSeconds(30), "the News page", ct);
             await ShootAsync("shallot-01-page", ct);
 
             await WaitForAsync(ClickButtonScript, TimeSpan.FromSeconds(30), "Delete", ct, new object?[] { null, "Delete", false });
@@ -64,6 +65,15 @@ public sealed class ShallotStudioE2ETests : StudioAppTestBase
             await ExpectTitle(RedoTitle, "Redo: Changed the headline of", "the typed edit in the Redo button");
             await Page.Locator("[data-testid=redo-button]").ClickAsync();
             await ExpectTitle(UndoTitle, "Undo: Changed the headline of", "the redo to bring the edit back");
+
+            // The ticker leads with the slogan in the private preview, and the theme is one step like any other edit.
+            await Page.Locator(".shallot-ticker-control fluent-switch").ClickAsync();
+            await ExpectTitle(UndoTitle, "Undo: Turned the ticker on", "the ticker switch in the Undo button");
+            await ShootAsync("shallot-04-ticker-preview", ct, scrollTo: ".shallot-program-panel", scrollBlock: "start");
+            await Page.GetByLabel("Theme", new() { Exact = true }).SelectOptionAsync(ShallotThemes.ClassicId);
+            await ExpectTitle(UndoTitle, "Undo: Changed the news theme", "the theme change in the Undo button");
+            await WaitForAsync("() => !!document.querySelector('.news-theme-classic') && !document.querySelector('.news-letterhead')", TimeSpan.FromSeconds(15), "the classic look", ct);
+            await ShootAsync("shallot-05-classic", ct, scrollTo: ".ss-page-header", scrollBlock: "start");
 
             var problems = AppLogText().Split('\n')
                 .Where(line => line.Contains(" ERR ", StringComparison.Ordinal) || line.Contains("A page script problem", StringComparison.Ordinal))

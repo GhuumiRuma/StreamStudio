@@ -150,7 +150,7 @@ public static class HistoryWords
         HistoryAreas.Looks => FaceLooks.FaceLookWords.SavedTitle,
         HistoryAreas.Clips => "Recordings & clips",
         HistoryAreas.Recordings => "Recordings & clips",
-        HistoryAreas.Shallot => "ShallotStudio",
+        HistoryAreas.Shallot => News.NewsWords.PageName,
         HistoryAreas.Destinations => "Go Live",
         HistoryAreas.Audio => "Studio",
         HistoryAreas.Rewards => "Twitch",
@@ -303,7 +303,9 @@ public static class HistoryWords
 
     public static string ChangedStory(string slug) => $"Changed “{slug}”";
 
-    public const string ChangedShallot = "Changed ShallotStudio";
+    public const string ChangedShallot = "Changed " + News.NewsWords.PageName;
+    public const string ChangedNewsTheme = "Changed the news theme";
+    public const string ChangedSlogan = "Changed the slogan";
     public const string RenamedBroadcast = "Renamed the broadcast";
     public static string SwitchedDesk(bool live) => live ? "Switched to the live desk" : "Switched to the recording desk";
     public const string ChangedTransition = "Changed the transition";

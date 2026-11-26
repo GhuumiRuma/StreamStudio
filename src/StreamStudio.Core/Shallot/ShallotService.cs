@@ -30,7 +30,7 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
         _paths = paths;
         _time = time;
         _logger = logger;
-        var result = JsonFile.Load(paths.ShallotFile, ShallotState.CreateDefault, ShallotState.CurrentSchemaVersion, "ShallotStudio", logger);
+        var result = JsonFile.Load(paths.ShallotFile, ShallotState.CreateDefault, ShallotState.CurrentSchemaVersion, "News", logger);
         _current = Normalize(result.Value);
         LoadWarning = result.Warning;
         if (_recorder is not null)
@@ -247,19 +247,25 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
             item.DurationSeconds = Math.Clamp(item.DurationSeconds <= 0 ? 60 : item.DurationSeconds, 5, 3600);
         }
 
-        state.Graphics.NetworkBug = Clean(state.Graphics.NetworkBug, "SHALLOT", 40);
-        state.Graphics.TickerLabel = Clean(state.Graphics.TickerLabel, "HEADLINES", 40);
+        state.Graphics.NetworkBug = Clean(state.Graphics.NetworkBug, ShallotGraphics.DefaultNetworkBug, 40);
+        state.Graphics.Slogan = Clean(state.Graphics.Slogan, "", 80);
+        state.Graphics.TickerLabel = Clean(state.Graphics.TickerLabel, ShallotGraphics.DefaultTickerLabel, 40);
         state.Graphics.TickerLines = (state.Graphics.TickerLines ?? [])
             .Select(line => Clean(line, "", 240))
             .Where(static line => line.Length > 0)
             .Take(24)
             .ToList();
+        state.Graphics.ApplyGlomerulusOnce();
         state.Graphics.TickerSpeed = double.IsFinite(state.Graphics.TickerSpeed)
             ? Math.Clamp(state.Graphics.TickerSpeed, 30, 320)
             : 120;
+        state.Graphics.Theme = ShallotThemes.Get(state.Graphics.Theme).Id;
         state.Graphics.NetworkBugTextId = CleanId(state.Graphics.NetworkBugTextId);
         state.Graphics.LowerThirdTextId = CleanId(state.Graphics.LowerThirdTextId);
         state.Graphics.TickerTextId = CleanId(state.Graphics.TickerTextId);
+        state.Graphics.NetworkBugStyledWith = ShallotThemes.Find(state.Graphics.NetworkBugStyledWith)?.Id;
+        state.Graphics.LowerThirdStyledWith = ShallotThemes.Find(state.Graphics.LowerThirdStyledWith)?.Id;
+        state.Graphics.TickerStyledWith = ShallotThemes.Find(state.Graphics.TickerStyledWith)?.Id;
 
         state.Prompter.FontSize = double.IsFinite(state.Prompter.FontSize)
             ? Math.Clamp(state.Prompter.FontSize, 28, 80)

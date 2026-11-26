@@ -19,21 +19,22 @@
 
 <!--
 THESIS: A broadcast is a cue sheet in motion, not a collection of unrelated graphics; the page refuses dashboard-card sprawl.
-OWN-WORLD: Graphite control-room rails frame a warm paper rundown, with white program labels and one signal-red Take action.
-STORY: Choose a story, preview its scene and graphics, record or take it, refine it in ReelForge, then advance the rundown.
+OWN-WORLD: Control-room rails frame a paper rundown with one red Take. Classic: graphite and signal red. The Glomerulus: kidney maroon, filtered gold, Impact shouting, the rundown printed on its letterhead and stamped 100% FILTERED.
+STORY: Choose a story, preview its scene and themed graphics, record or take it, refine it in ReelForge, then advance the rundown.
 FIRST VIEWPORT: The ordered rundown, 16:9 program monitor, and private scrolling script share one desk; Take is beside the monitor.
-FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (seed 28b660ec).
+FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (seed 28b660ec); themes reskin it, never restage it.
 -->
 
-<PageTitle>ShallotStudio</PageTitle>
-<PageHeader Title="ShallotStudio">
-    <Description>A newsroom desk for live reports and recorded news segments: cue the scene, write the package, prompt the presenter, then edit each take in ReelForge.</Description>
+<PageTitle>@NewsWords.PageName</PageTitle>
+<PageHeader Title="@NewsWords.PageName">
+    <Description>@NewsWords.PageDescription</Description>
     <Actions>
         <a class="shallot-header-link" href="/recordings">Open recordings</a>
         <OverlayStatus />
     </Actions>
 </PageHeader>
 
+<div class="news-page news-theme-@Theme.Id">
 @if (Shallot.LoadWarning is { } warning)
 {
     <div class="ss-warning" role="alert">@warning</div>
@@ -46,11 +47,20 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     </div>
 }
 
-<div class="shallot-modebar" aria-label="ShallotStudio workspace">
+<div class="shallot-modebar" aria-label="@NewsWords.Workspace">
     <label class="shallot-edition">
         <span>Edition</span>
         <input class="shallot-edition-name" value="@State.BroadcastName" maxlength="100" aria-label="Broadcast name"
                @onchange="e => UpdateState(state => state.BroadcastName = Text(e, state.BroadcastName))" />
+    </label>
+    <label class="shallot-theme" title="@NewsWords.ThemeHelp">
+        <span>@NewsWords.ThemeLabel</span>
+        <select class="ss-input" value="@Theme.Id" aria-label="@NewsWords.ThemeLabel" aria-describedby="news-private-note" @onchange="SetTheme">
+            @foreach (var theme in ShallotThemes.All)
+            {
+                <option value="@theme.Id">@NewsWords.ThemeName(theme.Id)</option>
+            }
+        </select>
     </label>
     <div class="shallot-mode-switch" role="group" aria-label="Broadcast mode">
         <button type="button" class="shallot-mode-button @(State.Mode == ShallotMode.Record ? "is-active" : null)"
@@ -70,6 +80,21 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 
 <div class="shallot-desk">
     <aside class="shallot-rundown" aria-labelledby="shallot-rundown-title">
+        @if (Theme.Id == ShallotThemes.GlomerulusId)
+        {
+            <div class="news-letterhead">
+                <span class="news-mark"><GlomerulusMark /></span>
+                <div class="news-letterhead-names">
+                    <p class="news-nameplate">@State.Graphics.NetworkBug</p>
+                    @if (State.Graphics.Slogan.Length > 0)
+                    {
+                        <p class="news-slogan">@State.Graphics.Slogan</p>
+                    }
+                </div>
+                <p class="news-motto">@NewsWords.GlomerulusMotto</p>
+                <span class="news-stamp" aria-hidden="true">@NewsWords.GlomerulusStamp</span>
+            </div>
+        }
         <div class="shallot-panel-head">
             <div>
                 <h2 id="shallot-rundown-title">Rundown</h2>
@@ -194,14 +219,14 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                     @(_taking ? "Taking…" : State.Mode == ShallotMode.Live ? "Take to air" : "Take on tape")
                 </button>
             </div>
-            <p class="shallot-private-note">Graphics and scene names stay private until you press Take. In record mode, take after recording starts so the transition lands in the recording.</p>
+            <p id="news-private-note" class="shallot-private-note">@NewsWords.PrivateNote</p>
         </section>
 
         <section class="shallot-graphics-desk" aria-labelledby="shallot-graphics-title">
             <div class="shallot-section-head">
                 <div>
                     <h2 id="shallot-graphics-title">Graphics desk</h2>
-                    <p>Shape the package here. Changes wait for Take.</p>
+                    <p>@NewsWords.GraphicsDeskNote</p>
                 </div>
                 <button type="button" class="shallot-text-button" @onclick="HideGraphics">Take graphics off</button>
             </div>
@@ -242,6 +267,10 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                             <input class="ss-input" type="range" min="30" max="320" step="10" value="@State.Graphics.TickerSpeed" @onchange="SetTickerSpeed" />
                         </label>
                     </div>
+                    <label>
+                        <span>@NewsWords.SloganLabel</span>
+                        <input class="ss-input" value="@State.Graphics.Slogan" maxlength="80" @onchange="e => UpdateState(state => state.Graphics.Slogan = Text(e, state.Graphics.Slogan))" />
+                    </label>
                     <label>
                         <span>Headlines, one per line</span>
                         <textarea class="ss-input" value="@TickerText" @onchange="SetTickerLines"></textarea>
@@ -326,7 +355,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             <section class="shallot-live-panel">
                 <span class="shallot-live-indicator @(Live ? "is-live" : null)">@(Live ? "ON AIR" : "STANDBY")</span>
                 <h2>Live control room</h2>
-                <p>ShallotStudio can switch scenes and take graphics. Start or stop the platforms from Go Live.</p>
+                <p>@NewsWords.LiveDesk</p>
                 <a class="shallot-primary-link" href="/">Open Go Live</a>
             </section>
         }
@@ -423,6 +452,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         }
     </div>
 </section>
+</div>
 
 @code {
     private ObsStudioState _obs = ObsStudioState.Disconnected("");
@@ -439,6 +469,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private string? _pendingRecordingRundownId;
 
     private ShallotState State => Shallot.Current;
+    private ShallotTheme Theme => ShallotThemes.Get(State.Graphics.Theme);
     private ShallotRundownItem? Selected => State.Selected;
     private bool Live => Relay.Status.Phase == RelayPhase.Live;
     private string BroadcastState => State.Mode == ShallotMode.Live
@@ -502,7 +533,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             if (!_disposed && _problem is null)
             {
                 Logger.LogWarning(ex, "The ShallotStudio teleprompter could not start");
-                _problem = "The teleprompter could not start. Close and reopen ShallotStudio, then try again.";
+                _problem = NewsWords.PrompterDidNotStart;
                 StateHasChanged();
             }
         }
@@ -593,6 +624,9 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     }
 
     private void SetMode(ShallotMode mode) => UpdateState(state => state.Mode = mode);
+
+    private void SetTheme(ChangeEventArgs e) =>
+        UpdateState(state => state.Graphics.Theme = ShallotThemes.Get(e.Value?.ToString()).Id);
 
     private void AddStory()
     {
@@ -724,9 +758,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.Take(state, publicState, publicState.Selected!, Clock.GetUtcNow()));
             UpdateLive(state =>
             {
-                state.Graphics.NetworkBugTextId = publicState.Graphics.NetworkBugTextId;
-                state.Graphics.LowerThirdTextId = publicState.Graphics.LowerThirdTextId;
-                state.Graphics.TickerTextId = publicState.Graphics.TickerTextId;
+                ShallotBroadcast.KeepTakenGraphics(state.Graphics, publicState.Graphics);
                 if (markOnAir) state.OnAirRundownId = selected.Id;
             });
             Toasts.ShowSuccess(markOnAir ? $"“{selected.Slug}” is on air." : $"“{selected.Slug}” is on the recorded picture.");
@@ -749,7 +781,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     {
         var snapshot = StudioJson.DeepClone(State);
         Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.TakeBug(state, snapshot, Clock.GetUtcNow()));
-        UpdateLive(state => state.Graphics.NetworkBugTextId = snapshot.Graphics.NetworkBugTextId);
+        UpdateLive(state => ShallotBroadcast.KeepTakenGraphics(state.Graphics, snapshot.Graphics));
         Toasts.ShowSuccess("Network bug taken.");
         await Task.CompletedTask;
     }
@@ -759,7 +791,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         if (Selected is null) return;
         var snapshot = StudioJson.DeepClone(State);
         Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.TakeLowerThird(state, snapshot, snapshot.Selected!, Clock.GetUtcNow()));
-        UpdateLive(state => state.Graphics.LowerThirdTextId = snapshot.Graphics.LowerThirdTextId);
+        UpdateLive(state => ShallotBroadcast.KeepTakenGraphics(state.Graphics, snapshot.Graphics));
         Toasts.ShowSuccess("Lower third taken.");
         await Task.CompletedTask;
     }
@@ -768,7 +800,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     {
         var snapshot = StudioJson.DeepClone(State);
         Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.TakeTicker(state, snapshot, Clock.GetUtcNow()));
-        UpdateLive(state => state.Graphics.TickerTextId = snapshot.Graphics.TickerTextId);
+        UpdateLive(state => ShallotBroadcast.KeepTakenGraphics(state.Graphics, snapshot.Graphics));
         Toasts.ShowSuccess("Ticker taken.");
         await Task.CompletedTask;
     }
@@ -876,7 +908,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         new("Headline slug", "A concise internal and on-air label that identifies the story.", "Each rundown row has its own slug and full headline.", "/shallot"),
         new("Ticker", "A continuously rolling strip for verified, short updates.", "One headline per line, with speed and a fixed label.", "/text"),
         new("Full screen", "A complete-frame title, weather card, break or correction.", "Build reusable full-screen covers in Screens, then cue the matching scene.", "/screens"),
-        new("Transition", "Cut, dissolve, wipe or stinger used between live pictures.", "ShallotStudio reads the video engine's real transition choices.", "/studio"),
+        new("Transition", "Cut, dissolve, wipe or stinger used between live pictures.", NewsWords.TransitionInKit, "/studio"),
         new("Teleprompter", "A private, presenter-paced script with a clear reading line.", "Per-story scripts scroll, mirror and size independently of the overlay.", "/shallot"),
         new("Audio mix", "Consistent voice, room, guest, package and music levels.", "The scene's microphones and desktop sound remain in the main mixer.", "/studio"),
     ];

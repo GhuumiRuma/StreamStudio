@@ -36,7 +36,7 @@ security problem, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to help.
 - [Your viewers and stream title](#your-viewers-and-stream-title)
 - [Studio: change what viewers see](#studio-change-what-viewers-see)
 - [Camera window: share your camera with TikTok LIVE Studio](#camera-window-share-your-camera-with-tiktok-live-studio)
-- [ShallotStudio: produce a news broadcast](#shallotstudio-produce-a-news-broadcast)
+- [News: produce a news broadcast](#news-produce-a-news-broadcast)
 - [Chat](#chat)
 - [Sound](#sound)
 - [Stream quality](#stream-quality)
@@ -570,11 +570,27 @@ This requires the built-in video engine; it does not control recording in a sepa
 installation. Videos you record here are kept even when automatic cleanup is on. The five-minute and
 voice-activated clip controls apply to recorded streams, not these videos.
 
-### ShallotStudio: produce a news broadcast
+### News: produce a news broadcast
 
-Open **ShallotStudio** in the sidebar for a newsroom rundown, a program monitor, a private
+Open **News** in the sidebar for a newsroom rundown, a program monitor, a private
 teleprompter and the controls for a network-style graphics package. It uses the same scenes and
 overlay as the rest of Stream Studio rather than making a second copy of them.
+
+Your network starts out as **The Glomerulus**, named after the kidney's tiny blood filters: the news
+source that filters everything so only the TRUTH gets through. Its slogan, **Your filter to the
+TRUTH**, follows the label at the start of the ticker; change the network name, the slogan, the
+ticker label and the headlines in the **Graphics desk**. A rundown saved before this that still had
+the old sample name (SHALLOT) becomes The Glomerulus once, with its ticker if you never changed the
+sample one. If you had named your network yourself, it keeps its name and the classic look, with no
+slogan, until you pick a theme. Pick a **Theme** at the top of the page:
+
+- **The Glomerulus** (the default): kidney maroon and filtered gold. The rundown is printed on the
+  network's letterhead, and the bug, lower third and ticker shout in Impact.
+- **Classic newsroom**: the original graphite and signal-red look.
+
+The theme changes the page straight away. Viewers see it on the bug, lower third and ticker the next
+time you take each one, and **Preview** shows it before then. Changing the theme is one step in
+**Undo**, like any other edit.
 
 Choose **Record segments** for a report that will be edited into one episode:
 
@@ -583,13 +599,13 @@ Choose **Record segments** for a report that will be edited into one episode:
    third, network bug and ticker are taken into the saved picture.
 3. Stop the recording and open the linked take in **ReelForge**. The shared editor can cut pauses,
    trim the package, add captions, text and music without changing the original MP4.
-4. Mark the take **refined**, then press **Record next segment**. ShallotStudio cues the next rundown
+4. Mark the take **refined**, then press **Record next segment**. News cues the next rundown
    item while preserving the one you just finished.
 
 Choose **Live newsdesk** to use the same rundown on a live broadcast. Start the platforms from
 **Go Live**, then use **Take to air** to apply the selected scene and the engine's real transition.
-Editing a name, headline or script does not change the viewers' picture until you take it. The bug,
-lower third and ticker can also be taken or removed one at a time.
+Editing a name, headline, script or the theme does not change the viewers' picture until you take it.
+The bug, lower third and ticker can also be taken or removed one at a time.
 
 The teleprompter is private. Its script, mirroring, size and speed are saved in `shallot.json`, not
 the browser-source `studio.json` payload. Press **Start scrolling** when the presenter is ready;
@@ -599,8 +615,10 @@ on-stream graphics.
 The **Broadcast kit** at the bottom names the standard pieces of a complete news package:
 rundown, program monitor, anchor shot, package/B-roll, lower third, network bug, headline slug,
 ticker, full screen, transition, teleprompter and audio mix. Each one points to the place where it
-is built in Stream Studio. Managed ShallotStudio text starts in the normal **Text & banners** model,
-so its position and look can still be refined on that page.
+is built in Stream Studio. The managed News text (**News network bug**, **News lower third** and
+**News ticker**) starts in the normal **Text & banners** model, so its position and look can still be
+refined on that page. A colour or font you set there stays until you pick another theme; its size and
+position always stay.
 
 ### Record streams, save highlights and edit in ReelForge
 
@@ -2295,7 +2313,7 @@ words; this section has the details.
 
 | Folder | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private ShallotStudio rundown, teleprompter scripts, transition choice and links to recorded takes; never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key and your Twitch sign-in, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
+| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private [News](#news-produce-a-news-broadcast) rundown, teleprompter scripts, transition choice, theme, network name and slogan, and links to recorded takes; the scripts and take links are never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key and your Twitch sign-in, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
 | `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |
@@ -2388,7 +2406,7 @@ Open **Settings**, then **Help**, then **Problems and logs**:
 - **Keep notes and logs for** 7, 14 or 30 days. Stream Studio never deletes a log less than 30 days old when it starts, then trims the notes, its logs and the video engine's logs to the number you picked.
 - **Write extra detail** adds more steps to the log (and to the video engine's log) to help find a problem. Keys are still hidden, and it all stays on this PC. Turn it off again when you're done: logs get bigger.
 - **Copy help info** copies a short summary (versions and recent log lines, keys hidden) to share when you ask for help.
-- **Save a problem report** (or **Try again** if saving didn't work) saves a zip where you choose, named like "Stream Studio problem report 2026-11-25.zip". It holds only the notes, the app's logs, the video engine's logs and crash files, and the help info text, for the days you chose to keep, newest first, up to 20 MB of text (if there's more, older files are left out and a small note in the zip says how many). Keys are masked again as it goes in. Your settings, keys, scenes, pictures, videos and ShallotStudio scripts are never included. It is saved only where you pick and nothing is sent. It isn't a change, so it isn't in the Undo list.
+- **Save a problem report** (or **Try again** if saving didn't work) saves a zip where you choose, named like "Stream Studio problem report 2026-11-25.zip". It holds only the notes, the app's logs, the video engine's logs and crash files, and the help info text, for the days you chose to keep, newest first, up to 20 MB of text (if there's more, older files are left out and a small note in the zip says how many). Keys are masked again as it goes in. Your settings, keys, scenes, pictures, videos and News scripts are never included. It is saved only where you pick and nothing is sent. It isn't a change, so it isn't in the Undo list.
 - **Open notes folder** and **Open log folder** show the files; **Delete all notes** removes the notes.
 - If the last time Stream Studio ended unexpectedly, a small message at the top says so, with **See help info** and **Dismiss**.
 ## Troubleshooting

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
+using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Shallot;
@@ -191,7 +192,22 @@ public sealed class ShallotHistoryTests : IDisposable
         _shallot.Update(state => state.Graphics.TickerTextId = "abc");
         _shallot.Update(state => state.Rundown[1].RecordingPath = @"C:\takes\other.mp4");
         _shallot.Edit(state => state.RecordingRundownId = item.Id);
+        _shallot.Edit(state => state.Graphics.TickerStyledWith = ShallotThemes.ClassicId);
         Assert.Empty(_history.UndoItems);
+    }
+
+    [Fact]
+    public async Task Changing_the_theme_or_the_slogan_is_one_plain_step_each()
+    {
+        _shallot.Edit(state => state.Graphics.Theme = ShallotThemes.ClassicId);
+        Assert.Equal("Changed the news theme", _history.NextUndo!.Description);
+        Assert.Equal("News", HistoryWords.AreaName(_history.NextUndo.Area));
+        _shallot.Edit(state => state.Graphics.Slogan = "Filtered twice");
+        Assert.Equal("Changed the slogan", _history.NextUndo!.Description);
+
+        await _history.UndoAsync();
+        await _history.UndoAsync();
+        Assert.Equal((ShallotThemes.GlomerulusId, ShallotGraphics.DefaultSlogan), (_shallot.Current.Graphics.Theme, _shallot.Current.Graphics.Slogan));
     }
 
     [Fact]
