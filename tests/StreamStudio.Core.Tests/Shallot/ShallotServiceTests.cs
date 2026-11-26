@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Recording;
@@ -152,5 +153,113 @@ public sealed class ShallotServiceTests : IDisposable
 
         Assert.Null(normalized.RecordingRundownId);
         Assert.Null(normalized.RecordingFilePath);
+    }
+
+    [Fact]
+    public async Task A_burst_of_changes_is_saved_once_half_a_second_after_the_last_one()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        var time = new FakeTimeProvider();
+        using var service = new ShallotService(paths, time, NullLogger<ShallotService>.Instance);
+
+        service.Update(state => state.BroadcastName = "First news");
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        service.Edit(state => state.BroadcastName = "Evening news");
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        Assert.False(File.Exists(paths.ShallotFile));
+
+        time.Advance(TimeSpan.FromMilliseconds(101));
+        await WaitUntilAsync(() => File.Exists(paths.ShallotFile));
+        Assert.Contains("Evening news", File.ReadAllText(paths.ShallotFile));
+    }
+
+    [Fact]
+    public void Each_change_is_published_before_listeners_hear_about_it()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+        var seen = new List<string>();
+        service.Changed += (sender, _) =>
+        {
+            Assert.Same(service, sender);
+            seen.Add(service.Current.BroadcastName);
+        };
+
+        var updated = service.Update(state => state.BroadcastName = "One");
+        service.Edit(state => state.BroadcastName = "Two");
+
+        Assert.Equal(["One", "Two"], seen);
+        Assert.Equal("One", updated.BroadcastName);
+    }
+
+    [Fact]
+    public void Closing_writes_a_change_that_was_still_waiting_and_refuses_later_ones()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+        service.Update(state => state.BroadcastName = "Late news");
+
+        service.Dispose();
+
+        Assert.Contains("Late news", File.ReadAllText(paths.ShallotFile));
+        Assert.Throws<ObjectDisposedException>(() => service.Update(state => state.BroadcastName = "Too late"));
+    }
+
+    [Fact]
+    public async Task A_save_that_fails_is_kept_and_written_by_the_next_flush()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        Directory.CreateDirectory(paths.ShallotFile);
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+        service.Update(state => state.BroadcastName = "Kept news");
+
+        await service.FlushAsync();
+        Directory.Delete(paths.ShallotFile);
+        await service.FlushAsync();
+
+        Assert.Contains("Kept news", File.ReadAllText(paths.ShallotFile));
+    }
+
+    [Fact]
+    public void A_damaged_file_is_restored_from_its_backup_and_says_so()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        JsonFile.Save(paths.ShallotFile, new ShallotState { BroadcastName = "Saved news" });
+        File.Copy(paths.ShallotFile, paths.ShallotFile + ".bak");
+        File.WriteAllText(paths.ShallotFile, "{ not json");
+
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+
+        Assert.Equal("Saved news", service.Current.BroadcastName);
+        Assert.Equal("Your ShallotStudio file was damaged, so Stream Studio restored the last good copy.", service.LoadWarning);
+    }
+
+    [Fact]
+    public async Task Flush_waits_for_a_save_that_is_already_writing_so_quitting_cannot_beat_it()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+        var gate = (SemaphoreSlim)typeof(JsonStateStore<ShallotState>).GetField("_saveGate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!;
+        await gate.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Nothing is waiting, but a save may be writing: flushing waits for it.
+        var flush = service.FlushAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(flush.IsCompleted);
+
+        gate.Release();
+        await flush.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> done)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!done() && DateTime.UtcNow < until) await Task.Delay(20);
     }
 }

@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
-using StreamStudio.IntegrationTests.Overlay;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.IntegrationTests.Engine;
 
@@ -26,7 +26,7 @@ public sealed class EngineEditUndoE2ETests
 
             var priorProbe = ObsAudioService.ProbeDebounce;
             ObsAudioService.ProbeDebounce = TimeSpan.FromMilliseconds(1);
-            using var audio = new ObsAudioService(controller, studio, new IntegrationSettings(0), TimeProvider.System, NullLogger<ObsAudioService>.Instance);
+            using var audio = new ObsAudioService(controller, studio, new InMemorySettings(), TimeProvider.System, NullLogger<ObsAudioService>.Instance);
             try
             {
                 for (var i = 0; i < 100 && audio.State.Find("Mic") is null; i++) await Task.Delay(50, ct);

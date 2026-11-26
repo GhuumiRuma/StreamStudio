@@ -1,14 +1,13 @@
+using StreamStudio.Core.Storage;
+
 namespace StreamStudio.Core.Studio;
 
 /// <summary>
-/// Read side of the studio model. <see cref="Current"/> is an immutable snapshot: every change produces a new
-/// instance, so readers on any thread may serialize it safely but must never modify it.
+/// Read side of the studio model. Its <see cref="IStateSource{TState}.Current"/> snapshot is never changed in place.
 /// </summary>
-public interface IStudioStateProvider
+public interface IStudioStateProvider : IStateSource<StudioState>
 {
-    StudioState Current { get; }
-
-    /// <summary>Raised after <see cref="Current"/> has been replaced.</summary>
+    /// <summary>Raised after <see cref="IStateSource{TState}.Current"/> has been replaced.</summary>
     event EventHandler<StudioChangedEventArgs>? Changed;
 }
 

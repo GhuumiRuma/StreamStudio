@@ -4,9 +4,11 @@ using StreamStudio.Core.History;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Studio;
+using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Layouts;
 using StreamStudio.Core.Tests.Obs;
+using StreamStudio.Core.Tests.Storage;
 using static StreamStudio.Core.Tests.Obs.ObsStudioServiceLayoutTests;
 
 namespace StreamStudio.Core.Tests.Presentation.Studio;
@@ -212,7 +214,7 @@ public sealed class ArrangeToolsModelTests : IDisposable
             _library = new LayoutLibrary(paths, NullLogger<LayoutLibrary>.Instance);
             Model = new ArrangeToolsModel(
                 studio, _history, _global, _library, new LayoutLibraryChanges(_library, _global), tiktok,
-                new RecordingSettings(), time, NullLogger<ArrangeToolsModel>.Instance);
+                new InMemorySettings(new AppSettings { FirstRunCompleted = true }), time, NullLogger<ArrangeToolsModel>.Instance);
         }
 
         public ArrangeToolsModel Model { get; }

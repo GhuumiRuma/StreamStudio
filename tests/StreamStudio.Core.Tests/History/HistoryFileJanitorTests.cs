@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.History;
 
@@ -71,27 +72,17 @@ public sealed class HistoryFileJanitorTests : IDisposable
         await janitor.StopAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
     }
 
-    private sealed class BlockedStudio : IStudioService
+    private sealed class BlockedStudio() : InMemoryStudio(new StudioState())
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public TaskCompletionSource<bool> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public StudioState Current { get; } = new();
-
-        public string? LoadWarning => null;
-
-#pragma warning disable CS0067
-        public event EventHandler<StudioChangedEventArgs>? Changed;
-#pragma warning restore CS0067
-
-        public StudioState Update(string area, Action<StudioState> mutate) => Current;
-
         public int Calls => Volatile.Read(ref _calls);
 
         private int _calls;
 
-        public Task<bool> FlushAndConfirmAsync()
+        public override Task<bool> FlushAndConfirmAsync()
         {
             Interlocked.Increment(ref _calls);
             Entered.TrySetResult();

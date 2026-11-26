@@ -2,6 +2,7 @@ using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Alerts;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Alerts;
 
@@ -450,27 +451,9 @@ public sealed class AlertQueueTests
 }
 
 /// <summary>Her studio, changed by a test the way the studio service changes it (a new state, then Changed).</summary>
-internal sealed class AlertStudio(StudioState state) : IStudioService
+internal sealed class AlertStudio(StudioState state) : InMemoryStudio(state, StudioService.Normalize)
 {
-    public Task<bool> FlushAndConfirmAsync() => Task.FromResult(false);
-    public StudioState Current { get; private set; } = state;
-    public string? LoadWarning => null;
-
-    public event EventHandler<StudioChangedEventArgs>? Changed;
-
-    public void Change(Action<StudioState> mutate)
-    {
-        var next = StudioJson.DeepClone(Current);
-        mutate(next);
-        Current = StudioService.Normalize(next);
-        Changed?.Invoke(this, new StudioChangedEventArgs(StudioAreas.Alerts));
-    }
-
-    public StudioState Update(string area, Action<StudioState> mutate)
-    {
-        Change(mutate);
-        return Current;
-    }
+    public void Change(Action<StudioState> mutate) => Update(StudioAreas.Alerts, mutate);
 }
 
 /// <summary>What the overlay was asked to do with alerts.</summary>

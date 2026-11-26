@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Platforms.Twitch;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Platforms;
 
@@ -192,22 +193,7 @@ public sealed class TwitchSoundRewardsTests
         public void Delete(string? mediaId) => throw new NotSupportedException();
     }
 
-    private sealed class RewardStudio(StudioState state) : IStudioService
-    {
-        public StudioState Current { get; private set; } = state;
-        public string? LoadWarning => null;
-        public bool SaveSucceeds { get; init; }
-        public event EventHandler<StudioChangedEventArgs>? Changed;
-        public StudioState Update(string area, Action<StudioState> mutate)
-        {
-            var next = StudioJson.DeepClone(Current);
-            mutate(next);
-            Current = StudioService.Normalize(next);
-            Changed?.Invoke(this, new StudioChangedEventArgs(area));
-            return Current;
-        }
-        public Task<bool> FlushAndConfirmAsync() => Task.FromResult(SaveSucceeds);
-    }
+    private sealed class RewardStudio(StudioState state) : InMemoryStudio(state, StudioService.Normalize);
 
     private sealed class RewardHandler : HttpMessageHandler
     {

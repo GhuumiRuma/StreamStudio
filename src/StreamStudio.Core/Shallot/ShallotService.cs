@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Presentation.Changes;
@@ -8,37 +7,27 @@ using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Shallot;
 
-internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposable
+/// <summary>shallot.json: a burst of changes is written once, half a second after the last one.</summary>
+internal sealed class ShallotService : JsonStateStore<ShallotState>, IShallotService
 {
-    private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(500);
-    private readonly object _gate = new();
-    private readonly SemaphoreSlim _saveGate = new(1, 1);
-    private readonly AppPaths _paths;
-    private readonly TimeProvider _time;
-    private readonly ILogger<ShallotService> _logger;
-    private readonly IUndoHistory? _history;
     private readonly IOfflineRecording? _recorder;
-    private ITimer? _timer;
-    private ShallotState _current;
-    private bool _dirty;
-    private bool _disposed;
 
     public ShallotService(AppPaths paths, TimeProvider time, ILogger<ShallotService> logger, IUndoHistory? history = null, IOfflineRecording? recorder = null)
+        : base(new StateFile<ShallotState>(paths.ShallotFile, "ShallotStudio", ShallotState.CurrentSchemaVersion, ShallotState.CreateDefault, Normalize), SavePolicy.Debounced(time), logger, history)
     {
-        _history = history;
         _recorder = recorder;
-        _paths = paths;
-        _time = time;
-        _logger = logger;
-        var result = JsonFile.Load(paths.ShallotFile, ShallotState.CreateDefault, ShallotState.CurrentSchemaVersion, "ShallotStudio", logger);
-        _current = Normalize(result.Value);
-        LoadWarning = result.Warning;
         if (_recorder is not null)
         {
             _recorder.Changed += OnRecorderChanged;
             AttachFinishedTake();
         }
     }
+
+    public event EventHandler<ShallotTakeSavedEventArgs>? TakeSaved;
+
+    public override ShallotState Update(Action<ShallotState> mutate) => Commit(ShallotChanges.Area, mutate, StoreRecording.Never);
+
+    public ShallotState Edit(Action<ShallotState> mutate) => Commit(ShallotChanges.Area, mutate, StoreRecording.AsStep);
 
     private void OnRecorderChanged(object? sender, EventArgs e)
     {
@@ -51,7 +40,7 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not attach a finished take to its story.");
+            Logger.LogWarning(ex, "Could not attach a finished take to its story.");
         }
     }
 
@@ -85,20 +74,7 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
         }
     }
 
-    public ShallotState Current
-    {
-        get { lock (_gate) return _current; }
-    }
-
-    public string? LoadWarning { get; }
-    public event EventHandler? Changed;
-    public event EventHandler<ShallotTakeSavedEventArgs>? TakeSaved;
-
-    public ShallotState Update(Action<ShallotState> mutate) => Commit(mutate, record: false);
-
-    public ShallotState Edit(Action<ShallotState> mutate) => Commit(mutate, record: true);
-
-    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone, out IReadOnlyList<PropertyChange> refreshed)
+    protected override void CheckCanReplay(IReadOnlyList<PropertyChange> changes)
     {
         // While the recorder is busy, the rundown can't change under the take, and the story being recorded can't be edited.
         // The recorder decides, not the saved link: a link left behind by a take that ended elsewhere must never block undo.
@@ -111,113 +87,21 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
                 throw new HistoryBlockedException(HistoryWords.StopTheRecordingFirst);
             }
         }
-
-        var skipped = 0;
-        IReadOnlyList<PropertyChange> swapped = changes;
-        Commit(state =>
-        {
-            var result = PropertyChanges.Apply(state, changes, undo, out skipped, out swapped);
-            ShallotChanges.SelectAfterReplay(result, changes, undo);
-            CopyInto(state, result);
-        }, record: false);
-        leftAlone = skipped;
-        refreshed = swapped;
     }
 
-    private ShallotState Commit(Action<ShallotState> mutate, bool record)
+    protected override void AfterReplay(ShallotState state, IReadOnlyList<PropertyChange> changes, bool undo) =>
+        ShallotChanges.SelectAfterReplay(state, changes, undo);
+
+    protected override IReadOnlyList<PropertyChange> Diff(ShallotState before, ShallotState after) =>
+        PropertyChanges.Diff(before, after, ShallotChanges.IsRecorded);
+
+    // The words name a story and plain field names only: scripts and take paths never reach the history.
+    protected override HistoryEntry CreateEntry(string area, ShallotState next, IReadOnlyList<PropertyChange> changes, string? description, string? mergeKey) =>
+        new PropertyEntry(this, area, ShallotChanges.Describe(next, changes), changes) { MergeKey = ShallotChanges.MergeKeyFor(changes) };
+
+    protected override void OnDisposing()
     {
-        ArgumentNullException.ThrowIfNull(mutate);
-        ShallotState previous, next;
-        var hold = _history?.HoldFiles();
-        try
-        {
-            lock (_gate)
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                previous = _current;
-                next = StudioJson.DeepClone(_current);
-                mutate(next);
-                next = Normalize(next);
-                _current = next;
-                _dirty = true;
-                ScheduleSaveLocked();
-            }
-
-            if (record && _history is { } history && history.WouldRecord(true))
-            {
-                var changes = PropertyChanges.Diff(previous, next, ShallotChanges.IsRecorded);
-                if (changes.Count > 0)
-                {
-                    history.Record(new PropertyEntry(this, ShallotChanges.Area, ShallotChanges.Describe(next, changes), changes) { MergeKey = ShallotChanges.MergeKeyFor(changes) });
-                }
-            }
-        }
-        finally
-        {
-            hold?.Dispose();
-        }
-
-        using (_history?.SuppressGroup())
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-
-        return next;
-    }
-
-    private static void CopyInto(ShallotState target, ShallotState source)
-    {
-        target.SchemaVersion = source.SchemaVersion;
-        target.BroadcastName = source.BroadcastName;
-        target.Mode = source.Mode;
-        target.Rundown = source.Rundown;
-        target.SelectedRundownId = source.SelectedRundownId;
-        target.OnAirRundownId = source.OnAirRundownId;
-        target.RecordingRundownId = source.RecordingRundownId;
-        target.RecordingFilePath = source.RecordingFilePath;
-        target.TransitionName = source.TransitionName;
-        target.TransitionDurationMs = source.TransitionDurationMs;
-        target.Graphics = source.Graphics;
-        target.Prompter = source.Prompter;
-    }
-
-    public async Task FlushAsync()
-    {
-        ShallotState snapshot;
-        lock (_gate)
-        {
-            _timer?.Dispose();
-            _timer = null;
-            if (!_dirty)
-            {
-                return;
-            }
-
-            snapshot = _current;
-            _dirty = false;
-        }
-
-        await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
-    }
-
-    public void Dispose()
-    {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            _disposed = true;
-            _timer?.Dispose();
-        }
-
         if (_recorder is not null) _recorder.Changed -= OnRecorderChanged;
-        try
-        {
-            FlushAsync().GetAwaiter().GetResult();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Could not save ShallotStudio while closing Stream Studio.");
-        }
     }
 
     internal static ShallotState Normalize(ShallotState state)
@@ -313,56 +197,4 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
 
     private static string? CleanId(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    private void ScheduleSaveLocked()
-    {
-        _timer?.Dispose();
-        _timer = _time.CreateTimer(static state => _ = ((ShallotService)state!).SaveDirtyAsync(), this, SaveDelay, Timeout.InfiniteTimeSpan);
-    }
-
-    private async Task SaveDirtyAsync()
-    {
-        ShallotState snapshot;
-        lock (_gate)
-        {
-            if (!_dirty) return;
-            snapshot = _current;
-            _dirty = false;
-            _timer?.Dispose();
-            _timer = null;
-        }
-
-        await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
-    }
-
-    private async Task<bool> SaveSnapshotAsync(ShallotState snapshot)
-    {
-        await _saveGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            lock (_gate)
-            {
-                if (!ReferenceEquals(snapshot, _current)) return false;
-            }
-
-            JsonFile.Save(_paths.ShallotFile, snapshot);
-            lock (_gate) return ReferenceEquals(snapshot, _current) && !_dirty;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Could not save shallot.json. Stream Studio will try again after the next ShallotStudio change.");
-            lock (_gate) _dirty = true;
-            return false;
-        }
-        finally
-        {
-            _saveGate.Release();
-        }
-    }
-}
-
-internal sealed class ShallotFlushHostedService(ShallotService shallot) : IHostedService
-{
-    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-    public Task StopAsync(CancellationToken cancellationToken) => shallot.FlushAsync();
 }

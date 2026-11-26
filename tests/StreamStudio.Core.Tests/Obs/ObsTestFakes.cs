@@ -5,17 +5,13 @@ using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Obs;
 
-internal sealed class TestSettings(int port = 0) : ISettingsService
-{
-    public AppSettings Current { get; set; } = new() { FirstRunCompleted = true, Obs = new ObsSettings { Host = "127.0.0.1", Port = port } };
-    public string? LoadWarning => null;
-    public event EventHandler? Changed;
-    public AppSettings Update(Action<AppSettings> mutate) { mutate(Current); Changed?.Invoke(this, EventArgs.Empty); return Current; }
-    public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
-}
+/// <summary>Settings in memory with OBS on this PC at <paramref name="port"/>, after the first run.</summary>
+internal sealed class TestSettings(int port = 0)
+    : InMemorySettings(new AppSettings { FirstRunCompleted = true, Obs = new ObsSettings { Host = "127.0.0.1", Port = port } });
 
 internal sealed class TestSecrets : ISecretStore
 {
