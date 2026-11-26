@@ -4,7 +4,7 @@ namespace StreamStudio.Core.Common;
 /// How long to wait before trying again after failures in a row: after the first failure the first step, after the
 /// second the second step, and so on; after that the last step repeats.
 /// </summary>
-public sealed class BackoffSchedule
+internal sealed class BackoffSchedule
 {
     private readonly TimeSpan[] _steps;
 

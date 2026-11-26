@@ -5,7 +5,7 @@ namespace StreamStudio.Core.Common;
 /// another app saving it. Each caller says how many tries, how long to pause between them and which failures are worth
 /// another try.
 /// </summary>
-public static class IoRetry
+internal static class IoRetry
 {
     /// <summary>
     /// Runs <paramref name="read"/> up to <paramref name="attempts"/> times (at least once), pausing

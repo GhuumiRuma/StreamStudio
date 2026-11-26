@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Tools;
@@ -23,7 +23,7 @@ public static class ToolDataMigration
     public static ToolDataMigrationResult MigrateAfterInstall(AppPaths paths)
     {
         var result = new ToolDataMigrationResult();
-        Migrate(paths, includeRenamedVelopackSiblings: true, startup: false, ToolManifest.CreateDefault(), ComputeHashAsync, result, CancellationToken.None).GetAwaiter().GetResult();
+        Migrate(paths, includeRenamedVelopackSiblings: true, startup: false, ToolManifest.CreateDefault(), FileHash.Sha256Async, result, CancellationToken.None).GetAwaiter().GetResult();
         return result;
     }
 
@@ -36,7 +36,7 @@ public static class ToolDataMigration
     /// offers Repair. It never throws.
     /// </summary>
     public static ToolDataMigrationResult CheckAtStartup(AppPaths paths, Mutex singleInstanceLock) =>
-        CheckAtStartup(paths, singleInstanceLock, ToolManifest.CreateDefault(), ComputeHashAsync);
+        CheckAtStartup(paths, singleInstanceLock, ToolManifest.CreateDefault(), FileHash.Sha256Async);
 
     internal static ToolDataMigrationResult CheckAtStartup(AppPaths paths, Mutex singleInstanceLock, ToolManifest manifest, Func<string, CancellationToken, Task<string>> hashFile)
     {
@@ -141,7 +141,7 @@ public static class ToolDataMigration
         CancellationToken cancellationToken = default)
     {
         var result = new ToolDataMigrationResult();
-        await Migrate(paths, includeRenamedVelopackSiblings, startup, manifest, hashFile ?? ComputeHashAsync, result, cancellationToken).ConfigureAwait(false);
+        await Migrate(paths, includeRenamedVelopackSiblings, startup, manifest, hashFile ?? FileHash.Sha256Async, result, cancellationToken).ConfigureAwait(false);
         return result;
     }
 
@@ -687,13 +687,6 @@ public static class ToolDataMigration
         string.Equals(Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
             Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
             StringComparison.OrdinalIgnoreCase);
-
-    private static async Task<string> ComputeHashAsync(string path, CancellationToken cancellationToken)
-    {
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, useAsync: true);
-        var hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
-        return Convert.ToHexString(hash).ToLowerInvariant();
-    }
 
     private enum CheckOutcome
     {

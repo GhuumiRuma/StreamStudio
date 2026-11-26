@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Net.Http.Headers;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
@@ -179,7 +180,7 @@ internal sealed class ToolsManager : IToolsManager
             {
                 var length = new FileInfo(zipPath).Length;
                 progress?.Report(new ToolInstallProgress("Checking the download", 0, length));
-                var hash = await ToolVerifier.ComputeHashAsync(zipPath, cancellationToken).ConfigureAwait(false);
+                var hash = await FileHash.Sha256Async(zipPath, cancellationToken).ConfigureAwait(false);
                 var package = _manifest.Packages.FirstOrDefault(p => string.Equals(p.ZipSha256, hash, StringComparison.OrdinalIgnoreCase));
                 if (package is null)
                 {

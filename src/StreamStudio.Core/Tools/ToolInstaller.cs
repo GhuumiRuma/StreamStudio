@@ -21,7 +21,7 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
     {
         progress?.Report(new ToolInstallProgress("Checking the download", 0, package.Length));
         var info = new FileInfo(zipPath);
-        if (info.Length != package.Length || !string.Equals(await ToolVerifier.ComputeHashAsync(zipPath, cancellationToken).ConfigureAwait(false), package.ZipSha256, StringComparison.OrdinalIgnoreCase))
+        if (info.Length != package.Length || !string.Equals(await FileHash.Sha256Async(zipPath, cancellationToken).ConfigureAwait(false), package.ZipSha256, StringComparison.OrdinalIgnoreCase))
         {
             throw new ToolFriendlyException("The download didn't match the expected fingerprint, so it wasn't installed. Please try again.");
         }
@@ -75,7 +75,7 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
             foreach (var file in Directory.EnumerateFiles(tempDir, "*", SearchOption.AllDirectories))
             {
                 var name = Path.GetRelativePath(tempDir, file);
-                files[name] = await ToolVerifier.ComputeHashAsync(file, cancellationToken).ConfigureAwait(false);
+                files[name] = await FileHash.Sha256Async(file, cancellationToken).ConfigureAwait(false);
                 sizes[name] = new FileInfo(file).Length;
             }
 

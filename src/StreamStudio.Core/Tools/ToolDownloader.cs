@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 using StreamStudio.Engine.Contracts.GameCapture;
 
@@ -94,7 +95,7 @@ internal sealed class ToolDownloader(AppPaths paths, HttpClient http, ILogger lo
                 await input.CopyToAsync(output, 128 * 1024, cancellationToken).ConfigureAwait(false);
             }
 
-            if (new FileInfo(partial).Length != package.Length || !string.Equals(await ToolVerifier.ComputeHashAsync(partial, cancellationToken).ConfigureAwait(false), package.ZipSha256, StringComparison.OrdinalIgnoreCase))
+            if (new FileInfo(partial).Length != package.Length || !string.Equals(await FileHash.Sha256Async(partial, cancellationToken).ConfigureAwait(false), package.ZipSha256, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("The engine package didn't match its fingerprint.");
             }

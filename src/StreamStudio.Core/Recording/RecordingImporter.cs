@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Audio;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
@@ -234,7 +235,7 @@ internal sealed class RecordingImporter(AppPaths paths, TimeProvider time, ILogg
         try
         {
             var path = RecordingFiles.MasterPath(_paths.RecordingLibraryDir, entry.Id, entry.Format);
-            return path is null ? null : RecordingFiles.HashOf(path);
+            return path is null ? null : FileHash.Sha256(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

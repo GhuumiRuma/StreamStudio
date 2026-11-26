@@ -160,12 +160,6 @@ internal static class RecordingFiles
         return (Convert.ToHexStringLower(hash.GetHashAndReset()), total);
     }
 
-    public static string HashOf(string path)
-    {
-        using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        return Convert.ToHexStringLower(SHA256.HashData(source));
-    }
-
     public static bool IsDiskFull(Exception ex) =>
         ex is IOException && (ex.HResult == DiskFullHResult || ex.HResult == HandleDiskFullHResult);
 

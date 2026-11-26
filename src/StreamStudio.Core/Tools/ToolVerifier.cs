@@ -1,6 +1,6 @@
 using System.ComponentModel;
-using System.Security.Cryptography;
 using System.Text.Json;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
@@ -136,7 +136,7 @@ internal sealed class ToolVerifier(AppPaths paths, ISettingsService settings, IT
                 foreach (var (name, hash) in installed.Files)
                 {
                     var path = Path.Combine(dir, name);
-                    if (!File.Exists(path) || !string.Equals(await ComputeHashAsync(path, cancellationToken).ConfigureAwait(false), hash, StringComparison.OrdinalIgnoreCase)) return false;
+                    if (!File.Exists(path) || !string.Equals(await FileHash.Sha256Async(path, cancellationToken).ConfigureAwait(false), hash, StringComparison.OrdinalIgnoreCase)) return false;
                 }
             }
             return true;
@@ -196,13 +196,6 @@ internal sealed class ToolVerifier(AppPaths paths, ISettingsService settings, IT
     }
 
     private static bool ContainsToken(string text, string token) => text.Split([' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries).Any(p => string.Equals(p, token, StringComparison.OrdinalIgnoreCase));
-
-    internal static async Task<string> ComputeHashAsync(string path, CancellationToken cancellationToken)
-    {
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, useAsync: true);
-        var hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
-        return Convert.ToHexString(hash).ToLowerInvariant();
-    }
 
     internal string GetInstallDir(ToolPackage package) => Path.Combine(_paths.ToolsDir, package.Id, package.Version);
 }
