@@ -1,4 +1,4 @@
-@implements IDisposable
+@inherits SubscribingComponent
 @using StreamStudio.Core.Recording
 @using StreamStudio.App.Recording
 @inject ISettingsService Settings
@@ -124,12 +124,12 @@
 
     protected override void OnInitialized()
     {
-        Settings.Changed += OnChanged;
-        Recording.Changed += OnChanged;
-        Voice.Changed += OnChanged;
-        Relay.StatusChanged += OnChanged;
-        Offline.Changed += OnChanged;
-        UndoHistory.Changed += OnChanged;
+        Watch(Settings);
+        Watch(Recording);
+        Watch(Voice);
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h);
+        Watch(Offline);
+        Watch(UndoHistory);
     }
 
     private void SetRecording(ChangeEventArgs e) => Settings.Update(s => s.StreamRecording.AutoRecord = e.Value is true, HistoryWords.ChangedRecordingOnOff);
@@ -176,15 +176,5 @@
         _problem = null;
         var result = await Recording.ClipAsync();
         _problem = result.Problem;
-    }
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-    public void Dispose()
-    {
-        Settings.Changed -= OnChanged;
-        Recording.Changed -= OnChanged;
-        Voice.Changed -= OnChanged;
-        Relay.StatusChanged -= OnChanged;
-        Offline.Changed -= OnChanged;
-        UndoHistory.Changed -= OnChanged;
     }
 }

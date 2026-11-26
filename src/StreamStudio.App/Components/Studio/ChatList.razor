@@ -2,7 +2,7 @@
    the logo's label). It follows new messages; when she scrolls up to read, it holds still and offers a button back
    to the newest ones. Messages aren't read aloud as they arrive, so a screen reader doesn't talk over her stream; the
    list can be focused and scrolled with the keyboard. *@
-@implements IAsyncDisposable
+@inherits SubscribingComponent
 @inject IJSRuntime JS
 @inject IChatFeed ChatFeed
 
@@ -23,14 +23,13 @@
 
 @code {
     private ElementReference _list;
-    private IJSObjectReference? _module;
+    private JsModule _script = default!;
     private DotNetObjectReference<ChatList>? _self;
     private IReadOnlyList<ChatMessage> _shown = [];
     private bool _pinned = true;
     private int _unseen;
     private bool _attached;
     private bool _showNewest;
-    private bool _disposed;
 
     /// <summary>The newest messages from the chat feed, oldest first.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<ChatMessage> Messages { get; set; } = [];
@@ -42,13 +41,17 @@
 
     [Parameter] public string? Class { get; set; }
 
-    protected override void OnInitialized() => ChatFeed.MessageDeleted += OnDeletion;
+    protected override void OnInitialized()
+    {
+        _script = new JsModule(JS, "./js/chat-panel.js");
+        Watch<ChatDeletion>(h => ChatFeed.MessageDeleted += h, h => ChatFeed.MessageDeleted -= h, Remove);
+    }
 
     protected override void OnParametersSet() => Refresh();
 
     private void Refresh()
     {
-        // While she reads, the list holds still: only removals change it (see OnDeletion).
+        // While she reads, the list holds still: only removals change it (see Remove).
         if (_pinned)
         {
             _shown = ChatListView.Following(Messages);
@@ -58,28 +61,23 @@
     }
 
     /// <summary>A moderator removed messages: they go at once, even from what she's reading.</summary>
-    private void OnDeletion(object? sender, ChatDeletion deletion) => _ = InvokeAsync(() =>
+    private bool Remove(ChatDeletion deletion)
     {
-        if (_disposed)
-        {
-            return;
-        }
-
         var shown = ChatListView.Without(_shown, deletion);
         var latest = ChatListView.Without(Messages, deletion);
         if (ReferenceEquals(shown, _shown) && ReferenceEquals(latest, Messages))
         {
-            return;
+            return false;
         }
 
         _shown = shown;
         _unseen = _pinned ? 0 : ChatListView.Unseen(_shown, latest);
-        StateHasChanged();
-    });
+        return true;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_disposed)
+        if (IsDisposed)
         {
             return;
         }
@@ -88,15 +86,14 @@
         {
             if (!_attached)
             {
-                _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/chat-panel.js");
                 _self ??= DotNetObjectReference.Create(this);
-                await _module.InvokeVoidAsync("attach", _list, _self);
+                await _script.InvokeVoidAsync("attach", _list, _self);
                 _attached = true;
             }
-            else if (_showNewest && _module is not null)
+            else if (_showNewest && _script.IsLoaded)
             {
                 _showNewest = false;
-                await _module.InvokeVoidAsync("scrollToNewest", _list, true);
+                await _script.InvokeVoidAsync("scrollToNewest", _list, true);
             }
         }
         catch (JSDisconnectedException)
@@ -111,7 +108,7 @@
     [JSInvokable]
     public Task SetPinned(bool pinned) => InvokeAsync(() =>
     {
-        if (_disposed || _pinned == pinned)
+        if (IsDisposed || _pinned == pinned)
         {
             return;
         }
@@ -128,25 +125,9 @@
         Refresh();
     }
 
-    public async ValueTask DisposeAsync()
+    protected override async ValueTask DisposeAsyncCore()
     {
-        _disposed = true;
-        ChatFeed.MessageDeleted -= OnDeletion;
-        if (_module is not null)
-        {
-            try
-            {
-                if (_attached) await _module.InvokeVoidAsync("detach", _list);
-                await _module.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-            catch (JSException)
-            {
-            }
-        }
-
+        await _script.ReleaseAsync(_attached ? "detach" : null, _list);
         _self?.Dispose();
     }
 }

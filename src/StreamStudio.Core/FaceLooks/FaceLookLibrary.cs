@@ -7,18 +7,10 @@ using StreamStudio.Engine.Contracts.FaceLooks;
 namespace StreamStudio.Core.FaceLooks;
 
 /// <summary>"My looks", saved in face-looks.json (kept on uninstall). Thread-safe; every change is written straight away.</summary>
-public interface IFaceLookLibrary : INotifyChanged
+public interface IFaceLookLibrary : INamedItemLibrary<SavedFaceLook>
 {
     /// <summary>In the order they were first saved.</summary>
     IReadOnlyList<SavedFaceLook> Looks { get; }
-
-    /// <summary>Plain-language problem found while loading (e.g. the file was damaged), or null.</summary>
-    string? LoadWarning { get; }
-
-    /// <summary>True when no more new names can be saved (replacing one with the same name still works).</summary>
-    bool IsFull { get; }
-
-    bool NameExists(string? name);
 
     /// <summary>
     /// Saves the look under its own name, or replaces the saved look with the same name (ignoring case) in its place.
@@ -28,15 +20,6 @@ public interface IFaceLookLibrary : INotifyChanged
 
     /// <summary>Adds the look as a new one even when its name is used: it then gets a number on the end. Null when the library is full.</summary>
     SavedFaceLook? Add(FaceLook look);
-
-    /// <summary>False when there's no such look or another look already has that name.</summary>
-    bool Rename(string id, string? name);
-
-    /// <summary>Removes a look and says where it was, so "Undo" can put it back with <see cref="Restore"/>.</summary>
-    (SavedFaceLook Look, int Index)? Remove(string id);
-
-    /// <summary>Puts a removed look back. If its name was used again meanwhile, it gets a number on the end.</summary>
-    void Restore(SavedFaceLook look, int index);
 }
 
 internal sealed class FaceLookLibrary : NamedItemLibrary<SavedFaceLook>, IFaceLookLibrary
@@ -67,8 +50,6 @@ internal sealed class FaceLookLibrary : NamedItemLibrary<SavedFaceLook>, IFaceLo
         ArgumentNullException.ThrowIfNull(look);
         return AddItem(Make(look));
     }
-
-    public (SavedFaceLook Look, int Index)? Remove(string id) => RemoveItem(id);
 
     /// <summary>The look as it is kept: readable, with a name and the same name inside it. Null when it isn't a look.</summary>
     protected override SavedFaceLook? Normalize(SavedFaceLook saved)

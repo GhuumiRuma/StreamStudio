@@ -7,33 +7,16 @@ using StreamStudio.Core.Studio;
 namespace StreamStudio.Core.Layouts;
 
 /// <summary>"My layouts", saved in layouts.json (kept on uninstall). Thread-safe; every change is written straight away.</summary>
-public interface ILayoutLibrary : INotifyChanged
+public interface ILayoutLibrary : INamedItemLibrary<SavedLayout>
 {
     /// <summary>In the order they were first saved.</summary>
     IReadOnlyList<SavedLayout> Layouts { get; }
-
-    /// <summary>Plain-language problem found while loading (e.g. the file was damaged), or null.</summary>
-    string? LoadWarning { get; }
-
-    /// <summary>True when no more new names can be saved (replacing one with the same name still works).</summary>
-    bool IsFull { get; }
-
-    bool NameExists(string? name);
 
     /// <summary>
     /// Adds the layout, or replaces the one with the same name (ignoring case) in its place. Returns what was saved, or
     /// null when the layout has nothing in it or the library is full.
     /// </summary>
     SavedLayout? Save(SavedLayout layout);
-
-    /// <summary>False when there's no such layout or another layout already has that name.</summary>
-    bool Rename(string id, string? name);
-
-    /// <summary>Removes a layout and says where it was, so "Undo" can put it back with <see cref="Restore"/>.</summary>
-    (SavedLayout Layout, int Index)? Remove(string id);
-
-    /// <summary>Puts a removed layout back. If its name was used again meanwhile, it gets a number on the end.</summary>
-    void Restore(SavedLayout layout, int index);
 }
 
 internal sealed class LayoutLibrary : NamedItemLibrary<SavedLayout>, ILayoutLibrary
@@ -55,8 +38,6 @@ internal sealed class LayoutLibrary : NamedItemLibrary<SavedLayout>, ILayoutLibr
         ArgumentNullException.ThrowIfNull(layout);
         return Normalize(layout) is { } clean ? SaveItem(clean) : null;
     }
-
-    public (SavedLayout Layout, int Index)? Remove(string id) => RemoveItem(id);
 
     protected override string CleanName(string? name) => SavedLayoutMath.CleanName(name);
 

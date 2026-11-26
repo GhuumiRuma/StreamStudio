@@ -1,5 +1,5 @@
 @page "/record"
-@implements IDisposable
+@inherits SubscribingComponent
 @using StreamStudio.Core.Recording
 @inject IOfflineRecording Recorder
 @inject IObsController Obs
@@ -47,15 +47,7 @@
 
     protected override void OnInitialized()
     {
-        Recorder.Changed += OnChanged;
-        Obs.StatusChanged += OnChanged;
-    }
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose()
-    {
-        Recorder.Changed -= OnChanged;
-        Obs.StatusChanged -= OnChanged;
+        Watch(Recorder);
+        Watch(h => Obs.StatusChanged += h, h => Obs.StatusChanged -= h);
     }
 }

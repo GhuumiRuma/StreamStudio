@@ -1,6 +1,6 @@
 @* The undo bar (bottom centre). Rendered once, in MainLayout. Ctrl+Z undoes the newest change anywhere (the one global history);
    Ctrl+Y or Ctrl+Shift+Z redoes it. *@
-@implements IAsyncDisposable
+@inherits SubscribingComponent
 @inject ChangeFeedback Feedback
 @inject IUiInterop Ui
 
@@ -30,7 +30,7 @@ else
 
     protected override void OnInitialized()
     {
-        Feedback.Changed += OnChanged;
+        Watch(Feedback);
         _ticker = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
         _ = TickAsync(_ticker);
     }
@@ -72,11 +72,8 @@ else
         }
     }
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public async ValueTask DisposeAsync()
+    protected override async ValueTask DisposeAsyncCore()
     {
-        Feedback.Changed -= OnChanged;
         _ticker?.Dispose();
         if (_self is not null)
         {

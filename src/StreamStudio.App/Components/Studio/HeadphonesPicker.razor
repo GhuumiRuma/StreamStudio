@@ -1,6 +1,6 @@
 @* Built-in engine: which headphones "Hear it in my headphones" plays through (OBS's monitoring device). With her own
    OBS, OBS's Settings pick it. *@
-@inherits OwningComponentBase<HeadphonesPickerModel>
+@inherits ModelComponent<HeadphonesPickerModel>
 @{
     _snapshot = Model.State;
 }
@@ -21,33 +21,9 @@
 </div>
 
 @code {
-    private HeadphonesPickerModel Model => Service;
-
     // One snapshot per render, so the markup never mixes two states.
     private HeadphonesPickerState _snapshot = HeadphonesPickerState.Initial;
     private HeadphonesPickerState S => _snapshot;
-    private bool _disposed;
 
-    protected override Task OnInitializedAsync()
-    {
-        _snapshot = Model.State;
-        Model.Changed += OnModelChanged;
-        return Model.LoadAsync();
-    }
-
-    private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (!_disposed) StateHasChanged();
-    });
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            _disposed = true;
-            Model.Changed -= OnModelChanged;
-        }
-
-        base.Dispose(disposing);
-    }
+    protected override Task OnInitializedAsync() => Model.LoadAsync();
 }

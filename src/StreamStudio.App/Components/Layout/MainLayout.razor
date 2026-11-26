@@ -1,5 +1,4 @@
-@inherits LayoutComponentBase
-@implements IDisposable
+@inherits SubscribingComponent
 @inject ISettingsService Settings
 @inject IRelayEngine Relay
 @inject IObsController Obs
@@ -46,6 +45,9 @@
 <FluentMessageBarProvider />
 
 @code {
+    // The page inside the layout. A layout can declare Body itself instead of deriving from LayoutComponentBase.
+    [Parameter] public RenderFragment? Body { get; set; }
+
     private ErrorBoundary? _errorBoundary;
     private ThemePreference _theme;
     private string _path = "";
@@ -65,11 +67,11 @@
         _theme = Settings.Current.Theme;
         NavigationRegistry.SetNavigationManager(Navigation);
         _path = PathOf(Navigation.Uri);
-        Navigation.LocationChanged += OnLocationChanged;
-        Settings.Changed += OnChanged;
-        Relay.StatusChanged += OnChanged;
-        Obs.StatusChanged += OnChanged;
-        OverlayFeed.SoundFileMissing += OnSoundFileMissing;
+        Watch<LocationChangedEventArgs>(h => Navigation.LocationChanged += h, h => Navigation.LocationChanged -= h, PageChanged);
+        Watch(Settings, ReadTheme);
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h, ReadTheme);
+        Watch(h => Obs.StatusChanged += h, h => Obs.StatusChanged -= h, ReadTheme);
+        Listen(h => OverlayFeed.SoundFileMissing += h, h => OverlayFeed.SoundFileMissing -= h, OnSoundFileMissing);
     }
 
     private void OnSoundFileMissing(object? sender, EventArgs e) =>
@@ -96,29 +98,24 @@
     }
 
     // A new page starts at the top; FocusOnNavigate focuses its h1 without scrolling.
-    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    private bool PageChanged(LocationChangedEventArgs e)
     {
         var path = PathOf(e.Location);
-        if (string.Equals(path, _path, StringComparison.OrdinalIgnoreCase)) return;
+        if (string.Equals(path, _path, StringComparison.OrdinalIgnoreCase)) return false;
         _path = path;
         _scrollToTop = true;
-        _ = InvokeAsync(StateHasChanged);
+        return true;
     }
 
     private string PathOf(string uri) => Navigation.ToBaseRelativePath(uri).Split('?', '#')[0];
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() => { _theme = Settings.Current.Theme; StateHasChanged(); });
+    private bool ReadTheme()
+    {
+        _theme = Settings.Current.Theme;
+        return true;
+    }
 
     private void Recover() => _errorBoundary?.Recover();
 
     private Task CopyDetailsAsync(Exception error) => Clipboard.SetTextAsync(Masker.Mask(error.ToString()));
-
-    public void Dispose()
-    {
-        Settings.Changed -= OnChanged;
-        Relay.StatusChanged -= OnChanged;
-        Obs.StatusChanged -= OnChanged;
-        OverlayFeed.SoundFileMissing -= OnSoundFileMissing;
-        Navigation.LocationChanged -= OnLocationChanged;
-    }
 }

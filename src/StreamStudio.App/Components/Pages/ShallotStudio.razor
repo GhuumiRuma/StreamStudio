@@ -1,5 +1,5 @@
 @page "/shallot"
-@implements IAsyncDisposable
+@inherits SubscribingComponent
 @using System.Globalization
 @using System.IO
 @using StreamStudio.App.Recording
@@ -51,7 +51,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     <label class="shallot-edition">
         <span>Edition</span>
         <input class="shallot-edition-name" value="@State.BroadcastName" maxlength="100" aria-label="Broadcast name"
-               @onchange="e => UpdateState(state => state.BroadcastName = Text(e, state.BroadcastName))" />
+               @onchange="e => UpdateState(state => state.BroadcastName = FormValues.Text(e.Value, state.BroadcastName))" />
     </label>
     <label class="shallot-theme" title="@NewsWords.ThemeHelp">
         <span>@NewsWords.ThemeLabel</span>
@@ -238,7 +238,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                     </div>
                     <label>
                         <span>On-screen name</span>
-                        <input class="ss-input" value="@State.Graphics.NetworkBug" maxlength="40" @onchange="e => UpdateState(state => state.Graphics.NetworkBug = Text(e, state.Graphics.NetworkBug))" />
+                        <input class="ss-input" value="@State.Graphics.NetworkBug" maxlength="40" @onchange="e => UpdateState(state => state.Graphics.NetworkBug = FormValues.Text(e.Value, state.Graphics.NetworkBug))" />
                     </label>
                     <button type="button" class="shallot-secondary" disabled="@(!CanUpdateGraphics || !State.Graphics.UseNetworkBug)" @onclick="TakeBugAsync">Take bug only</button>
                 </article>
@@ -260,7 +260,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                     <div class="shallot-ticker-fields">
                         <label>
                             <span>Label</span>
-                            <input class="ss-input" value="@State.Graphics.TickerLabel" maxlength="40" @onchange="e => UpdateState(state => state.Graphics.TickerLabel = Text(e, state.Graphics.TickerLabel))" />
+                            <input class="ss-input" value="@State.Graphics.TickerLabel" maxlength="40" @onchange="e => UpdateState(state => state.Graphics.TickerLabel = FormValues.Text(e.Value, state.Graphics.TickerLabel))" />
                         </label>
                         <label>
                             <span>Speed</span>
@@ -269,7 +269,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                     </div>
                     <label>
                         <span>@NewsWords.SloganLabel</span>
-                        <input class="ss-input" value="@State.Graphics.Slogan" maxlength="80" @onchange="e => UpdateState(state => state.Graphics.Slogan = Text(e, state.Graphics.Slogan))" />
+                        <input class="ss-input" value="@State.Graphics.Slogan" maxlength="80" @onchange="e => UpdateState(state => state.Graphics.Slogan = FormValues.Text(e.Value, state.Graphics.Slogan))" />
                     </label>
                     <label>
                         <span>Headlines, one per line</span>
@@ -297,7 +297,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                 {
                     <label class="shallot-script-edit">
                         <span class="ss-visually-hidden">Script for @promptStory.Slug</span>
-                        <textarea class="ss-input" value="@promptStory.Script" placeholder="Write the words the presenter should read…" @oninput="e => UpdateSelected(item => item.Script = Text(e, item.Script))"></textarea>
+                        <textarea class="ss-input" value="@promptStory.Script" placeholder="Write the words the presenter should read…" @oninput="e => UpdateSelected(item => item.Script = FormValues.Text(e.Value, item.Script))"></textarea>
                     </label>
                 }
                 else
@@ -376,7 +376,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             }
         </div>
         <div class="shallot-story-form">
-            <label><span>Slug</span><input class="ss-input" value="@editStory.Slug" maxlength="80" @onchange="e => UpdateSelected(item => item.Slug = Text(e, item.Slug))" /></label>
+            <label><span>Slug</span><input class="ss-input" value="@editStory.Slug" maxlength="80" @onchange="e => UpdateSelected(item => item.Slug = FormValues.Text(e.Value, item.Slug))" /></label>
             <label><span>Story type</span>
                 <select class="ss-input" value="@editStory.Kind" @onchange="SetStoryKind">
                     @foreach (var kind in Enum.GetValues<ShallotSegmentKind>()) { <option value="@kind">@KindLabel(kind)</option> }
@@ -396,10 +396,10 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                 </select>
             </label>
             <label><span>Planned length</span><div class="shallot-unit-field"><input class="ss-input" type="number" min="5" max="3600" value="@editStory.DurationSeconds" @onchange="SetStoryDuration" /><small>sec</small></div></label>
-            <label class="shallot-span-two"><span>Headline</span><input class="ss-input" value="@editStory.Headline" maxlength="180" @onchange="e => UpdateSelected(item => item.Headline = Text(e, item.Headline))" /></label>
-            <label><span>Presenter</span><input class="ss-input" value="@editStory.Presenter" maxlength="100" @onchange="e => UpdateSelected(item => item.Presenter = Text(e, item.Presenter))" /></label>
-            <label><span>Role / desk</span><input class="ss-input" value="@editStory.Role" maxlength="120" @onchange="e => UpdateSelected(item => item.Role = Text(e, item.Role))" /></label>
-            <label><span>Location</span><input class="ss-input" value="@editStory.Location" maxlength="120" placeholder="Studio, correspondent city…" @onchange="e => UpdateSelected(item => item.Location = EmptyToNull(Text(e, null)))" /></label>
+            <label class="shallot-span-two"><span>Headline</span><input class="ss-input" value="@editStory.Headline" maxlength="180" @onchange="e => UpdateSelected(item => item.Headline = FormValues.Text(e.Value, item.Headline))" /></label>
+            <label><span>Presenter</span><input class="ss-input" value="@editStory.Presenter" maxlength="100" @onchange="e => UpdateSelected(item => item.Presenter = FormValues.Text(e.Value, item.Presenter))" /></label>
+            <label><span>Role / desk</span><input class="ss-input" value="@editStory.Role" maxlength="120" @onchange="e => UpdateSelected(item => item.Role = FormValues.Text(e.Value, item.Role))" /></label>
+            <label><span>Location</span><input class="ss-input" value="@editStory.Location" maxlength="120" placeholder="Studio, correspondent city…" @onchange="e => UpdateSelected(item => item.Location = FormValues.TrimToNull(e.Value))" /></label>
         </div>
     </section>
 }
@@ -457,7 +457,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 @code {
     private ObsStudioState _obs = ObsStudioState.Disconnected("");
     private ObsSceneTransitionState _transitions = ObsSceneTransitionState.Empty;
-    private IJSObjectReference? _prompterModule;
+    private JsModule _prompter = default!;
     private const string PrompterElementId = "shallot-prompter-window";
     private string? _problem;
     private string? _promptedStoryId;
@@ -465,7 +465,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private bool _editingScript;
     private bool _prompting;
     private bool _taking;
-    private bool _disposed;
     private string? _pendingRecordingRundownId;
 
     private ShallotState State => Shallot.Current;
@@ -493,44 +492,44 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     protected override void OnInitialized()
     {
         _obs = ObsStudio.State;
-        Shallot.Changed += OnChanged;
-        Studio.Changed += OnChanged;
-        ObsStudio.StateChanged += OnObsChanged;
-        Recorder.Changed += OnChanged;
-        Relay.StatusChanged += OnChanged;
-        Shallot.TakeSaved += OnTakeSaved;
+        _prompter = new JsModule(JS, "./js/shallot-prompter.js");
+        Watch(Shallot);
+        Watch(Studio);
+        Listen(h => ObsStudio.StateChanged += h, h => ObsStudio.StateChanged -= h, OnObsChanged);
+        Watch(Recorder);
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h);
+        Listen<ShallotTakeSavedEventArgs>(h => Shallot.TakeSaved += h, h => Shallot.TakeSaved -= h, OnTakeSaved);
         _ = LoadTransitionsAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_disposed || _editingScript || Selected is null)
+        if (IsDisposed || _editingScript || Selected is null)
         {
             return;
         }
 
         try
         {
-            _prompterModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/shallot-prompter.js");
             if (firstRender || _promptedStoryId != Selected.Id)
             {
-                await _prompterModule.InvokeVoidAsync("attach", PrompterElementId, State.Prompter.ScrollSpeed);
+                await _prompter.InvokeVoidAsync("attach", PrompterElementId, State.Prompter.ScrollSpeed);
                 _promptedStoryId = Selected.Id;
                 _prompting = false;
             }
-            await _prompterModule.InvokeVoidAsync("setSpeed", PrompterElementId, State.Prompter.ScrollSpeed);
+            await _prompter.InvokeVoidAsync("setSpeed", PrompterElementId, State.Prompter.ScrollSpeed);
             if (_prompting)
             {
-                await _prompterModule.InvokeVoidAsync("play", PrompterElementId);
+                await _prompter.InvokeVoidAsync("play", PrompterElementId);
             }
             else
             {
-                await _prompterModule.InvokeVoidAsync("pause", PrompterElementId);
+                await _prompter.InvokeVoidAsync("pause", PrompterElementId);
             }
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
         {
-            if (!_disposed && _problem is null)
+            if (!IsDisposed && _problem is null)
             {
                 Logger.LogWarning(ex, "The ShallotStudio teleprompter could not start");
                 _problem = NewsWords.PrompterDidNotStart;
@@ -539,15 +538,9 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         }
     }
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (_disposed) return;
-        StateHasChanged();
-    });
-
     private void OnTakeSaved(object? sender, ShallotTakeSavedEventArgs e) => _ = InvokeAsync(() =>
     {
-        if (_disposed) return;
+        if (IsDisposed) return;
         Toasts.ShowSuccess(e.Length > TimeSpan.Zero
             ? $"Saved “{e.Slug}” ({DurationText.Clock(e.Length)})."
             : $"Saved “{e.Slug}”.");
@@ -555,7 +548,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 
     private void OnObsChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
     {
-        if (_disposed) return;
+        if (IsDisposed) return;
         _obs = ObsStudio.State;
         await LoadTransitionsAsync();
         StateHasChanged();
@@ -572,7 +565,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         try
         {
             var loaded = await ObsStudio.GetSceneTransitionsAsync();
-            if (_disposed) return;
+            if (IsDisposed) return;
             _transitions = loaded;
             var chosen = loaded.CurrentName ?? loaded.Transitions.FirstOrDefault()?.Name;
             if (chosen is not null && loaded.Transitions.All(item => item.Name != State.TransitionName))
@@ -594,13 +587,13 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     // Everything she edits becomes one step in the undo history. Live controls and bookkeeping use UpdateLive instead.
     private void UpdateState(Action<ShallotState> mutate)
     {
-        if (_disposed) return;
+        if (IsDisposed) return;
         Shallot.Edit(mutate);
     }
 
     private void UpdateLive(Action<ShallotState> mutate)
     {
-        if (_disposed) return;
+        if (IsDisposed) return;
         Shallot.Update(mutate);
     }
 
@@ -813,20 +806,20 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 
     private async Task TogglePrompter()
     {
-        if (_prompterModule is null || _editingScript) return;
+        if (!_prompter.IsLoaded || _editingScript) return;
         _prompting = !_prompting;
         if (!_prompting)
         {
-            await _prompterModule.InvokeVoidAsync("pause", PrompterElementId);
+            await _prompter.InvokeVoidAsync("pause", PrompterElementId);
         }
     }
 
     private async Task ToggleScriptEditing()
     {
-        if (!_editingScript && _prompterModule is not null)
+        if (!_editingScript && _prompter.IsLoaded)
         {
-            await _prompterModule.InvokeVoidAsync("pause", PrompterElementId);
-            await _prompterModule.InvokeVoidAsync("detach", PrompterElementId);
+            await _prompter.InvokeVoidAsync("pause", PrompterElementId);
+            await _prompter.InvokeVoidAsync("detach", PrompterElementId);
         }
 
         _editingScript = !_editingScript;
@@ -840,23 +833,23 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private async Task ResetPrompter()
     {
         _prompting = false;
-        if (_prompterModule is not null)
+        if (_prompter.IsLoaded)
         {
-            await _prompterModule.InvokeVoidAsync("reset", PrompterElementId);
+            await _prompter.InvokeVoidAsync("reset", PrompterElementId);
         }
     }
 
     private void SetTransitionName(ChangeEventArgs e) =>
-        UpdateState(state => state.TransitionName = Text(e, state.TransitionName));
+        UpdateState(state => state.TransitionName = FormValues.Text(e.Value, state.TransitionName));
 
     private void SetTransitionDuration(ChangeEventArgs e) =>
-        UpdateState(state => state.TransitionDurationMs = Math.Clamp(Number(e, state.TransitionDurationMs), 50, 20_000));
+        UpdateState(state => state.TransitionDurationMs = Math.Clamp(FormValues.Int(e.Value, state.TransitionDurationMs), 50, 20_000));
 
     private void SetTickerSpeed(ChangeEventArgs e) =>
         UpdateState(state => state.Graphics.TickerSpeed = Math.Clamp(Double(e, state.Graphics.TickerSpeed), 30, 320));
 
     private void SetTickerLines(ChangeEventArgs e) =>
-        UpdateState(state => state.Graphics.TickerLines = (Text(e, TickerText))
+        UpdateState(state => state.Graphics.TickerLines = (FormValues.Text(e.Value, TickerText))
             .Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToList());
 
@@ -875,14 +868,11 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     }
 
     private void SetStoryScene(ChangeEventArgs e) =>
-        UpdateSelected(item => item.SceneName = EmptyToNull(Text(e, null)));
+        UpdateSelected(item => item.SceneName = FormValues.TrimToNull(e.Value));
 
     private void SetStoryDuration(ChangeEventArgs e) =>
-        UpdateSelected(item => item.DurationSeconds = Math.Clamp(Number(e, item.DurationSeconds), 5, 3600));
+        UpdateSelected(item => item.DurationSeconds = Math.Clamp(FormValues.Int(e.Value, item.DurationSeconds), 5, 3600));
 
-    private static string Text(ChangeEventArgs e, string? fallback) => e.Value?.ToString() ?? fallback ?? "";
-    private static string? EmptyToNull(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
-    private static int Number(ChangeEventArgs e, int fallback) => int.TryParse(e.Value?.ToString(), out var value) ? value : fallback;
     private static double Double(ChangeEventArgs e, double fallback) =>
         double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : fallback;
     private static string KindLabel(ShallotSegmentKind kind) => kind switch
@@ -915,26 +905,11 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 
     private sealed record BroadcastKitPart(string Name, string Standard, string Job, string Href);
 
-    public async ValueTask DisposeAsync()
+    protected override async ValueTask DisposeAsyncCore()
     {
-        _disposed = true;
-        Shallot.Changed -= OnChanged;
-        Studio.Changed -= OnChanged;
-        ObsStudio.StateChanged -= OnObsChanged;
-        Recorder.Changed -= OnChanged;
-        Relay.StatusChanged -= OnChanged;
-        Shallot.TakeSaved -= OnTakeSaved;
-        if (_prompterModule is not null)
+        if (await _prompter.ReleaseAsync("detach", PrompterElementId) is { } ex)
         {
-            try
-            {
-                await _prompterModule.InvokeVoidAsync("detach", PrompterElementId);
-                await _prompterModule.DisposeAsync();
-            }
-            catch (Exception ex) when (ex is JSException or JSDisconnectedException)
-            {
-                Logger.LogDebug(ex, "Could not release the ShallotStudio teleprompter");
-            }
+            Logger.LogDebug(ex, "Could not release the ShallotStudio teleprompter");
         }
     }
 }

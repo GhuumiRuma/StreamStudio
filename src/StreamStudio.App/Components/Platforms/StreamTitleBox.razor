@@ -1,7 +1,7 @@
 @* One platform's stream title (0.11.0): what it is now, a box to change it, and Update title. It works whether she's live
    or not. What she types is never replaced by a reload she didn't ask for. Plain text only: Core trims it and drops
    control characters before anything is sent. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject ILogger<StreamTitleBox> Logger
 
 @{
@@ -66,7 +66,6 @@
     private int _edits;
     private bool _loading;
     private bool _saving;
-    private bool _disposed;
     private string? _readProblem;
     private TitleResult? _result;
     private string? _known;
@@ -78,14 +77,14 @@
     protected override async Task OnInitializedAsync()
     {
         _connection = Platform.Status.Connection;
-        Platform.Changed += OnChanged;
+        Listen(Platform, OnChanged);
         if (_connection == ChannelConnection.Connected) await LoadAsync(force: false);
     }
 
     // The viewer count changes about once a minute while she's live: only a change of connection matters here.
     private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
     {
-        if (_disposed) return;
+        if (IsDisposed) return;
         var was = _connection;
         var now = _connection = Platform.Status.Connection;
         if (now == was) return;
@@ -119,7 +118,7 @@
 
     private async Task LoadAsync(bool force)
     {
-        if (_disposed || (_dirty && !force)) return;
+        if (IsDisposed || (_dirty && !force)) return;
         var round = ++_loadRound;
         _loading = true;
         _readProblem = null;
@@ -131,7 +130,7 @@
         {
             result = await Platform.ReadTitleAsync(_life.Token);
         }
-        catch (OperationCanceledException) when (_disposed)
+        catch (OperationCanceledException) when (IsDisposed)
         {
             return;
         }
@@ -141,7 +140,7 @@
             result = TitleResult.Failed(TitleProblem.Refused);
         }
 
-        if (_disposed || round != _loadRound) return;
+        if (IsDisposed || round != _loadRound) return;
         _loading = false;
         if (!result.Ok)
         {
@@ -159,7 +158,7 @@
 
     private async Task UpdateAsync()
     {
-        if (_saving || _disposed) return;
+        if (_saving || IsDisposed) return;
         var clean = TitleText.Clean(_draft);
         _result = clean.Length == 0 ? TitleResult.Failed(TitleProblem.Empty)
             : clean.Length > Platform.TitleMaxLength ? TitleResult.Failed(TitleProblem.TooLong)
@@ -177,7 +176,7 @@
         {
             result = await Platform.UpdateTitleAsync(clean, _life.Token);
         }
-        catch (OperationCanceledException) when (_disposed)
+        catch (OperationCanceledException) when (IsDisposed)
         {
             return;
         }
@@ -191,7 +190,7 @@
             _saving = false;
         }
 
-        if (_disposed) return;
+        if (IsDisposed) return;
         _result = result;
         if (result.Ok)
         {
@@ -209,12 +208,12 @@
 
     private async Task PutBackAsync()
     {
-        if (_saving || _disposed || _previous is null) return;
+        if (_saving || IsDisposed || _previous is null) return;
         var back = _previous;
         _saving = true;
         TitleResult result;
         try { result = await Platform.UpdateTitleAsync(back, _life.Token); }
-        catch (OperationCanceledException) when (_disposed) { return; }
+        catch (OperationCanceledException) when (IsDisposed) { return; }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Couldn't put back the stream title on {Platform}.", Platform.Name);
@@ -222,7 +221,7 @@
         }
         finally { _saving = false; }
 
-        if (_disposed) return;
+        if (IsDisposed) return;
         _result = result;
         if (!result.Ok) return;
         _draft = result.Title ?? back;
@@ -231,10 +230,9 @@
         _dirty = false;
     }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        _disposed = true;
-        Platform.Changed -= OnChanged;
-        _life.Cancel();
+        if (disposing) _life.Cancel();
+        base.Dispose(disposing);
     }
 }

@@ -56,16 +56,16 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
             board.Groups ??= [];
         }
 
-        EnsureIds(state.Soundboards.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
-        EnsureIds(state.Soundboards.SelectMany(b => b.Groups).Select(g => ((Func<string>)(() => g.Id), (Action<string>)(v => g.Id = v))));
-        EnsureIds(state.Soundboards.SelectMany(b => b.Sounds).Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
-        EnsureIds(state.Stickers.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
-        EnsureIds(state.StickerGroups.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
-        EnsureIds(state.Goals.Select(g => ((Func<string>)(() => g.Id), (Action<string>)(v => g.Id = v))));
-        EnsureIds(state.Timers.Select(t => ((Func<string>)(() => t.Id), (Action<string>)(v => t.Id = v))));
-        EnsureIds(state.Texts.Select(t => ((Func<string>)(() => t.Id), (Action<string>)(v => t.Id = v))));
-        EnsureIds(state.Socials.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
-        EnsureIds(state.Screens.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
+        EnsureIds(state.Soundboards);
+        EnsureIds(state.Soundboards.SelectMany(b => b.Groups));
+        EnsureIds(state.Soundboards.SelectMany(b => b.Sounds));
+        EnsureIds(state.Stickers);
+        EnsureIds(state.StickerGroups);
+        EnsureIds(state.Goals);
+        EnsureIds(state.Timers);
+        EnsureIds(state.Texts);
+        EnsureIds(state.Socials);
+        EnsureIds(state.Screens);
 
         foreach (var board in state.Soundboards)
         {
@@ -215,12 +215,12 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
         alerts.Rules = rules;
     }
 
-    private static void EnsureIds(IEnumerable<(Func<string> Get, Action<string> Set)> items)
+    private static void EnsureIds(IEnumerable<IStudioItem> items)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (get, set) in items)
+        foreach (var item in items)
         {
-            var id = get();
+            var id = item.Id;
             if (string.IsNullOrWhiteSpace(id) || !seen.Add(id))
             {
                 do
@@ -228,7 +228,7 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
                     id = StudioIds.New();
                 }
                 while (!seen.Add(id));
-                set(id);
+                item.Id = id;
             }
         }
     }

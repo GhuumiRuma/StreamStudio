@@ -1,6 +1,6 @@
 @* Shown once at the top of every page after Stream Studio closed unexpectedly last time. Stays until she dismisses it. *@
 @using StreamStudio.Core.Logging
-@implements IDisposable
+@inherits SubscribingComponent
 @inject PreviousRunNotice Notice
 @inject NavigationManager Navigation
 
@@ -16,15 +16,11 @@
 }
 
 @code {
-    protected override void OnInitialized() => Notice.Changed += OnChanged;
+    protected override void OnInitialized() => Watch(Notice);
 
     private void ShowDetails()
     {
         Notice.Dismiss();
         Navigation.NavigateTo("/settings#problems");
     }
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose() => Notice.Changed -= OnChanged;
 }

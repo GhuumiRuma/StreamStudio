@@ -2,7 +2,7 @@
    "Authentication Failure … error: 400" every time it starts. The fix backs up OBS's settings and removes the sign-in;
    OBS is closed the normal way first when it's open (never while streaming or recording) and opened again afterwards. *@
 @using StreamStudio.Core.Presentation.Obs
-@inherits OwningComponentBase<TwitchFixModel>
+@inherits ModelComponent<TwitchFixModel>
 @inject IDialogService Dialogs
 
 @{ var fix = Model.State; }
@@ -80,24 +80,10 @@
     private readonly string _titleId = "twitch-fix-" + Guid.NewGuid().ToString("N")[..8];
     private bool _expanded;
 
-    private TwitchFixModel Model => Service;
-
     /// <summary>One short line with the fix button and "Tell me more", for pages where space matters (the Studio).</summary>
     [Parameter] public bool Compact { get; set; }
 
-    protected override async Task OnInitializedAsync()
-    {
-        Model.Changed += OnChanged;
-        await Model.RefreshAsync();
-    }
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    protected override Task OnInitializedAsync() => Model.RefreshAsync();
 
     private Task FixAsync() => Model.FixAsync(confirm => StudioUi.ConfirmAsync(Dialogs, confirm));
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) Model.Changed -= OnChanged;
-        base.Dispose(disposing);
-    }
 }

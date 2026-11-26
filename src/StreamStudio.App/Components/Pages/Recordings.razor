@@ -1,5 +1,5 @@
 @page "/recordings"
-@implements IDisposable
+@inherits SubscribingComponent
 @using StreamStudio.Core.Recording
 @using StreamStudio.App.Recording
 @inject IStreamRecording Recording
@@ -82,10 +82,10 @@ else
 
     protected override void OnInitialized()
     {
-        Recording.Changed += OnChanged;
+        Watch(Recording, Refresh);
         _offlinePhase = Offline.Status.Phase;
-        Offline.Changed += OnOfflineChanged;
-        Relay.StatusChanged += OnChanged;
+        Watch(Offline, OfflinePhaseChanged);
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h, Refresh);
         Refresh();
     }
     private void OpenFolder()
@@ -98,11 +98,12 @@ else
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         { Logger.LogWarning(ex, "Could not open recordings folder"); _problem = "The recordings folder could not open. Check that your Videos folder is available."; }
     }
-    private void Refresh()
+    private bool Refresh()
     {
         try { _files = Recording.Files(); }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         { Logger.LogWarning(ex, "Could not list recordings"); _problem = "Your recordings could not be listed. Check that your Videos folder is available."; }
+        return true;
     }
     private async Task OpenEditorAsync(string? file)
     {
@@ -113,21 +114,14 @@ else
         { Logger.LogWarning(ex, "Could not open ReelForge"); _problem = "ReelForge could not open. Close its window and try again; reinstall Stream Studio if it is missing."; }
         finally { _opening = false; }
     }
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() => { Refresh(); StateHasChanged(); });
 
     // The recorder reports its clock every second; the list only needs reading again when a recording starts or ends.
     private StreamRecordingPhase _offlinePhase;
-    private void OnOfflineChanged(object? sender, EventArgs e)
+    private bool OfflinePhaseChanged()
     {
         var phase = Offline.Status.Phase;
-        if (phase == _offlinePhase) return;
+        if (phase == _offlinePhase) return false;
         _offlinePhase = phase;
-        OnChanged(sender, e);
-    }
-    public void Dispose()
-    {
-        Recording.Changed -= OnChanged;
-        Offline.Changed -= OnOfflineChanged;
-        Relay.StatusChanged -= OnChanged;
+        return Refresh();
     }
 }

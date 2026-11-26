@@ -16,7 +16,7 @@
 
 @code {
     private ElementReference _canvas;
-    private IJSObjectReference? _module;
+    private JsModule _script = default!;
     private IDisposable? _lease;
     private bool _attached;
     private bool _disposed;
@@ -28,7 +28,11 @@
     /// <summary>Dimmed picture behind an editor: no waiting message, and screen readers skip it.</summary>
     [Parameter] public bool Backdrop { get; set; }
 
-    protected override void OnInitialized() => _lease = EnginePreview.Show();
+    protected override void OnInitialized()
+    {
+        _script = new JsModule(JS, "./js/engine-preview.js");
+        _lease = EnginePreview.Show();
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -39,13 +43,13 @@
 
         try
         {
-            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/engine-preview.js");
+            await _script.GetAsync();
             if (_disposed)
             {
                 return;
             }
 
-            await _module.InvokeVoidAsync("attach", _canvas);
+            await _script.InvokeVoidAsync("attach", _canvas);
             _attached = true;
         }
         catch (JSDisconnectedException)
@@ -61,25 +65,6 @@
         _disposed = true;
         _lease?.Dispose();
         _lease = null;
-        if (_module is null)
-        {
-            return;
-        }
-
-        try
-        {
-            if (_attached)
-            {
-                await _module.InvokeVoidAsync("detach", _canvas);
-            }
-
-            await _module.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-        catch (JSException)
-        {
-        }
+        await _script.ReleaseAsync(_attached ? "detach" : null, _canvas);
     }
 }

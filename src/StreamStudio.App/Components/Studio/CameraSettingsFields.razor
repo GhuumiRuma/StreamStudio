@@ -1,0 +1,91 @@
+@namespace StreamStudio.App.Components.Studio
+@* The camera settings that Add a source and Source settings show alike: Buffering, "Keep running when hidden" and "Flip
+   upside down", and the advanced colour. Each dialog lays them out its own way, so it says which ones go here. *@
+
+@if (Show.HasFlag(Parts.Buffering))
+{
+    <div>
+        <label class="ss-field-label" for="@(Id + "-buffering")">Buffering</label>
+        <select id="@(Id + "-buffering")" class="@(ShortBuffering ? "ss-input camera-short" : "ss-input")" value="@Value.Buffering" disabled="@Disabled" @onchange="e => Change(CameraField.Buffering, e)">
+            <option value="0">Auto</option>
+            <option value="1">On</option>
+            <option value="2">Off</option>
+        </select>
+        @if (CaptureCard)
+        {
+            <p class="ss-field-hint">Off keeps picture and sound in sync for capture cards.</p>
+        }
+    </div>
+}
+
+@if (Show.HasFlag(Parts.Switches))
+{
+    RenderFragment keepRunning = @<label class="ss-check"><input type="checkbox" checked="@Value.KeepRunningWhenHidden" disabled="@Disabled" @onchange="e => Change(CameraField.KeepRunning, e)" /> Keep running when hidden</label>;
+    <div class="ss-choices">
+        @if (KeepRunningHint is { } hint)
+        {
+            <div>
+                @keepRunning
+                <p class="ss-field-hint">@hint</p>
+            </div>
+        }
+        else
+        {
+            @keepRunning
+        }
+        <label class="ss-check"><input type="checkbox" checked="@Value.FlipVertically" disabled="@Disabled" @onchange="e => Change(CameraField.Flip, e)" /> Flip upside down</label>
+    </div>
+}
+
+@if (Show.HasFlag(Parts.Colour))
+{
+    <details class="ss-details">
+        <summary>Advanced colour</summary>
+        <div class="ss-pair">
+            <div>
+                <label class="ss-field-label" for="@(Id + "-color-space")">Colour space</label>
+                <select id="@(Id + "-color-space")" class="ss-input" value="@Value.ColorSpace" disabled="@Disabled" @onchange="e => Change(CameraField.ColorSpace, e)">
+                    <option value="default">Default</option><option value="709">Rec. 709</option><option value="601">Rec. 601</option><option value="2100PQ">Rec. 2100 PQ</option><option value="2100HLG">Rec. 2100 HLG</option>
+                </select>
+            </div>
+            <div>
+                <label class="ss-field-label" for="@(Id + "-color-range")">Colour range</label>
+                <select id="@(Id + "-color-range")" class="ss-input" value="@Value.ColorRange" disabled="@Disabled" @onchange="e => Change(CameraField.ColorRange, e)">
+                    <option value="default">Default</option><option value="partial">Partial</option><option value="full">Full</option>
+                </select>
+            </div>
+        </div>
+    </details>
+}
+
+@code {
+    [Flags]
+    public enum Parts
+    {
+        Buffering = 1,
+        Switches = 2,
+        Colour = 4,
+    }
+
+    [Parameter, EditorRequired] public ObsDShowSettings Value { get; set; } = default!;
+
+    /// <summary>Called with each field she changes and what it sent.</summary>
+    [Parameter, EditorRequired] public Action<CameraField, object?> OnChange { get; set; } = default!;
+
+    [Parameter, EditorRequired] public Parts Show { get; set; }
+
+    /// <summary>The start of the fields' ids, unique on the page.</summary>
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Adds the note that Buffering off keeps a capture card's picture and sound in sync.</summary>
+    [Parameter] public bool CaptureCard { get; set; }
+
+    /// <summary>Keeps the Buffering list as wide as the left column of a pair above it.</summary>
+    [Parameter] public bool ShortBuffering { get; set; }
+
+    [Parameter] public string? KeepRunningHint { get; set; }
+
+    private void Change(CameraField field, ChangeEventArgs e) => OnChange(field, e.Value);
+}

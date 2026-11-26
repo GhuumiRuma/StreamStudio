@@ -1,6 +1,6 @@
 @* "Overlay in OBS: connected / not connected", with a link to the OBS setup page while it's not connected.
    Put it in a tool page's PageHeader Actions so every page shows the same thing. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IOverlayInfo Overlay
 
 <span class="ss-overlay-status @Class">
@@ -18,9 +18,5 @@
 
     private bool Connected => Overlay.ObsClientCount > 0;
 
-    protected override void OnInitialized() => Overlay.Changed += OnChanged;
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose() => Overlay.Changed -= OnChanged;
+    protected override void OnInitialized() => Watch(Overlay);
 }

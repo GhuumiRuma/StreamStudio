@@ -1,6 +1,6 @@
 @* Her viewer count on each platform while she's live (0.11.0), next to her live status on Go Live, or a small link to
    connect the platform. Only in the app: never on stream. It isn't announced on every change (the hero around it is). *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IEnumerable<IChannelPlatform> Channels
 @inject ISettingsService Settings
 
@@ -33,8 +33,8 @@
     protected override void OnInitialized()
     {
         _channels = [.. Channels];
-        foreach (var channel in _channels) channel.Changed += OnChanged;
-        Settings.Changed += OnChanged;
+        foreach (var channel in _channels) Watch(channel);
+        Watch(Settings);
     }
 
     private List<Row> Rows()
@@ -58,13 +58,5 @@
         }
 
         return rows;
-    }
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose()
-    {
-        foreach (var channel in _channels) channel.Changed -= OnChanged;
-        Settings.Changed -= OnChanged;
     }
 }

@@ -4,7 +4,7 @@
    SoundKey marks a sound's key (0.10.0): it only works while she's live or testing her keys, so the recorder says so, warns
    when her game would lose the key, and suggests a good one. *@
 @using StreamStudio.Core.Presentation.Sounds
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IHotkeyService Hotkeys
 
 <div class="hotkey-recorder">
@@ -77,9 +77,7 @@
     private static bool IsProblem(HotkeyStatusKind status) =>
         status is HotkeyStatusKind.Invalid or HotkeyStatusKind.DuplicateInApp or HotkeyStatusKind.UsedByAnotherApp;
 
-    protected override void OnInitialized() => Hotkeys.Changed += OnHotkeysChanged;
-
-    private void OnHotkeysChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    protected override void OnInitialized() => Watch(Hotkeys);
 
     private void StartRecording()
     {
@@ -132,9 +130,9 @@
         _suspension = null;
     }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        Hotkeys.Changed -= OnHotkeysChanged;
-        _suspension?.Dispose();
+        if (disposing) _suspension?.Dispose();
+        base.Dispose(disposing);
     }
 }

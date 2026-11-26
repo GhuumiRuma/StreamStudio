@@ -1,6 +1,6 @@
 @page "/settings"
 @using StreamStudio.Core.Presentation.Settings
-@inherits OwningComponentBase<SettingsPageModel>
+@inherits ModelComponent<SettingsPageModel>
 @inject IFilePickerService Picker
 @inject IShellService Shell
 @inject IDialogService Dialogs
@@ -193,13 +193,7 @@
     </article></section>
 
 @code {
-    private SettingsPageModel Model => Service;
-
-    protected override async Task OnInitializedAsync()
-    {
-        Model.Changed += OnChanged;
-        await Model.StartAsync();
-    }
+    protected override Task OnInitializedAsync() => Model.StartAsync();
 
     private async Task ChooseEngineAsync(VideoEngineKind kind)
     {
@@ -264,12 +258,4 @@
     }
 
     private void NavigateObs() => Navigation.NavigateTo("/obs");
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) Model.Changed -= OnChanged;
-        base.Dispose(disposing);
-    }
 }

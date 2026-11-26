@@ -1,7 +1,7 @@
 @* Messages from the built-in video engine at the top of every page: it stopped and was restarted (and whether she's
    live again), a scenes backup was loaded, a source couldn't load. Notices stay until she dismisses them. With the
    built-in engine the live regions are always on the page, so screen readers read new messages out. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IEngineSupervisor Engine
 @inject ISettingsService Settings
 @inject IUiInterop Ui
@@ -54,9 +54,9 @@
 
     protected override void OnInitialized()
     {
-        Engine.StatusChanged += OnChanged;
-        Engine.Notice += OnNotice;
-        Settings.Changed += OnChanged;
+        Watch(h => Engine.StatusChanged += h, h => Engine.StatusChanged -= h);
+        Watch<EngineNotice>(h => Engine.Notice += h, h => Engine.Notice -= h);
+        Watch(Settings);
     }
 
     private async Task DismissAsync()
@@ -75,16 +75,5 @@
         {
             Logger.LogDebug(ex, "Couldn't move focus after dismissing the video engine messages.");
         }
-    }
-
-    private void OnNotice(object? sender, EngineNotice notice) => _ = InvokeAsync(StateHasChanged);
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose()
-    {
-        Engine.StatusChanged -= OnChanged;
-        Engine.Notice -= OnNotice;
-        Settings.Changed -= OnChanged;
     }
 }

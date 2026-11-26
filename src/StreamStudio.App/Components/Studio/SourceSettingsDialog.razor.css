@@ -31,8 +31,5 @@
 
 .source-settings-size { display: grid; grid-template-columns: repeat(2, minmax(0, 160px)); gap: 12px; }
 
-/* A short list (like Buffering) lines up with the left column of the pair above it. */
-.source-settings-short { max-width: calc(50% - 6px); }
-
 /* A small basis so Open in OBS, Cancel and Save stay on one line in the 560px window; long notes wrap inside. */
 .source-settings-status { flex: 1 1 120px; min-width: 0; font-size: 13px; }
