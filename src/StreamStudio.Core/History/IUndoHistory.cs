@@ -1,3 +1,5 @@
+using StreamStudio.Core.Common;
+
 namespace StreamStudio.Core.History;
 
 /// <summary>A line in "Recent changes". <see cref="UnavailableReason"/> is plain words when it can't be put back (greyed), else null.</summary>
@@ -36,8 +38,9 @@ public interface IActionGroup : IDisposable
 /// The one history of everything she does: the only owner of order, merging (changes with the same key within 1.5 seconds
 /// become one entry), the limit of 100 entries and clearing Redo. Actions, Undo, Redo and file clean-up run one at a time.
 /// Live controls (switching scenes, playing sounds, showing stickers, timers, muting) never go through it.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when the lists or <see cref="IsBusy"/> change.
 /// </summary>
-public interface IUndoHistory
+public interface IUndoHistory : INotifyChanged
 {
     /// <summary>What Undo would take back, newest first, including greyed entries.</summary>
     IReadOnlyList<HistoryItem> UndoItems { get; }
@@ -56,9 +59,6 @@ public interface IUndoHistory
 
     /// <summary>True while Undo or Redo replays a change, in the flow that does it. Nothing is recorded then.</summary>
     bool IsReplaying { get; }
-
-    /// <summary>Raised on any thread when the lists or <see cref="IsBusy"/> change.</summary>
-    event EventHandler? Changed;
 
     /// <summary>Raised when entries left the history: the files they referred to may be deleted now (if nothing else uses them).</summary>
     event EventHandler<FilesReleasedEventArgs>? FilesReleased;

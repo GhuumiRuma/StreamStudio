@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Presentation.Sounds;
 using StreamStudio.Core.Settings;
@@ -11,7 +12,7 @@ namespace StreamStudio.Core.Sounds;
 /// changed (her sounds, or whether her keys are on), and says so only when the result is different, so the window only
 /// redraws then. While she's testing her keys, the window calls <see cref="Refresh"/> once a second for the countdown.
 /// </summary>
-public sealed class SoundboardWindowModel : IDisposable
+public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
 {
     private readonly IStudioStateProvider _studio;
     private readonly IStudioEvents _events;

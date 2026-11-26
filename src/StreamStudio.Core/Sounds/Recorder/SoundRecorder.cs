@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
@@ -8,14 +9,12 @@ namespace StreamStudio.Core.Sounds.Recorder;
 /// <summary>
 /// Records a sound for the page she's on (0.13.0): the small recorder window opens, she records, trims and saves, and the
 /// sound comes back as a WAV file for the page to add the way it adds any sound she picks.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when the recorder window opens or closes.
 /// </summary>
-public interface ISoundRecorder
+public interface ISoundRecorder : INotifyChanged
 {
     /// <summary>The recorder window is open.</summary>
     bool IsOpen { get; }
-
-    /// <summary>The recorder window opened or closed. Raised on any thread.</summary>
-    event EventHandler? Changed;
 
     /// <summary>
     /// Opens the recorder and finishes when it closes: with the sound she saved (call <see cref="RecordedSound.Discard"/>

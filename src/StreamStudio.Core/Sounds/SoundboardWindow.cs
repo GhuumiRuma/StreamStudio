@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 
 namespace StreamStudio.Core.Sounds;
@@ -6,14 +7,12 @@ namespace StreamStudio.Core.Sounds;
 /// <summary>
 /// The pop-out soundboard (0.10.0): her sound buttons in a small window that stays on top of a game. Clicking a sound
 /// plays it the same way the Soundboard page does, without taking the keyboard from the game.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when it opens or closes.
 /// </summary>
-public interface ISoundboardWindow
+public interface ISoundboardWindow : INotifyChanged
 {
     /// <summary>The window is showing.</summary>
     bool IsOpen { get; }
-
-    /// <summary>It opened or closed. Raised on any thread.</summary>
-    event EventHandler? Changed;
 
     /// <summary>Pops it out. Nothing happens if it's already open.</summary>
     void Open();

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Presentation.Changes;
 
 namespace StreamStudio.Core.History;
@@ -13,7 +14,7 @@ public sealed record ChangeNotice(string Message, string? ActionLabel, Func<Task
 /// Owns the change bar's message for every history entry and runs the header Undo and Redo
 /// buttons and Ctrl+Z / Ctrl+Y, so a failure always ends up in the same plain place with a Try again.
 /// </summary>
-public sealed class ChangeFeedback : IDisposable
+public sealed class ChangeFeedback : IDisposable, INotifyChanged
 {
     private static readonly TimeSpan ChangedFor = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan FailedFor = TimeSpan.FromSeconds(12);

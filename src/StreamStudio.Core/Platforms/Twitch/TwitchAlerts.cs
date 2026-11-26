@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Alerts;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
@@ -47,14 +48,14 @@ public sealed record AlertsStatus(AlertsListening Listening, IReadOnlyList<strin
         other is not null && Listening == other.Listening && Missing.SequenceEqual(other.Missing) && Refused.SequenceEqual(other.Refused);
 }
 
-/// <summary>Twitch events, turned into alerts (0.12.0).</summary>
-public interface ITwitchAlerts
+/// <summary>
+/// Twitch events, turned into alerts (0.12.0).
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when <see cref="Status"/> changes.
+/// </summary>
+public interface ITwitchAlerts : INotifyChanged
 {
     AlertsStatus Status { get; }
     string? SoundRewardProblem => null;
-
-    /// <summary>Raised on any thread when <see cref="Status"/> changes.</summary>
-    event EventHandler? Changed;
 }
 
 /// <summary>The permissions her alerts need, from her alert settings, for <see cref="TwitchAccount"/> to ask for.</summary>

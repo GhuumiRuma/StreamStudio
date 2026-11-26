@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 
 namespace StreamStudio.Core.Layouts;
@@ -7,8 +8,10 @@ namespace StreamStudio.Core.Layouts;
 /// <summary>
 /// TikTok's own tall picture (built-in engine only): where each item goes in it, and whether it shows there. An item
 /// with no place of its own follows the normal picture, so TikTok shows the middle of it.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when <see cref="Editing"/>, <see cref="View"/> or
+/// <see cref="Problem"/> changes.
 /// </summary>
-public interface ITikTokLayout
+public interface ITikTokLayout : INotifyChanged
 {
     /// <summary>The scene whose TikTok picture she's arranging (the live picture shows it), or null.</summary>
     string? Editing { get; }
@@ -18,9 +21,6 @@ public interface ITikTokLayout
 
     /// <summary>Why the TikTok picture couldn't be read or shown, in plain words, or null.</summary>
     string? Problem { get; }
-
-    /// <summary>Raised on any thread when <see cref="Editing"/>, <see cref="View"/> or <see cref="Problem"/> changed.</summary>
-    event EventHandler? Changed;
 
     /// <summary>
     /// Starts arranging a scene's TikTok picture: the live picture shows it and <see cref="View"/> keeps up with it.

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Storage;
@@ -25,10 +26,9 @@ public sealed record OfflineRecordingStatus(
 }
 
 /// <summary>Records the built-in engine's picture and sound to a local video, without going live.</summary>
-public interface IOfflineRecording
+public interface IOfflineRecording : INotifyChanged
 {
     OfflineRecordingStatus Status { get; }
-    event EventHandler? Changed;
     Task StartAsync(CancellationToken cancellationToken = default);
     Task StopAsync(CancellationToken cancellationToken = default);
 

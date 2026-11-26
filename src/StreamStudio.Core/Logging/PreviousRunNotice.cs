@@ -1,10 +1,12 @@
+using StreamStudio.Core.Common;
+
 namespace StreamStudio.Core.Logging;
 
 /// <summary>
 /// Whether the page should say that Stream Studio closed unexpectedly last time. It stays until she dismisses it, and is
 /// not shown again once she has.
 /// </summary>
-public sealed class PreviousRunNotice
+public sealed class PreviousRunNotice : INotifyChanged
 {
     private volatile bool _pending;
 

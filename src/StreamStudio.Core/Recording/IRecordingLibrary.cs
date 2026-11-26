@@ -1,3 +1,5 @@
+using StreamStudio.Core.Common;
+
 namespace StreamStudio.Core.Recording;
 
 /// <summary>
@@ -116,19 +118,18 @@ public sealed record ImportOutcome(int Found, int Added, int AlreadyThere, int S
 /// My recordings: every sound she records and keeps, in one place that every page's Record button can use (0.14.0).
 /// There is one of these for the whole app. It is safe to use from any thread, and nothing here throws: a problem comes
 /// back as a <see cref="RecordingProblem"/> for the caller to put into words.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when the list changes: a sound was kept, renamed,
+/// deleted or brought in, or the list finished loading.
 /// </summary>
-public interface IRecordingLibrary
+public interface IRecordingLibrary : INotifyChanged
 {
-    /// <summary>The list changed: a sound was kept, renamed, deleted or brought in, or the list finished loading. Raised on any thread.</summary>
-    event EventHandler? Changed;
-
     /// <summary>The list has been read from the drive. Until then <see cref="List"/> is empty.</summary>
     bool IsLoaded { get; }
 
     /// <summary>How many sounds there are. This never waits.</summary>
     int Count { get; }
 
-    /// <summary>The sounds, newest first. This never waits, and what it returns never changes (ask again after <see cref="Changed"/>).</summary>
+    /// <summary>The sounds, newest first. This never waits, and what it returns never changes (ask again after <see cref="INotifyChanged.Changed"/>).</summary>
     IReadOnlyList<SavedRecording> List();
 
     /// <summary>Reads the list from the drive if that hasn't happened yet. Safe to call as often as you like.</summary>

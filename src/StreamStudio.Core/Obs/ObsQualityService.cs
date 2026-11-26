@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 
@@ -26,11 +27,9 @@ public sealed record ObsQualityState(
 }
 
 /// <summary>OBS's stream quality: show it in plain words, apply a one-click preset, and put it back.</summary>
-public interface IObsQuality
+public interface IObsQuality : INotifyChanged
 {
     ObsQualityState Current { get; }
-
-    event EventHandler? Changed;
 
     /// <summary>Says the quality is being shown, so it is read as soon as the engine connects (and read again when it is still starting).</summary>
     void Watch();

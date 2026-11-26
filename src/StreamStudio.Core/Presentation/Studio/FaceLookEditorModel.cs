@@ -58,8 +58,9 @@ public sealed class FaceLookEditorModelFactory(
 
 /// <summary>
 /// The logic of the "Makeup and touch-up" editor: the look being edited, ready-made and saved looks, naming, sending every
-/// change to the video engine (the newest wins) and recording it in the history. The editor draws <see cref="State"/>.
-/// Library events, undo and the engine's answers arrive on other threads, so every change happens under one lock.
+/// change to the video engine (the newest wins) and recording it in the history. The editor draws
+/// <see cref="PageModel{TState}.State"/>. Library events, undo and the engine's answers arrive on other threads, so every
+/// change happens under one lock.
 /// </summary>
 public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsyncDisposable
 {

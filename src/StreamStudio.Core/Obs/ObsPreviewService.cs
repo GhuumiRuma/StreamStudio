@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Obs;
 
@@ -7,15 +8,13 @@ namespace StreamStudio.Core.Obs;
 public sealed record ObsPreviewOptions(string? SourceName = null, int Width = 960, double Fps = 3, int Quality = 70);
 
 /// <summary>A live picture from OBS. Dispose it when it's off screen.</summary>
-public interface IObsPreviewFeed : IDisposable
+public interface IObsPreviewFeed : IDisposable, INotifyChanged
 {
     /// <summary>The latest picture as a data URL, or null before the first one arrives.</summary>
     string? Image { get; }
 
     /// <summary>Plain-language reason there's no fresh picture, or null.</summary>
     string? Problem { get; }
-
-    event EventHandler? Changed;
 
     /// <summary>Shows another scene (null = what viewers see).</summary>
     void SetSource(string? sourceName);

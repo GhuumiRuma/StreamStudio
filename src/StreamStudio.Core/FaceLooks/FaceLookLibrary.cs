@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 using StreamStudio.Engine.Contracts.FaceLooks;
@@ -6,7 +7,7 @@ using StreamStudio.Engine.Contracts.FaceLooks;
 namespace StreamStudio.Core.FaceLooks;
 
 /// <summary>"My looks", saved in face-looks.json (kept on uninstall). Thread-safe; every change is written straight away.</summary>
-public interface IFaceLookLibrary
+public interface IFaceLookLibrary : INotifyChanged
 {
     /// <summary>In the order they were first saved.</summary>
     IReadOnlyList<SavedFaceLook> Looks { get; }
@@ -16,8 +17,6 @@ public interface IFaceLookLibrary
 
     /// <summary>True when no more new names can be saved (replacing one with the same name still works).</summary>
     bool IsFull { get; }
-
-    event EventHandler? Changed;
 
     bool NameExists(string? name);
 

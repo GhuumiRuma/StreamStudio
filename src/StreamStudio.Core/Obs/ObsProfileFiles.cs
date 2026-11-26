@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 
@@ -28,11 +29,9 @@ public sealed record ObsProfileInfo(ObsProfileLocation? Location, bool StaleTwit
 }
 
 /// <summary>OBS's settings files: which profile is in use, and fixing the old Twitch sign-in.</summary>
-public interface IObsProfile
+public interface IObsProfile : INotifyChanged
 {
     ObsProfileInfo Current { get; }
-
-    event EventHandler? Changed;
 
     /// <summary>Reads OBS's settings files again. Never changes them.</summary>
     Task<ObsProfileInfo> RefreshAsync(CancellationToken cancellationToken = default);

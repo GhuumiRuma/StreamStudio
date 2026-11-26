@@ -1,3 +1,5 @@
+using StreamStudio.Core.Common;
+
 namespace StreamStudio.Core.Obs;
 
 /// <summary>Turns OBS failures into short, plain sentences for the Studio page.</summary>
@@ -30,11 +32,9 @@ public static class ObsErrors
 }
 
 /// <summary>Whether Stream Studio's window can be seen (not minimized or hidden in the tray). Live pictures pause when it can't.</summary>
-public interface IAppVisibility
+public interface IAppVisibility : INotifyChanged
 {
     bool IsVisible { get; }
-
-    event EventHandler? Changed;
 }
 
 /// <summary>Used when no window tracks visibility (tests, headless): always visible.</summary>

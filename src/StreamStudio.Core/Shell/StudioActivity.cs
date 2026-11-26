@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
@@ -8,13 +9,15 @@ namespace StreamStudio.Core.Shell;
 /// <summary>What is running that a settings change or an undo must not interrupt.</summary>
 public enum StudioBusy { Nothing, Streaming, Recording }
 
-/// <summary>One answer to "is something running that a settings change or an undo must not interrupt?".</summary>
-public interface IStudioActivity
+/// <summary>
+/// One answer to "is something running that a settings change or an undo must not interrupt?".
+/// <see cref="INotifyChanged.Changed"/> is raised when the stream or a recording starts or stops, so a page that shows
+/// or locks things by it can redraw.
+/// </summary>
+public interface IStudioActivity : INotifyChanged
 {
     StudioBusy Busy { get; }
 
-    /// <summary>Raised when the stream or a recording starts or stops, so a page that shows or locks things by it can redraw.</summary>
-    event EventHandler? Changed;
     bool IsBusy => Busy != StudioBusy.Nothing;
 }
 

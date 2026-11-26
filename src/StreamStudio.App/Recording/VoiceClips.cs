@@ -3,6 +3,7 @@ using System.Speech.Recognition;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
 
@@ -10,10 +11,9 @@ namespace StreamStudio.App.Recording;
 
 public sealed record VoiceClipStatus(bool Listening = false, string? Problem = null);
 
-public interface IVoiceClips
+public interface IVoiceClips : INotifyChanged
 {
     VoiceClipStatus Status { get; }
-    event EventHandler? Changed;
 }
 
 internal sealed class VoiceClips(ISettingsService settings, IStreamRecording recording, ILogger<VoiceClips> logger)

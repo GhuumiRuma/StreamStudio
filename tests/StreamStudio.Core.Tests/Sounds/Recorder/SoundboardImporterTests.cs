@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
@@ -412,6 +413,12 @@ public sealed class SoundboardImporterTests : IDisposable
         public StudioState Current => current();
 
         public event EventHandler<StudioChangedEventArgs>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        event EventHandler? INotifyChanged.Changed
         {
             add { }
             remove { }
