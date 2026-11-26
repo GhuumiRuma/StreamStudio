@@ -413,6 +413,30 @@ public sealed class OverlayEndpointTests
     }
 
     [Fact]
+    public async Task TriggerHidesWhatItShowedAfterItsTimeUnlessItWasShownAgain()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Stickers, s =>
+        {
+            s.Stickers.Add(new Sticker { Id = "again" });
+            s.Stickers.Add(new Sticker { Id = "once" });
+        });
+        fx.Events.TriggerStickers(new StickerTrigger { StickerIds = ["again", "once"], HideAfterSeconds = 3 });
+        await fx.Hub.WhenIdleAsync();
+        Assert.All(fx.Studio.Current.Stickers, s => Assert.True(s.Visible));
+
+        fx.Time.Advance(TimeSpan.FromSeconds(1));
+        var later = fx.Time.GetUtcNow();
+        fx.Studio.Update(StudioAreas.Stickers, s => StudioActions.ShowSticker(s, "again", later));
+        await fx.Hub.WhenIdleAsync();
+        fx.Time.Advance(TimeSpan.FromSeconds(2));
+        await SpinWaitAsync(() => !fx.Studio.Current.Stickers.Single(s => s.Id == "once").Visible);
+        await fx.Hub.WhenIdleAsync();
+
+        Assert.True(fx.Studio.Current.Stickers.Single(s => s.Id == "again").Visible);
+    }
+
+    [Fact]
     public async Task TimerEndSoundRoutesOncePerTransitionAndNotForStartupFinishedTimers()
     {
         var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
