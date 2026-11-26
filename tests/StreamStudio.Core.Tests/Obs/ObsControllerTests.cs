@@ -98,6 +98,26 @@ public sealed class ObsControllerTests
     }
 
     [Fact]
+    public async Task SetupPutsTheOverlayInTheFirstSceneWhenObsHasNoProgramScene()
+    {
+        // In Studio Mode, OBS can answer that there's no program scene (null).
+        await using var server = await FakeObsServer.StartAsync(configure: s =>
+        {
+            s.AddScene("BRB");
+            s.StudioMode = true;
+            s.ProgramScene = null;
+        });
+        var controller = CreateController(server.Port);
+        await controller.ConnectAsync(TestContext.Current.CancellationToken);
+
+        var result = await controller.SetUpAsync(new ObsSetupOptions(), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Success);
+        Assert.Contains(server.Scenes.Single(s => s.Name == "Scene").Items, item => item.SourceName == FakeObsServer.OverlayName);
+        Assert.DoesNotContain(server.Scenes.Single(s => s.Name == "BRB").Items, item => item.SourceName == FakeObsServer.OverlayName);
+    }
+
+    [Fact]
     public async Task SetupRefusesWhileStreaming()
     {
         await using var server = await FakeObsServer.StartAsync(streaming: true);

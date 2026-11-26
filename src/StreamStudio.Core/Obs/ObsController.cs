@@ -713,7 +713,8 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         var video = await client.SendAsync(new GetVideoSettings(), cancellationToken).ConfigureAwait(false);
         var sceneList = await client.SendAsync(new GetSceneList(), cancellationToken).ConfigureAwait(false);
         if (!sceneList.TryGetProperty("scenes", out var sceneArray) || sceneArray.ValueKind != JsonValueKind.Array || sceneArray.GetArrayLength() == 0) throw new InvalidOperationException("OBS did not return any scenes.");
-        var currentScene = JsonRead.AsString(sceneList, "currentProgramSceneName") ?? JsonRead.AsString(sceneArray[0], "sceneName") ?? throw new InvalidOperationException("OBS did not return a scene name.");
+        // In Studio Mode with no program scene, OBS sends null; Text keeps that null, so the first scene is used instead.
+        var currentScene = JsonRead.Text(sceneList, "currentProgramSceneName") ?? JsonRead.AsString(sceneArray[0], "sceneName") ?? throw new InvalidOperationException("OBS did not return a scene name.");
         var scenes = allScenes ? sceneArray.EnumerateArray().Select(s => JsonRead.AsString(s, "sceneName")).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToArray() : [currentScene];
         var inputSettings = new JsonObject { ["url"] = _overlay.OverlayUrl, ["width"] = JsonRead.Int(video, "baseWidth") ?? 1920, ["height"] = JsonRead.Int(video, "baseHeight") ?? 1080, ["reroute_audio"] = true, ["shutdown"] = false, ["restart_when_active"] = false };
         var inputs = await client.SendAsync(new GetInputList(), cancellationToken).ConfigureAwait(false);
