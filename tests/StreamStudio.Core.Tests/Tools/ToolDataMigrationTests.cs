@@ -122,7 +122,7 @@ public sealed class ToolDataMigrationTests : IDisposable
         var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
         var manager = new ToolsManager(paths, settings, new HttpClient(new EmptyHandler()), TimeProvider.System, NullLogger<ToolsManager>.Instance, _manifest, new FakeRunner());
 
-        await manager.RefreshFromDisk(checkHashes: true);
+        await manager.RefreshFromDiskAsync(checkHashes: true);
 
         Assert.False(manager.IsReady);
         Assert.Null(manager.MediaMtxPath);

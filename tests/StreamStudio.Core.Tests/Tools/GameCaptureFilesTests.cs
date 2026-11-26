@@ -289,7 +289,7 @@ public sealed class GameCaptureFilesTests : IDisposable
         Assert.True(File.Exists(Path.Combine(runtime, "data", "obs-plugins", "win-capture", "graphics-hook64.dll")));
         Assert.False(File.Exists(Path.Combine(runtime, "data", "obs-plugins", "win-capture", "obs-vulkan64.json")));
         Assert.DoesNotContain("graphics-hook", await File.ReadAllTextAsync(Path.Combine(runtime, "installed.json"), Ct), StringComparison.Ordinal);
-        await manager.RefreshFromDisk(checkHashes: true, Ct);
+        await manager.RefreshFromDiskAsync(checkHashes: true, Ct);
         Assert.Equal(ToolsState.Ready, manager.Status.EngineState);
 
         var requests = server.Ranges.Count;
@@ -312,7 +312,7 @@ public sealed class GameCaptureFilesTests : IDisposable
         Assert.NotEmpty(server.Ranges);
         Assert.DoesNotContain(null, server.Ranges);
         Assert.True(server.BytesSent < zip.Length / 3, $"Downloaded {server.BytesSent} of {zip.Length} bytes.");
-        await manager.RefreshFromDisk(checkHashes: true, Ct);
+        await manager.RefreshFromDiskAsync(checkHashes: true, Ct);
         Assert.Equal(ToolsState.Ready, manager.Status.EngineState);
     }
 
@@ -390,7 +390,7 @@ public sealed class GameCaptureFilesTests : IDisposable
         var zip = EngineZip(bytes);
         var (manager, _) = await EngineWithoutGameCaptureAsync(new RangeServer(zip), zip, files);
 
-        await manager.RefreshFromDisk(checkHashes: true, Ct);
+        await manager.RefreshFromDiskAsync(checkHashes: true, Ct);
 
         Assert.Equal(ToolsState.Ready, manager.Status.EngineState);
         Assert.Equal(GameCaptureFilesState.Missing, GameCaptureFiles.Check(manager.EngineRuntimeDirectory!, files));

@@ -491,9 +491,9 @@ internal sealed partial class RecorderWindow : Window
         }
     }
 
-    private void Fire(Func<Task> action) => _ = Run(action);
+    private void Fire(Func<Task> action) => _ = RunAsync(action);
 
-    private async Task Run(Func<Task> action)
+    private async Task RunAsync(Func<Task> action)
     {
         try
         {

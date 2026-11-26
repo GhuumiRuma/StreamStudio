@@ -6,7 +6,7 @@ internal sealed class ToolsStartupHostedService(ToolsManager manager) : Backgrou
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _ = Task.Run(() => manager.RefreshFromDisk(checkHashes: true, stoppingToken), CancellationToken.None);
+        _ = Task.Run(() => manager.RefreshFromDiskAsync(checkHashes: true, stoppingToken), CancellationToken.None);
         return Task.CompletedTask;
     }
 }

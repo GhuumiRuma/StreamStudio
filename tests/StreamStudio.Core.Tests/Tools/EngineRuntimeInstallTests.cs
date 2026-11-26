@@ -165,12 +165,12 @@ public sealed class EngineRuntimeInstallTests : IDisposable
 
         // Same size, different bytes: the startup check (sizes only) still trusts it.
         await File.WriteAllTextAsync(Path.Combine(dir, "bin", "64bit", "obs.dll"), "OBS");
-        await manager.RefreshFromDisk(checkHashes: true);
+        await manager.RefreshFromDiskAsync(checkHashes: true);
         Assert.Equal(ToolsState.Ready, manager.Status.EngineState);
 
         // A file that shrank or vanished (e.g. removed by antivirus) is caught.
         File.Delete(Path.Combine(dir, "data", "libobs", "locale", "en-US.ini"));
-        await manager.RefreshFromDisk(checkHashes: true);
+        await manager.RefreshFromDiskAsync(checkHashes: true);
         Assert.Equal(ToolsState.Failed, manager.Status.EngineState);
         Assert.Contains("damaged", manager.Status.EngineError);
         Assert.Null(manager.EngineRuntimeDirectory);
@@ -214,7 +214,7 @@ public sealed class EngineRuntimeInstallTests : IDisposable
         var dir = manager.EngineRuntimeDirectory!;
         await File.WriteAllTextAsync(Path.Combine(dir, "bin", "64bit", "StreamStudio.Engine.exe"), "copied in by the app");
 
-        await manager.RefreshFromDisk(checkHashes: true);
+        await manager.RefreshFromDiskAsync(checkHashes: true);
         await manager.InstallEngineAsync();
 
         Assert.Equal(ToolsState.Ready, manager.Status.EngineState);
@@ -438,7 +438,7 @@ public sealed class EngineRuntimeInstallTests : IDisposable
 
         var manager = Manager(paths, Settings(paths, VideoEngineKind.BuiltIn), new ToolManifest([package]), new UrlHandler());
         Assert.Equal(ToolsState.Ready, manager.Status.EngineState);
-        await manager.RefreshFromDisk(checkHashes: true);
+        await manager.RefreshFromDiskAsync(checkHashes: true);
         Assert.Equal(ToolsState.Ready, manager.Status.EngineState);
         Assert.Equal(dir, manager.EngineRuntimeDirectory);
     }

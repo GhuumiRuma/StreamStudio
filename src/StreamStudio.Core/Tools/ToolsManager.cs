@@ -325,7 +325,7 @@ internal sealed class ToolsManager : IToolsManager
         return results.Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    internal async Task RefreshFromDisk(bool checkHashes, CancellationToken cancellationToken = default)
+    internal async Task RefreshFromDiskAsync(bool checkHashes, CancellationToken cancellationToken = default)
     {
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
