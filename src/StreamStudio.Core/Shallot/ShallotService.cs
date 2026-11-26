@@ -49,7 +49,7 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
         catch (ObjectDisposedException)
         {
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
             _logger.LogWarning(ex, "Could not attach a finished take to its story.");
         }

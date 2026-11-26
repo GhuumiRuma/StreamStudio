@@ -514,8 +514,13 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         StateHasChanged();
     });
 
-    private void OnTakeSaved(object? sender, ShallotTakeSavedEventArgs e) =>
-        Toasts.ShowSuccess($"Saved “{e.Slug}” ({DurationText.Clock(e.Length)}).");
+    private void OnTakeSaved(object? sender, ShallotTakeSavedEventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        Toasts.ShowSuccess(e.Length > TimeSpan.Zero
+            ? $"Saved “{e.Slug}” ({DurationText.Clock(e.Length)})."
+            : $"Saved “{e.Slug}”.");
+    });
 
     private void OnObsChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
     {
