@@ -88,6 +88,16 @@ internal sealed class FakeRecordingLibrary : IRecordingLibrary
     public Task<RecordingResult> DeleteAsync(string id) =>
         Task.FromResult(RecordingResult.Failure(RecordingProblem.NotFound));
 
+    public Task<RecordingResult> TrashAsync(string id) =>
+        Task.FromResult(RecordingResult.Failure(RecordingProblem.NotFound));
+
+    public Task<RecordingResult> RestoreAsync(SavedRecording recording) =>
+        Task.FromResult(RecordingResult.Failure(RecordingProblem.NotFound));
+
+    public Task DiscardTrashedAsync(string id) => Task.CompletedTask;
+
+    public bool IsTrashed(string id) => false;
+
     public Task<RecordingUse> OpenForUseAsync(string id) =>
         Task.FromResult(RecordingUse.Failure(RecordingProblem.NotFound));
 

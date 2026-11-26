@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Storage;
@@ -78,9 +79,7 @@ internal sealed class FileObsOwnership(AppPaths paths, ILogger<FileObsOwnership>
                 }
 
                 Directory.CreateDirectory(paths.RuntimeDir);
-                var temp = MarkerPath + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(owned, StudioJson.File));
-                File.Move(temp, MarkerPath, overwrite: true);
+                AtomicFile.WriteText(MarkerPath, JsonSerializer.Serialize(owned, StudioJson.File), new UTF8Encoding(false));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

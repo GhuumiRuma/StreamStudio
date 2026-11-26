@@ -5,6 +5,7 @@ using StreamStudio.Core.Obs;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
+using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Obs;
 
 namespace StreamStudio.IntegrationTests.Shell;
@@ -29,6 +30,8 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
 
     private const string ScenesReady = "() => document.querySelectorAll('li.scene-tile').length >= 2";
     private const string GoLiveButton = "fluent-button.go-live-button:not([disabled])";
+    // Going live asks first; this presses the question's own "Go live" button (inside the dialog, never the page's).
+    private const string PressConfirmScript = "() => { for (const d of document.querySelectorAll('fluent-dialog, [role=dialog], [role=alertdialog], dialog')) { for (const b of d.querySelectorAll('fluent-button, button')) { if ((b.textContent || '').trim() === 'Go live' && !b.hasAttribute('disabled')) { b.click(); return true; } } } return false; }";
     private const string StopStreamingShown = "() => [...document.querySelectorAll('fluent-button')].some(b => (b.textContent || '').includes('Stop streaming'))";
     private const string RememberTicked = "() => document.querySelector('.close-choice label.ss-check input[type=checkbox]')?.checked === true";
     private const string NoQuestion = "() => !document.querySelector('.close-choice')";
@@ -303,6 +306,8 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
 
                 var logs = fixture.ReadLogs();
                 Assert.Contains($"(process {a.Identity.ProcessId}) that an earlier Stream Studio left running", logs);
+                const string unclean = "The last run did not end cleanly.";
+                Assert.True(System.Text.RegularExpressions.Regex.Count(logs, unclean) > System.Text.RegularExpressions.Regex.Count(before, unclean), "After End task, the next start should log that the last run did not end cleanly.");
                 Assert.DoesNotContain($"(process {b.Identity.ProcessId}) that an earlier Stream Studio left running", logs);
                 Assert.False(b.Process.HasExited, "A program that only shares a process number with an old leftover must not be ended.");
                 fixture.AssertBystandersUntouched();
@@ -388,7 +393,6 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
                 await again.WaitForExitAsync(TimeSpan.FromSeconds(30), ct);
                 Assert.Equal(0, again.Process.ExitCode);
             }
-
             await app.WaitForWindowAsync(TimeSpan.FromSeconds(15), ct);
 
             // Cancel: nothing changes.
@@ -728,6 +732,7 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
         await app.WaitForAsync($"() => !!document.querySelector('{GoLiveButton}')", TimeSpan.FromSeconds(60), "Go live to be ready", ct);
         var watch = Stopwatch.StartNew();
         await app.ClickAsync(GoLiveButton);
+        await app.WaitForAsync(PressConfirmScript, TimeSpan.FromSeconds(30), "the Go live question", ct);
         while (!await SinkLiveAsync(ct))
         {
             if (app.HasExited) throw new InvalidOperationException($"Stream Studio exited while going live.\n{fixture.AppLogTail(25)}");
@@ -751,8 +756,19 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
         }
     }
 
-    private static Task WaitForQuestionAsync(AppUnderTest app, string kind, CancellationToken ct) =>
-        app.WaitForAsync(QuestionShown, TimeSpan.FromSeconds(15), $"the \"{kind}\" close question", ct, kind);
+    private static async Task WaitForQuestionAsync(AppUnderTest app, string kind, CancellationToken ct)
+    {
+        try
+        {
+            await app.WaitForAsync(QuestionShown, TimeSpan.FromSeconds(15), $"the \"{kind}\" close question", ct, kind);
+        }
+        catch (TimeoutException)
+        {
+            // What the window looked like when the question never came.
+            try { await app.ScreenshotAsync($"no-{kind}-question.png", ct); } catch (Exception) { }
+            throw;
+        }
+    }
 
     private static Task WaitForFocusAsync(AppUnderTest app, string id, CancellationToken ct) =>
         app.WaitForAsync(HasFocus, TimeSpan.FromSeconds(5), $"#{id} to have the focus", ct, id);
@@ -887,7 +903,7 @@ public sealed partial class QuitPathsIntegrationTests(QuitPathsFixture fixture) 
                 var process = Process.GetProcessById(processId);
                 _ = process.SafeHandle;
                 var identity = Win32ProcessInspector.Instance.Identify(processId) ?? throw new InvalidOperationException($"OBS (process {processId}) has gone already.");
-                Assert.True(ProcessIdentity.IsUnder(identity.ExecutablePath, fixture.ObsFolder), $"Stream Studio started {identity.ExecutablePath}, not the OBS in {fixture.ObsFolder}.");
+                Assert.True(PathGuard.IsUnder(identity.ExecutablePath, fixture.ObsFolder), $"Stream Studio started {identity.ExecutablePath}, not the OBS in {fixture.ObsFolder}.");
                 fixture.Log($"Stream Studio opened OBS (process {processId}).");
                 return (process, identity);
             }

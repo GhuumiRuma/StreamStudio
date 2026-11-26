@@ -161,6 +161,22 @@ public sealed class EngineSupervisorTests
     }
 
     [Fact]
+    public async Task SavesAReportWithTheEnginesLastWordsWhenItStops()
+    {
+        await using var harness = new EngineTestHarness(withCrashReports: true);
+        await harness.StartRunningAsync();
+
+        harness.Launcher.Latest!.ErrorTail = "pipe exploded at frame 12";
+        harness.Launcher.Latest!.Crash();
+        await harness.WaitForRunningEngineAsync(2);
+
+        var report = Assert.Single(harness.CrashReports!.List());
+        var text = await File.ReadAllTextAsync(report.Path);
+        Assert.Contains("video engine", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("pipe exploded at frame 12", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CountsRestarts()
     {
         await using var harness = new EngineTestHarness();

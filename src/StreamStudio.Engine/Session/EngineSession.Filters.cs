@@ -89,6 +89,9 @@ internal sealed partial class EngineSession
                 "Your specified filter kind is not supported by OBS. Check that any necessary plugins are loaded.");
         }
 
+        // Checked before anything is attached, so a bad place can't leave a half-made filter on the source.
+        var wantedIndex = args.OptionalNumber("filterIndex", 0, 8192);
+        var wantedOn = args.OptionalBool("filterEnabled") ?? true;
         using var settings = args.OptionalObject("filterSettings", allowEmpty: true) is { } json ? ObsJson.ToData(json) : default;
         using var filter = new SourceRef(Obs.obs_source_create_private(kind, name, settings.Handle));
         if (filter.IsNull)
@@ -96,7 +99,16 @@ internal sealed partial class EngineSession
             throw new RequestFailure(EngineStatus.ResourceCreationFailed, "Creation of the filter failed.");
         }
 
+        // It joins the source switched off and is put in place before it is switched on, so no frame draws it in the wrong place or state.
+        Obs.obs_source_set_enabled(filter, false);
         Obs.obs_source_filter_add(source, filter);
+        if (wantedIndex is { } index)
+        {
+            var count = (int)Obs.obs_source_filter_count(source);
+            Obs.obs_source_filter_set_index(source, filter, (nuint)FlipFilterIndex((int)index, count));
+        }
+
+        if (wantedOn) Obs.obs_source_set_enabled(filter, true);
         return null;
     }
 

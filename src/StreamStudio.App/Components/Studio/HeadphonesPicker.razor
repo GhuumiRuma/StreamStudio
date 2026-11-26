@@ -3,6 +3,7 @@
 @implements IDisposable
 @inject IEngineHeadphones Headphones
 @inject IEngineSupervisor Engine
+@inject IUndoHistory History
 
 <div class="headphones-picker">
     <DeviceSelect Label="Your headphones" Items="@_devices" Value="@_current" ValueChanged="PickAsync"
@@ -84,6 +85,11 @@
         try
         {
             await Headphones.SetAsync(id, name);
+            if (!string.Equals(previous, id, StringComparison.Ordinal))
+            {
+                History.Record(new DelegateEntry(HistoryWords.ChoseHeadphones(name), "audio",
+                    _ => Headphones.SetAsync(previous, previousName), _ => Headphones.SetAsync(id, name)));
+            }
             _saved = string.Equals(id, HeadphonesChoice.DefaultId, StringComparison.Ordinal)
                 ? "Listening in now plays through whatever Windows uses for sound."
                 : $"Listening in now plays through {name}.";

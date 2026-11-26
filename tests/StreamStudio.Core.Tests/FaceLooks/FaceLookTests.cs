@@ -24,8 +24,9 @@ public sealed class FaceLookTests
         "makeup.blush: color opacity size lift",
         "makeup.contour: color opacity",
         "makeup.highlight: color opacity",
-        "makeup.lips: color opacity finish gloss liner",
-        "makeup.eyeshadow: color color2 opacity shimmer spread",
+        "makeup.browSides: color opacity",
+        "makeup.lips: color opacity finish gloss liner linerColor fullness",
+        "makeup.eyeshadow: color color2 opacity shimmer spread innerColor innerAmount cornerColor cornerAmount",
         "makeup.eyeliner: color opacity thickness wing",
         "makeup.lashes: color opacity length",
         "makeup.brows: color opacity thickness",
@@ -52,7 +53,7 @@ public sealed class FaceLookTests
     [Fact]
     public void The_file_has_exactly_the_shared_shape()
     {
-        using var document = JsonDocument.Parse(new FaceLook { Name = "Mine" }.ToJson());
+        using var document = JsonDocument.Parse(FullLook().ToJson());
         var root = document.RootElement;
 
         Assert.Equal(["kind", "version", "name", "intensity", "who", "touchUp", "makeup"], root.EnumerateObject().Select(p => p.Name));
@@ -414,6 +415,41 @@ public sealed class FaceLookTests
         Assert.False(look.IsNeutral);
     }
 
+    // A look with a liner colour of its own, which is the only way every key of the file is written.
+    private static FaceLook FullLook()
+    {
+        var look = new FaceLook { Name = "Mine" };
+        look.SetText("lips", "linerColor", "#9E3347");
+        return look;
+    }
+
+    [Fact]
+    public void A_look_saved_before_the_liner_had_a_colour_still_draws_the_lipstick_at_70_percent()
+    {
+        const string Old = """{"kind":"face-look","version":1,"makeup":{"lips":{"on":true,"color":"#B5122E","opacity":0.85,"finish":"matte","gloss":0.3,"liner":0.4}}}""";
+        var look = FaceLook.ParseOrDefault(Old);
+        Assert.Equal("#7F0D20", look.Text("lips", "linerColor"));
+
+        look.SetText("lips", "color", "#FF0000");
+        Assert.Equal("#B30000", look.Text("lips", "linerColor"));
+        Assert.DoesNotContain("linerColor", look.ToJson(), StringComparison.Ordinal);
+
+        look.SetText("lips", "linerColor", "#112233");
+        var saved = FaceLook.ParseOrDefault(look.ToJson());
+        Assert.Equal("#112233", saved.Text("lips", "linerColor"));
+        Assert.True(saved.SameSettingsAs(look));
+        Assert.False(saved.SameSettingsAs(FaceLook.ParseOrDefault(Old)));
+        Assert.Equal("#112233", saved.Clone().Text("lips", "linerColor"));
+    }
+
+    [Fact]
+    public void Bold_lip_pins_the_liner_colour_it_always_had()
+    {
+        var look = FaceLookPresets.Create("Bold lip")!;
+        Assert.Equal("#7F0D20", look.Text("lips", "linerColor"));
+        Assert.Contains("\"linerColor\":\"#7F0D20\"", look.ToJson(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Every_preset_is_a_complete_look_with_its_own_name()
     {
@@ -473,7 +509,7 @@ public sealed class FaceLookTests
     public void Every_setting_is_described_consistently()
     {
         Assert.Equal(8, FaceLookSchema.In(FaceLookGroup.TouchUp).Count());
-        Assert.Equal(9, FaceLookSchema.In(FaceLookGroup.Makeup).Count());
+        Assert.Equal(10, FaceLookSchema.In(FaceLookGroup.Makeup).Count());
         Assert.Equal(FaceLookSchema.FieldCount, FaceLookSchema.Features.SelectMany(f => f.Fields).Select(f => f.Index).Distinct().Count());
         Assert.Equal(Enumerable.Range(0, FaceLookSchema.FieldCount), FaceLookSchema.Features.SelectMany(f => f.Fields).Select(f => f.Index));
         Assert.Equal(FaceLookSchema.Features.Count, FaceLookSchema.Features.Select(f => f.Key).Distinct().Count());

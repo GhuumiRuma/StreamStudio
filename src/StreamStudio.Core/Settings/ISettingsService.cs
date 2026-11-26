@@ -14,5 +14,11 @@ public interface ISettingsService
     /// <summary>Applies <paramref name="mutate"/> to a copy, saves it and publishes it. Thread-safe. Returns the new snapshot.</summary>
     AppSettings Update(Action<AppSettings> mutate);
 
+    /// <summary>
+    /// Same, and records what changed (only for settings the user chose, never window spots or dismissed notes) in the undo
+    /// history under <paramref name="description"/>. Changes with the same <paramref name="mergeKey"/> within a moment become one entry.
+    /// </summary>
+    AppSettings Update(Action<AppSettings> mutate, string? description, string? mergeKey = null) => Update(mutate);
+
     event EventHandler? Changed;
 }

@@ -1,0 +1,53 @@
+@* Undo and Redo at the top of every page. They share one history with Ctrl+Z / Ctrl+Y and are disabled while a change is
+   being made or when there's nothing to take back. A greyed next change says why in its tooltip. *@
+@implements IDisposable
+@inject IUndoHistory History
+@inject ChangeFeedback Feedback
+@inject TimeProvider Time
+
+<div class="ss-history-buttons" role="toolbar" aria-label="Undo and redo">
+    <button type="button" class="ss-history-button" data-testid="undo-button" title="@UndoTip" aria-label="@HistoryWords.UndoLabel" disabled="@(!CanUndo)" @onclick="() => Feedback.StepAsync(true)">
+        <FluentIcon Value="@(new Icons.Regular.Size20.ArrowUndo())" Color="Color.Custom" CustomColor="currentColor" />
+        <span>@HistoryWords.UndoLabel</span>
+    </button>
+    <button type="button" class="ss-history-button" data-testid="redo-button" title="@RedoTip" aria-label="@HistoryWords.RedoLabel" disabled="@(!CanRedo)" @onclick="() => Feedback.StepAsync(false)">
+        <FluentIcon Value="@(new Icons.Regular.Size20.ArrowRedo())" Color="Color.Custom" CustomColor="currentColor" />
+        <span>@HistoryWords.RedoLabel</span>
+    </button>
+    <button type="button" class="ss-history-button" data-testid="recent-changes-button" @ref="_recent" title="@HistoryWords.RecentTip" aria-haspopup="menu" aria-label="@HistoryWords.RecentLabel" @onclick="OpenRecent">
+        <FluentIcon Value="@(new Icons.Regular.Size20.History())" Color="Color.Custom" CustomColor="currentColor" />
+        <span>@HistoryWords.RecentLabel</span>
+    </button>
+    <PopoverMenu @ref="_menu" Label="@HistoryWords.RecentLabel" OnPick="PickRecent" />
+</div>
+
+@code {
+    private string UndoTip => HistoryWords.UndoTip(History.UndoItems.FirstOrDefault() is { Available: false } stuck ? stuck : History.NextUndo, History.IsBusy);
+    private string RedoTip => HistoryWords.RedoTip(History.RedoItems.FirstOrDefault() is { Available: false } stuck ? stuck : History.NextRedo, History.IsBusy);
+    private bool CanUndo => !History.IsBusy && History.NextUndo is not null;
+    private bool CanRedo => !History.IsBusy && History.NextRedo is not null;
+
+    private PopoverMenu? _menu;
+    private ElementReference _recent;
+
+    private void OpenRecent()
+    {
+        var items = History.UndoItems.Take(15).ToList();
+        var now = Time.GetUtcNow();
+        var choices = items.Count == 0
+            ? new[] { new MenuChoice("none", HistoryWords.RecentEmpty, Enabled: false) }
+            : items.Select(i => new MenuChoice(i.Id.ToString(), HistoryWords.RecentLine(i, now), Enabled: i.Available && !History.IsBusy, AccessibleName: HistoryWords.RecentAccessibleName(i, now))).ToArray();
+        _menu?.OpenUnder([choices], _recent, keyboard: true, heading: items.Count == 0 ? null : HistoryWords.RecentHeading);
+    }
+
+    private async Task PickRecent(string key)
+    {
+        if (Guid.TryParse(key, out var id)) await Feedback.UndoUpToAsync(id);
+    }
+
+    protected override void OnInitialized() => History.Changed += OnChanged;
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => History.Changed -= OnChanged;
+}

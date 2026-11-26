@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Logging;
 
 namespace StreamStudio.Core.Obs;
 
@@ -43,6 +44,11 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
     private bool _refreshRunning;
     private bool _collectionChanging;
     private int _generation;
+
+    private long _sessionStamp;
+
+    /// <summary>Changes when the engine connects, disconnects or another scene collection is loaded: what undo entries refer to is gone.</summary>
+    public long SessionGeneration => Interlocked.Read(ref _sessionStamp);
     private IReadOnlyCollection<string>? _inputKinds;
     private bool _disposed;
 
@@ -105,8 +111,26 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
     /// </summary>
     private Task RefreshAfterChangeAsync(CancellationToken cancellationToken) => RefreshCoreAsync(cancellationToken);
 
+    /// <summary>
+    /// Like <see cref="RefreshAfterChangeAsync"/> for a change that already worked: the picture is current when it returns,
+    /// but a refresh that fails or is cancelled never makes the finished change look failed (a normal refresh follows).
+    /// </summary>
+    private async Task CatchUpAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Couldn't read OBS again right after a change.");
+            ScheduleRefresh();
+        }
+    }
+
     private void OnConnected(object? sender, EventArgs e)
     {
+        Interlocked.Increment(ref _sessionStamp);
         lock (_gate)
         {
             _generation++;
@@ -122,6 +146,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
 
     private void OnDisconnected(object? sender, EventArgs e)
     {
+        Interlocked.Increment(ref _sessionStamp);
         lock (_gate)
         {
             _generation++;
@@ -217,6 +242,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
             case "CurrentSceneCollectionChanged":
             case "CurrentProfileChanged":
                 var collectionSwitched = e.EventType == "CurrentSceneCollectionChanged";
+                Interlocked.Increment(ref _sessionStamp);
                 lock (_gate)
                 {
                     _collectionChanging = false;
@@ -340,6 +366,15 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
         }
 
         return state with { Scenes = scenes };
+    }
+
+    /// <summary>True when no scheduled refresh is waiting or running. Tests use it to start from a settled state.</summary>
+    internal bool IsRefreshIdle
+    {
+        get
+        {
+            lock (_gate) return !_refreshRunning;
+        }
     }
 
     /// <summary>Queues a full refresh; bursts of OBS events become one refresh.</summary>
@@ -492,7 +527,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
             if (!applied) return;
 
             // New cameras are checked once per connection, so this is usually no requests at all.
-            _ = Task.Run(() => CheckCamerasQuietlyAsync(TimeSpan.Zero), CancellationToken.None);
+            Task.Run(() => CheckCamerasQuietlyAsync(TimeSpan.Zero), CancellationToken.None).FireAndLog(_logger, "CheckCamerasQuietlyAsync");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

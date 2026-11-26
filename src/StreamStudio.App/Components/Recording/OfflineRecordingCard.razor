@@ -19,7 +19,7 @@
                 <span class="recorder-phase">@RecordWords.Headline(Status)</span>
             }
         </div>
-        <div class="recorder-clock" role="timer" aria-label="@($"Recorded {RecordWords.Clock(Status.Elapsed)}")">@RecordWords.Clock(Status.Elapsed)</div>
+        <div class="recorder-clock" role="timer" aria-label="@($"Recorded {DurationText.Clock(Status.Elapsed)}")">@DurationText.Clock(Status.Elapsed)</div>
 
         @if (BlockedReason is { } blocked && !Status.Active)
         {
@@ -76,7 +76,7 @@
                 <ol>
                     @foreach (var mark in Status.MarkList)
                     {
-                        <li>@RecordWords.Clock(mark)</li>
+                        <li>@DurationText.Clock(mark)</li>
                     }
                 </ol>
             </div>
@@ -95,7 +95,7 @@
     {
         <section class="ss-card ss-stack recorder-edit" aria-labelledby="@_editId">
             <h2 class="ss-card-title" id="@_editId">@EditTitle</h2>
-            <p class="ss-muted">@RecordWords.Clock(Status.Elapsed) saved in Videos / Stream Studio. Your original stays untouched.</p>
+            <p class="ss-muted">@DurationText.Clock(Status.Elapsed) saved in Videos / Stream Studio. Your original stays untouched.</p>
             <EditVideoOptions FilePath="@saved" ProjectName="@ProjectName" OnOpened="EditingOpened" />
             @if (ShowRecordingsLink)
             {
@@ -214,7 +214,7 @@
     private async Task MarkAsync()
     {
         if (await Recorder.MarkAsync() is not { } at) return;
-        _marked = RecordWords.Clock(at);
+        _marked = DurationText.Clock(at);
         _flash?.Dispose();
         _flash = new System.Threading.Timer(
             _ => InvokeAsync(() => { _marked = null; StateHasChanged(); }),

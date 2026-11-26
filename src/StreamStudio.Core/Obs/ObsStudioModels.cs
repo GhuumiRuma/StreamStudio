@@ -307,7 +307,20 @@ public sealed record ObsItemRecipe(
     bool Enabled,
     bool Locked,
     ObsTransform Transform,
-    ObsInputRecipe? Input);
+    ObsInputRecipe? Input,
+    string? BlendMode = null,
+    string? ScaleFilter = null,
+    JsonElement? TikTok = null)
+{
+    /// <summary>
+    /// The input as it was before the item went, always kept, even when it seemed to survive: OBS can hold a removed source for a
+    /// moment and delete it right after. At put-back it is reused if still there, and made again from this if not.
+    /// </summary>
+    public ObsInputRecipe? Backup { get; init; }
+
+    /// <summary>The item's id in the scene it was captured from; 0 when it isn't known.</summary>
+    public int ItemId { get; init; }
+}
 
 /// <summary>An input's kind, settings, filters and audio, captured before OBS deletes it.</summary>
 public sealed record ObsInputRecipe(
@@ -320,6 +333,23 @@ public sealed record ObsInputRecipe(
     string? MonitorType);
 
 public sealed record ObsFilterRecipe(string Name, string Kind, bool Enabled, JsonElement Settings);
+
+/// <summary>How far a scene restore got: the name it used and the new id of each item (0 = not put back yet). A retry carries on from here.</summary>
+public sealed class ObsSceneRestore(int itemCount)
+{
+    public string? Name { get; set; }
+    public int[] ItemIds { get; } = new int[itemCount];
+
+    /// <summary>The item each recipe item has made so far, finished or not.</summary>
+    public ObsItemRestore[] Parts { get; } = Enumerable.Range(0, itemCount).Select(_ => new ObsItemRestore()).ToArray();
+}
+
+/// <summary>How far putting one item back got: the id it was given (0 = none yet) and whether its input was fully set up. A retry finishes it rather than making another.</summary>
+public sealed class ObsItemRestore
+{
+    public int Id { get; set; }
+    public bool InputReady { get; set; }
+}
 
 /// <summary>A deleted scene: its name, position in the list and items (bottom first).</summary>
 public sealed record ObsSceneRecipe(string Name, IReadOnlyList<ObsItemRecipe> Items, IReadOnlyList<string> Skipped);

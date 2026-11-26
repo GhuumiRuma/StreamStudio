@@ -35,8 +35,8 @@ public sealed class MaskNeedsTests
     [Fact]
     public void Each_feature_draws_on_its_own_planes_and_the_planes_of_those_on_add_up()
     {
-        Assert.Equal(MaskPlanes.Lips | MaskPlanes.LipLiner | MaskPlanes.LipGloss, MaskNeeds.For(With("lips")));
-        Assert.Equal(MaskPlanes.Lid | MaskPlanes.Crease, MaskNeeds.For(With("eyeshadow")));
+        Assert.Equal(MaskPlanes.Lips | MaskPlanes.LipLiner | MaskPlanes.LipGloss | MaskPlanes.LipFull, MaskNeeds.For(With("lips")));
+        Assert.Equal(MaskPlanes.Lid | MaskPlanes.Crease | MaskPlanes.InnerCorner | MaskPlanes.OuterCorner, MaskNeeds.For(With("eyeshadow")));
         Assert.Equal(MaskPlanes.EyeWhites | MaskPlanes.EyeZone, MaskNeeds.For(With("eyes")));
         Assert.Equal(MaskPlanes.Skin, MaskNeeds.For(With("smoothing", "tone", "glow", "shine", "warmth", "foundation")));
         Assert.Equal(MaskPlanes.Skin | MaskPlanes.Teeth | MaskPlanes.Brows, MaskNeeds.For(With("tone", "teeth", "brows")));

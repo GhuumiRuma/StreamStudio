@@ -42,6 +42,52 @@ public sealed class StudioServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Confirmed_save_after_dispose_says_no_and_writes_nothing()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        service.Dispose();
+        if (File.Exists(paths.StudioFile)) File.Delete(paths.StudioFile);
+
+        Assert.False(await service.FlushAndConfirmAsync());
+        Assert.False(File.Exists(paths.StudioFile));
+    }
+
+    [Fact]
+    public async Task Flush_waits_for_a_save_the_timer_already_started_so_quitting_cannot_beat_it()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        var gate = (SemaphoreSlim)typeof(StudioService).GetField("_saveGate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(service)!;
+        await gate.WaitAsync(TestContext.Current.CancellationToken);
+
+        // The change is already taken by a save that is still writing, so nothing is dirty.
+        var flush = service.FlushAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(flush.IsCompleted);
+
+        gate.Release();
+        await flush.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Flush_also_waits_for_a_save_that_took_the_change_but_has_not_reached_the_write_yet()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        var inFlight = typeof(StudioService).GetField("_savesInFlight", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(inFlight);
+        inFlight.SetValue(service, 1);
+
+        var flush = service.FlushAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(flush.IsCompleted);
+
+        inFlight.SetValue(service, 0);
+        await flush.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task Stale_confirmed_save_cannot_overwrite_a_newer_snapshot()
     {
         var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();

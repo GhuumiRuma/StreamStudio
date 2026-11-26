@@ -20,6 +20,8 @@ internal sealed class FakeTikTokLayout(IObsStudio studio) : ITikTokLayout
 
     public string? Problem => null;
 
+    public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
+
     public event EventHandler? Changed;
 
     public (string Scene, TikTokItemChange[] Changes)[] Applied

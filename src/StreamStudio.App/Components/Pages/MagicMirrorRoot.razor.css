@@ -1,0 +1,19 @@
+.mirror-shell { min-height: 100vh; }
+
+.mirror-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+
+.mirror-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+
+.mirror-title { margin: 0; font-size: 1.4rem; }
+
+.mirror-controls { display: flex; align-items: center; gap: 16px; }
+
+.mirror-camera { display: flex; align-items: center; gap: 8px; }
+
+.mirror-error { color: var(--app-danger, #c42b1c); }
+
+/* Flips the picture only here; what viewers see never goes through this. */
+.mirror-editor.is-mirrored ::deep .look-preview img { transform: scaleX(-1); }
+
+.mirror-editor ::deep .look-side { flex: 1 1 clamp(320px, 55%, 900px); max-width: 900px; }
+.mirror-editor ::deep .look-main { flex: 1 1 380px; }

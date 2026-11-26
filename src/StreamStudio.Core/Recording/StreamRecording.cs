@@ -177,7 +177,7 @@ internal sealed class StreamRecording(
                 throw new InvalidDataException("The clip has no valid video timing.");
             // Audio can start before the first displayed video frame (B-frame decoder delay). Trim the video timeline.
             var start = videoStart + Math.Max(0, duration - ClipLength.TotalSeconds);
-            var clips = Path.Combine(Folder, "Clips");
+            var clips = paths.StreamClipsDir;
             Directory.CreateDirectory(clips);
             var finished = Path.Combine(clips, $"Clip-{DateTime.Now:yyyy-MM-dd-HHmmss}-{Guid.NewGuid():N}.mp4");
             output = finished + ".partial";
@@ -243,7 +243,7 @@ internal sealed class StreamRecording(
 
     public IReadOnlyList<StreamRecordingFile> Files()
     {
-        var folders = new[] { Folder, Path.Combine(Folder, "Clips") };
+        var folders = new[] { Folder, paths.StreamClipsDir };
         return folders.Where(Directory.Exists).SelectMany(p => Directory.EnumerateFiles(p, "*.mp4"))
             .Select(p => new FileInfo(p))
             .OrderByDescending(f => f.LastWriteTimeUtc)

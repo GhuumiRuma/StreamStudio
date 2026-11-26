@@ -1,4 +1,3 @@
-using System.Globalization;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Relay;
@@ -93,7 +92,7 @@ public static class StudioPresenter
             {
                 var total = Math.Max(active.Count, live.Count);
                 var since = live.Select(d => d.LiveSince).Where(d => d is not null).Select(d => d!.Value).DefaultIfEmpty(relay.LiveSince ?? default).Min();
-                var uptime = since == default ? null : FormatDuration(timeProvider.GetUtcNow() - since);
+                var uptime = since == default ? null : DurationText.Clock(timeProvider.GetUtcNow() - since);
                 return new NavPillView($"● Live on {live.Count} of {total}", uptime, "live", "/", $"Live on {live.Count} of {total} platform{Plural(total)}. Open Go Live.");
             }
 
@@ -363,6 +362,43 @@ public static class StudioPresenter
         if (!item.Enabled) badges.Add(new ItemBadge("Hidden", StudioTone.Neutral));
         if (item.Locked) badges.Add(new ItemBadge("Locked", StudioTone.Neutral));
         return badges;
+    }
+
+    /// <summary>The note for one camera or capture card added as several sources: plain about why only one can show it.</summary>
+    public static string DuplicateDeviceMessage(ObsDuplicateDevice duplicate)
+    {
+        ArgumentNullException.ThrowIfNull(duplicate);
+        var names = duplicate.AllNames.Select(n => $"“{n}”").ToArray();
+        var list = names.Length == 2 ? names[0] + " and " + names[1] : string.Join(", ", names[..^1]) + " and " + names[^1];
+        var thing = duplicate.LooksLikeCaptureCard ? "capture card" : "camera";
+        var message = $"{list} {(names.Length == 2 ? "both" : "all")} use your {thing}. It works in only one source at a time.";
+        if (duplicate.BlockedReason is { } blocked) return message + " " + blocked;
+        return duplicate.SetupsMatch ? message : message + " Their effects or settings differ, so choose whose to keep. The others are not mixed in.";
+    }
+
+    public static string ShareDeviceLabel(ObsDuplicateDevice duplicate)
+    {
+        ArgumentNullException.ThrowIfNull(duplicate);
+        return $"Share “{duplicate.KeepName}” in every scene";
+    }
+
+    public static string KeepSetupLabel(string sourceName) => $"Keep the set-up from “{sourceName}”";
+
+    public static string DuplicateDismissKey(ObsDuplicateDevice duplicate)
+    {
+        ArgumentNullException.ThrowIfNull(duplicate);
+        return string.Join("|", duplicate.AllNames.Order(StringComparer.Ordinal));
+    }
+
+    public static string ShareDeviceFailed(bool leftHalfDone) =>
+        leftHalfDone
+            ? "Couldn't share that camera, and some sources may be left half moved. Check your scenes."
+            : "Couldn't share that camera. Nothing was changed.";
+
+    public static string ShareDeviceDone(ObsDuplicateDevice duplicate, string? keepName = null)
+    {
+        ArgumentNullException.ThrowIfNull(duplicate);
+        return $"Your {(duplicate.LooksLikeCaptureCard ? "capture card" : "camera")} now shows from “{keepName ?? duplicate.KeepName}” in every scene";
     }
 
     public static string CameraBusyMessage(ObsSourceIssue issue, StreamingAppStatus apps)
@@ -688,14 +724,6 @@ public static class StudioPresenter
 
     /// <summary>Whether OBS runs on this PC, so Stream Studio can open, close and change its files.</summary>
     public static bool IsLocalObs(string? host) => ObsProcessManager.IsLocalHost(host);
-
-    public static string FormatDuration(TimeSpan elapsed)
-    {
-        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
-        return elapsed.TotalHours >= 1
-            ? string.Create(CultureInfo.InvariantCulture, $"{(int)elapsed.TotalHours}:{elapsed.Minutes:00}:{elapsed.Seconds:00}")
-            : string.Create(CultureInfo.InvariantCulture, $"{elapsed.Minutes}:{elapsed.Seconds:00}");
-    }
 
     private static bool IsActive(DestinationStatus destination) => destination.Phase is not DestinationPhase.Off and not DestinationPhase.Stopped;
 

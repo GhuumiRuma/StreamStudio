@@ -1,13 +1,20 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using StreamStudio.App.Components;
 using StreamStudio.App.Recording;
 using StreamStudio.App.Shell;
 using StreamStudio.Core.Camera;
+using StreamStudio.Core.Engine;
+using StreamStudio.Core.Relay;
+using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Sounds;
+using StreamStudio.Core.Storage;
 
 namespace StreamStudio.App.Hosting;
 
@@ -15,6 +22,7 @@ public static class ShellRegistration
 {
     public static IServiceCollection AddStreamStudioShell(this IServiceCollection services)
     {
+        services.AddScoped<IUiInterop, UiInterop>();
         services.AddSingleton<FileDropService>();
         services.AddSingleton<IFileDropService>(sp => sp.GetRequiredService<FileDropService>());
         services.AddSingleton<IFilePickerService, WpfFilePickerService>();
@@ -67,14 +75,28 @@ public static class ShellRegistration
         services.AddSingleton<IVoiceClips>(sp => sp.GetRequiredService<VoiceClips>());
         services.AddHostedService(sp => sp.GetRequiredService<VoiceClips>());
         services.AddSingleton<IReelForgeEditor, ReelForgeEditor>();
+        services.AddSingleton<IMagicMirrorWindow, MagicMirrorWindowHost>();
         services.AddSingleton<TrayIconService>();
         services.AddHostedService(sp => sp.GetRequiredService<TrayIconService>());
-        services.AddSingleton<CloseQuestions>();
+        services.AddSingleton(sp => new CloseQuestions(CloseMessageBox.Ask, sp.GetService<TimeProvider>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<CloseQuestions>>()));
         services.AddHostedService<StartupRunKeyService>();
         services.AddHostedService<HotkeyCoordinator>();
         // Registered after AddStreamStudioObs, so this replaces Core's always-visible default.
         services.AddSingleton<WpfAppVisibility>();
         services.AddSingleton<IAppVisibility>(sp => sp.GetRequiredService<WpfAppVisibility>());
+        services.AddSingleton(sp => new MainWindow(
+            sp,
+            sp.GetRequiredService<AppPaths>(),
+            sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredService<IRelayEngine>(),
+            sp.GetRequiredService<IFileDropService>(),
+            sp.GetRequiredService<CloseQuestions>(),
+            sp.GetRequiredService<ILogger<MainWindow>>(),
+            sp.GetService<IObsController>(),
+            sp.GetService<WpfAppVisibility>(),
+            sp.GetService<IOfflineRecording>(),
+            sp.GetService<IEnginePreview>(),
+            sp.GetService<TrayIconService>()));
         return services;
     }
 }

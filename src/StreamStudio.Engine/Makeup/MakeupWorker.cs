@@ -33,9 +33,13 @@ internal sealed class MakeupWorker : IDisposable
     private volatile bool _stop;
     private volatile bool _failed;
 
-    public MakeupWorker(Func<FaceAnalyser?>? createAnalyser = null)
+    private readonly ThreadPriority _priority;
+
+    /// <param name="priority">Below normal, so looking at faces never takes time from the picture. Tests that time the stop use normal.</param>
+    public MakeupWorker(Func<FaceAnalyser?>? createAnalyser = null, ThreadPriority priority = ThreadPriority.BelowNormal)
     {
         _createAnalyser = createAnalyser ?? CreateShared;
+        _priority = priority;
     }
 
     /// <summary>Where the finished looks turn up.</summary>
@@ -73,7 +77,7 @@ internal sealed class MakeupWorker : IDisposable
                 {
                     Name = "StreamStudio makeup",
                     IsBackground = true,
-                    Priority = ThreadPriority.BelowNormal,
+                    Priority = _priority,
                 };
                 _thread.Start();
             }

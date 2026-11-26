@@ -41,6 +41,9 @@ public sealed record ObsCapabilities(string? ObsVersion, string? WebSocketVersio
 
     public bool Supports(string requestType) => AvailableRequests.Contains(requestType);
 
+    /// <summary>True for the built-in engine only: it keeps scene items' own extras (scale filter, TikTok picture); her own OBS ignores them.</summary>
+    public bool HasEngineSceneItemExtras => Supports("SetSceneItemExtras");
+
     /// <summary>"jpg" when OBS can make JPEG screenshots (smallest), else "jpeg", else "png", else null.</summary>
     public string? ScreenshotFormat =>
         SupportedImageFormats.Contains("jpg") ? "jpg" :
@@ -123,6 +126,12 @@ public interface IObsConnection
     Task<JsonElement> RequestAsync(string requestType, JsonObject? requestData = null, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<ObsBatchResult>> RequestBatchAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// A batch that runs inside one video frame (obs-websocket SerialFrame), so no frame is drawn halfway. Transports that
+    /// can't say so run it as an ordinary batch.
+    /// </summary>
+    Task<IReadOnlyList<ObsBatchResult>> RequestBatchInOneFrameAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default) =>
+        RequestBatchAsync(requests, haltOnFailure, cancellationToken);
 
     /// <summary>
     /// Asks OBS for extra (usually high-volume) events, e.g. <see cref="ObsEventSubscriptions.InputVolumeMeters"/>, until the

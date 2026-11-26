@@ -8,7 +8,7 @@ using StreamStudio.Core.Presentation.Chat;
 using StreamStudio.Core.Presentation.Shortcuts;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
-using StreamStudio.Core.TwitchChat;
+using StreamStudio.Core.Platforms.Twitch.Chat;
 using StreamStudio.IntegrationTests.Chat;
 
 namespace StreamStudio.IntegrationTests.Shell;
@@ -147,12 +147,14 @@ public sealed class ChatWindowE2ETests : StudioAppTestBase
     {
         FakeTwitchChatServer? twitch = null;
         E2ENative.Box main = default;
+        var scale = 1.0;
         try
         {
             await RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test the chat window in the real app.", async _ =>
             {
                 twitch = await StartTwitchAsync();
                 main = E2ENative.InScreenPixels(E2ENative.MainScreen);
+                scale = E2ENative.MainScreenScale();
                 Assert.True(main.Width > 0 && main.Height > 0, "Couldn't read the main screen.");
                 WriteSettings(s =>
                 {
@@ -165,7 +167,7 @@ public sealed class ChatWindowE2ETests : StudioAppTestBase
                     s.ChatWindow.Placement = new WindowPlacement { Left = main.Right - 150, Top = main.Top + 200, Width = 380, Height = 520 };
                 });
                 WriteScene();
-            }, ct => OpensAgainAsync(twitch!, main, ct), TestContext.Current.CancellationToken);
+            }, ct => OpensAgainAsync(twitch!, main, scale, ct), TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -302,7 +304,7 @@ public sealed class ChatWindowE2ETests : StudioAppTestBase
         Assert.Empty(PageErrors());
     }
 
-    private async Task OpensAgainAsync(FakeTwitchChatServer twitch, E2ENative.Box main, CancellationToken ct)
+    private async Task OpensAgainAsync(FakeTwitchChatServer twitch, E2ENative.Box main, double scale, CancellationToken ct)
     {
         // It was open when Stream Studio last quit: it opens again at start without her asking, locked as she left it,
         // moved fully onto the screen, and clicks go through it.
@@ -311,8 +313,11 @@ public sealed class ChatWindowE2ETests : StudioAppTestBase
         Log($"The chat window opened at start: {window}.");
         AssertStyle(window.ExStyle, locked: true);
         Assert.True(window.Screen.Contains(window.Box), $"The chat window ({window.Box}) should be all on its screen ({window.Screen}).");
-        Assert.InRange(window.Box.Width, 379, 381);
-        Assert.InRange(window.Box.Height, 519, 521);
+        // A big, sharp screen makes the window's smallest size bigger than what she saved, and the window keeps to it.
+        var width = Math.Max(380, (int)Math.Ceiling(WindowPlacementMath.ChatWindowMinWidth * scale));
+        var height = Math.Max(520, (int)Math.Ceiling(WindowPlacementMath.ChatWindowMinHeight * scale));
+        Assert.InRange(window.Box.Width, width - 1, width + 1);
+        Assert.InRange(window.Box.Height, height - 1, height + 1);
         if (window.Screen == main)
         {
             Assert.Equal(main.Right, window.Box.Right);

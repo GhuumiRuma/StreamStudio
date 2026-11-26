@@ -89,8 +89,8 @@
         <h2 class="ss-card-title">3. Save it</h2>
         <label>Name <input class="ss-input" value="@_name" maxlength="40" @onchange="e => _name = e.Value?.ToString() ?? string.Empty" /></label>
         <div class="ss-row">
-            <FluentButton Appearance="Appearance.Accent" OnClick="MakeStickerAsync" Disabled="@_busy">Make a sticker</FluentButton>
-            <FluentButton Appearance="Appearance.Accent" OnClick="MakeEmoteAsync" Disabled="@(_busy || !_square)" Title="@(_square ? null : "Choose the square shape first, so the emote isn't squashed")">Save emote files</FluentButton>
+            <ActionButton Appearance="Appearance.Accent" Action="MakeStickerAsync" Disabled="@_busy">Make a sticker</ActionButton>
+            <ActionButton Appearance="Appearance.Accent" Action="MakeEmoteAsync" Disabled="@(_busy || !_square)" Tooltip="@(_square ? null : "Choose the square shape first, so the emote isn't squashed")">Save emote files</ActionButton>
         </div>
         <p class="ss-muted">Emotes are saved as 28, 56 and 112 pixel PNGs (GIFs when animated), the sizes Twitch asks for. Animated emotes are trimmed to 60 frames and 5 seconds. You upload them in your Twitch Creator Dashboard.</p>
         @if (_emoteFolder is not null)
@@ -273,7 +273,7 @@
                 box = LayoutBox.FreeSpotInSafeZone(box.Width, box.Height, box.Y, state.OccupiedBoxes());
                 box.Z = z;
                 state.Stickers.Add(new Sticker { Name = name, MediaId = result.MediaId!, Kind = MediaKind.Image, NaturalWidth = result.Width ?? 0, NaturalHeight = result.Height ?? 0, Visible = false, Box = box });
-            });
+            }, HistoryWords.MadeSticker);
             _madeSticker = true;
         }
         catch (JSException) { _error = "The sticker couldn't be made. Try choosing the area again."; }

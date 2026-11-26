@@ -1,0 +1,25 @@
+@typeparam TEnum where TEnum : struct, Enum
+@* A drop-down listing every member of an enum. Picking one reports it through ValueChanged. *@
+
+<select class="@Class" value="@Value" @onchange="Picked" @attributes="Attributes">
+    @foreach (var member in Enum.GetValues<TEnum>())
+    {
+        <option value="@member">@(Label?.Invoke(member) ?? member.ToString())</option>
+    }
+</select>
+
+@code {
+    [Parameter, EditorRequired] public TEnum Value { get; set; }
+
+    [Parameter] public EventCallback<TEnum> ValueChanged { get; set; }
+
+    /// <summary>Plain-words name for a member. Defaults to the member's own name.</summary>
+    [Parameter] public Func<TEnum, string>? Label { get; set; }
+
+    [Parameter] public string Class { get; set; } = "ss-input";
+
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? Attributes { get; set; }
+
+    private Task Picked(ChangeEventArgs e) =>
+        Enum.TryParse<TEnum>(e.Value?.ToString(), out var picked) ? ValueChanged.InvokeAsync(picked) : Task.CompletedTask;
+}

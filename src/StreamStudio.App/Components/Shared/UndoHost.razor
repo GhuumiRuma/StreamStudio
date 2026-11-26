@@ -1,38 +1,36 @@
-@* The undo bar (bottom centre). Rendered once, in MainLayout. Ctrl+Z undoes while it's showing, and also undoes layout
-   changes in the scene being edited (whichever happened last). Ctrl+Y or Ctrl+Shift+Z redoes layout changes. *@
+@* The undo bar (bottom centre). Rendered once, in MainLayout. Ctrl+Z undoes the newest change anywhere (the one global history);
+   Ctrl+Y or Ctrl+Shift+Z redoes it. *@
 @implements IAsyncDisposable
-@inject IUndoService Undo
-@inject ILayoutHistory History
-@inject IToastService Toasts
-@inject TimeProvider Time
-@inject IJSRuntime JS
+@inject ChangeFeedback Feedback
+@inject IUiInterop Ui
 
-@if (_offer is not null)
+@if (Feedback.Current is { } notice)
 {
-    <div class="ss-undo" role="status" aria-live="polite">
-        <span class="ss-undo-message">@_offer.Message</span>
-        @if (_offer.PendingCount > 1)
+    <div class="ss-undo @(notice.IsFailure ? "ss-undo-failed" : "")" role="status" aria-live="polite" data-testid="change-bar"
+         @onmouseenter="() => Feedback.Hold(true)" @onmouseleave="() => Feedback.Hold(false)"
+         @onfocusin="() => Feedback.Hold(true)" @onfocusout="() => Feedback.Hold(false)">
+        <span class="ss-undo-message">@notice.Message</span>
+        @if (notice.ActionLabel is not null && notice.Action is not null)
         {
-            <span class="ss-undo-more">(+@(_offer.PendingCount - 1) more)</span>
+            <FluentButton Appearance="Appearance.Accent" OnClick="notice.Action">@notice.ActionLabel</FluentButton>
         }
-        <FluentButton Appearance="Appearance.Accent" OnClick="UndoAsync" Title="Undo (Ctrl+Z)">Undo</FluentButton>
-        <span class="ss-undo-seconds" aria-hidden="true">@SecondsLeft s</span>
-        <button type="button" class="ss-undo-close" aria-label="Dismiss" @onclick="Dismiss">×</button>
+        <button type="button" class="ss-undo-close" aria-label="@HistoryWords.Dismiss" @onclick="Feedback.Dismiss">×</button>
     </div>
+}
+else
+{
+    // No "pointer left" arrives for a bar that was removed while she pointed at it.
+    Feedback.ReleaseHold();
 }
 
 @code {
-    private UndoOffer? _offer;
     private PeriodicTimer? _ticker;
-    private IJSObjectReference? _module;
+    private bool _wasShowing;
     private DotNetObjectReference<UndoHost>? _self;
-
-    private int SecondsLeft => _offer is null ? 0 : Math.Max(0, (int)Math.Ceiling((_offer.ExpiresAt - Time.GetUtcNow()).TotalSeconds));
 
     protected override void OnInitialized()
     {
-        _offer = Undo.Current;
-        Undo.Changed += OnChanged;
+        Feedback.Changed += OnChanged;
         _ticker = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
         _ = TickAsync(_ticker);
     }
@@ -43,51 +41,20 @@
         try
         {
             _self = DotNetObjectReference.Create(this);
-            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
-            await _module.InvokeVoidAsync("registerUndoShortcut", _self);
+            await Ui.RegisterUndoShortcutAsync(_self);
         }
         catch (JSDisconnectedException)
         {
         }
     }
 
-    /// <summary>
-    /// Called from ui.js for Ctrl+Z outside text fields. Undoes whichever came last: the undo bar's offer or the newest
-    /// layout change in the scene (and picture) being edited. Returns true when something was undone.
-    /// </summary>
+    /// <summary>Called from ui.js for Ctrl+Z outside text fields. Undoes the newest change anywhere in the app. Returns true when something was undone.</summary>
     [JSInvokable]
-    public async Task<bool> UndoFromShortcut()
-    {
-        var offer = Undo.Current;
-        var target = ActiveTarget();
-        var step = target is { } t ? History.PeekUndo(t) : null;
-        if (offer is not null && (step is null || offer.OfferedAt >= step.At)) return Undo.UndoLatest();
-        if (target is not { } active || step is null) return false;
-        return await StepAsync(() => History.UndoAsync(active), "undo");
-    }
+    public Task<bool> UndoFromShortcut() => Feedback.StepAsync(true);
 
-    /// <summary>Called from ui.js for Ctrl+Y or Ctrl+Shift+Z outside text fields. Redoes a layout change.</summary>
+    /// <summary>Called from ui.js for Ctrl+Y or Ctrl+Shift+Z outside text fields. Redoes the change that was undone last.</summary>
     [JSInvokable]
-    public async Task<bool> RedoFromShortcut()
-    {
-        if (ActiveTarget() is not { } target || History.PeekRedo(target) is null) return false;
-        return await StepAsync(() => History.RedoAsync(target), "redo");
-    }
-
-    private LayoutTarget? ActiveTarget() => History.ActiveScene is { } scene ? new LayoutTarget(scene, History.ActivePicture) : null;
-
-    private async Task<bool> StepAsync(Func<Task<bool>> step, string what)
-    {
-        try
-        {
-            return await step();
-        }
-        catch (Exception ex)
-        {
-            Toasts.ShowError($"Couldn't {what} that. " + StudioUi.Describe(ex));
-            return false;
-        }
-    }
+    public Task<bool> RedoFromShortcut() => Feedback.StepAsync(false);
 
     private async Task TickAsync(PeriodicTimer timer)
     {
@@ -95,7 +62,9 @@
         {
             while (await timer.WaitForNextTickAsync())
             {
-                if (_offer is not null) await InvokeAsync(StateHasChanged);
+                var showing = Feedback.Current is not null;
+                if (showing || _wasShowing) await InvokeAsync(StateHasChanged);
+                _wasShowing = showing;
             }
         }
         catch (ObjectDisposedException)
@@ -103,26 +72,17 @@
         }
     }
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() => { _offer = Undo.Current; StateHasChanged(); });
-
-    private Task UndoAsync()
-    {
-        Undo.UndoLatest();
-        return Task.CompletedTask;
-    }
-
-    private void Dismiss() => Undo.Dismiss();
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
     public async ValueTask DisposeAsync()
     {
-        Undo.Changed -= OnChanged;
+        Feedback.Changed -= OnChanged;
         _ticker?.Dispose();
-        if (_module is not null)
+        if (_self is not null)
         {
             try
             {
-                await _module.InvokeVoidAsync("unregisterUndoShortcut");
-                await _module.DisposeAsync();
+                await Ui.UnregisterUndoShortcutAsync();
             }
             catch (JSDisconnectedException)
             {

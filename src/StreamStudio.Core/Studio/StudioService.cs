@@ -1,11 +1,12 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Alerts;
+using StreamStudio.Core.History;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Studio;
 
-internal sealed class StudioService : IStudioService, IDisposable
+internal sealed class StudioService : IStudioService, IPropertyStore, IDisposable
 {
     private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(500);
     private readonly object _gate = new();
@@ -16,10 +17,15 @@ internal sealed class StudioService : IStudioService, IDisposable
     private ITimer? _timer;
     private StudioState _current;
     private bool _dirty;
+    // Saves that took the change (so it is no longer dirty) but haven't finished writing it.
+    private int _savesInFlight;
     private bool _disposed;
 
-    public StudioService(AppPaths paths, TimeProvider timeProvider, ILogger<StudioService> logger)
+    private readonly IUndoHistory? _history;
+
+    public StudioService(AppPaths paths, TimeProvider timeProvider, ILogger<StudioService> logger, IUndoHistory? history = null)
     {
+        _history = history;
         _paths = paths;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -34,39 +40,88 @@ internal sealed class StudioService : IStudioService, IDisposable
 
     public event EventHandler<StudioChangedEventArgs>? Changed;
 
-    public StudioState Update(string area, Action<StudioState> mutate)
+    public StudioState Update(string area, Action<StudioState> mutate) => Update(area, mutate, null);
+
+    public StudioState Update(string area, Action<StudioState> mutate, string? description, string? mergeKey = null)
     {
         ArgumentNullException.ThrowIfNull(mutate);
-        StudioState next;
-        lock (_gate)
+        return Commit(area, state =>
         {
-            ThrowIfDisposed();
-            next = StudioJson.DeepClone(_current);
-            mutate(next);
-            next = Normalize(next);
-            _current = next;
-            _dirty = true;
-            ScheduleSaveLocked();
+            mutate(state);
+            return state;
+        }, description, mergeKey, out _);
+    }
+
+    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone)
+    {
+        var skipped = 0;
+        Commit(area, state => PropertyChanges.Apply(state, changes, undo, out skipped), null, null, out _);
+        leftAlone = skipped;
+    }
+
+    private StudioState Commit(string area, Func<StudioState, StudioState> transform, string? description, string? mergeKey, out StudioState previous)
+    {
+        StudioState next;
+        // Between publishing the new state and recording it, a file the change dropped belongs to neither: keep the clean-up away.
+        var hold = _history?.HoldFiles();
+        try
+        {
+            lock (_gate)
+            {
+                ThrowIfDisposed();
+                previous = _current;
+                next = Normalize(transform(StudioJson.DeepClone(_current)));
+                _current = next;
+                _dirty = true;
+                ScheduleSaveLocked();
+            }
+
+            if (_history is { } history && history.WouldRecord(description is not null))
+            {
+                var changes = PropertyChanges.Diff(previous, next);
+                if (changes.Count > 0) history.Record(new PropertyEntry(this, area, description ?? "", changes) { MergeKey = mergeKey });
+            }
+        }
+        finally
+        {
+            hold?.Dispose();
         }
 
-        Changed?.Invoke(this, new StudioChangedEventArgs(area));
+        // Listeners run outside the action group: what they start, and the changes they make, are not part of it.
+        using (_history?.SuppressGroup())
+        {
+            Changed?.Invoke(this, new StudioChangedEventArgs(area));
+        }
+
         return next;
     }
 
     public async Task FlushAsync()
     {
-        StudioState snapshot;
+        StudioState? snapshot = null;
         lock (_gate)
         {
             _timer?.Dispose();
             _timer = null;
-            if (!_dirty)
+            if (_dirty)
             {
-                return;
+                snapshot = _current;
+                _dirty = false;
+                _savesInFlight++;
             }
+        }
 
-            snapshot = _current;
-            _dirty = false;
+        if (snapshot is null)
+        {
+            // A save may have taken the change and still be writing (or about to); wait for every one so quitting cannot finish first.
+            do
+            {
+                await _saveGate.WaitAsync().ConfigureAwait(false);
+                _saveGate.Release();
+                lock (_gate) if (_savesInFlight == 0) return;
+                await Task.Delay(1).ConfigureAwait(false);
+            }
+            while (true);
         }
 
         await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
@@ -77,10 +132,13 @@ internal sealed class StudioService : IStudioService, IDisposable
         StudioState snapshot;
         lock (_gate)
         {
+            // After dispose nothing may be written: the answer is "not saved", so callers keep what they would have removed.
+            if (_disposed) return false;
             _timer?.Dispose();
             _timer = null;
             snapshot = _current;
             _dirty = false;
+            _savesInFlight++;
         }
 
         return await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
@@ -274,6 +332,7 @@ internal sealed class StudioService : IStudioService, IDisposable
         foreach (var info in AlertCatalog.All)
         {
             var rule = saved.FirstOrDefault(r => r.Kind == info.Kind) ?? AlertCatalog.NewRule(info.Kind);
+            if (string.IsNullOrEmpty(rule.Id)) rule.Id = info.Kind.ToString();
             rule.Volume = Clamp01(rule.Volume);
             rule.Seconds = Math.Clamp(rule.Seconds, MinAlertSeconds, MaxAlertSeconds);
             rule.Minimum = Math.Clamp(rule.Minimum, 0, MaxAlertMinimum);
@@ -302,6 +361,7 @@ internal sealed class StudioService : IStudioService, IDisposable
             if (!_dirty) return;
             snapshot = _current;
             _dirty = false;
+            _savesInFlight++;
             _timer?.Dispose();
             _timer = null;
         }
@@ -332,6 +392,7 @@ internal sealed class StudioService : IStudioService, IDisposable
         }
         finally
         {
+            lock (_gate) _savesInFlight--;
             _saveGate.Release();
         }
     }

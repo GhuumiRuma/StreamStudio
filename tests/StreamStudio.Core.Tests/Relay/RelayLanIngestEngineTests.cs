@@ -57,7 +57,9 @@ public sealed class RelayLanIngestEngineTests
         Assert.Equal([.. ThisPcOnly, "192.168.1.30/32"], LiveIps(ReadConfig(fx)));
         Assert.Single(fx.Launcher.MediaMtxProcesses);
         Assert.False(fx.Launcher.MediaMtxProcesses[0].HasExited);
-        Assert.Equal(["GAMING-PC"], lan.Lookups);
+        // The waits move the fake clock on, so on a busy machine the 30-second lookup can run too: count only that it looked up this name.
+        Assert.NotEmpty(lan.Lookups);
+        Assert.All(lan.Lookups, name => Assert.Equal("GAMING-PC", name));
     }
 
     [Fact]
@@ -70,13 +72,19 @@ public sealed class RelayLanIngestEngineTests
         await fx.WaitForAsync(() => fx.Engine.LanStatus.OtherPcFound);
         Assert.Equal([.. ThisPcOnly, "192.168.1.30/32"], LiveIps(ReadConfig(fx)));
 
+        // The waits above move the fake clock 50 ms per check, so on a busy machine 30 s may already have passed and the periodic lookup already run.
         lan.SetName("GAMING-PC", "192.168.1.31");
+        var before = lan.Lookups.Count;
         fx.Time.Advance(RelayEngine.LanLookupInterval);
+        // A lookup from the earlier waits can still be running on a busy machine, and the engine skips a lookup while one runs.
+        // So the clock keeps moving until a new lookup has started. Reading the config can overlap the engine's write and make
+        // it fail, and the engine then tries again after 5 seconds, so the clock has to be free to move on until it lands.
+        await fx.WaitForAsync(() => lan.Lookups.Count > before);
         await fx.WaitForAsync(() => LiveIps(ReadConfig(fx)).Contains("192.168.1.31/32"));
 
         // The old address can't send any more.
         Assert.Equal([.. ThisPcOnly, "192.168.1.31/32"], LiveIps(ReadConfig(fx)));
-        Assert.Equal(2, lan.Lookups.Count);
+        Assert.True(lan.Lookups.Count >= before + 1, "The name should have been looked up again.");
         Assert.Single(fx.Launcher.MediaMtxProcesses);
         Assert.Equal(LanIngest.FoundMessage, fx.Engine.LanStatus.Message);
     }
@@ -210,6 +218,21 @@ public sealed class RelayLanIngestEngineTests
         Assert.Null(LiveOverridesPublisherOrNull(off));
         Assert.Equal(LanIngestStatus.Off, fx.Engine.LanStatus);
         Assert.Equal([IPAddress.Loopback, IPAddress.Any, IPAddress.Loopback], lan.ListenChecks);
+    }
+
+    [Fact]
+    public async Task ChangingThePort_WhileNothingArrives_RestartsTheRelayOnTheNewPort()
+    {
+        var fx = RelayTestFixture.Create(settings: RelayTestFixture.DefaultSettings(), lan: new FakeLan());
+        var port = fx.Settings.Current.Relay.IngestPort;
+        await fx.Engine.StartAsync(TestContext.Current.CancellationToken);
+        Assert.Equal($"127.0.0.1:{port}", RtmpAddress(ReadConfig(fx)));
+
+        fx.Settings.Update(s => s.Relay.IngestPort = port + 5);
+        await fx.WaitForMediaMtxCountAsync(2);
+        await fx.WaitForAsync(() => fx.Engine.Status.Phase == RelayPhase.WaitingForObs);
+
+        Assert.Equal($"127.0.0.1:{port + 5}", RtmpAddress(ReadConfig(fx)));
     }
 
     [Fact]

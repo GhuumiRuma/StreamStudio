@@ -53,7 +53,7 @@ public sealed class HelperProcessesTests : IDisposable
         var helper = Assert.Single(marker.Helpers, h => h.ProcessId == process.Id);
         Assert.Equal("FFmpeg", helper.Role);
         Assert.Equal("ffmpeg.exe", Path.GetFileName(helper.ExecutablePath), ignoreCase: true);
-        Assert.Contains(helpers.OwnFolders, folder => ProcessIdentity.IsUnder(helper.ExecutablePath, folder));
+        Assert.Contains(helpers.OwnFolders, folder => PathGuard.IsUnder(helper.ExecutablePath, folder));
 
         // However Stream Studio ends, its job closes, and that ends everything in it.
         helpers.Dispose();
@@ -108,7 +108,7 @@ public sealed class HelperProcessesTests : IDisposable
         Assert.True(listed);
         HoldOnTo("obs-browser-page.exe");
         Assert.True(helpers.RunningCount >= 2);
-        Assert.All(ReadMarker().Helpers, h => Assert.Contains(helpers.OwnFolders, folder => ProcessIdentity.IsUnder(h.ExecutablePath, folder)));
+        Assert.All(ReadMarker().Helpers, h => Assert.Contains(helpers.OwnFolders, folder => PathGuard.IsUnder(h.ExecutablePath, folder)));
 
         Assert.True(helpers.EndAll() >= 2);
         Assert.True(parent.WaitForExit(Exit));

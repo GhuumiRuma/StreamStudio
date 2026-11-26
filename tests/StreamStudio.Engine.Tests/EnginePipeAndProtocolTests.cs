@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using StreamStudio.Engine.Contracts;
 using StreamStudio.Engine.Contracts.Ipc;
 

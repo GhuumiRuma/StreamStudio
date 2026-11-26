@@ -91,7 +91,7 @@
         </div>
         <div class="ss-stack alerts-where">
             <div class="ss-field-label">Where popups show</div>
-            <PositionButtons Current="@CurrentPosition(alerts.Box)" OnPlace="Place" />
+            <PositionButtons Current="@StagePlacement.CurrentPosition(alerts.Box)" OnPlace="Place" />
             <div class="ss-field-hint">@AlertsWords.PopupWhereNote</div>
         </div>
     </section>
@@ -132,7 +132,7 @@
                     </label>
                     <label>Volume
                         <span class="alerts-volume">
-                            <input type="range" min="0" max="1" step="0.05" value="@rule.Volume.ToString(CultureInfo.InvariantCulture)" @oninput="e => UpdateRule(kind, r => r.Volume = Math.Clamp(Decimal(e.Value, r.Volume), 0, 1))" aria-label="@($"{info.Name} volume")" />
+                            <input type="range" min="0" max="1" step="0.05" value="@rule.Volume.ToString(CultureInfo.InvariantCulture)" @oninput="e => UpdateRule(kind, r => r.Volume = Math.Clamp(Decimal(e.Value, r.Volume), 0, 1), field: VolumeField)" aria-label="@($"{info.Name} volume")" />
                             <span>@Math.Round(rule.Volume * 100)%</span>
                         </span>
                     </label>
@@ -240,12 +240,13 @@
     private static string SoundLabel(SoundItem sound) =>
         string.IsNullOrWhiteSpace(sound.Emoji) ? sound.Name : sound.Emoji + " " + sound.Name;
 
-    private void Update(Action<AlertSettings> mutate) => Studio.Update(StudioAreas.Alerts, state => mutate(state.Alerts ??= new AlertSettings()));
+    private void Update(Action<AlertSettings> mutate, string description = HistoryWords.ChangedAlerts, string? field = null) => Studio.Update(StudioAreas.Alerts, state => mutate(state.Alerts ??= new AlertSettings()), description, field is null ? null : $"alerts:{field}");
 
-    private void UpdateRule(AlertKind kind, Action<AlertRule> mutate) => Studio.Update(StudioAreas.Alerts, state =>
+    private const string VolumeField = "volume";
+    private void UpdateRule(AlertKind kind, Action<AlertRule> mutate, string description = HistoryWords.ChangedAlert, string? field = null) => Studio.Update(StudioAreas.Alerts, state =>
     {
         if ((state.Alerts ??= new AlertSettings()).Rule(kind) is { } rule) mutate(rule);
-    });
+    }, description, field is null ? null : $"alert:{kind}:{field}");
 
     private void PickSound(AlertKind kind, ChangeEventArgs e)
     {
@@ -321,17 +322,6 @@
         Navigation.NavigateTo("/twitch");
     }
 
-    private static StagePosition? CurrentPosition(LayoutBox? box)
-    {
-        if (box is null) return null;
-        foreach (var position in Enum.GetValues<StagePosition>())
-        {
-            var placed = StagePlacement.Place(box, position);
-            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
-        }
-
-        return null;
-    }
 
     private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
 

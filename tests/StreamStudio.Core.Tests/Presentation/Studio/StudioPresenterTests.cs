@@ -38,13 +38,6 @@ public sealed class StudioPresenterTests
         Assert.Equal("live", pill.CssClass);
     }
 
-    [Theory]
-    [InlineData(5, "0:05")]
-    [InlineData(724, "12:04")]
-    [InlineData(3723, "1:02:03")]
-    public void FormatDurationUsesClockLikeText(int seconds, string expected) =>
-        Assert.Equal(expected, StudioPresenter.FormatDuration(TimeSpan.FromSeconds(seconds)));
-
     [Fact]
     public void NavPillCoversConnectingAndNoPlatformBranches()
     {

@@ -14,14 +14,14 @@ internal enum EngineLogLevel
 
 /// <summary>
 /// The engine's log file (<c>engine-YYYYMMDD.log</c> in Stream Studio's log folder), written the same way as the
-/// app's own logs: one masked line per entry, a new file each day or every 10 MB, files kept for 7 days. libobs
+/// app's own logs: one masked line per entry, a new file each day or every 10 MB, files kept for up to 30 days (the app trims them to the number of days chosen in Settings). libobs
 /// writes here too. Thread-safe and never throws: logging must not be able to take the engine down.
 /// </summary>
 internal sealed class EngineLog : IDisposable
 {
     internal const string FilePrefix = "engine";
     internal const long MaxFileBytes = 10L * 1024 * 1024;
-    internal static readonly TimeSpan Retention = TimeSpan.FromDays(7);
+    internal static readonly TimeSpan Retention = TimeSpan.FromDays(30);
 
     private static EngineLog s_current = new(null, verbose: false);
 

@@ -31,6 +31,7 @@ internal static class Program
             return TestWindow.Run(arguments.TestWindowTitle, arguments.ParentProcessId, arguments.TestWindowAt);
         }
 
+        Win32.MakeStandardHandlesPrivate();
         ObsRuntime.ConfigureProcess();
         using var log = EngineLog.Open(arguments.LogsDirectory!, arguments.Verbose);
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>

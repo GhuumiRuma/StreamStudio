@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using StreamStudio.Core.Obs;
-using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -31,7 +30,10 @@ internal sealed class FakeObsServer : IAsyncDisposable
     private string _serviceType;
     private string _serverUrl;
     private string _streamKey;
-    private int _nextItemId = 100;
+    private readonly Queue<(string Type, JsonObject Data, int Intent)> _outbox = new();
+
+    /// <summary>Sends the scene and item events a real engine sends when scenes and items are made or removed (off by default).</summary>
+    public bool EmitStructureEvents { get; set; }
     private bool _studioMode;
     private string? _programScene = "Scene";
     private string? _previewScene;
@@ -78,6 +80,15 @@ internal sealed class FakeObsServer : IAsyncDisposable
     public int Port { get; private set; }
     public List<string> Requests { get; } = [];
     public List<(string Type, JsonElement Payload)> RequestLog { get; } = [];
+
+    /// <summary>The request types that ran inside a one-frame (executionType 1) batch, in order.</summary>
+    public List<string> OneFrameTypes { get; } = [];
+
+    /// <summary>Makes this look like OBS itself: no engine-only requests, so the place and on/off sent with a new effect are ignored.</summary>
+    public void BecomeHerObs() => _availableRequests.ExceptWith(["GetSceneItemExtras", "SetSceneItemExtras"]);
+
+    /// <summary>What OBS reports as the defaults of each effect kind. Effect settings only list what differs from these.</summary>
+    public Dictionary<string, JsonObject> FilterDefaults { get; } = new(StringComparer.Ordinal);
     public IReadOnlyList<string> RequestTypes { get { lock (_gate) return RequestLog.Select(x => x.Type).ToArray(); } }
     public IReadOnlyList<int> Identifies { get { lock (_gate) return _identifies.ToArray(); } }
     public List<FakeScene> Scenes { get; } = [];
@@ -88,6 +99,39 @@ internal sealed class FakeObsServer : IAsyncDisposable
     public bool VirtualCamActive { get; set; }
     public bool ScreenshotFails { get; set; }
     public string? FailRequestType { get; set; }
+
+    /// <summary>Fails only the first call of this request type, then works again.</summary>
+    public string? FailRequestTypeOnce { get; set; }
+
+    /// <summary>How many calls of <see cref="FailRequestTypeOnce"/> go through before the one that fails.</summary>
+    public int FailRequestTypeOnceAfter { get; set; }
+
+    /// <summary>Like OBS, which holds a removed source for a moment (its mixer still has it) and deletes it right after.</summary>
+    public TimeSpan RemovedInputLingers { get; set; }
+
+    private Random? _jitter;
+
+    /// <summary>
+    /// When set, every answer and the events before it are held back by a random few milliseconds (the same seed gives the same
+    /// delays), so a refresh the app scheduled can land before, between or after them, as it does on a busy PC.
+    /// </summary>
+    public int? JitterSeed
+    {
+        get => _jitterSeed;
+        set { _jitterSeed = value; _jitter = value is { } seed ? new Random(seed) : null; }
+    }
+
+    private int? _jitterSeed;
+
+    private Task JitterAsync()
+    {
+        int ms;
+        lock (_gate) ms = _jitter?.Next(0, 9) ?? -1;
+        return ms < 0 ? Task.CompletedTask : Task.Delay(ms);
+    }
+
+    /// <summary>Group sources and the names of the sources inside them.</summary>
+    public Dictionary<string, List<string>> GroupMembers { get; } = new(StringComparer.Ordinal);
     public int ConnectionCount { get; private set; }
     public bool StudioMode { get { lock (_gate) return _studioMode; } set { lock (_gate) _studioMode = value; } }
     /// <summary>Null is how OBS reports "no scene on air" (Studio Mode right after a new scene collection).</summary>
@@ -106,9 +150,9 @@ internal sealed class FakeObsServer : IAsyncDisposable
         "GetSceneTransitionList", "GetCurrentSceneTransition", "SetCurrentSceneTransition", "SetCurrentSceneTransitionDuration",
         "RemoveScene", "DuplicateSceneItem", "SetSceneItemEnabled", "SetSceneItemLocked", "SetSceneItemIndex", "RemoveSceneItem",
         "SetInputName", "GetSceneItemTransform", "SetSceneItemTransform", "GetInputKindList", "GetInputDefaultSettings",
-        "GetInputPropertiesListPropertyItems", "RemoveInput", "GetSourceFilterList", "CreateSourceFilter", "SetSourceFilterEnabled",
+        "GetInputPropertiesListPropertyItems", "RemoveInput", "GetSourceFilterList", "GetSourceFilterDefaultSettings", "CreateSourceFilter", "RemoveSourceFilter", "SetSourceFilterEnabled", "SetSourceFilterSettings", "SetSourceFilterIndex",
         "GetInputVolume", "SetInputVolume", "GetInputMute", "SetInputMute", "ToggleInputMute", "GetInputAudioMonitorType",
-        "GetSourceScreenshot", "GetRecordStatus", "GetReplayBufferStatus", "GetVirtualCamStatus", "GetSpecialInputs", "OpenInputPropertiesDialog"
+        "GetSceneItemBlendMode", "SetSceneItemBlendMode", "GetSceneItemExtras", "SetSceneItemExtras", "GetGroupSceneItemList", "GetSourceScreenshot", "GetRecordStatus", "GetReplayBufferStatus", "GetVirtualCamStatus", "GetSpecialInputs", "OpenInputPropertiesDialog"
     ];
 
     public static async Task<FakeObsServer> StartAsync(
@@ -322,6 +366,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
                 var d = doc.RootElement.GetProperty("d");
                 var id = d.GetProperty("requestId").GetString()!;
                 var halt = d.TryGetProperty("haltOnFailure", out var h) && h.GetBoolean();
+                var oneFrame = d.TryGetProperty("executionType", out var exec) && exec.GetInt32() == 1;
                 var results = new JsonArray();
                 var types = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var request in d.GetProperty("requests").EnumerateArray())
@@ -330,7 +375,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
                     var rid = request.GetProperty("requestId").GetString()!;
                     var payload = request.GetProperty("requestData").Clone();
                     types.Add(type);
-                    lock (_gate) { Requests.Add(type); RequestLog.Add((type, payload)); }
+                    lock (_gate) { Requests.Add(type); RequestLog.Add((type, payload)); if (oneFrame) OneFrameTypes.Add(type); }
                     var (ok, code, comment, data) = HandleRequest(type, payload);
                     var item = new JsonObject { ["requestType"] = type, ["requestId"] = rid, ["requestStatus"] = Status(ok, code, comment) };
                     if (data is not null) item["responseData"] = data;
@@ -338,6 +383,8 @@ internal sealed class FakeObsServer : IAsyncDisposable
                     if (!ok && halt) break;
                 }
 
+                await JitterAsync();
+                await FlushEventsAsync(socket);
                 BatchHold? hold = null;
                 lock (_gate)
                 {
@@ -369,9 +416,35 @@ internal sealed class FakeObsServer : IAsyncDisposable
         }
     }
 
+    private void Raise(string type, JsonObject data, int intent)
+    {
+        if (!EmitStructureEvents) return;
+        lock (_outbox) _outbox.Enqueue((type, data, intent));
+    }
+
+    // Events come before the answer to the request that caused them, as they do from a real engine.
+    private async Task FlushEventsAsync(WebSocket socket)
+    {
+        while (true)
+        {
+            (string Type, JsonObject Data, int Intent) next;
+            lock (_outbox)
+            {
+                if (_outbox.Count == 0) return;
+                next = _outbox.Dequeue();
+            }
+
+            bool wanted;
+            lock (_gate) wanted = (_subscriptions & next.Intent) != 0;
+            if (wanted && socket.State == WebSocketState.Open) await SendAsync(socket, EventMessage(next.Type, next.Data, next.Intent));
+        }
+    }
+
     private async Task RespondAsync(WebSocket socket, string type, string id, JsonElement data)
     {
         var (ok, code, comment, response) = HandleRequest(type, data);
+        await JitterAsync();
+        await FlushEventsAsync(socket);
         var d = new JsonObject { ["requestType"] = type, ["requestId"] = id, ["requestStatus"] = Status(ok, code, comment) };
         if (response is not null) d["responseData"] = response;
         await SendAsync(socket, new JsonObject { ["op"] = 7, ["d"] = d });
@@ -390,6 +463,16 @@ internal sealed class FakeObsServer : IAsyncDisposable
         lock (_gate)
         {
             if (type == FailRequestType) return (false, 500, "fake failure", null);
+            if (type == FailRequestTypeOnce)
+            {
+                if (FailRequestTypeOnceAfter > 0) FailRequestTypeOnceAfter--;
+                else
+                {
+                    FailRequestTypeOnce = null;
+                    return (false, 500, "fake failure", null);
+                }
+            }
+
             if (!_availableRequests.Contains(type)) return (false, ObsRequestException.UnknownRequestType, "unknown request", null);
             try { return HandleKnownRequest(type, data); }
             catch (ObsRequestException ex) { return (false, ex.Code, ex.Comment, null); }
@@ -474,7 +557,21 @@ internal sealed class FakeObsServer : IAsyncDisposable
                 break;
             case "GetInputKindList": response = new JsonObject { ["inputKinds"] = Array(InputKinds()) }; break;
             case "GetInputSettings": { var input = FindInput(RequiredS(data, "inputName")); response = new JsonObject { ["inputKind"] = input.Kind, ["inputSettings"] = input.Settings.DeepClone() }; break; }
-            case "SetInputSettings": { var input = FindInput(RequiredS(data, "inputName")); if (data.TryGetProperty("inputSettings", out var st)) input.Settings = JsonNode.Parse(st.GetRawText())!.AsObject(); break; }
+            case "SetInputSettings": { var input = FindInput(RequiredS(data, "inputName")); if (data.TryGetProperty("inputSettings", out var st))
+                    {
+                        var incoming = JsonNode.Parse(st.GetRawText())!.AsObject();
+                        if (data.TryGetProperty("overlay", out var overlay) && overlay.ValueKind == JsonValueKind.True)
+                        {
+                            foreach (var (key, value) in incoming) input.Settings[key] = value?.DeepClone();
+                        }
+                        else
+                        {
+                            input.Settings = incoming;
+                        }
+                    }
+
+                    break;
+                }
             case "GetInputDefaultSettings": response = new JsonObject { ["defaultInputSettings"] = new JsonObject() }; break;
             case "CreateInput": response = CreateInput(data); break;
             case "RemoveInput": RemoveInputCore(RequiredS(data, "inputName")); break;
@@ -489,6 +586,20 @@ internal sealed class FakeObsServer : IAsyncDisposable
             case "DuplicateSceneItem": response = DuplicateSceneItem(data); break;
             case "RemoveSceneItem": RemoveSceneItemCore(RequiredS(data, "sceneName"), I(data, "sceneItemId") ?? 0); break;
             case "SetSceneItemEnabled": FindItem(data).Enabled = B(data, "sceneItemEnabled") ?? false; break;
+            case "GetSceneItemBlendMode": response = new JsonObject { ["sceneItemBlendMode"] = FindItem(data).BlendMode }; break;
+            case "SetSceneItemBlendMode": FindItem(data).BlendMode = RequiredS(data, "sceneItemBlendMode"); break;
+            case "GetSceneItemExtras":
+                var extrasItem = FindItem(data);
+                response = new JsonObject { ["sceneItemScaleFilter"] = extrasItem.ScaleFilter, ["sceneItemTikTok"] = extrasItem.TikTok?.DeepClone() };
+                break;
+            case "SetSceneItemExtras":
+                var extrasTarget = FindItem(data);
+                if (data.TryGetProperty("sceneItemScaleFilter", out var scaleFilter)) extrasTarget.ScaleFilter = scaleFilter.GetString() ?? extrasTarget.ScaleFilter;
+                if (data.TryGetProperty("sceneItemTikTok", out var tikTok)) extrasTarget.TikTok = tikTok.ValueKind == JsonValueKind.Object ? JsonNode.Parse(tikTok.GetRawText()) as JsonObject : null;
+                break;
+            case "GetGroupSceneItemList":
+                response = new JsonObject { ["sceneItems"] = new JsonArray(GroupMembers.GetValueOrDefault(RequiredS(data, "sceneName"), []).Select(n => (JsonNode)new JsonObject { ["sourceName"] = n }).ToArray()) };
+                break;
             case "SetSceneItemLocked": FindItem(data).Locked = B(data, "sceneItemLocked") ?? false; break;
             case "SetSceneItemIndex": SetItemIndex(RequiredS(data, "sceneName"), I(data, "sceneItemId") ?? 0, I(data, "sceneItemIndex") ?? 0); break;
             case "GetSceneItemTransform": response = new JsonObject { ["sceneItemTransform"] = FindItem(data).Transform.DeepClone() }; break;
@@ -502,17 +613,43 @@ internal sealed class FakeObsServer : IAsyncDisposable
                 break;
             case "GetInputPropertiesListPropertyItems": response = PropertyItems(S(data, "propertyName")); break;
             case "GetSourceFilterList":
-                response = new JsonObject { ["filters"] = new JsonArray(FindInput(RequiredS(data, "sourceName")).Filters.Select(f => new JsonObject { ["filterName"] = f.Name, ["filterKind"] = f.Kind, ["filterEnabled"] = f.Enabled, ["filterSettings"] = f.Settings.DeepClone() }).ToArray<JsonNode>()) };
+                response = new JsonObject { ["filters"] = new JsonArray(FindInput(RequiredS(data, "sourceName")).Filters.Select(f => new JsonObject { ["filterName"] = f.Name, ["filterKind"] = f.Kind, ["filterIndex"] = FindInput(RequiredS(data, "sourceName")).Filters.IndexOf(f), ["filterEnabled"] = f.Enabled, ["filterSettings"] = f.Settings.DeepClone() }).ToArray<JsonNode>()) };
+                break;
+            case "GetSourceFilterDefaultSettings":
+                response = new JsonObject { ["defaultFilterSettings"] = FilterDefaults.TryGetValue(RequiredS(data, "filterKind"), out var defaults) ? defaults.DeepClone() : new JsonObject() };
                 break;
             case "CreateSourceFilter":
                 {
                     var input = FindInput(RequiredS(data, "sourceName"));
-                    input.Filters.Add(new FakeFilter(RequiredS(data, "filterName"), RequiredS(data, "filterKind"), data.TryGetProperty("filterSettings", out var fs) ? JsonNode.Parse(fs.GetRawText())!.AsObject() : new JsonObject()));
+                    var made = new FakeFilter(RequiredS(data, "filterName"), RequiredS(data, "filterKind"), data.TryGetProperty("filterSettings", out var fs) ? JsonNode.Parse(fs.GetRawText())!.AsObject() : new JsonObject());
+                    // Like obs-websocket 5.x, which takes no place or on/off with the creation: it joins at the end, switched on.
+                    // The built-in engine (which advertises the extras requests) honours both.
+                    if (_availableRequests.Contains("SetSceneItemExtras"))
+                    {
+                        made.Enabled = B(data, "filterEnabled") ?? true;
+                        input.Filters.Insert(Math.Clamp(I(data, "filterIndex") ?? input.Filters.Count, 0, input.Filters.Count), made);
+                    }
+                    else input.Filters.Add(made);
                     break;
                 }
+            case "SetSourceFilterSettings":
+                {
+                    var target = FindInput(RequiredS(data, "sourceName")).Filters.First(f => f.Name == RequiredS(data, "filterName"));
+                    foreach (var field in data.GetProperty("filterSettings").EnumerateObject()) target.Settings[field.Name] = JsonNode.Parse(field.Value.GetRawText());
+                    break;
+                }
+            case "SetSourceFilterIndex":
+                {
+                    var list = FindInput(RequiredS(data, "sourceName")).Filters;
+                    var moving = list.First(f => f.Name == RequiredS(data, "filterName"));
+                    list.Remove(moving);
+                    list.Insert(Math.Clamp(I(data, "filterIndex") ?? 0, 0, list.Count), moving);
+                    break;
+                }
+            case "RemoveSourceFilter": FindInput(RequiredS(data, "sourceName")).Filters.RemoveAll(f => f.Name == RequiredS(data, "filterName")); break;
             case "SetSourceFilterEnabled": FindInput(RequiredS(data, "sourceName")).Filters.First(f => f.Name == RequiredS(data, "filterName")).Enabled = B(data, "filterEnabled") ?? false; break;
             case "GetInputVolume": { var input = FindInput(RequiredS(data, "inputName")); response = new JsonObject { ["inputVolumeMul"] = input.VolumeMul, ["inputVolumeDb"] = input.VolumeDb }; break; }
-            case "SetInputVolume": { var input = FindInput(RequiredS(data, "inputName")); input.VolumeMul = D(data, "inputVolumeMul") ?? input.VolumeMul; input.VolumeDb = D(data, "inputVolumeDb") ?? input.VolumeDb; break; }
+            case "SetInputVolume": { var input = FindInput(RequiredS(data, "inputName")); if (D(data, "inputVolumeMul") is { } mul) { input.VolumeMul = mul; input.VolumeDb = 20 * Math.Log10(Math.Max(mul, 1e-9)); } else if (D(data, "inputVolumeDb") is { } db) { input.VolumeDb = db; input.VolumeMul = Math.Pow(10, db / 20); } break; }
             case "GetInputMute": response = new JsonObject { ["inputMuted"] = FindInput(RequiredS(data, "inputName")).Muted }; break;
             case "SetInputMute": FindInput(RequiredS(data, "inputName")).Muted = B(data, "inputMuted") ?? false; break;
             case "ToggleInputMute": { var input = FindInput(RequiredS(data, "inputName")); input.Muted = !input.Muted; response = new JsonObject { ["inputMuted"] = input.Muted }; break; }
@@ -555,6 +692,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         if (Scenes.Any(s => s.Name == name)) throw new ObsRequestException("CreateScene", 601, "exists");
         var scene = new FakeScene(name, Scenes.Count);
         Scenes.Add(scene);
+        Raise("SceneCreated", new JsonObject { ["sceneName"] = name, ["isGroup"] = false }, ObsEventSubscriptions.Scenes);
         return scene;
     }
 
@@ -572,8 +710,10 @@ internal sealed class FakeObsServer : IAsyncDisposable
     {
         if (!Inputs.ContainsKey(sourceName) && Scenes.All(s => s.Name != sourceName)) throw new ObsRequestException("CreateSceneItem", 600, "source not found");
         var scene = FindScene(sceneName);
-        var item = new FakeSceneItem(_nextItemId++, sourceName, scene.Items.Count, enabled) { Transform = DefaultTransform(sourceName) };
+        // Both real engines number a scene's items from 1, and never reuse a number in that scene.
+        var item = new FakeSceneItem(++scene.LastItemId, sourceName, scene.Items.Count, enabled) { Transform = DefaultTransform(sourceName) };
         scene.Items.Add(item);
+        Raise("SceneItemCreated", new JsonObject { ["sceneName"] = sceneName, ["sourceName"] = sourceName, ["sceneItemId"] = item.Id, ["sceneItemIndex"] = item.Index }, ObsEventSubscriptions.SceneItems);
         return item;
     }
 
@@ -591,7 +731,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
     {
         Inputs.TryGetValue(item.SourceName, out var input);
         var isScene = Scenes.Any(s => s.Name == item.SourceName);
-        return new JsonObject { ["sceneItemId"] = item.Id, ["sourceName"] = item.SourceName, ["inputKind"] = input?.Kind, ["sourceType"] = isScene ? "OBS_SOURCE_TYPE_SCENE" : "OBS_SOURCE_TYPE_INPUT", ["isGroup"] = false, ["sceneItemIndex"] = item.Index, ["sceneItemEnabled"] = item.Enabled, ["sceneItemLocked"] = item.Locked, ["sceneItemTransform"] = item.Transform.DeepClone() };
+        return new JsonObject { ["sceneItemId"] = item.Id, ["sourceName"] = item.SourceName, ["inputKind"] = input?.Kind, ["sourceType"] = isScene ? "OBS_SOURCE_TYPE_SCENE" : "OBS_SOURCE_TYPE_INPUT", ["isGroup"] = GroupMembers.ContainsKey(item.SourceName), ["sceneItemIndex"] = item.Index, ["sceneItemEnabled"] = item.Enabled, ["sceneItemLocked"] = item.Locked, ["sceneItemTransform"] = item.Transform.DeepClone() };
     }
 
     private void RemoveSceneItemCore(string sceneName, int id)
@@ -600,16 +740,31 @@ internal sealed class FakeObsServer : IAsyncDisposable
         var item = scene.Items.FirstOrDefault(i => i.Id == id) ?? throw new ObsRequestException("RemoveSceneItem", 600, "not found");
         scene.Items.Remove(item);
         Reindex(scene);
-        if (Inputs.ContainsKey(item.SourceName) && Scenes.Sum(s => s.Items.Count(i => i.SourceName == item.SourceName)) == 0) Inputs.Remove(item.SourceName);
+        Raise("SceneItemRemoved", new JsonObject { ["sceneName"] = sceneName, ["sourceName"] = item.SourceName, ["sceneItemId"] = id }, ObsEventSubscriptions.SceneItems);
+        DropUnusedInput(item.SourceName);
+    }
+
+    private void DropUnusedInput(string name)
+    {
+        if (!Inputs.ContainsKey(name) || Scenes.Sum(s => s.Items.Count(i => i.SourceName == name)) != 0) return;
+        if (RemovedInputLingers <= TimeSpan.Zero)
+        {
+            Inputs.Remove(name);
+            return;
+        }
+
+        _ = Task.Delay(RemovedInputLingers).ContinueWith(_ => Inputs.Remove(name), TaskScheduler.Default);
     }
 
     private void RemoveSceneCore(string name)
     {
         var scene = FindScene(name);
         Scenes.Remove(scene);
+        Raise("SceneRemoved", new JsonObject { ["sceneName"] = name, ["isGroup"] = false }, ObsEventSubscriptions.Scenes);
         for (var i = 0; i < Scenes.Count; i++) Scenes[i].Index = i;
-        foreach (var input in scene.Items.Select(i => i.SourceName).Distinct().ToArray())
-            if (Inputs.ContainsKey(input) && Scenes.Sum(s => s.Items.Count(i => i.SourceName == input)) == 0) Inputs.Remove(input);
+        // Like OBS: deleting the scene viewers see switches them to another one.
+        if (_programScene == name && Scenes.Count > 0) _programScene = Scenes[0].Name;
+        foreach (var input in scene.Items.Select(i => i.SourceName).Distinct().ToArray()) DropUnusedInput(input);
     }
 
     private void RemoveInputCore(string name)
@@ -732,6 +887,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         public string Name { get; set; } = name;
         public int Index { get; set; } = index;
         public List<FakeSceneItem> Items { get; } = [];
+        public int LastItemId { get; set; }
     }
 
     internal sealed class FakeSceneItem(int id, string sourceName, int index, bool enabled)
@@ -741,6 +897,9 @@ internal sealed class FakeObsServer : IAsyncDisposable
         public int Index { get; set; } = index;
         public bool Enabled { get; set; } = enabled;
         public bool Locked { get; set; }
+        public string BlendMode { get; set; } = "OBS_BLEND_NORMAL";
+        public string ScaleFilter { get; set; } = "OBS_SCALE_BICUBIC";
+        public JsonObject? TikTok { get; set; }
         public JsonObject Transform { get; set; } = DefaultTransform(sourceName);
     }
 
@@ -752,6 +911,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
         public bool Muted { get; set; }
         public double VolumeMul { get; set; } = 1;
         public double VolumeDb { get; set; }
+        public void SetVolume(double db) { VolumeDb = db; VolumeMul = Math.Pow(10, db / 20); }
         public string MonitorType { get; set; } = "OBS_MONITORING_TYPE_NONE";
         public List<FakeFilter> Filters { get; } = [];
     }

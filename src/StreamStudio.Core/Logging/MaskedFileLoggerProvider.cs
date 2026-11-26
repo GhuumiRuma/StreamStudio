@@ -13,7 +13,16 @@ public interface ILogFlushService
     Task<bool> FlushAsync(TimeSpan timeout);
 }
 
-internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExternalScope, ILogFlushService
+/// <summary>Sets how many days of log files are kept.</summary>
+public interface ILogRetention
+{
+    void Apply(int keepDays);
+
+    /// <summary>Whether debug lines are written too (the Settings switch Write extra detail); information and above always are.</summary>
+    bool Detailed { get; set; }
+}
+
+internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExternalScope, ILogFlushService, ILogRetention
 {
     private const long MaxBytes = 10L * 1024 * 1024;
     private const int MaxLinesPerFlush = 256;
@@ -24,16 +33,21 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _writer;
     private readonly object _enqueueGate = new();
+    private volatile bool _detailed;
     private long _enqueued;
     private long _written;
     private IExternalScopeProvider _scopeProvider = new LoggerExternalScopeProvider();
+    private readonly string _logsDir;
+    /// <summary>The longest Settings choice: nothing younger is deleted at start, before the chosen number of days is known.</summary>
+    public const int DefaultKeepDays = 30;
 
     public MaskedFileLoggerProvider(ISecretMasker masker, AppPaths paths, ILogHistory history)
     {
         _masker = masker;
         _history = (LogHistory)history;
         Directory.CreateDirectory(paths.LogsDir);
-        DeleteOldLogs(paths.LogsDir);
+        _logsDir = paths.LogsDir;
+        DeleteOldLogs(paths.LogsDir, DefaultKeepDays);
         _channel = Channel.CreateBounded<LogEntry>(
             new BoundedChannelOptions(4096)
             {
@@ -44,6 +58,15 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
             dropped => MarkWritten(dropped.Sequence));
         _writer = Task.Run(() => WriteLoopAsync(paths.LogsDir, _stop.Token));
     }
+
+    public bool Detailed
+    {
+        get => _detailed;
+        set => _detailed = value;
+    }
+
+    /// <summary>Deletes the app's and the engine's log files older than <paramref name="keepDays"/> days (Settings → Problems and logs).</summary>
+    public void Apply(int keepDays) => DeleteOldLogs(_logsDir, Math.Max(1, keepDays));
 
     public ILogger CreateLogger(string categoryName) => new MaskedFileLogger(categoryName, this);
 
@@ -71,8 +94,16 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
         return true;
     }
 
+    private int _disposed;
+
     public void Dispose()
     {
+        // The container disposes one provider once per registration; only the first call may stop the writer.
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         _channel.Writer.TryComplete();
         if (!_writer.Wait(TimeSpan.FromMilliseconds(500)))
         {
@@ -91,7 +122,8 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
         }
 
         var timestamp = DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
-        var line = $"{timestamp} {Level(level)} {category}: {_masker.Mask(message)}";
+        var id = eventId.Id == 0 ? "" : $"[{eventId.Id}]";
+        var line = $"{timestamp} {Level(level)} {category}{id}: {_masker.Mask(message)}";
         if (exception is not null)
         {
             line += Environment.NewLine + _masker.Mask(exception.ToString());
@@ -169,10 +201,10 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
         }
     }
 
-    private static void DeleteOldLogs(string logDirectory)
+    private static void DeleteOldLogs(string logDirectory, int keepDays)
     {
-        var cutoff = DateTimeOffset.Now.AddDays(-7);
-        foreach (var file in Directory.EnumerateFiles(logDirectory, "streamstudio-*.log"))
+        var cutoff = DateTimeOffset.Now.AddDays(-keepDays);
+        foreach (var file in Directory.EnumerateFiles(logDirectory, "*.log").Where(f => Path.GetFileName(f).StartsWith("streamstudio-", StringComparison.Ordinal) || Path.GetFileName(f).StartsWith("engine-", StringComparison.Ordinal)))
         {
             try
             {
@@ -260,7 +292,7 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => provider._scopeProvider.Push(state);
 
-        public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
+        public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None && (logLevel >= LogLevel.Information || provider.Detailed);
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {

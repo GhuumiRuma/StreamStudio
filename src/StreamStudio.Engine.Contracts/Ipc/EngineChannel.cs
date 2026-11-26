@@ -318,17 +318,19 @@ public sealed class EngineChannel : IAsyncDisposable
         {
             _stop.Cancel();
         }
-        catch (AggregateException)
+        catch (AggregateException ex)
         {
+            HandlerFailed?.Invoke(ex);
         }
 
         try
         {
             _stream.Dispose();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Closing a broken pipe can throw; it's closed either way.
+            HandlerFailed?.Invoke(ex);
         }
 
         var error = Disconnected(reason);

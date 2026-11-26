@@ -1,0 +1,105 @@
+@using System.Text.Json
+@using System.Text.Json.Nodes
+
+@if (Field.Visible)
+{
+    <div class="@("generic-settings-field" + (Field.Enabled ? null : " is-disabled"))">
+        @if (Field.Type == "group")
+        {
+            <fieldset class="ss-fieldset generic-settings-group"><legend>@Field.Label</legend>@foreach (var child in Field.Children){<PropertyFieldRenderer Field="@child" Disabled="@Disabled" Values="@Values" OnEdit="OnEdit" OnButtonPressed="OnButtonPressed" />}</fieldset>
+        }
+        else if (Field.Type == "bool")
+        {
+            <label class="ss-check"><input type="checkbox" checked="@BoolValue" disabled="@(Disabled || !Field.Enabled)" @onchange="@(e => Edit(e.Value is true))" />@Field.Label</label>
+        }
+        else if (Field.Type == "button")
+        {
+            <FluentButton Appearance="Appearance.Outline" Disabled="@(Disabled || !Field.Enabled)" OnClick="@(() => OnButtonPressed.InvokeAsync(Field.Name))">@Field.Label</FluentButton>
+        }
+        else if (Field.Type == "text" && Field.Info)
+        {
+            <p class="ss-note generic-settings-info">@StringValue</p>
+        }
+        else
+        {
+            <label class="generic-settings-label">@Field.Label</label>
+            @switch (Field.Type)
+            {
+                case "int" or "float":
+                    <input class="ss-input" type="@(Field.Slider ? "range" : "number")" aria-label="@Field.Label" min="@Invariant(Field.Min)" max="@Invariant(Field.Max)" step="@Invariant(Field.Step)" value="@NumberValue" disabled="@(Disabled || !Field.Enabled)" @oninput="@(e => Edit(e.Value?.ToString(), debounce: true))" />
+                    break;
+                case "list":
+                    <select class="ss-input" aria-label="@Field.Label" value="@RawValue" disabled="@(Disabled || !Field.Enabled)" @onchange="@(e => EditRaw(e.Value?.ToString()))">@foreach (var item in Field.Items){<option value="@item.Value.GetRawText()" disabled="@(!item.Enabled)">@(string.IsNullOrWhiteSpace(item.Name) ? ValueText(item.Value) : item.Name)</option>}</select>
+                    break;
+                case "color" or "color-alpha":
+                    <input class="ss-input generic-settings-color" type="color" aria-label="@Field.Label" value="@ColorValue" disabled="@(Disabled || !Field.Enabled)" @oninput="@(e => Edit(ObsEffects.HexToObsColor(e.Value?.ToString() ?? "#000000"), debounce: true))" />
+                    break;
+                case "text" when Field.Multiline:
+                    <textarea class="ss-input generic-settings-textarea" aria-label="@Field.Label" disabled="@(Disabled || !Field.Enabled)" @oninput="@(e => Edit(e.Value?.ToString() ?? string.Empty, debounce: true))">@StringValue</textarea>
+                    break;
+                case "text":
+                    <input class="ss-input" type="@(Field.Password ? "password" : "text")" aria-label="@Field.Label" value="@StringValue" disabled="@(Disabled || !Field.Enabled)" @oninput="@(e => Edit(e.Value?.ToString() ?? string.Empty, debounce: true))" />
+                    break;
+                default:
+                    <textarea class="ss-input generic-settings-textarea" aria-label="@Field.Label" value="@RawValue" disabled="@(Disabled || !Field.Enabled)" @onchange="@(e => EditRaw(e.Value?.ToString()))"></textarea>
+                    break;
+            }
+            @if (!string.IsNullOrEmpty(Field.Suffix))
+            {
+                <span class="ss-field-hint">@Field.Suffix</span>
+            }
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ObsPropertyField Field { get; set; } = default!;
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>What the form holds right now for each setting, by name.</summary>
+    [Parameter] public IReadOnlyDictionary<string, JsonNode?> Values { get; set; } = new Dictionary<string, JsonNode?>();
+
+    [Parameter] public EventCallback<PropertyEdit> OnEdit { get; set; }
+    [Parameter] public EventCallback<string> OnButtonPressed { get; set; }
+
+    private static string? Invariant(double? value) => value?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private Task Edit(object? value, bool debounce = false) => OnEdit.InvokeAsync(new PropertyEdit(Field, value, debounce, Raw: false));
+
+    private Task EditRaw(string? raw) => OnEdit.InvokeAsync(new PropertyEdit(Field, raw, Debounce: false, Raw: true));
+
+    private bool BoolValue => Values.TryGetValue(Field.Name, out var value) && value is JsonValue json && json.TryGetValue(out bool b) && b;
+    private string StringValue => Values.TryGetValue(Field.Name, out var value) && value is JsonValue json && json.TryGetValue(out string? s) ? s ?? string.Empty : string.Empty;
+    private string NumberValue => Values.TryGetValue(Field.Name, out var value) ? ValueText(value) : "0";
+    private string RawValue => Values.TryGetValue(Field.Name, out var value) ? value?.ToJsonString() ?? "null" : Field.Value?.GetRawText() ?? "null";
+    private string ColorValue => Values.TryGetValue(Field.Name, out var value) && value is JsonValue json && json.TryGetValue(out int i) ? ColorFromObs(i) : "#000000";
+
+    private static string ValueText(JsonNode? node)
+    {
+        if (node is JsonValue value)
+        {
+            if (value.TryGetValue(out string? s)) return s ?? string.Empty;
+            if (value.TryGetValue(out int i)) return i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (value.TryGetValue(out double d)) return d.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (value.TryGetValue(out bool b)) return b ? "true" : "false";
+        }
+        return node?.ToJsonString() ?? string.Empty;
+    }
+
+    private static string ValueText(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString() ?? string.Empty,
+        JsonValueKind.Number => value.GetRawText(),
+        JsonValueKind.True => "true",
+        JsonValueKind.False => "false",
+        _ => value.GetRawText(),
+    };
+
+    private static string ColorFromObs(int value)
+    {
+        var r = value & 0xff;
+        var g = (value >> 8) & 0xff;
+        var b = (value >> 16) & 0xff;
+        return $"#{r:x2}{g:x2}{b:x2}";
+    }
+}

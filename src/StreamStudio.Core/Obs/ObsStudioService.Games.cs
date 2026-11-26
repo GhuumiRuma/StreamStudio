@@ -26,7 +26,7 @@ internal sealed partial class ObsStudioService
             .ToArray();
         if (games.Length == 0)
         {
-            throw new InvalidOperationException($"“{gameSourceName}” isn't in any scene any more.");
+            throw new ObsGoneException($"“{gameSourceName}” isn't in any scene any more.");
         }
 
         var gameSettings = await GetInputSettingsAsync(gameSourceName, cancellationToken).ConfigureAwait(false);
@@ -102,6 +102,10 @@ internal sealed partial class ObsStudioService
                         places.Add(new ObsGameFallbackPlace(others[i].Scene, others[i].Item.Id, others[i].Item.Enabled, id));
                     }
                 }
+
+                // A scene that didn't get its stand-in would keep showing the broken game, so that is a failure, not a success.
+                var failed = results.FirstOrDefault(r => !r.Success);
+                if (failed is not null || results.Count < others.Length) throw new ObsRequestException("CreateSceneItem", failed?.Code ?? 0, failed?.Comment);
             }
 
             // One place at a time, so a scene with the game in it twice still gets each stand-in right above its game.
@@ -118,7 +122,7 @@ internal sealed partial class ObsStudioService
             }).ToArray();
             if (swaps.Length > 0)
             {
-                await _obs.RequestBatchAsync(swaps, false, cancellationToken).ConfigureAwait(false);
+                await RequireAllAsync(swaps, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (Exception)
@@ -130,9 +134,30 @@ internal sealed partial class ObsStudioService
 
         // Hidden game sources stop trying to get into the game, so the problem is over.
         RemoveSourceIssue(gameSourceName, ObsSourceIssue.GameBlocked);
-        ScheduleRefresh();
+        AnnounceStandIns(name, kind, places);
+        await CatchUpAsync(cancellationToken).ConfigureAwait(false);
         return new ObsGameFallback(gameSourceName, name, instead, places);
     }
+
+    // Announced now, so an undo straight after finds the stand-ins before any refresh lands.
+    private void AnnounceStandIns(string name, string kind, IReadOnlyList<ObsGameFallbackPlace> places) => Announce(s =>
+    {
+        var unversioned = ObsSources.Unversioned(kind);
+        var info = new ObsInputInfo(name, kind, unversioned, ObsSources.KindOf(unversioned, name, s.OverlaySourceName));
+        var next = s.FindInput(name) is null ? s with { Inputs = s.Inputs.Append(info).ToArray() } : s;
+        foreach (var place in places)
+        {
+            var scene = next.FindScene(place.SceneName);
+            if (scene is null || scene.Items.Any(i => i.Id == place.NewItemId)) continue;
+            var game = scene.Items.FirstOrDefault(i => i.Id == place.GameItemId);
+            var index = game is null ? scene.Items.Count : game.Index + 1;
+            var added = new ObsSceneItem(place.NewItemId, name, info.Kind, info.SourceKind, index, place.GameWasEnabled, false, false, game?.Transform ?? ObsTransform.Identity);
+            var shifted = scene.Items.Select(i => i.Index >= index ? i with { Index = i.Index + 1 } : i).Append(added).OrderByDescending(i => i.Index).ToArray();
+            next = next with { Scenes = next.Scenes.Select(x => x.Name == scene.Name ? scene with { Items = shifted } : x).ToArray() };
+        }
+
+        return next;
+    });
 
     public async Task PutGameBackAsync(ObsGameFallback fallback, CancellationToken cancellationToken = default)
     {
@@ -143,7 +168,7 @@ internal sealed partial class ObsStudioService
             .ToArray();
         if (show.Length > 0)
         {
-            await _obs.RequestBatchAsync(show, false, cancellationToken).ConfigureAwait(false);
+            await RequireAllAsync(show, cancellationToken).ConfigureAwait(false);
         }
 
         // By item, so it still works if the stand-in was renamed meanwhile. Taking out its last item deletes it.
@@ -152,9 +177,15 @@ internal sealed partial class ObsStudioService
             .ToArray();
         if (remove.Length > 0)
         {
-            await _obs.RequestBatchAsync(remove, false, cancellationToken).ConfigureAwait(false);
+            await RequireAllAsync(remove, cancellationToken).ConfigureAwait(false);
         }
 
+        // Taken out of the picture now, so showing the game another way again right away picks the same name.
+        Announce(s => s with
+        {
+            Scenes = s.Scenes.Select(sc => sc with { Items = sc.Items.Where(i => !fallback.Places.Any(p => p.SceneName == sc.Name && p.NewItemId == i.Id)).ToArray() }).ToArray(),
+            Inputs = s.Inputs.Where(i => !string.Equals(i.Name, fallback.NewSourceName, StringComparison.Ordinal) || s.UsageCount(i.Name) > fallback.Places.Count).ToArray(),
+        });
         ScheduleRefresh();
     }
 
@@ -170,6 +201,13 @@ internal sealed partial class ObsStudioService
                 ["sceneItemId"] = place.NewItemId,
                 ["sceneItemTransform"] = spot.ToRequestJson(),
             }, cancellationToken).ConfigureAwait(false);
+            // Its picture for TikTok (placement, or hidden there) goes along, so that picture doesn't change.
+            var gameItem = State.FindScene(place.SceneName)?.Items.FirstOrDefault(i => i.Id == place.GameItemId);
+            if (gameItem is not null)
+            {
+                var settings = await CaptureItemSettingsAsync(new ObsItemRecipe(place.SceneName, gameItem.SourceName, gameItem.Index, gameItem.Enabled, gameItem.Locked, gameItem.Transform, null), place.GameItemId, cancellationToken).ConfigureAwait(false);
+                await ApplyItemSettingsAsync(settings with { SceneName = place.SceneName }, place.NewItemId, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (ObsRequestException ex)
         {
@@ -218,6 +256,6 @@ internal sealed partial class ObsStudioService
             _logger.LogInformation("Couldn't tidy up after a game swap that didn't finish: {Message}", ex.Message);
         }
 
-        ScheduleRefresh();
+        await CatchUpAsync(CancellationToken.None).ConfigureAwait(false);
     }
 }

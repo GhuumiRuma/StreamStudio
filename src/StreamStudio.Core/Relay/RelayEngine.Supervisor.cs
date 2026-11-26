@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Security;
-using StreamStudio.Core.Settings;
 
 namespace StreamStudio.Core.Relay;
 

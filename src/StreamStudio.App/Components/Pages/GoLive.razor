@@ -1,25 +1,10 @@
 @page "/"
-@implements IDisposable
+@inherits OwningComponentBase<GoLiveModel>
 @using StreamStudio.App.Components.GoLive
 @using StreamStudio.Core.Presentation.GoLive
-@inject ISettingsService Settings
-@inject ISecretStore Secrets
-@inject ISecretMasker Masker
-@inject IToolsManager Tools
-@inject IRelayEngine Relay
-@inject IObsController Obs
-@inject IEngineSupervisor Engine
-@inject IObsStudio ObsStudio
-@inject IStreamingAppDetector StreamingApps
-@inject IOverlayInfo Overlay
-@inject IStudioStateProvider Studio
-@inject ITikTokChatGuard ChatGuard
-@inject IClipboardService Clipboard
 @inject NavigationManager Navigation
 @inject IDialogService Dialogs
-@inject TimeProvider TimeProvider
-@inject ILogger<GoLive> Logger
-@inject StreamStudio.Core.Recording.IOfflineRecording OfflineRecording
+@inject IClipboardService Clipboard
 
 <PageTitle>Go Live</PageTitle>
 
@@ -33,13 +18,13 @@
     </Actions>
 </PageHeader>
 
-@if (Settings.LoadWarning is not null || Secrets.LoadWarning is not null)
+@if (Model.LoadWarning is not null)
 {
-    <div class="ss-warning" role="status">⚠ <span>@(Settings.LoadWarning ?? Secrets.LoadWarning)</span></div>
+    <div class="ss-warning" role="status">⚠ <span>@Model.LoadWarning</span></div>
 }
-@if (_problemMessage is not null)
+@if (Model.Problem is not null)
 {
-    <div class="ss-problem" role="alert">⚠ <span>@_problemMessage</span></div>
+    <div class="ss-problem" role="alert">⚠ <span>@Model.Problem</span></div>
 }
 
 <WhatsNewNotice />
@@ -61,7 +46,7 @@
     </LivePicture>
 </div>
 <QuickMakeupCard />
-@if (_obsConnected)
+@if (Model.ObsConnected)
 {
     <div class="ss-card">
         <AudioMixer Compact="true" />
@@ -87,11 +72,11 @@
         {
             <p class="ss-muted">@BuiltInHeroText</p>
         }
-        else if (Obs.Status.State == ObsConnectionState.Connected && Settings.Current.Obs.ControlStreaming)
+        else if (Model.ObsStatus.State == ObsConnectionState.Connected && Model.Current.Obs.ControlStreaming)
         {
             <p class="ss-muted">Stream Studio will start and stop OBS for you.</p>
         }
-        else if (Relay.Status.Phase == RelayPhase.Live)
+        else if (Model.RelayStatus.Phase == RelayPhase.Live)
         {
             <p class="ss-muted">@LiveDetailText</p>
         }
@@ -131,7 +116,7 @@
 
 <StreamTitleCard />
 
-@if (_obsConnected)
+@if (Model.ObsConnected)
 {
     <div class="ss-card">
         <SceneSwitcher Compact="true" />
@@ -140,13 +125,13 @@
 </div>
 </div>
 
-@foreach (var warning in Relay.Status.Warnings)
+@foreach (var warning in Model.RelayStatus.Warnings)
 {
     <div class="ss-warning">⚠ <span>@StudioUi.Say(warning)</span></div>
 }
-@if (!ToolsMissing && Relay.Status.Problem is not null)
+@if (!ToolsMissing && Model.RelayStatus.Problem is not null)
 {
-    <div class="ss-problem">⚠ <span>@StudioUi.Say(Relay.Status.Problem)</span></div>
+    <div class="ss-problem">⚠ <span>@StudioUi.Say(Model.RelayStatus.Problem)</span></div>
 }
 
 <section class="ss-grid top-grid">
@@ -173,15 +158,15 @@
         @if (TikTok is null || !TikTok.Enabled)
         {
             <p class="ss-muted">Turn on TikTok when you have LIVE access.</p>
-            <FluentButton Appearance="Appearance.Outline" OnClick="() => SetEnabled(DestinationSettings.TikTokId, true)">Turn on TikTok</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="() => Model.SetEnabled(DestinationSettings.TikTokId, true)">Turn on TikTok</FluentButton>
         }
         else
         {
-            <SecretField Label="Paste today's TikTok key" Value="@KeyValue(DestinationSettings.TikTokId)" ValueChanged="v => SetDraftKey(DestinationSettings.TikTokId, v)" Committed="v => SaveKeyAsync(DestinationSettings.TikTokId, v)" Placeholder="@("stream-123?expire=…&sign=…")" ShowPaste="true" />
-            @if (TikTokStatus?.PendingChanges == true && Relay.Status.Phase == RelayPhase.Live)
+            <SecretField Label="Paste today's TikTok key" Value="@Model.KeyValue(DestinationSettings.TikTokId)" ValueChanged="v => Model.SetDraftKey(DestinationSettings.TikTokId, v)" Committed="v => Model.SaveKeyAsync(DestinationSettings.TikTokId, v)" Placeholder="@("stream-123?expire=…&sign=…")" ShowPaste="true" />
+            @if (TikTokStatus?.PendingChanges == true && Model.RelayStatus.Phase == RelayPhase.Live)
             {
                 <p class="ss-muted">New key saved. It's used next time you go live. Apply now reconnects TikTok for a few seconds.</p>
-                <FluentButton Appearance="Appearance.Accent" OnClick="() => ApplyNowAsync(DestinationSettings.TikTokId)">Apply now</FluentButton>
+                <FluentButton Appearance="Appearance.Accent" OnClick="() => Model.ApplyNowAsync(DestinationSettings.TikTokId)">Apply now</FluentButton>
             }
             else if (TikTokStatus?.PendingChanges == true)
             {
@@ -231,18 +216,18 @@
 <details class="ss-card obs-details">
     <summary>OBS connection details</summary>
     <div class="ss-grid details-grid">
-        @foreach (var server in StreamStudio.Core.Presentation.Obs.ObsPagePresenter.ServerFields(Obs.Status.OnAnotherComputer, Relay.ObsServerUrl, Relay.LanStatus))
+        @foreach (var server in StreamStudio.Core.Presentation.Obs.ObsPagePresenter.ServerFields(Model.ObsStatus.OnAnotherComputer, Model.ObsServerUrl, Model.LanStatus))
         {
             <CopyField Label="@server.Label" Value="@server.Value" />
         }
-        <CopyField Label="Stream Key" Value="@Relay.ObsStreamKey" Secret="true" HiddenText="••••••••••••••••" />
-        <CopyField Label="Overlay URL" Value="@Overlay.OverlayUrl" Secret="true" HiddenText="••••••••••••••••" />
+        <CopyField Label="Stream Key" Value="@Model.ObsStreamKey" Secret="true" HiddenText="••••••••••••••••" />
+        <CopyField Label="Overlay URL" Value="@Model.OverlayUrl" Secret="true" HiddenText="••••••••••••••••" />
     </div>
     <div class="ss-row">
-        <FluentButton Disabled="@(Relay.Status.Phase == RelayPhase.Live)" Appearance="Appearance.Outline" OnClick="RegenerateKeyAsync">Regenerate key</FluentButton>
-        @if (_offerObsUpdate)
+        <FluentButton Disabled="@(Model.RelayStatus.Phase == RelayPhase.Live)" Appearance="Appearance.Outline" OnClick="RegenerateKeyAsync">Regenerate key</FluentButton>
+        @if (Model.OfferObsUpdate)
         {
-            <FluentButton Appearance="Appearance.Accent" OnClick="UpdateObsNowAsync">Update OBS now</FluentButton>
+            <FluentButton Appearance="Appearance.Accent" OnClick="Model.UpdateObsNowAsync">Update OBS now</FluentButton>
         }
     </div>
 </details>
@@ -257,111 +242,43 @@
 }
 
 @code {
-    private readonly Dictionary<string, string?> _keys = new(StringComparer.OrdinalIgnoreCase);
-    private EncoderInfo? _encoder;
-    private string? _encoderError;
-    private bool Busy { get; set; }
-    private bool _offerObsUpdate;
-    private bool _obsConnected;
-    private string? _problemMessage;
-    private System.Threading.Timer? _timer;
-
-    private AppSettings Current => Settings.Current;
-    private IEnumerable<DestinationSettings> PrimaryDestinations => Current.Destinations.Where(d => d.Id is DestinationSettings.TwitchId or DestinationSettings.TikTokId);
-    private IEnumerable<DestinationSettings> MoreDestinations => Current.Destinations.Where(d => d.Id is not DestinationSettings.TwitchId and not DestinationSettings.TikTokId);
-    private bool MoreOpen => MoreDestinations.Any(d => d.Enabled);
-    private DestinationSettings? TikTok => Current.Destinations.FirstOrDefault(d => d.Id == DestinationSettings.TikTokId);
-    private DestinationStatus? TikTokStatus => Relay.Status.Destinations.FirstOrDefault(d => d.Id == DestinationSettings.TikTokId);
-    private BandwidthEstimate Estimate => Relay.EstimateBandwidth(Current);
-    private int EnabledPlatformCount => Estimate.CopyDestinations + Estimate.VerticalDestinations;
-    private bool AnyVertical => Current.Destinations.Any(d => d.Enabled && d.Mode is DestinationMode.Vertical or DestinationMode.VerticalFit);
-    private string HeaderText => GoLivePresenter.StatusHeader(Relay.Status, TimeProvider, BuiltIn);
-    private string? GoLiveDisabledReason => GoLivePresenter.DisabledReason(Current, Tools.Status, KeyValue);
-    private IReadOnlyList<PreflightItem> Checklist => GoLivePresenter.BuildChecklist(Current, Tools.Status, Relay.Status, Obs.Status, Overlay.ObsClientCount > 0, KeyValue, TimeProvider.GetUtcNow(), ChatOnStreamPresenter.GoLiveItems(Current, Studio.Current.Chat, ChatGuard.Report));
-    private string TikTokAgeText => GoLivePresenter.TikTokKeyAge(TikTok?.KeyUpdatedAt, TimeProvider.GetUtcNow(), Relay.Status, TikTokStatus);
-    private ChipKind TikTokChipKind => TikTok?.KeyUpdatedAt is not null && TimeProvider.GetUtcNow() - TikTok.KeyUpdatedAt.Value <= TimeSpan.FromHours(12) ? ChipKind.Ok : ChipKind.Warning;
-    private VerticalEncoderNote EncoderNote => GoLivePresenter.DescribeVerticalEncoder(_encoder, _encoderError);
-    private bool BuiltIn => Current.UsesBuiltInEngine();
-    private string? StreamingAppWarning
-    {
-        get
-        {
-            var apps = StreamingApps.Detect();
-            if (apps.StreamlabsOpen) return "Streamlabs is open. It can hold your camera and your graphics card's video encoder, which can make your stream stutter. Close it before you go live if you can.";
-            if (BuiltIn && apps.ObsStudioOpen) return "OBS Studio is open. It can hold your camera and your graphics card's video encoder, which can make your stream stutter. Close it before you go live if you can.";
-            return null;
-        }
-    }
-
-    private bool ToolsMissing => Tools.Status.State != ToolsState.Ready || (BuiltIn && Tools.Status.EngineState != ToolsState.Ready);
-    private string ToolsMissingText => !BuiltIn
-        ? "Install the streaming tools once, then Stream Studio can send OBS to your platforms."
-        : Tools.Status.State == ToolsState.Installing || Tools.Status.EngineState == ToolsState.Installing
-        ? "Downloading the streaming tools and the video engine. You can keep using Stream Studio while it does."
-        : "Download the streaming tools and the video engine once, then Stream Studio can go live on your platforms.";
-
-    /// <summary>With the built-in engine, Go Live is ready as soon as the engine is running: no OBS to point anywhere.</summary>
-    private bool CanControlObs => Obs.Status.State == ObsConnectionState.Connected
-        && (BuiltIn ? Obs.Status.BuiltInEngine : Current.Obs.ControlStreaming);
-    private bool IsLive => Relay.Status.Phase == RelayPhase.Live || Obs.Status.Streaming;
-    private bool OfflineBusy => OfflineRecording.Status.Phase is StreamStudio.Core.Recording.StreamRecordingPhase.Starting or StreamStudio.Core.Recording.StreamRecordingPhase.Recording or StreamStudio.Core.Recording.StreamRecordingPhase.Finishing;
-    private string ControlButtonText => IsLive ? "Stop streaming" : "Go live";
-    private string BuiltInHeroText => IsLive
-        ? LiveDetailText
-        : CanControlObs
-        ? "One click starts your stream on every platform that's turned on."
-        : Engine.Status.Message ?? "Starting the video engine…";
-    private string LiveDetailText
-    {
-        get
-        {
-            var duration = GoLivePresenter.LiveDuration(Relay.Status, TimeProvider);
-            return (string.IsNullOrWhiteSpace(duration) ? string.Empty : $"Live for {duration} · ")
-                + (BuiltIn ? "Press Stop streaming when you're done." : "To stop, press Stop Streaming in OBS.");
-        }
-    }
-    private Icon? ObsButtonIcon => Obs.Status.State == ObsConnectionState.Connected ? new Icons.Regular.Size20.CheckmarkCircle() : new Icons.Regular.Size20.PlugConnected();
-    private string ObsButtonText => Obs.Status.State switch
-    {
-        ObsConnectionState.Connected => "OBS connected",
-        ObsConnectionState.Connecting => "Connecting…",
-        _ => "Connect OBS",
-    };
-    private string EstimateText => EnabledPlatformCount > 0
-        ? $"About {Estimate.TotalKbps / 1000.0:0.#} Mbps upload needed ({UploadEstimateParts}). Keep this under about 75% of your upload speed."
-        : "Turn on a platform to see how much upload speed you need.";
-    private string UploadEstimateParts
-    {
-        get
-        {
-            var parts = new List<string>();
-            var copyKbps = Current.Relay.ObsVideoBitrateKbps + Current.Relay.ObsAudioBitrateKbps;
-            var verticalKbps = FfmpegArgs.VerticalBitrateKbps(Current.Relay) + Current.Relay.ObsAudioBitrateKbps;
-            if (Estimate.CopyDestinations > 0) parts.Add($"{copyKbps:N0} kbps × {Estimate.CopyDestinations} landscape");
-            if (Estimate.VerticalDestinations > 0) parts.Add($"{verticalKbps:N0} kbps × {Estimate.VerticalDestinations} vertical");
-            return string.Join(" + ", parts);
-        }
-    }
+    private GoLiveModel Model => Service;
+    private bool Busy => Model.Busy;
+    private IEnumerable<DestinationSettings> PrimaryDestinations => Model.PrimaryDestinations;
+    private IEnumerable<DestinationSettings> MoreDestinations => Model.MoreDestinations;
+    private bool MoreOpen => Model.MoreOpen;
+    private DestinationSettings? TikTok => Model.TikTok;
+    private DestinationStatus? TikTokStatus => Model.TikTokStatus;
+    private BandwidthEstimate Estimate => Model.Estimate;
+    private int EnabledPlatformCount => Model.EnabledPlatformCount;
+    private bool AnyVertical => Model.AnyVertical;
+    private string HeaderText => Model.HeaderText;
+    private string? GoLiveDisabledReason => Model.DisabledReason;
+    private IReadOnlyList<PreflightItem> Checklist => Model.Checklist;
+    private string TikTokAgeText => Model.TikTokAgeText;
+    private ChipKind TikTokChipKind => Model.TikTokKeyIsFresh ? ChipKind.Ok : ChipKind.Warning;
+    private VerticalEncoderNote EncoderNote => Model.EncoderNote;
+    private bool BuiltIn => Model.BuiltIn;
+    private string? StreamingAppWarning => Model.StreamingAppWarning;
+    private bool ToolsMissing => Model.ToolsMissing;
+    private string ToolsMissingText => Model.ToolsMissingText;
+    private bool CanControlObs => Model.CanControlObs;
+    private bool IsLive => Model.IsLive;
+    private bool OfflineBusy => Model.OfflineBusy;
+    private string ControlButtonText => Model.ControlButtonText;
+    private string BuiltInHeroText => Model.BuiltInHeroText;
+    private string LiveDetailText => Model.LiveDetailText;
+    private Icon? ObsButtonIcon => Model.ObsStatus.State == ObsConnectionState.Connected ? new Icons.Regular.Size20.CheckmarkCircle() : new Icons.Regular.Size20.PlugConnected();
+    private string ObsButtonText => Model.ObsButtonText;
+    private string EstimateText => Model.EstimateText;
 
     protected override async Task OnInitializedAsync()
     {
-        LoadKeys();
-        _obsConnected = ObsStudio.State.Connected;
-        Settings.Changed += OnAnyChanged;
-        OfflineRecording.Changed += OnOfflineChanged;
-        Secrets.Changed += OnSecretChanged;
-        Relay.StatusChanged += OnAnyChanged;
-        Obs.StatusChanged += OnAnyChanged;
-        Engine.StatusChanged += OnAnyChanged;
-        ObsStudio.StateChanged += OnObsStudioChanged;
-        Overlay.Changed += OnAnyChanged;
-        Tools.Changed += OnAnyChanged;
-        Studio.Changed += OnStudioChanged;
-        ChatGuard.Changed += OnAnyChanged;
-        ChatGuard.Refresh();
-        _timer = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-        await DetectEncoderAsync();
+        Model.Changed += OnModelChanged;
+        await Model.StartAsync();
     }
+
+    private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
     private RenderFragment DestinationCard(DestinationSettings destination) => @<article class="ss-card platform-card @(destination.Enabled ? "is-on" : null)">
         <div class="ss-row platform-head">
@@ -369,19 +286,19 @@
                 <h3 class="ss-card-title">@destination.DisplayName</h3>
                 <StatusChip Kind="@ChipFor(destination)" Text="@ChipText(destination)" />
             </div>
-            <label class="switch-line"><input type="checkbox" checked="@destination.Enabled" @onchange="e => SetEnabled(destination.Id, e.Value)" /> Enabled</label>
+            <label class="switch-line"><input type="checkbox" checked="@destination.Enabled" @onchange="e => Model.SetEnabled(destination.Id, e.Value)" /> Enabled</label>
         </div>
-        @if (StatusFor(destination.Id)?.Phase == DestinationPhase.Retrying && !string.IsNullOrWhiteSpace(StatusFor(destination.Id)?.LastError))
+        @if (Model.StatusFor(destination.Id)?.Phase == DestinationPhase.Retrying && !string.IsNullOrWhiteSpace(Model.StatusFor(destination.Id)?.LastError))
         {
-            <div class="status-message">@StatusFor(destination.Id)?.LastError</div>
+            <div class="status-message">@Model.StatusFor(destination.Id)?.LastError</div>
         }
-        <SecretField Label="Stream key" Value="@KeyValue(destination.Id)" ValueChanged="v => SetDraftKey(destination.Id, v)" Committed="v => SaveKeyAsync(destination.Id, v)" Placeholder="Paste stream key" ShowPaste="true" Disabled="@(!destination.Enabled)" />
+        <SecretField Label="Stream key" Value="@Model.KeyValue(destination.Id)" ValueChanged="v => Model.SetDraftKey(destination.Id, v)" Committed="v => Model.SaveKeyAsync(destination.Id, v)" Placeholder="Paste stream key" ShowPaste="true" Disabled="@(!destination.Enabled)" />
         @if (destination.Enabled)
         {
-            <ServerSecurityNote Destination="destination" UseSecure="v => SetServer(destination.Id, v)" RunningIsSecure="@StatusFor(destination.Id)?.Secure" ExplainTikTok="true" />
+            <ServerSecurityNote Destination="destination" UseSecure="v => Model.SetServer(destination.Id, v)" RunningIsSecure="@Model.StatusFor(destination.Id)?.Secure" ExplainTikTok="true" />
         }
         <label class="ss-field-label" for="mode-@destination.Id">Orientation</label>
-        <select id="mode-@destination.Id" class="ss-input" value="@destination.Mode" disabled="@(!destination.Enabled)" @onchange="e => SetMode(destination.Id, e.Value?.ToString())">
+        <select id="mode-@destination.Id" class="ss-input" value="@destination.Mode" disabled="@(!destination.Enabled)" @onchange="e => Model.SetMode(destination.Id, e.Value?.ToString())">
             <option value="Copy">Landscape (as-is)</option>
             <option value="Vertical">Vertical (crop)</option>
             <option value="VerticalFit">Vertical (fit)</option>
@@ -396,69 +313,35 @@
             @if (destination.Kind == DestinationKind.Custom)
             {
                 <label class="ss-field-label" for="name-@destination.Id">Display name</label>
-                <input id="name-@destination.Id" class="ss-input" value="@destination.DisplayName" @onchange="e => SetDisplayName(destination.Id, e.Value?.ToString())" />
+                <input id="name-@destination.Id" class="ss-input" value="@destination.DisplayName" @onchange="e => Model.SetDisplayName(destination.Id, e.Value?.ToString())" />
             }
             <label class="ss-field-label" for="server-@destination.Id">Server URL</label>
-            <input id="server-@destination.Id" class="ss-input" value="@destination.ServerUrl" @onchange="e => SetServer(destination.Id, e.Value?.ToString())" />
+            <input id="server-@destination.Id" class="ss-input" value="@destination.ServerUrl" @onchange="e => Model.SetServer(destination.Id, e.Value?.ToString())" />
             @if (destination.Id is DestinationSettings.TwitchId or DestinationSettings.YouTubeId)
             {
-                <FluentButton Appearance="Appearance.Outline" OnClick="() => ResetServer(destination.Id)">Reset to default</FluentButton>
+                <FluentButton Appearance="Appearance.Outline" OnClick="() => Model.ResetServer(destination.Id)">Reset to default</FluentButton>
             }
         </details>
-        @if (StatusFor(destination.Id)?.PendingChanges == true)
+        @if (Model.StatusFor(destination.Id)?.PendingChanges == true)
         {
-            @if (Relay.Status.Phase == RelayPhase.Live)
+            @if (Model.RelayStatus.Phase == RelayPhase.Live)
             {
                 <span class="ss-muted">Change saved. It's used next time you go live. Apply now reconnects this platform for a few seconds.</span>
-                <FluentButton Appearance="Appearance.Accent" OnClick="() => ApplyNowAsync(destination.Id)">Apply now</FluentButton>
+                <FluentButton Appearance="Appearance.Accent" OnClick="() => Model.ApplyNowAsync(destination.Id)">Apply now</FluentButton>
             }
             else
             {
                 <span class="ss-muted">Change saved. It's used next time you go live.</span>
             }
         }
-        @if (StatusFor(destination.Id)?.LastErrorDetail is { Length: > 0 })
+        @if (Model.StatusFor(destination.Id)?.LastErrorDetail is { Length: > 0 })
         {
             <div><FluentButton Appearance="Appearance.Outline" OnClick="() => CopyDetailsAsync(destination.Id)">Copy details</FluentButton></div>
         }
     </article>;
 
-    private void LoadKeys()
-    {
-        foreach (var destination in Current.Destinations)
-        {
-            _keys[destination.Id] = Secrets.Get(SecretNames.DestinationKey(destination.Id));
-        }
-    }
-
-    private string? KeyValue(string id) => _keys.TryGetValue(id, out var value) ? value : Secrets.Get(SecretNames.DestinationKey(id));
-    private void SetDraftKey(string id, string? value) => _keys[id] = value;
-
-    private Task SaveKeyAsync(string id, string? value)
-    {
-        var destination = Current.Destinations.First(d => d.Id == id);
-        var parts = DestinationUrl.SplitPasted(value, destination.ServerUrl);
-        var key = parts.Key ?? value;
-        _keys[id] = key;
-        Secrets.Set(SecretNames.DestinationKey(id), key);
-        Settings.Update(s =>
-        {
-            var d = s.Destinations.First(x => x.Id == id);
-            if (!string.IsNullOrWhiteSpace(parts.Server)) d.ServerUrl = parts.Server;
-            d.KeyUpdatedAt = string.IsNullOrWhiteSpace(key) ? null : TimeProvider.GetUtcNow();
-        });
-        return Task.CompletedTask;
-    }
-
-    private void SetEnabled(string id, object? value) => Settings.Update(s => s.Destinations.First(d => d.Id == id).Enabled = value as bool? ?? string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase));
-    private void SetMode(string id, string? value) { if (Enum.TryParse<DestinationMode>(value, out var mode)) Settings.Update(s => s.Destinations.First(d => d.Id == id).Mode = mode); _ = DetectEncoderAsync(); }
-    private void SetServer(string id, string? value) => Settings.Update(s => s.Destinations.First(d => d.Id == id).ServerUrl = value?.Trim() ?? string.Empty);
-    private void SetDisplayName(string id, string? value) => Settings.Update(s => s.Destinations.First(d => d.Id == id).DisplayName = string.IsNullOrWhiteSpace(value) ? "Custom" : value.Trim());
-    private void ResetServer(string id) => Settings.Update(s => s.Destinations.First(d => d.Id == id).ServerUrl = id == DestinationSettings.TwitchId ? DestinationSettings.TwitchDefaultServer : DestinationSettings.YouTubeDefaultServer);
-
-    private DestinationStatus? StatusFor(string id) => Relay.Status.Destinations.FirstOrDefault(d => d.Id == id);
-    private string ChipText(DestinationSettings destination) => GoLivePresenter.DestinationChip(destination, StatusFor(destination.Id), TimeProvider, BuiltIn);
-    private ChipKind ChipFor(DestinationSettings destination) => StatusFor(destination.Id)?.Phase switch
+    private string ChipText(DestinationSettings destination) => Model.ChipText(destination);
+    private ChipKind ChipFor(DestinationSettings destination) => Model.StatusFor(destination.Id)?.Phase switch
     {
         DestinationPhase.Live => ChipKind.Live,
         DestinationPhase.Connecting => ChipKind.Busy,
@@ -466,146 +349,21 @@
         _ => destination.Enabled ? ChipKind.Neutral : ChipKind.Neutral,
     };
 
-    private async Task ToggleLiveAsync()
-    {
-        if (Busy) return;
-        _problemMessage = null;
-        Busy = true;
-        try
-        {
-            if (!CanControlObs)
-            {
-                return;
-            }
-
-            if (IsLive)
-            {
-                var confirmation = await Dialogs.ShowConfirmationAsync(
-                    BuiltIn ? "Stop streaming? Your platforms will go offline." : "Stop streaming in OBS? Your platforms will go offline.",
-                    "Stop streaming",
-                    "Cancel",
-                    "Stop streaming?");
-                var result = await confirmation.Result;
-                if (result.Cancelled)
-                {
-                    return;
-                }
-
-                await Obs.StopStreamingAsync();
-            }
-            else
-            {
-                await Obs.StartStreamingAsync();
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Could not toggle streaming from Go Live.");
-            _problemMessage = BuiltIn
-                ? (IsLive ? "Couldn't stop streaming. " : "Couldn't go live. ") + Masker.Mask(StudioUi.Describe(ex))
-                : IsLive
-                ? "Couldn't stop streaming in OBS. Check OBS and try again."
-                : "Couldn't start streaming in OBS. Check OBS is open and try again.";
-        }
-        finally
-        {
-            Busy = false;
-        }
-    }
-
-    private async Task ApplyNowAsync(string id)
-    {
-        _problemMessage = null;
-        try { await Relay.ApplyNowAsync(id); }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Could not apply destination changes for {DestinationId}.", id);
-            _problemMessage = "Couldn't apply that platform change. Check the platform details and try again.";
-        }
-    }
+    private Task ToggleLiveAsync() => Model.ToggleLiveAsync(c => StudioUi.ConfirmAsync(Dialogs, c));
 
     private async Task CopyDetailsAsync(string id)
     {
-        var detail = StatusFor(id)?.LastErrorDetail;
-        if (!string.IsNullOrWhiteSpace(detail)) await Clipboard.SetTextAsync(Masker.Mask(detail));
+        if (Model.DetailsToCopy(id) is { } detail) await Clipboard.SetTextAsync(detail);
     }
 
-    private async Task RegenerateKeyAsync()
-    {
-        if (Relay.Status.Phase == RelayPhase.Live) return;
-        var confirmation = await Dialogs.ShowConfirmationAsync(
-            "Regenerate the OBS stream key? OBS must be updated afterwards.",
-            "Regenerate key",
-            "Cancel",
-            "Regenerate OBS stream key?");
-        var result = await confirmation.Result;
-        if (result.Cancelled) return;
-        await Relay.RegeneratePublishKeyAsync();
-        _offerObsUpdate = Obs.Status.State == ObsConnectionState.Connected;
-    }
-
-    private async Task UpdateObsNowAsync()
-    {
-        await Obs.SetUpAsync(new ObsSetupOptions(SetStreamSettings: true, AddOverlay: false, EnableSoundMonitoring: false, ApplyRecommendedOutput: false));
-        _offerObsUpdate = false;
-    }
-
-    private async Task DetectEncoderAsync()
-    {
-        if (!AnyVertical) return;
-        try { _encoder = await Relay.DetectVerticalEncoderAsync(); _encoderError = null; }
-        catch (Exception ex) { _encoderError = Masker.Mask(ex.Message); }
-        await InvokeAsync(StateHasChanged);
-    }
-
-    private void OnSecretChanged(object? sender, string name)
-    {
-        if (name.StartsWith("destination-key:", StringComparison.Ordinal)) LoadKeys();
-        _ = InvokeAsync(StateHasChanged);
-    }
-
-    private void OnAnyChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    // The recorder reports its clock every second; this page only needs to know when a recording starts or ends.
-    private bool _offlineBusySeen;
-    private void OnOfflineChanged(object? sender, EventArgs e)
-    {
-        if (OfflineBusy == _offlineBusySeen) return;
-        _offlineBusySeen = OfflineBusy;
-        OnAnyChanged(sender, e);
-    }
-
-    private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
-    {
-        if (e.Area is "chat" or "all") _ = InvokeAsync(StateHasChanged);
-    }
-
-    private void OnObsStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        var connected = ObsStudio.State.Connected;
-        if (connected != _obsConnected)
-        {
-            _obsConnected = connected;
-            StateHasChanged();
-        }
-    });
+    private Task RegenerateKeyAsync() => Model.RegenerateKeyAsync(c => StudioUi.ConfirmAsync(Dialogs, c));
 
     private void NavigateObs() => Navigation.NavigateTo("/obs");
     private void NavigateTools() => Navigation.NavigateTo("/welcome?step=tools");
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        Settings.Changed -= OnAnyChanged;
-        OfflineRecording.Changed -= OnOfflineChanged;
-        Secrets.Changed -= OnSecretChanged;
-        Relay.StatusChanged -= OnAnyChanged;
-        Obs.StatusChanged -= OnAnyChanged;
-        Engine.StatusChanged -= OnAnyChanged;
-        ObsStudio.StateChanged -= OnObsStudioChanged;
-        Overlay.Changed -= OnAnyChanged;
-        Tools.Changed -= OnAnyChanged;
-        Studio.Changed -= OnStudioChanged;
-        ChatGuard.Changed -= OnAnyChanged;
-        _timer?.Dispose();
+        if (disposing) Model.Changed -= OnModelChanged;
+        base.Dispose(disposing);
     }
 }

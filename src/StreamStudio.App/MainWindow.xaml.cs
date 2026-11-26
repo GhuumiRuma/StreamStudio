@@ -4,12 +4,10 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
 using Microsoft.AspNetCore.Components.WebView;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
 using StreamStudio.App.Shell;
 using StreamStudio.Core.Engine;
-using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
@@ -25,45 +23,59 @@ public partial class MainWindow : Window, IMainWindowController
     public const string DevToolsPortVariable = "STREAMSTUDIO_DEVTOOLS_PORT";
     private static readonly TimeSpan PageCleanupWait = TimeSpan.FromMilliseconds(250);
 
-    // Where BlazorWebView serves the app from: it isn't a real server, the control answers every request in this origin itself.
-    private const string AppHost = "0.0.0.1";
 
-    private readonly IServiceProvider _services;
     private readonly AppPaths _paths;
     private readonly ISettingsService _settings;
     private readonly IRelayEngine _relay;
     private readonly IObsController? _obs;
+    private readonly IOfflineRecording? _recording;
+    private readonly IEnginePreview? _enginePreview;
+    private readonly TrayIconService? _tray;
     private readonly FileDropService _dropService;
     private readonly WpfAppVisibility? _visibility;
     private readonly CloseQuestions _closeQuestions;
     private readonly ILogger<MainWindow> _logger;
     private WebViewPreviewBridge? _previewBridge;
-    private bool? _controlNewWindowHandlerRemoved;
+    private BlazorPageGuard? _guard;
     private bool _quitting;
     private ThemePreference _currentTheme;
 
     public bool IsForeground => IsActive;
 
-    public MainWindow(IServiceProvider services)
+    /// <param name="services">The window's page (BlazorWebView) resolves its own components from these.</param>
+    internal MainWindow(
+        IServiceProvider services,
+        AppPaths paths,
+        ISettingsService settings,
+        IRelayEngine relay,
+        IFileDropService dropService,
+        CloseQuestions closeQuestions,
+        ILogger<MainWindow> logger,
+        IObsController? obs = null,
+        WpfAppVisibility? visibility = null,
+        IOfflineRecording? recording = null,
+        IEnginePreview? enginePreview = null,
+        TrayIconService? tray = null)
     {
-        _services = services;
-        _paths = services.GetRequiredService<AppPaths>();
-        _settings = services.GetRequiredService<ISettingsService>();
-        _relay = services.GetRequiredService<IRelayEngine>();
-        _obs = services.GetService<IObsController>();
-        _dropService = (FileDropService)services.GetRequiredService<IFileDropService>();
-        _visibility = services.GetService<WpfAppVisibility>();
-        _closeQuestions = services.GetRequiredService<CloseQuestions>();
-        _logger = services.GetRequiredService<ILogger<MainWindow>>();
+        _paths = paths;
+        _settings = settings;
+        _relay = relay;
+        _obs = obs;
+        _recording = recording;
+        _enginePreview = enginePreview;
+        _tray = tray;
+        _dropService = (FileDropService)dropService;
+        _visibility = visibility;
+        _closeQuestions = closeQuestions;
+        _logger = logger;
         _currentTheme = _settings.Current.Theme;
-        var settings = _settings;
         Components.Studio.StudioUi.BuiltInEngine = () => settings.Current.UsesBuiltInEngine();
         InitializeComponent();
         RestorePlacement();
         BlazorView.Services = services;
         BlazorView.BlazorWebViewInitializing += OnWebViewInitializing;
         BlazorView.BlazorWebViewInitialized += OnWebViewInitialized;
-        BlazorView.UrlLoading += OnUrlLoading;
+        _guard = new BlazorPageGuard(BlazorView, services, Dispatcher, _logger);
         SourceInitialized += OnSourceInitialized;
         Closing += OnClosing;
         Closed += (_, _) => _previewBridge?.Dispose();
@@ -105,6 +117,16 @@ public partial class MainWindow : Window, IMainWindowController
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         ApplyTheme(_settings.Current.Theme);
+        if (PresentationSource.FromVisual(this) is HwndSource hwnd)
+        {
+            hwnd.AddHook((nint _, int msg, nint wParam, nint _, ref bool _) =>
+            {
+                const int wmClose = 0x0010, wmSysCommand = 0x0112, scClose = 0xF060;
+                if (msg == wmClose || (msg == wmSysCommand && (wParam.ToInt64() & 0xFFF0) == scClose))
+                    _logger.LogDebug("The window was asked to close ({Message}); visible: {Visible}, enabled: {Enabled}.", msg == wmClose ? "close" : "system menu", IsVisible, IsEnabled);
+                return 0;
+            });
+        }
     }
 
     private void OnSettingsChanged(object? sender, EventArgs e)
@@ -139,9 +161,19 @@ public partial class MainWindow : Window, IMainWindowController
         PersistPlacement();
         if (_quitting) return;
         e.Cancel = true;
-        if (_closeQuestions.IsAsking) return;
         var live = _relay.Status.Phase == RelayPhase.Live;
+        StreamStudio.Core.Logging.AppEvents.CloseButtonPressed(_logger, live, _closeQuestions.IsAsking);
+        if (_closeQuestions.IsAsking)
+        {
+            // A question that is already open (or never reached the screen) is brought back, so the X is never dead.
+            await Task.Yield();
+            if (!_quitting) ShowAndActivate();
+            _closeQuestions.AskAgain();
+            return;
+        }
+
         var step = CloseButtonPolicy.Decide(_settings.Current.CloseWindow, live);
+        StreamStudio.Core.Logging.AppEvents.CloseButtonChose(_logger, step.ToString(), step is CloseButtonStep.AskQuitOrTray or CloseButtonStep.AskLive ? (_closeQuestions.HasHost ? "question in the window" : "Windows message box") : "no question");
         switch (step)
         {
             case CloseButtonStep.HideToTray:
@@ -158,6 +190,7 @@ public partial class MainWindow : Window, IMainWindowController
         await Task.Yield();
         if (!_quitting && !question.IsCompleted) ShowAndActivate();
         var (answer, remember) = await question;
+        StreamStudio.Core.Logging.AppEvents.CloseQuestionAnswered(_logger, answer.ToString());
         if (_quitting) return;
         if (CloseButtonPolicy.ToRemember(step, answer, remember) is { } choice)
         {
@@ -182,7 +215,7 @@ public partial class MainWindow : Window, IMainWindowController
         if (!_settings.Current.CloseToTrayHintShown)
         {
             _settings.Update(s => s.CloseToTrayHintShown = true);
-            _services.GetService<TrayIconService>()?.ShowBalloon("Stream Studio is still running", "Right-click the tray icon to quit.");
+            _tray?.ShowBalloon("Stream Studio is still running", "Right-click the tray icon to quit.");
         }
     }
 
@@ -204,7 +237,7 @@ public partial class MainWindow : Window, IMainWindowController
 
     private Task QuitAsync(bool endStream)
     {
-        var recording = _services.GetService<IOfflineRecording>()?.Status.Phase;
+        var recording = _recording?.Status.Phase;
         if (recording is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing)
         {
             var answer = MessageBox.Show("Your recording will stop and be saved when Stream Studio closes.", "Stop recording and quit?", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
@@ -287,112 +320,15 @@ public partial class MainWindow : Window, IMainWindowController
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.Settings.AreDevToolsEnabled = false;
 #endif
-        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
-        core.WebResourceRequested += OnWebResourceRequested;
-        _controlNewWindowHandlerRemoved = null;
-        core.NavigationStarting += OnNavigationStarting;
-        core.NewWindowRequested += OnNewWindowRequested;
+        _guard?.Attach(core);
         e.WebView.WebMessageReceived += OnWebMessageReceived;
-        core.ContextMenuRequested += OnContextMenuRequested;
-        if (_services.GetService<IEnginePreview>() is { } preview)
+        if (_enginePreview is { } preview)
         {
             _previewBridge = new WebViewPreviewBridge(preview, _logger);
             _previewBridge.Attach(core);
         }
 
         ApplyTheme(_currentTheme);
-    }
-
-    // The control's default hands any address outside the app to Windows, whatever the scheme. Cancel that, so
-    // a navigation only leaves the window through OnNavigationStarting, which checks the address first. This covers
-    // navigations only: a request for a new window never comes here (see OnWebResourceRequested and OnNewWindowRequested).
-    private static void OnUrlLoading(object? sender, UrlLoadingEventArgs e)
-    {
-        if (e.UrlLoadingStrategy == UrlLoadingStrategy.OpenExternally) e.UrlLoadingStrategy = UrlLoadingStrategy.CancelLoad;
-    }
-
-    // The control opens every new window a page asks for with Windows, whatever the address: it never asks UrlLoading, and
-    // WebView2 runs all the handlers of NewWindowRequested whatever one of them says. A page's script can't be trusted
-    // to stop it either (forms, frames and other windows are out of its reach), so the browser has to refuse the window
-    // first. The app's page is served with a sandbox that leaves out allow-popups, which stops form targets, links and
-    // window.open in the page and in every frame inside it, as a frame keeps the sandbox of the page that holds it.
-    // The control answers a request after this handler is called, so the header goes on once its answer is there.
-    private void OnWebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
-    {
-        if (e.ResourceContext != CoreWebView2WebResourceContext.Document || HostOf(e.Request.Uri) != AppHost) return;
-        if (e.Response is not null)
-        {
-            AddPageSandbox(e);
-            return;
-        }
-
-        if (Dispatcher.HasShutdownStarted) return;
-        var deferral = e.GetDeferral();
-        _ = Dispatcher.InvokeAsync(() =>
-        {
-            try { AddPageSandbox(e); }
-            finally { deferral.Complete(); }
-        });
-    }
-
-    private void AddPageSandbox(CoreWebView2WebResourceRequestedEventArgs e)
-    {
-        try
-        {
-            if (e.Response is not { } response)
-            {
-                _logger.LogError("The app's page was left without its sandbox, so it can ask for new windows: there was no answer to put it on");
-                return;
-            }
-
-            if (response.Headers.Any(header => header.Key.Equals(PageSandbox.HeaderName, StringComparison.OrdinalIgnoreCase) && PageSandbox.BlocksNewWindows(header.Value))) return;
-            response.Headers.AppendHeader(PageSandbox.HeaderName, PageSandbox.HeaderValue);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "The app's page was left without its sandbox, so it can ask for new windows");
-        }
-    }
-
-    // An address leaves the window for the user's browser or mail program only here or in OnNewWindowRequested, and the
-    // link policy checks it first in both. The script guard turns a page's own new-window links into navigations that
-    // come through here. The control's own new-window handler is taken off at the first navigation, because it is
-    // subscribed just after BlazorWebViewInitialized and the control doesn't navigate before that is done.
-    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
-    {
-        if (_controlNewWindowHandlerRemoved is null)
-        {
-            var core = BlazorView.WebView?.CoreWebView2;
-            _controlNewWindowHandlerRemoved = core is not null && WebViewNewWindowTakeover.TryRemoveControlHandler(BlazorView, core, _logger);
-        }
-
-        if (ShouldOpenExternally(e.Uri))
-        {
-            e.Cancel = true;
-            _services.GetRequiredService<IShellService>().OpenExternal(e.Uri);
-        }
-    }
-
-    // With the control's handler off this is the only one, so the link policy decides. The sandbox stops almost every
-    // request for a new window before it gets here: what does is a link inside a frame opened with Ctrl, Shift or the
-    // middle button, which the sandbox lets through. Handled keeps WebView2 from opening a window of its own. If the
-    // control's handler is still on, it has already given the address to Windows, and nothing here can undo that.
-    private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
-    {
-        e.Handled = true;
-        if (_controlNewWindowHandlerRemoved != true)
-        {
-            _logger.LogWarning(PageSandbox.NewWindowOpened, SchemeOf(e.Uri));
-            return;
-        }
-
-        _logger.LogInformation(PageSandbox.NewWindowAsked, SchemeOf(e.Uri));
-        _services.GetRequiredService<IShellService>().OpenExternal(e.Uri);
-    }
-
-    private void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs e)
-    {
-        if (!e.ContextMenuTarget.IsEditable) e.Handled = true;
     }
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -416,19 +352,7 @@ public partial class MainWindow : Window, IMainWindowController
         _dropService.Raise(zone, paths);
     }
 
-    private static string SchemeOf(string? uriText) => Uri.TryCreate(uriText, UriKind.Absolute, out var uri) ? uri.Scheme : "unknown";
-
-    private static string HostOf(string? uriText) => Uri.TryCreate(uriText, UriKind.Absolute, out var uri) ? uri.Host : "unknown";
-
-    private static bool ShouldOpenExternally(string? uriText)
-    {
-        if (!Uri.TryCreate(uriText, UriKind.Absolute, out var uri)) return false;
-        if (uri.Scheme == "mailto") return true;
-        if (uri.Scheme is not ("http" or "https")) return false;
-        return uri.Host is not (AppHost or "localhost" or MediaUrls.PreviewHost);
-    }
-
-    private static bool ResolveDark(ThemePreference preference)
+    internal static bool ResolveDark(ThemePreference preference)
     {
         if (preference == ThemePreference.Dark) return true;
         if (preference == ThemePreference.Light) return false;
@@ -440,7 +364,7 @@ public partial class MainWindow : Window, IMainWindowController
         catch { return true; }
     }
 
-    private static void SetDarkTitleBar(IntPtr hwnd, bool dark)
+    internal static void SetDarkTitleBar(IntPtr hwnd, bool dark)
     {
         var value = dark ? 1 : 0;
         _ = DwmSetWindowAttribute(hwnd, 20, ref value, sizeof(int));

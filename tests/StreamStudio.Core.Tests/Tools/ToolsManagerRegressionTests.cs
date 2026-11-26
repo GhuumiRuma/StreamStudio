@@ -58,7 +58,7 @@ public sealed class ToolsManagerRegressionTests : IDisposable
         var failures = 3;
         var calls = 0;
         var pauses = new List<TimeSpan>();
-        await ToolsManager.MoveWithRetryAsync(
+        await ToolInstaller.MoveWithRetryAsync(
             () => { calls++; if (failures-- > 0) throw new IOException("The process cannot access the file because it is being used by another process."); },
             delay: (pause, _) => { pauses.Add(pause); return Task.CompletedTask; },
             cancellationToken: TestContext.Current.CancellationToken);
@@ -70,7 +70,7 @@ public sealed class ToolsManagerRegressionTests : IDisposable
     public async Task FolderMoveTriesAgainOnAccessDeniedToo()
     {
         var calls = 0;
-        await ToolsManager.MoveWithRetryAsync(
+        await ToolInstaller.MoveWithRetryAsync(
             () => { if (calls++ == 0) throw new UnauthorizedAccessException(); },
             delay: (_, _) => Task.CompletedTask,
             cancellationToken: TestContext.Current.CancellationToken);
@@ -82,7 +82,7 @@ public sealed class ToolsManagerRegressionTests : IDisposable
     {
         var calls = 0;
         var waited = TimeSpan.Zero;
-        var ex = await Assert.ThrowsAsync<IOException>(() => ToolsManager.MoveWithRetryAsync(
+        var ex = await Assert.ThrowsAsync<IOException>(() => ToolInstaller.MoveWithRetryAsync(
             () => { calls++; throw new IOException("locked"); },
             delay: (pause, _) => { waited += pause; return Task.CompletedTask; },
             cancellationToken: TestContext.Current.CancellationToken));
@@ -95,7 +95,7 @@ public sealed class ToolsManagerRegressionTests : IDisposable
     public async Task FolderMoveDoesNotWaitForAMissingFolder()
     {
         var calls = 0;
-        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => ToolsManager.MoveWithRetryAsync(
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => ToolInstaller.MoveWithRetryAsync(
             () => { calls++; throw new DirectoryNotFoundException(); },
             delay: (_, _) => Task.CompletedTask,
             cancellationToken: TestContext.Current.CancellationToken));

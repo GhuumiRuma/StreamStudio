@@ -2,8 +2,10 @@
 @using StreamStudio.Core.Presentation.Tools
 @implements IDisposable
 @inject IStudioService Studio
+@inject IUndoHistory History
 @inject ITwitchAccount Account
 @inject ITwitchSoundRewards Rewards
+@inject RewardChanges RewardChanges
 @inject ITwitchAlerts Listening
 @inject IAlertQueue Queue
 @inject IMediaLibrary Media
@@ -170,7 +172,7 @@
     private void SetEnabled(ChangeEventArgs args)
     {
         var enabled = args.Value is true;
-        Studio.Update(StudioAreas.Alerts, state => state.Alerts.SoundRewardsEnabled = enabled);
+        Studio.Update(StudioAreas.Alerts, state => state.Alerts.SoundRewardsEnabled = enabled, enabled ? HistoryWords.TurnedSoundRewardsOn : HistoryWords.TurnedSoundRewardsOff);
         if (enabled && Account.Status.Connection == ChannelConnection.Connected && Account.Scopes?.Contains(TwitchScopes.ManageRedemptions) == true)
             _ = Refresh();
     }
@@ -230,7 +232,7 @@
         Studio.Update(StudioAreas.Alerts, state =>
         {
             foreach (var reward in state.Alerts.SoundRewards.Where(r => r?.RewardId == id)) reward.Stickers = copy;
-        });
+        }, HistoryWords.ChangedStickersRewardShows);
     }
 
     private async Task ImportSound(IReadOnlyList<string> paths)
@@ -275,12 +277,23 @@
         _busy = true;
         try
         {
+            var stickers = RewardStickers(reward.Id)?.Clone();
             var result = await Rewards.DeleteAsync(reward.Id);
             Show(result, "Reward deleted from Twitch.");
-            if (result.Success) _deleteId = null;
+            if (result.Success)
+            {
+                _deleteId = null;
+                RecordDeletedReward(reward, stickers);
+            }
         }
         finally { _busy = false; }
     }
+
+    // Undo makes the reward again on Twitch with its old values; see RewardChanges.
+    private void RecordDeletedReward(SoundRewardView reward, StickerTrigger? stickers) =>
+        RewardChanges.RecordDeleted(reward,
+            stickers is null ? null : id => { SetRewardStickers(id, stickers); return Task.CompletedTask; },
+            () => InvokeAsync(StateHasChanged));
 
     private void Test(SoundRewardView reward)
     {

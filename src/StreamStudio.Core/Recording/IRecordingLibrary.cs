@@ -99,6 +99,16 @@ public sealed record ImportCandidate(string Path, string Name);
 /// <param name="Problem">Why it stopped early, if it did.</param>
 public sealed record ImportOutcome(int Found, int Added, int AlreadyThere, int Skipped, RecordingProblem? Problem = null)
 {
+    /// <summary>The sounds this import added (so it can be undone). Never shown.</summary>
+    public IReadOnlyList<SavedRecording> AddedRecordings { get; init; } = [];
+
+    /// <summary>Two outcomes are the same when their counts and problem are; the list of added sounds is only for undo.</summary>
+    public bool Equals(ImportOutcome? other) =>
+        other is not null && Found == other.Found && Added == other.Added && AlreadyThere == other.AlreadyThere
+        && Skipped == other.Skipped && Equals(Problem, other.Problem);
+
+    public override int GetHashCode() => HashCode.Combine(Found, Added, AlreadyThere, Skipped, Problem);
+
     public static ImportOutcome Failed(RecordingProblem problem) => new(0, 0, 0, 0, problem);
 }
 
@@ -132,6 +142,18 @@ public interface IRecordingLibrary
 
     /// <summary>Deletes a sound from My recordings. Sounds already added to a page from it are separate copies and keep working.</summary>
     Task<RecordingResult> DeleteAsync(string id);
+
+    /// <summary>Moves a sound out of My recordings into a trash folder inside it, so it can be put back. Nothing is lost until <see cref="DiscardTrashedAsync"/> or the next start.</summary>
+    Task<RecordingResult> TrashAsync(string id);
+
+    /// <summary>Puts a sound that <see cref="TrashAsync"/> moved back into My recordings, under the name and date it had.</summary>
+    Task<RecordingResult> RestoreAsync(SavedRecording recording);
+
+    /// <summary>Deletes a trashed sound for good. Does nothing if it was put back.</summary>
+    Task DiscardTrashedAsync(string id);
+
+    /// <summary>True when the sound's file is waiting in the trash.</summary>
+    bool IsTrashed(string id);
 
     /// <summary>Makes a temporary copy of a sound, named after it, for a page to add. The original stays where it is.</summary>
     Task<RecordingUse> OpenForUseAsync(string id);

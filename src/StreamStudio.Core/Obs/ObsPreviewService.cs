@@ -92,6 +92,8 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
     private readonly IAppVisibility _visibility;
     private readonly TimeProvider _time;
     private readonly ILogger<ObsPreviewService> _logger;
+
+    private void LogListenerFailure(Exception ex) => _logger.LogDebug(ex, "A preview listener failed while a picture was updated");
     private readonly object _gate = new();
     private readonly List<Feed> _feeds = [];
     private readonly Dictionary<string, Thumbnail> _thumbnails = new(StringComparer.Ordinal);
@@ -272,7 +274,10 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
 
         if (dueFeed is not null)
         {
-            return (new Work((dueFeed.SourceName ?? program)!, dueFeed.Options.Width, dueFeed.Options.Quality, dueFeed, false), TimeSpan.Zero);
+            // One picture serves every feed of the same source: take it as large and as sharp as the most demanding one wants.
+            var source = (dueFeed.SourceName ?? program)!;
+            var sameSource = _feeds.Where(f => !f.Paused && string.Equals(f.SourceName ?? program, source, StringComparison.Ordinal)).ToList();
+            return (new Work(source, sameSource.Max(f => f.Options.Width), sameSource.Max(f => f.Options.Quality), dueFeed, false), TimeSpan.Zero);
         }
 
         if (_thumbnailWatchers > 0 && state.Scenes.Count > 0)
@@ -332,6 +337,7 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
             if (work.Feed is { } feed)
             {
                 feed.Succeeded(image, startedAt + ObsPreviewSchedule.NextDelay(feed.Options.Fps, latency));
+                ShareWithMatchingFeeds(feed, work, image, startedAt, latency);
                 if (feed.SourceName is null && image is not null) StoreThumbnail(work.SourceName, image, fromFeed: true);
             }
             else if (image is not null)
@@ -362,6 +368,27 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
 
             _logger.LogDebug(ex, "OBS didn't send a picture.");
         }
+    }
+
+    /// <summary>
+    /// Every other live picture of the same thing at the same size gets this picture too, so two places showing the
+    /// same scene cost OBS one screenshot, not two.
+    /// </summary>
+    private void ShareWithMatchingFeeds(Feed taken, Work work, string? image, DateTimeOffset startedAt, TimeSpan latency)
+    {
+        if (image is null) return;
+        List<Feed> matching;
+        lock (_gate)
+        {
+            var program = _studio.State.ProgramScene;
+            matching = _feeds.Where(f => !ReferenceEquals(f, taken)
+                && !f.Paused
+                && f.Options.Width <= work.Width
+                && f.Options.Quality <= work.Quality
+                && string.Equals(f.SourceName ?? program, work.SourceName, StringComparison.Ordinal)).ToList();
+        }
+
+        foreach (var feed in matching) feed.Succeeded(image, startedAt + ObsPreviewSchedule.NextDelay(feed.Options.Fps, latency));
     }
 
     private void StoreThumbnail(string sceneName, string image, bool fromFeed)
@@ -508,9 +535,10 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
             {
                 Changed?.Invoke(this, EventArgs.Empty);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // A closed page can't stop the pictures for everyone else.
+                owner.LogListenerFailure(ex);
             }
         }
 

@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Logging;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
-using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
 
 namespace StreamStudio.App.Recording;
 
@@ -166,6 +166,7 @@ internal sealed class NAudioAudioDevices(TimeProvider time, ILogger<NAudioAudioD
         }
         catch (Exception)
         {
+            // A device that has just gone has no name to read.
             return string.Empty;
         }
     }
@@ -199,15 +200,16 @@ internal sealed class NAudioAudioDevices(TimeProvider time, ILogger<NAudioAudioD
         return null;
     }
 
-    private static void DisposeQuietly(IDisposable? disposable)
+    private static void DisposeQuietly(IDisposable? disposable, ILogger? logger = null)
     {
         try
         {
             disposable?.Dispose();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Closing a device that's already gone isn't worth reporting.
+            logger?.LogDebug(ex, "Couldn't close a device that was already gone");
         }
     }
 
@@ -302,8 +304,8 @@ internal sealed class NAudioAudioDevices(TimeProvider time, ILogger<NAudioAudioD
                 StopQuietly();
                 _recorder.DataAvailable -= OnData;
                 _recorder.RecordingStopped -= OnRecordingStopped;
-                DisposeQuietly(_recorder);
-                DisposeQuietly(_device);
+                DisposeQuietly(_recorder, _logger);
+                DisposeQuietly(_device, _logger);
             }
         }
 

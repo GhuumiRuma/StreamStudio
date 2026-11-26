@@ -1,5 +1,6 @@
 using System.IO;
 using System.Media;
+using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Recording;
 
 namespace StreamStudio.App.Recording;
@@ -9,7 +10,7 @@ namespace StreamStudio.App.Recording;
 /// on a copy of the sound held in memory, so there is no file to tidy up afterwards. Only WAV sounds can be played here
 /// (0.14.0); an MP3 or OGG can still be used, it just has no preview.
 /// </summary>
-internal sealed class SoundPlayerOutput : IRecordingOutput, IDisposable
+internal sealed class SoundPlayerOutput(ILogger<SoundPlayerOutput> logger) : IRecordingOutput, IDisposable
 {
     private readonly object _gate = new();
     private SoundPlayer? _player;
@@ -70,9 +71,10 @@ internal sealed class SoundPlayerOutput : IRecordingOutput, IDisposable
                 // The sound has to be stopped before its memory is let go of: Windows reads it straight from there.
                 player.Stop();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // It had already finished, or Windows has let go of it: there is nothing left to stop.
+                logger.LogDebug(ex, "A sound that was playing couldn't be stopped; it had probably finished.");
             }
 
             player.Dispose();

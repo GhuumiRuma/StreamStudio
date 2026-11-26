@@ -4,7 +4,7 @@ using System.Text.Json;
 using StreamStudio.Core.Alerts;
 using StreamStudio.Core.Studio;
 
-namespace StreamStudio.Overlay.Tests.Overlay;
+namespace StreamStudio.Overlay.Tests;
 
 /// <summary>
 /// Alerts on the overlay (0.12.0): the popup goes to the stream page and the in-app preview; the sound goes where
@@ -167,9 +167,12 @@ public sealed class OverlayAlertTests
     public async Task Multiple_stream_overlays_route_each_reward_to_the_oldest_eligible_connection_only()
     {
         using var fx = new OverlayFixture();
+        // The hub gives each overlay its place in line when it registers, which is after the socket
+        // is accepted. Waiting for the first to register fixes the order under load.
         using var first = await Connect(fx);
-        using var second = await Connect(fx);
         await Send(first, """{"type":"hello","obs":true}""");
+        await UntilAsync(() => fx.Hub.ObsClientCount == 1);
+        using var second = await Connect(fx);
         await Send(second, """{"type":"hello","obs":true}""");
         await UntilAsync(() => fx.Hub.ObsClientCount == 2);
 
@@ -188,6 +191,83 @@ public sealed class OverlayAlertTests
         await Task.Delay(100);
         Assert.False(playing.IsCompleted);
         await Send(first, """{"type":"soundFinished","id":"abc123def456","success":true}""");
+        Assert.True(await playing.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public void One_failed_delivery_does_not_silence_the_in_app_player_but_a_run_of_them_does()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = false);
+        var calls = 0;
+        var failNext = 1;
+        using var sub = fx.Feed.SubscribePreviewAudio(_ =>
+        {
+            calls++;
+            if (failNext > 0) { failNext--; throw new InvalidOperationException("page went away"); }
+            return ValueTask.CompletedTask;
+        });
+
+        fx.Events.ShowAlert(Show(popup: false, sound: Sound, picture: null));
+        fx.Events.ShowAlert(Show(popup: false, sound: Sound, picture: null));
+        Assert.Equal(2, calls);
+
+        failNext = int.MaxValue;
+        for (var i = 0; i < 8; i++) fx.Events.ShowAlert(Show(popup: false, sound: Sound, picture: null));
+        Assert.Equal(2 + 5, calls);
+    }
+
+    [Fact]
+    public void A_sound_whose_file_is_missing_plays_nothing_and_tells_her()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Soundboards, s =>
+        {
+            s.SoundsOnStream = false;
+            s.Soundboards[0].Sounds.Add(new SoundItem { Id = "gone", MediaId = "cccccccccccccccccccccccccccccccc.mp3" });
+        });
+        var audio = new List<string>();
+        using var sub = fx.Feed.SubscribePreviewAudio(m => { lock (audio) audio.Add(m); return ValueTask.CompletedTask; });
+        var told = 0;
+        fx.Feed.SoundFileMissing += (_, _) => told++;
+
+        fx.Events.PlaySound("gone");
+        fx.Events.PreviewSound("gone");
+
+        Assert.Equal(2, told);
+        lock (audio) Assert.Empty(audio);
+    }
+
+    [Fact]
+    public async Task A_reward_sound_whose_file_is_missing_fails_at_once_and_tells_her()
+    {
+        using var fx = new OverlayFixture();
+        using var obs = await Connect(fx);
+        await Send(obs, """{"type":"hello","obs":true}""");
+        await UntilAsync(() => fx.Hub.ObsClientCount == 1);
+        var told = 0;
+        var started = 0;
+        fx.Feed.SoundFileMissing += (_, _) => told++;
+
+        Assert.False(await fx.Hub.PlayAsync(Id, "cccccccccccccccccccccccccccccccc.mp3", 0.5, CancellationToken.None, () => started++));
+
+        Assert.Equal(1, told);
+        Assert.Equal(0, started);
+    }
+
+    [Fact]
+    public async Task Reward_sound_calls_started_once_it_is_sent_and_not_when_there_is_no_overlay()
+    {
+        using var fx = new OverlayFixture();
+        var started = 0;
+        Assert.False(await fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None, () => started++));
+        Assert.Equal(0, started);
+        using var obs = await Connect(fx);
+        await Send(obs, """{"type":"hello","obs":true}""");
+        await UntilAsync(() => fx.Hub.ObsClientCount == 1);
+        var playing = fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None, () => started++);
+        Assert.Equal(1, started);
+        await Send(obs, """{"type":"soundFinished","id":"abc123def456","success":true}""");
         Assert.True(await playing.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 

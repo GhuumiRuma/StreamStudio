@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Playwright;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using StreamStudio.Core.Presentation.FaceLooks;
@@ -427,6 +428,77 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
     }
 
     [Fact(Timeout = 600000)]
+    public Task TheMagicMirrorWindowWorksInTheRealApp() => RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to try the Magic Mirror window in the real app.", () =>
+    {
+        WriteSettings();
+        Directory.CreateDirectory(Paths.EngineDir);
+        File.WriteAllText(Paths.EngineScenesFile, Collection(withCamera: true).ToJsonString(Indented));
+        File.WriteAllText(Paths.EngineSettingsFile, EngineSettingsJson);
+    }, MagicMirrorAsync, TestContext.Current.CancellationToken);
+
+    private async Task MagicMirrorAsync(CancellationToken ct)
+    {
+        await NavigateAsync("/");
+        await WaitForAsync("() => !!document.querySelector('section.quick-makeup')", TimeSpan.FromSeconds(90), "the camera to be in the picture", ct);
+        Assert.True(await Page.EvaluateAsync<bool>("""
+            label => { const link = [...document.querySelectorAll('nav *')].filter(el => (el.textContent || '').trim() === label).pop(); if (!link) return false; link.click(); return true; }
+            """, MagicMirrorWords.SidebarLabel), "The sidebar has no Magic Mirror entry.");
+
+        IPage? mirror = null;
+        var watch = Stopwatch.StartNew();
+        while (mirror is null && watch.Elapsed < TimeSpan.FromSeconds(60))
+        {
+            mirror = AllPages.FirstOrDefault(p => !ReferenceEquals(p, Page));
+            if (mirror is null) await Task.Delay(250, ct);
+        }
+
+        Assert.NotNull(mirror);
+        // The page has to be ready before the camera is asked about; it starts with a start button when the camera has no makeup yet.
+        await mirror.WaitForFunctionAsync("() => !!document.querySelector('.mirror-body')", null, new PageWaitForFunctionOptions { Timeout = 60000 });
+        await mirror.WaitForFunctionAsync("() => [...document.querySelectorAll('fluent-button, button')].some(b => (b.textContent || '').trim() === '" + MagicMirrorWords.StartLabel + "') || !!document.querySelector('.look-layout')", null, new PageWaitForFunctionOptions { Timeout = 60000 });
+        if (await mirror.EvaluateAsync<bool>("() => !document.querySelector('.look-layout')"))
+        {
+            await mirror.EvaluateAsync("label => [...document.querySelectorAll('fluent-button, button')].find(b => (b.textContent || '').trim() === label)?.click()", MagicMirrorWords.StartLabel);
+        }
+
+        await mirror.WaitForFunctionAsync("() => !!document.querySelector('.mirror-editor .look-layout')", null, new PageWaitForFunctionOptions { Timeout = 60000 });
+        Assert.Equal(1, await mirror.EvaluateAsync<int>("() => document.querySelectorAll('.look-layout').length"));
+        Assert.DoesNotContain("OBS", await mirror.EvaluateAsync<string>("() => document.body.innerText"), StringComparison.Ordinal);
+
+        // The test's camera is a stand-in, so the engine has no real picture to show: either a picture or the plain waiting note is right.
+        await mirror.WaitForFunctionAsync("() => !!document.querySelector('.look-preview img.live-picture-img, .look-preview .live-picture-placeholder')", null, new PageWaitForFunctionOptions { Timeout = 60000 });
+        Directory.CreateDirectory(ShotsDirectory);
+        await mirror.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(ShotsDirectory, "mirror-01-window-1280x820.png") });
+
+        await mirror.EvaluateAsync("""
+            () => { const sw = document.querySelector('.mirror-controls fluent-switch'); if (sw) sw.click(); }
+            """);
+        await mirror.WaitForFunctionAsync("() => !!document.querySelector('.mirror-editor.is-mirrored')", null, new PageWaitForFunctionOptions { Timeout = 10000 });
+        await mirror.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(ShotsDirectory, "mirror-02-mirrored-1280x820.png") });
+        Log("The Magic Mirror window opens, shows the full editor on one feed, and mirrors only itself.");
+
+        // Undo and Redo: a change made in the mirror is undone there with Ctrl+Z, then redone from the main window's header.
+        const string chipOn = "name => [...document.querySelectorAll('.look-chip')].some(c => (c.textContent || '').trim() === name && c.getAttribute('aria-pressed') === 'true')";
+        var wait = new PageWaitForFunctionOptions { Timeout = 20000 };
+        await mirror.WaitForFunctionAsync(chipOn, "Natural", wait);
+        await mirror.EvaluateAsync("name => [...document.querySelectorAll('.look-chip')].find(c => (c.textContent || '').trim() === name)?.click()", "Glam");
+        await mirror.WaitForFunctionAsync(chipOn, "Glam", wait);
+        await mirror.WaitForFunctionAsync("() => { const b = document.querySelector('[data-testid=undo-button]'); return !!b && !b.disabled; }", null, wait);
+        await mirror.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(ShotsDirectory, "mirror-03-undo-redo-1280x820.png") });
+        Assert.False(await mirror.EvaluateAsync<bool>("() => document.body.innerText.includes('OBS')"));
+
+        await mirror.Keyboard.PressAsync("Control+z");
+        await mirror.WaitForFunctionAsync(chipOn, "Natural", wait);
+        await mirror.WaitForFunctionAsync("() => { const b = document.querySelector('[data-testid=redo-button]'); return !!b && !b.disabled; }", null, wait);
+        await mirror.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(ShotsDirectory, "mirror-04-undone-1280x820.png") });
+
+        await WaitForAsync("() => { const b = document.querySelector('[data-testid=redo-button]'); return !!b && !b.disabled; }", TimeSpan.FromSeconds(20), "Redo in the main window", ct);
+        Assert.True(await Page.EvaluateAsync<bool>("() => { document.querySelector('[data-testid=redo-button]').click(); return true; }"));
+        await mirror.WaitForFunctionAsync(chipOn, "Glam", wait);
+        Log("Ctrl+Z in the Magic Mirror undid the look, and Redo in the main window brought it back.");
+    }
+
+    [Fact(Timeout = 600000)]
     public Task TheSwitchOnGoLiveAndRecordWorksInTheRealApp() => RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to try the Makeup switch on Go Live and Record in the real app.", () =>
     {
         WriteSettings();
@@ -519,9 +591,8 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         await UseChipAsync("Glam", ct);
         await WaitUiAsync(ChipIsScript, "Natural to stop being in use", ct, new object[] { "Natural", "false" });
         await WaitUiAsync(FeedbackIsScript, "the message about Glam", ct, FaceLookWords.Used("Glam"));
-        await ClickEditorButtonAsync("Undo");
+        await ClickUndoAsync(ct);
         await WaitUiAsync(ChipIsScript, "Undo to put Natural back", ct, new object[] { "Natural", "true" });
-        await WaitUiAsync(FeedbackIsScript, "the message about Undo", ct, FaceLookWords.Undone);
         await UseChipAsync("Glam", ct);
         Log("Ready-made looks and Undo work.");
     }
@@ -652,7 +723,7 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         await PickMenuItemAsync("Delete");
         await WaitUiAsync(ChipGoneScript, "the look to be deleted", ct, SecondName);
         await WaitUiAsync(FeedbackIsScript, "the message about deleting it", ct, FaceLookWords.Deleted(SecondName));
-        await ClickEditorButtonAsync("Undo");
+        await ClickUndoAsync(ct);
         await WaitUiAsync("name => !(" + ChipGoneScript + ")(name)", "Undo to bring the look back", ct, SecondName);
         await WaitUiAsync(NoProblemScript, "no problem to be shown", ct);
         Log("Saving, renaming, using and deleting looks work.");
@@ -667,7 +738,7 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         await ClickEditorButtonAsync(FaceLookWords.SwitchOffButton);
         await WaitUiAsync(SummaryIsScript, "nothing to be switched on", ct, "Nothing is switched on yet.");
         await WaitUiAsync(FeedbackIsScript, "the message about switching everything off", ct, FaceLookWords.SwitchedOff);
-        await ClickEditorButtonAsync("Undo");
+        await ClickUndoAsync(ct);
         await WaitUiAsync(ChipIsScript, "Undo to put Natural back", ct, new object[] { "Natural", "true" });
         Log("Start again and Switch everything off work.");
     }
@@ -744,6 +815,13 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
 
     private Task ClickEditorButtonAsync(string text) =>
         ClickAsync(ClickButtonScript, new object?[] { Editor, text, false }, $"click “{text}”");
+
+    /// <summary>The Undo button at the top of the window: the one history for the whole app.</summary>
+    private async Task ClickUndoAsync(CancellationToken ct)
+    {
+        await WaitUiAsync("() => { const b = document.querySelector('[data-testid=undo-button]'); return !!b && !b.disabled; }", "Undo to be ready", ct);
+        await ClickAsync("() => { document.querySelector('[data-testid=undo-button]').click(); return true; }", null, "click Undo at the top");
+    }
 
     private Task ClickNameFormButtonAsync(string text) =>
         ClickAsync(ClickButtonScript, new object?[] { ".look-name-form", text, false }, $"click “{text}” in the name box");

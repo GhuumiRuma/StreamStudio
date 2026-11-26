@@ -265,6 +265,10 @@ internal sealed class TwitchApi : IDisposable
         return SendAsync("read rewards", request, ReadRewards, cancellationToken, Math.Max(_options.MaxResponseBytes, 256 * 1024));
     }
 
+    /// <summary>Reads every custom reward on her channel, including ones she made on Twitch herself.</summary>
+    public Task<TwitchReply<TwitchRewards>> GetAllRewardsAsync(TwitchSession session, CancellationToken cancellationToken) =>
+        SendAsync("read all rewards", Helix(HttpMethod.Get, "helix/channel_points/custom_rewards?broadcaster_id=", session), ReadRewards, cancellationToken, Math.Max(_options.MaxResponseBytes, 256 * 1024));
+
     /// <summary>Creates a disabled reward so it cannot be redeemed before its sound is saved locally.</summary>
     public Task<TwitchReply<TwitchReward>> CreateRewardAsync(TwitchSession session, TwitchRewardDetails details, CancellationToken cancellationToken)
     {

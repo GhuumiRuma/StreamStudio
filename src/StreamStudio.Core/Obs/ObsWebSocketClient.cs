@@ -185,13 +185,19 @@ internal sealed class ObsWebSocketClient : IObsTransport
     /// don't throw; their <see cref="ObsBatchResult.Success"/> is false. With <paramref name="haltOnFailure"/>, OBS stops
     /// at the first failure and the remaining requests are missing from the answer (reported as failed here).
     /// </summary>
-    public async Task<IReadOnlyList<ObsBatchResult>> RequestBatchAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<ObsBatchResult>> RequestBatchAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default) =>
+        BatchAsync(requests, haltOnFailure, 0, cancellationToken);
+
+    public Task<IReadOnlyList<ObsBatchResult>> RequestBatchInOneFrameAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default) =>
+        BatchAsync(requests, haltOnFailure, 1, cancellationToken);
+
+    private async Task<IReadOnlyList<ObsBatchResult>> BatchAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure, int executionType, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(requests);
         if (requests.Count == 0) return [];
         if (IsOnAnotherComputer && requests.Any(r => StaysOnThatComputer(r.RequestType)))
         {
-            return await RequestBatchWithoutKeptAsync(requests, haltOnFailure, cancellationToken).ConfigureAwait(false);
+            return await RequestBatchWithoutKeptAsync(requests, haltOnFailure, executionType, cancellationToken).ConfigureAwait(false);
         }
 
         var id = Interlocked.Increment(ref _requestId).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -204,7 +210,7 @@ internal sealed class ObsWebSocketClient : IObsTransport
             await SendAsync(new JsonObject
             {
                 ["op"] = 8,
-                ["d"] = new JsonObject { ["requestId"] = id, ["haltOnFailure"] = haltOnFailure, ["executionType"] = 0, ["requests"] = array },
+                ["d"] = new JsonObject { ["requestId"] = id, ["haltOnFailure"] = haltOnFailure, ["executionType"] = executionType, ["requests"] = array },
             }, cancellationToken).ConfigureAwait(false);
 
             var timeoutTask = Task.Delay(_options.RequestTimeout, cancellationToken);
@@ -225,7 +231,7 @@ internal sealed class ObsWebSocketClient : IObsTransport
     /// A batch for OBS on another computer that includes requests that stay there: those fail without being sent, and
     /// the rest go out as before (with <paramref name="haltOnFailure"/>, only the ones before the first kept request).
     /// </summary>
-    private async Task<IReadOnlyList<ObsBatchResult>> RequestBatchWithoutKeptAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ObsBatchResult>> RequestBatchWithoutKeptAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure, int executionType, CancellationToken cancellationToken)
     {
         var firstKept = -1;
         var sent = new List<int>(requests.Count);
@@ -244,7 +250,7 @@ internal sealed class ObsWebSocketClient : IObsTransport
         var results = new ObsBatchResult[requests.Count];
         if (sent.Count > 0)
         {
-            var answered = await RequestBatchAsync(sent.Select(i => requests[i]).ToArray(), haltOnFailure, cancellationToken).ConfigureAwait(false);
+            var answered = await BatchAsync(sent.Select(i => requests[i]).ToArray(), haltOnFailure, executionType, cancellationToken).ConfigureAwait(false);
             for (var j = 0; j < sent.Count; j++) results[sent[j]] = answered[j];
         }
 

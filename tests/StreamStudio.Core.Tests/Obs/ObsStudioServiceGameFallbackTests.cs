@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Obs;
@@ -177,7 +176,7 @@ public sealed class ObsStudioServiceGameFallbackTests : IDisposable
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => studio.ShowGameAnotherWayAsync("Background", ObsNewSourceType.Screen, TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => studio.ShowGameAnotherWayAsync("Game", ObsNewSourceType.Camera, TestContext.Current.CancellationToken));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => studio.ShowGameAnotherWayAsync("Gone", ObsNewSourceType.Screen, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ObsGoneException>(() => studio.ShowGameAnotherWayAsync("Gone", ObsNewSourceType.Screen, TestContext.Current.CancellationToken));
         Assert.DoesNotContain("CreateInput", server.RequestTypes);
     }
 

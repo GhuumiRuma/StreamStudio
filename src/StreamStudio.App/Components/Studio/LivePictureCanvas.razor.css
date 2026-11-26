@@ -10,6 +10,11 @@
 
 .live-picture-canvas.has-frame { visibility: visible; }
 
+.live-picture-canvas.is-backdrop {
+    opacity: .7;
+    pointer-events: none;
+}
+
 .live-picture-placeholder {
     position: absolute;
     inset: 0;

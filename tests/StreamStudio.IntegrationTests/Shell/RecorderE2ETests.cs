@@ -2,9 +2,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using StreamStudio.Core.Audio;
 using StreamStudio.Core;
 using StreamStudio.Core.Presentation.Recording;
-using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
@@ -155,6 +155,70 @@ public sealed class RecorderE2ETests : StudioAppTestBase
     }
 
     [Fact(Timeout = 600000)]
+    public async Task ClickingASoundButtonOnTheSoundboardPlaysItWithoutAnyProblem()
+    {
+        await RunAppAsync(SkipReason, () => Prepare(SeedEveryPlace), ClickTileAsync, TestContext.Current.CancellationToken);
+    }
+
+    [Fact(Timeout = 600000)]
+    public async Task ADeletedRecordingComesBackWithUndoAfterTheNoteHasClosedAndStillPlays()
+    {
+        await RunAppAsync(SkipReason, () =>
+        {
+            Prepare();
+            Directory.CreateDirectory(Paths.RecordingLibraryDir);
+            File.WriteAllBytes(Path.Combine(Paths.RecordingLibraryDir, Guid.NewGuid().ToString("N") + ".wav"), WavFile.Render(new float[2 * 24000], 0, 24000));
+        }, UndoDeletedRecordingAsync, TestContext.Current.CancellationToken);
+    }
+
+    private async Task UndoDeletedRecordingAsync(CancellationToken ct)
+    {
+        await NavigateAsync("/soundboard");
+        var open = new object?[] { DropZoneScope, RecordingsPickerPresenter.ButtonText(1), false };
+        await WaitForAsync(ButtonShownScript, TimeSpan.FromSeconds(30), "the My recordings button counting one sound", ct, new object?[] { DropZoneScope, RecordingsPickerPresenter.ButtonText(1) });
+        Assert.True(await Page.EvaluateAsync<bool>(ClickButtonScript, open), "Couldn't open My recordings.");
+        await WaitForAsync("() => document.querySelectorAll('.rp-item').length === 1", TimeSpan.FromSeconds(20), "the recording in the list", ct);
+
+        await Page.Locator("[id^=rp-delete-]").ClickAsync();
+        await Page.Locator(".rp-btn-danger").ClickAsync();
+        await WaitForAsync("() => document.querySelectorAll('.rp-item').length === 0", TimeSpan.FromSeconds(20), "the list to be empty", ct);
+        Assert.Empty(Directory.GetFiles(Paths.RecordingLibraryDir, "*.wav"));
+        Assert.Single(Directory.GetFiles(Path.Combine(Paths.RecordingLibraryDir, "trash"), "*.wav"));
+
+        await Page.Keyboard.PressAsync("Escape");
+        await WaitForAsync("() => !document.querySelector('.rp')", TimeSpan.FromSeconds(10), "My recordings to close", ct);
+        var bar = Page.Locator("[data-testid=change-bar]");
+        if (await bar.CountAsync() > 0)
+        {
+            await Page.Locator(".ss-undo-close").First.ClickAsync();
+        }
+
+        await WaitForAsync("() => !document.querySelector('[data-testid=change-bar]')", TimeSpan.FromSeconds(10), "the note to close", ct);
+        await WaitForAsync("() => { const b = document.querySelector('[data-testid=undo-button]'); return !!b && !b.disabled; }", TimeSpan.FromSeconds(20), "Undo in the header", ct);
+        Assert.True(await Page.EvaluateAsync<bool>("() => { document.querySelector('[data-testid=undo-button]').click(); return true; }"));
+
+        await WaitForAsync(ButtonShownScript, TimeSpan.FromSeconds(30), "the My recordings button counting one sound again", ct, new object?[] { DropZoneScope, RecordingsPickerPresenter.ButtonText(1) });
+        Assert.Single(Directory.GetFiles(Paths.RecordingLibraryDir, "*.wav"));
+        Assert.True(await Page.EvaluateAsync<bool>(ClickButtonScript, open), "Couldn't open My recordings again.");
+        await WaitForAsync("() => document.querySelectorAll('.rp-item').length === 1", TimeSpan.FromSeconds(20), "the recording back in the list", ct);
+        await Page.Locator(".rp-item .rp-actions .rp-btn").First.ClickAsync();
+        await WaitForAsync("() => !!document.querySelector('.rp-item.is-playing')", TimeSpan.FromSeconds(10), "the recording playing", ct);
+        Assert.Empty(PageErrors());
+        Log("A deleted recording was undone after the note had closed, and it plays.");
+    }
+
+    private async Task ClickTileAsync(CancellationToken ct)
+    {
+        await NavigateAsync("/soundboard");
+        await WaitForAsync(TileShownScript, TimeSpan.FromSeconds(30), "the test sound's button", ct, SeededSoundName);
+        await Page.Locator("section.sound-grid button.sound-tile").First.ClickAsync();
+        await WaitForAsync("() => !!document.querySelector('section.sound-grid button.sound-tile.playing')", TimeSpan.FromSeconds(10), "the button showing that it is playing", ct);
+        Assert.False(await Page.EvaluateAsync<bool>(ErrorPageScript), "“Something went wrong on this page.” is showing after pressing a sound.\n" + AppLogTail(15));
+        Assert.Empty(PageErrors());
+        Log("Pressing a sound button on the Soundboard page played it, with no problem on the page.");
+    }
+
+    [Fact(Timeout = 600000)]
     public async Task QuitsWhileRecordingWithoutAskingAndLeavesNothingBehind()
     {
         await RunAppAsync(SkipReason, () => Prepare(), QuitWhileRecordingAsync, TestContext.Current.CancellationToken);
@@ -235,8 +299,7 @@ public sealed class RecorderE2ETests : StudioAppTestBase
 
         // In the review, the keyboard starts on Play; one Tab reaches the name, which is all selected, so the typing replaces it.
         await Task.Delay(300, ct);
-        Assert.True(await PostAsync(() => E2ENative.PostKey(handle, E2ENative.VkTab)), "Couldn't post Tab to the recorder window.");
-        await Task.Delay(200, ct);
+        await TabToTheNameAsync(handle, ct);
         Assert.True(await PostAsync(() => E2ENative.PostText(handle, TypedName)), "Couldn't type the name into the recorder window.");
         await Task.Delay(300, ct);
         var doneBefore = Phases(AppLogText(), "Done");
@@ -454,6 +517,28 @@ public sealed class RecorderE2ETests : StudioAppTestBase
         var handle = await WaitForWindowAsync(TimeSpan.FromSeconds(20), ct);
         await WaitForLogAsync(text => Phases(text, "Ready") >= times, $"the recorder to be ready ({times}. time)", TimeSpan.FromSeconds(10), ct);
         return handle;
+    }
+
+    /// <summary>Tabs until the name field has the keyboard: under load the window may not have put it on Play yet, so the first Tab can land elsewhere.</summary>
+    private async Task TabToTheNameAsync(nint handle, CancellationToken ct)
+    {
+        var before = Count(AppLogText(), "Recorder name field has the keyboard");
+        for (var attempt = 1; attempt <= 4; attempt++)
+        {
+            Assert.True(await PostAsync(() => E2ENative.PostKey(handle, E2ENative.VkTab)), "Couldn't post Tab to the recorder window.");
+            var watch = Stopwatch.StartNew();
+            while (watch.Elapsed < TimeSpan.FromSeconds(2))
+            {
+                if (Count(AppLogText(), "Recorder name field has the keyboard") > before)
+                {
+                    return;
+                }
+
+                await Task.Delay(100, ct);
+            }
+        }
+
+        Assert.Fail($"The name field never got the keyboard.\n{AppLogTail(20)}");
     }
 
     private Task<bool> PostAsync(Func<bool> post) => Desktop.RunAsync(post);

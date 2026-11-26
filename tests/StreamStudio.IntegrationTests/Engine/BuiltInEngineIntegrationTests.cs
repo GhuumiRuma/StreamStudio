@@ -173,7 +173,7 @@ public sealed class BuiltInEngineIntegrationTests
             {
                 await offline.StartAsync(ct);
                 await Until("offline recording starts", () => Task.FromResult(offline.Status.Phase == StreamRecordingPhase.Recording), TimeSpan.FromSeconds(30));
-                Assert.True(offline.Status.VoiceTrack, offline.Status.Problem);
+                Assert.True(offline.Status.VoiceTrack, offline.Status.ToString());
                 await Task.Delay(TimeSpan.FromSeconds(3), ct);
                 Assert.Equal(RelayPhase.WaitingForObs, relay.Status.Phase);
                 Assert.False(await SinkPathAvailableAsync(sinkApi, "app/" + TwitchKey, ct));
@@ -525,6 +525,7 @@ public sealed class BuiltInEngineIntegrationTests
         public Task SetVolumeDbAsync(string inputName, double volumeDb, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task SetMutedAsync(string inputName, bool muted, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task SetMonitoringAsync(string inputName, bool hearInHeadphones, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task SetMonitorTypeAsync(string inputName, string monitorType, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task SetNoiseSuppressionAsync(string inputName, bool enabled, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task SetNoiseGateAsync(string inputName, bool enabled, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool?> ToggleMicMuteAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();

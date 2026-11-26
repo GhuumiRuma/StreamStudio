@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Alerts;
 using StreamStudio.Core.Storage;
@@ -508,6 +507,15 @@ internal sealed class RecordingEvents : IStudioEvents
             _shown.Add(alert);
             _calls.Add("show " + alert.Text);
         }
+    }
+
+    public int StickerTriggers { get { lock (_gate) return _stickerTriggers; } }
+
+    private int _stickerTriggers;
+
+    public void TriggerStickers(StickerTrigger? trigger)
+    {
+        lock (_gate) _stickerTriggers++;
     }
 
     public void EndAlert(string alertId, bool stopSound)

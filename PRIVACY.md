@@ -23,6 +23,16 @@ Stream Studio runs on your own PC. **Its makers don't run a server for it, don't
 
 Logs and **Copy diagnostics** reports stay on your PC. Copy diagnostics only copies a report to your clipboard; where you paste it is up to you. Your camera and microphone are only used for the picture and sound you choose to put on your stream, and for the sound recorder while its window is open. If you turn on [Makeup and touch-up](#makeup-and-touch-up), your camera's picture is also looked at on this PC to find faces. Nothing you record goes online.
 
+### Problem reports
+
+If Stream Studio or its video engine stops unexpectedly, it saves a short **problem report** as a text file in `logs\crashes`, inside `%LOCALAPPDATA%\StreamStudioData`. It holds the error and where in the app it happened, the last 200 lines of the log, the app and Windows versions, and whether the built-in video engine was in use. Keys are masked, and alert names and messages, chat text and anything your camera saw are never in it. The video engine's own last words (its messages, not your pictures) and the page's own errors can be in one too. The report also names your graphics card(s) (looked up once when the app starts). Reports and log files, including the video engine's own logs, are kept for the number of days you pick in **Settings**, **Help**, **Problems and logs** (7, 14 or 30), and at most the newest 20 reports are kept. You can switch reports off there. If Stream Studio can't start at all, it still saves a report in `logs\crashes`. If that happens before your settings have loaded, the report is saved even when reports are switched off; once they've loaded, the switch applies. You can delete it from the same card when Stream Studio starts again. When a script on a page fails, the log gets only the kind of problem, the file name, the position and a short message, never the page's links or anything typed or shown. **Copy help info** puts a short summary (versions and recent log lines, keys masked) on your clipboard only when you press it. The **Write extra detail** switch in the same card adds more steps to the logs (still masked, still only on this PC). Nothing is sent: a report is only read if you open it and share it yourself.
+
+When you press **Not now** on the note about a camera added twice, Stream Studio saves which camera that was in your settings, so the note doesn't come back.
+
+The list of changes you can undo is kept in memory only and is never written to disk. A sound or picture you delete stays on disk until nothing, including Undo, could bring it back; anything left over when Stream Studio closes is cleaned up the next time it starts. A recording you delete from My recordings is moved into a `trash` folder inside the recordings folder, and removed for good once Undo could no longer bring it back, or at the next start. A clip you delete from the stream-recording controls is moved into a hidden `.trash` folder inside the clips folder and kept the same way.
+
+To tell you that the last time ended unexpectedly, Stream Studio keeps a tiny file named `session.marker` (just the time it started) in `%LOCALAPPDATA%\StreamStudioData` while it runs and deletes it when it closes normally.
+
 ## Who Stream Studio talks to
 
 | Who | When | What they get |

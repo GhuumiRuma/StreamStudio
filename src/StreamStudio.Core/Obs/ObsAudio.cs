@@ -57,6 +57,9 @@ public interface IObsAudio
     Task SetVolumeDbAsync(string inputName, double volumeDb, CancellationToken cancellationToken = default);
     Task SetMutedAsync(string inputName, bool muted, CancellationToken cancellationToken = default);
     Task SetMonitoringAsync(string inputName, bool hearInHeadphones, CancellationToken cancellationToken = default);
+
+    /// <summary>Sets exactly one of the monitor types: none, monitor only (headphones, not the stream), or monitor and output.</summary>
+    Task SetMonitorTypeAsync(string inputName, string monitorType, CancellationToken cancellationToken = default);
     Task SetNoiseSuppressionAsync(string inputName, bool enabled, CancellationToken cancellationToken = default);
     Task SetNoiseGateAsync(string inputName, bool enabled, CancellationToken cancellationToken = default);
 

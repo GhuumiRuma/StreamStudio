@@ -13,7 +13,7 @@
 @inject IOfflineRecording Recorder
 @inject IRelayEngine Relay
 @inject IToastService Toasts
-@inject IUndoService Undo
+@inject IUndoHistory Undo
 @inject IJSRuntime JS
 @inject TimeProvider Clock
 @inject ILogger<ShallotStudio> Logger
@@ -574,7 +574,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         Shallot.Update(next => reconciled = ShallotRecordingAssociation.TryReconcile(next, status, fileExists: true));
         if (reconciled)
         {
-            Toasts.ShowSuccess($"Saved “{item.Slug}” ({RecordWords.Clock(status.Elapsed)}).");
+            Toasts.ShowSuccess($"Saved “{item.Slug}” ({DurationText.Clock(status.Elapsed)}).");
         }
     }
 
@@ -638,7 +638,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         if (selected is null) return;
         var removed = StudioJson.DeepClone(selected);
         var index = State.Rundown.IndexOf(selected);
-        UpdateState(state =>
+        void Remove() => UpdateState(state =>
         {
             state.Rundown.RemoveAll(item => item.Id == removed.Id);
             state.SelectedRundownId = state.Rundown.Count == 0
@@ -646,11 +646,22 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                 : state.Rundown[Math.Clamp(index, 0, state.Rundown.Count - 1)].Id;
             if (state.OnAirRundownId == removed.Id) state.OnAirRundownId = null;
         });
-        Undo.Offer($"Removed “{removed.Slug}” from the rundown", () => UpdateState(state =>
-        {
-            state.Rundown.Insert(Math.Min(index, state.Rundown.Count), StudioJson.DeepClone(removed));
-            state.SelectedRundownId = removed.Id;
-        }));
+        Remove();
+        Undo.Record(new DelegateEntry($"Removed “{removed.Slug}” from the rundown", "shallot",
+            _ =>
+            {
+                UpdateState(state =>
+                {
+                    state.Rundown.Insert(Math.Min(index, state.Rundown.Count), StudioJson.DeepClone(removed));
+                    state.SelectedRundownId = removed.Id;
+                });
+                return Task.CompletedTask;
+            },
+            _ =>
+            {
+                Remove();
+                return Task.CompletedTask;
+            }));
     }
 
     private Task PrepareRecordingAsync()

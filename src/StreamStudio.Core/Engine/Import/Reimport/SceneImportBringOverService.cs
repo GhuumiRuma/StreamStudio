@@ -407,8 +407,8 @@ internal sealed class SceneImportBringOverService : ISceneImportBringOver
                      .OrderByDescending(File.GetCreationTimeUtc)
                      .Skip(10))
         {
-            TryDelete(backup);
-            TryDelete(backup + ".ledger");
+            AtomicFile.TryDelete(backup);
+            AtomicFile.TryDelete(backup + ".ledger");
         }
     }
 
@@ -440,12 +440,6 @@ internal sealed class SceneImportBringOverService : ISceneImportBringOver
         {
             return default;
         }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private sealed record BackupPaths(string ScenesBackup);

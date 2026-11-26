@@ -4,18 +4,13 @@
    With Picture = TikTok it arranges the scene's TikTok picture instead (built-in engine only): the same tools, plus
    hiding things there and "Match Twitch"; the front-to-back order and My layouts stay Twitch's. *@
 @using System.Globalization
-@implements IDisposable
-@inject IObsStudio ObsStudio
-@inject ILayoutHistory History
+@inherits OwningComponentBase<ArrangeToolsModel>
 @inject ILayoutLibrary Library
-@inject ITikTokLayout TikTok
 @inject ISettingsService Settings
-@inject IUndoService Undo
-@inject IToastService Toasts
-@inject TimeProvider Time
 
 @{
-    var scene = _scene;
+    _snapshot = Model.State;
+    var scene = S.Scene;
     var picked = ArrangePresenter.Picked(scene, Current);
     var movable = picked.Count(i => !i.Locked);
 }
@@ -23,8 +18,8 @@
     <div class="arrange-head">
         <h3 class="arrange-title" id="@_headingId" tabindex="-1" @ref="_heading">@Heading(picked)</h3>
         <div class="arrange-history" role="group" aria-label="Undo and redo">
-            @(Tool("Undo", new Icons.Regular.Size20.ArrowUndo(), UndoAsync, _undo is not null, title: UndoTitle))
-            @(Tool("Redo", new Icons.Regular.Size20.ArrowRedo(), RedoAsync, _redo is not null, title: RedoTitle))
+            @(Tool("Undo", new Icons.Regular.Size20.ArrowUndo(), UndoAsync, S.Undo is not null, title: UndoTitle))
+            @(Tool("Redo", new Icons.Regular.Size20.ArrowRedo(), RedoAsync, S.Redo is not null, title: RedoTitle))
         </div>
     </div>
 
@@ -46,18 +41,18 @@
         }
     </div>
 
-    @if (_error is not null)
+    @if (S.Error is not null)
     {
         <div class="ss-problem arrange-error" role="alert">
-            <span>@StudioUi.Say(_error)</span>
+            <span>@StudioUi.Say(S.Error)</span>
             <button type="button" class="arrange-dismiss" aria-label="Dismiss" @onclick="DismissError">×</button>
         </div>
     }
-    <p class="arrange-message @(_shown ? null : "ss-visually-hidden")" aria-live="polite">@_message</p>
+    <p class="arrange-message @(S.Shown ? null : "ss-visually-hidden")" aria-live="polite">@S.Message</p>
 
-    @if (IsTikTok && _tiktokProblem is { } problem)
+    @if (IsTikTok && S.TikTokProblem is { } problem)
     {
-        <p class="@(_view is null ? "ss-problem" : "ss-warning") arrange-hint" role="status">@problem</p>
+        <p class="@(S.View is null ? "ss-problem" : "ss-warning") arrange-hint" role="status">@problem</p>
     }
 
     @if (IsTikTok && StudioPresenter.TikTokLayoutNotUsed(Settings.Current) is { } notUsed)
@@ -65,13 +60,13 @@
         <p class="ss-warning arrange-hint">@notUsed</p>
     }
 
-    @if (IsTikTok && _view is { WholePicture: true })
+    @if (IsTikTok && S.View is { WholePicture: true })
     {
         <p class="ss-note arrange-hint">This scene has a group in it, so TikTok shows the middle of your Twitch picture. Scenes with a group can't be arranged for TikTok yet. Chat from other sites still stays off TikTok.</p>
     }
-    else if (IsTikTok && _view is null)
+    else if (IsTikTok && S.View is null)
     {
-        @if (_tiktokProblem is null)
+        @if (S.TikTokProblem is null)
         {
             <p class="ss-muted arrange-hint" role="status">Getting TikTok's picture…</p>
         }
@@ -118,7 +113,7 @@
         }
         else if (ShowSafeZone && !IsTikTok)
         {
-            @(TikTokStatus(item, ObsLayoutMath.IsInsideTikTokZone(box, _context.CanvasWidth, _context.CanvasHeight)))
+            @(TikTokStatus(item, ObsLayoutMath.IsInsideTikTokZone(box, S.Context.CanvasWidth, S.Context.CanvasHeight)))
         }
 
         @(QuickLayouts(item))
@@ -172,19 +167,18 @@
 </section>
 
 <PopoverMenu @ref="_savedMenu" Label="My layouts" OnPick="OnSavedPickAsync" />
-<NameDialog Open="@_naming" Title="@NamingTitle" Intro="@_namingIntro" Label="Layout name" InitialName="@_namingInitial"
-            ConfirmText="@(_renaming is null ? "Save" : "Rename")" MaxLength="@SavedLayoutMath.MaxNameLength"
+<NameDialog Open="@S.Naming" Title="@NamingTitle" Intro="@S.NamingIntro" Label="Layout name" InitialName="@S.NamingInitial"
+            ConfirmText="@(S.Renaming is null ? "Save" : "Rename")" MaxLength="@SavedLayoutMath.MaxNameLength"
             Submit="@SubmitNameAsync" Validate="@ValidateName" Note="@NameNote" OnClose="CloseNaming" />
 
 @code {
     private const int FirstLayouts = 6;
     private const int FirstSaved = 8;
-    private const long RefreshEveryMs = 125;
     private const string SpreadHint = "Select 3 or more things to spread them out";
 
     private static readonly CropSide[] CropSides = [new(0, "left", "Left"), new(2, "right", "Right"), new(1, "top", "Top"), new(3, "bottom", "Bottom")];
 
-    private static readonly ExactField[] ExactFields =
+    private static readonly ArrangeExactField[] ExactFields =
     [
         new("x", "Left edge (X)", false, b => b.X, (b, v) => b with { X = v }),
         new("y", "Top edge (Y)", false, b => b.Y, (b, v) => b with { Y = v }),
@@ -224,45 +218,11 @@
     ];
 
     private readonly string _headingId = "arrange-tools-" + Guid.NewGuid().ToString("N")[..8];
-    private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, ElementReference> _savedAnchors = [];
     private ElementReference _heading;
     private PopoverMenu? _savedMenu;
-    private LatestValueSender<CropChange>? _cropSender;
-    private IDisposable? _pendingFlush;
-    private CropSession? _crop;
-    private ObsScene? _scene;
-    private ArrangeContext _context = new(1920, 1080);
-    private TikTokLayoutView? _view;
-    private string? _tiktokProblem;
-    private LayoutStepInfo? _undo;
-    private LayoutStepInfo? _redo;
-    private bool _moreLayouts;
-    private bool _moreSaved;
-    private string? _error;
-    private string _message = "";
-    private string _lastSaid = "";
-    private bool _shown;
-    private bool _focusHeading;
     private bool _skipRender;
-    private bool _parametersSet;
-    private string? _renderedScene;
-    private LayoutPicture _renderedPicture;
-    private LayoutSelection _renderedSelection = LayoutSelection.None;
-    private bool _renderedSafeZone;
-    private bool _renderedSnap = true;
-    private bool _renderedKeepShape = true;
-    private bool _renderedBuiltIn;
-    private long _lastRefresh;
-    private bool _refreshQueued;
     private bool _disposed;
-
-    private bool _naming;
-    private SavedLayout? _renaming;
-    private string _namingInitial = "";
-    private string? _namingIntro;
-    private string? _saveScene;
-    private HashSet<int> _saveIds = [];
 
     /// <summary>The scene being arranged.</summary>
     [Parameter, EditorRequired] public string? SceneName { get; set; }
@@ -288,6 +248,13 @@
 
     [Parameter] public EventCallback<bool> KeepShapeChanged { get; set; }
 
+    private ArrangeToolsModel Model => Service;
+
+    // One snapshot per render, so the markup never mixes two states.
+    private ArrangeToolsState _snapshot = ArrangeToolsState.Initial;
+
+    private ArrangeToolsState S => _snapshot;
+
     private LayoutSelection Current => Selection ?? LayoutSelection.None;
 
     private bool IsTikTok => Picture == LayoutPicture.TikTok;
@@ -296,21 +263,7 @@
         ? "TikTok shows your stream as a tall, narrow video. Until you arrange it yourself (pick TikTok above the picture), it shows the middle of this picture. Turn this on to see that part; things snap to its edges while you drag them."
         : "TikTok shows your stream as a tall, narrow video, so only the middle of your picture is seen there. Turn this on to see that part; things snap to its edges while you drag them. With the built-in video engine (in Settings), you can arrange a picture just for TikTok instead.";
 
-    /// <summary>TikTok's picture of this scene, as the TikTok service has it now, when it can be arranged.</summary>
-    private TikTokLayoutView? CurrentView() =>
-        IsTikTok && TikTok.View is { WholePicture: false } view && string.Equals(view.SceneName, SceneName, StringComparison.Ordinal) ? view : null;
-
-    /// <summary>The scene as it is now in the picture being arranged.</summary>
-    private ObsScene? CurrentScene() => IsTikTok ? CurrentView()?.Scene : ObsStudio.State.FindScene(SceneName);
-
-    private ArrangeContext CurrentContext(ObsScene? scene) => IsTikTok ? TikTokContext(CurrentView()) : ArrangePresenter.ContextFor(ObsStudio.State, scene);
-
-    private static ArrangeContext TikTokContext(TikTokLayoutView? view) =>
-        view is { Width: > 0, Height: > 0 } ? new ArrangeContext(view.Width, view.Height) : new ArrangeContext(ObsVerticalLayout.CanvasWidth, ObsVerticalLayout.CanvasHeight);
-
     private sealed record CropSide(int Index, string Name, string Label);
-
-    private sealed record ExactField(string Name, string Label, bool IsSize, Func<ObsBox, double> Read, Func<ObsBox, double, ObsBox> Write);
 
     private sealed record LineUpChoice(ArrangeCommand Command, string One, string Several, Func<Icon> MakeIcon);
 
@@ -321,32 +274,11 @@
     /// <summary>How the picked things sit in their boxes: one shared way (or null when they differ), and the 3x3 spot grid.</summary>
     private sealed record FitInfo(ObsFitMode? Shared, string Note, bool ShowAnchor, int Alignment, string AnchorLabel, bool Several);
 
-    private sealed record CropChange(string SceneName, LayoutPicture Picture, int ItemId, ObsTransform Transform);
+    private string UndoTitle => S.Undo is { } step ? $"Undo: {step.Description} (Ctrl+Z)" : "Nothing to undo";
 
-    /// <summary>
-    /// One go with the crop sliders on one thing. Crops are worked out from where it started so the picture never drifts,
-    /// and each change is recorded for Undo (quick changes in a row become one step). In TikTok's picture,
-    /// <see cref="Following"/> is true until the first step is recorded when it had no place of its own there yet.
-    /// </summary>
-    private sealed class CropSession(string sceneName, LayoutPicture picture, ObsSceneItem start, bool following)
-    {
-        public string SceneName { get; } = sceneName;
-        public LayoutPicture Picture { get; } = picture;
-        public int ItemId { get; } = start.Id;
-        public ObsTransform Start { get; } = start.Transform;
-        public ObsSceneItem RecordedFrom { get; set; } = start;
-        public bool Following { get; set; } = following;
-        public int[] Pixels { get; } = [start.Transform.CropLeft, start.Transform.CropTop, start.Transform.CropRight, start.Transform.CropBottom];
-        public ObsTransform Last { get; set; } = start.Transform;
-        public int Version { get; set; }
-        public int RecordedVersion { get; set; }
-    }
+    private string RedoTitle => S.Redo is { } step ? $"Redo: {step.Description} (Ctrl+Y)" : "Nothing to redo";
 
-    private string UndoTitle => _undo is { } step ? $"Undo: {step.Description} (Ctrl+Z)" : "Nothing to undo";
-
-    private string RedoTitle => _redo is { } step ? $"Redo: {step.Description} (Ctrl+Y)" : "Nothing to redo";
-
-    private string NamingTitle => _renaming is { } layout ? $"Rename “{layout.Name}”" : "Save to My layouts";
+    private string NamingTitle => S.Renaming is { } layout ? $"Rename “{layout.Name}”" : "Save to My layouts";
 
     private string Heading(IReadOnlyList<ObsSceneItem> picked) => picked.Count switch
     {
@@ -357,57 +289,18 @@
 
     protected override void OnInitialized()
     {
-        var sender = new LatestValueSender<CropChange>(
-            change => change.Picture == LayoutPicture.TikTok
-                ? TikTok.ApplyAsync(change.SceneName, [new TikTokItemChange(change.ItemId) { Transform = change.Transform }])
-                : ObsStudio.SetTransformAsync(change.SceneName, change.ItemId, change.Transform),
-            ex => _ = InvokeAsync(() =>
-            {
-                if (_disposed) return;
-                _error = $"Couldn't crop it. {StudioUi.Describe(ex)}";
-                StateHasChanged();
-            }));
-        _cropSender = sender;
-        _pendingFlush = History.AddPendingFlush(sender.FlushAsync);
-        ObsStudio.StateChanged += OnStudioChanged;
-        TikTok.Changed += OnStudioChanged;
-        History.Changed += OnHistoryChanged;
-        Library.Changed += OnLibraryChanged;
+        _snapshot = Model.State;
+        Model.Changed += OnModelChanged;
     }
+
+    private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        if (!_disposed) StateHasChanged();
+    });
 
     protected override void OnParametersSet()
     {
-        var first = !_parametersSet;
-        _parametersSet = true;
-        var sceneChanged = first || !string.Equals(_renderedScene, SceneName, StringComparison.Ordinal) || _renderedPicture != Picture;
-        var selectionChanged = _renderedSelection != Current;
-        if (sceneChanged)
-        {
-            FinishCrop();
-            _renderedScene = SceneName;
-            _renderedPicture = Picture;
-            _moreLayouts = false;
-            _moreSaved = false;
-            ClearFeedback();
-            ReadState();
-            Peek();
-        }
-        else if (selectionChanged)
-        {
-            ClearFeedback();
-            _moreLayouts = false;
-            if (_crop is { } crop && crop.ItemId != Current.Primary) FinishCrop();
-        }
-        else if (_renderedSafeZone == ShowSafeZone && _renderedSnap == Snap && _renderedKeepShape == KeepShape && _renderedBuiltIn == BuiltIn)
-        {
-            _skipRender = true; // The page re-rendered for something else; nothing here changed.
-        }
-
-        _renderedSelection = Current;
-        _renderedSafeZone = ShowSafeZone;
-        _renderedSnap = Snap;
-        _renderedKeepShape = KeepShape;
-        _renderedBuiltIn = BuiltIn;
+        _skipRender = Model.SetParameters(new ArrangeParameters(SceneName, Picture, Current, KeepShape, Snap, ShowSafeZone, BuiltIn));
     }
 
     protected override bool ShouldRender()
@@ -420,8 +313,7 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         _skipRender = false;
-        if (!_focusHeading) return;
-        _focusHeading = false;
+        if (!Model.TakeFocusRequest()) return;
         try
         {
             await _heading.FocusAsync();
@@ -432,414 +324,59 @@
         }
     }
 
-    /// <summary>Reads the scene again. True when anything the panel shows may have changed.</summary>
-    private bool ReadState()
-    {
-        var view = IsTikTok && TikTok.View is { } v && string.Equals(v.SceneName, SceneName, StringComparison.Ordinal) ? v : null;
-        var problem = IsTikTok && string.Equals(TikTok.Editing, SceneName, StringComparison.Ordinal) ? TikTok.Problem : null;
-        ObsScene? scene;
-        ArrangeContext context;
-        if (IsTikTok)
-        {
-            scene = view is { WholePicture: false } ? view.Scene : null;
-            context = TikTokContext(view);
-        }
-        else
-        {
-            var state = ObsStudio.State;
-            scene = state.FindScene(SceneName);
-            context = ArrangePresenter.ContextFor(state, scene);
-        }
-
-        var changed = !ReferenceEquals(scene, _scene) || context != _context || !ReferenceEquals(view, _view) || problem != _tiktokProblem;
-        _scene = scene;
-        _context = context;
-        _view = view;
-        _tiktokProblem = problem;
-        return changed;
-    }
-
-    private LayoutTarget? Target => SceneName is { } name ? new LayoutTarget(name, Picture) : null;
-
-    private bool Peek()
-    {
-        var target = Target;
-        var undo = target is { } t ? History.PeekUndo(t) : null;
-        var redo = target is { } r ? History.PeekRedo(r) : null;
-        var changed = undo != _undo || redo != _redo;
-        _undo = undo;
-        _redo = redo;
-        return changed;
-    }
-
-    // Dragging sends many changes a second; the panel keeps up at most 8 times a second (first and last always shown).
-    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(RefreshAsync);
-
-    private async Task RefreshAsync()
-    {
-        if (_disposed || _refreshQueued) return;
-        var wait = RefreshEveryMs - (Environment.TickCount64 - _lastRefresh);
-        if (wait > 0)
-        {
-            _refreshQueued = true;
-            await Task.Delay(TimeSpan.FromMilliseconds(wait));
-            _refreshQueued = false;
-            if (_disposed) return;
-        }
-
-        _lastRefresh = Environment.TickCount64;
-        if (ReadState()) StateHasChanged();
-    }
-
-    private void OnHistoryChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (!_disposed && Peek()) StateHasChanged();
-    });
-
-    private void OnLibraryChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (!_disposed) StateHasChanged();
-    });
-
     private Task SetSnapAsync(bool value) => value == Snap ? Task.CompletedTask : SnapChanged.InvokeAsync(value);
 
     private Task SetKeepShapeAsync(bool value) => value == KeepShape ? Task.CompletedTask : KeepShapeChanged.InvokeAsync(value);
 
     private Task SetSafeZoneAsync(bool value) => value == ShowSafeZone ? Task.CompletedTask : ShowSafeZoneChanged.InvokeAsync(value);
 
-    private void DismissError() => _error = null;
+    private void DismissError() => Model.DismissError();
 
-    private void ToggleMoreLayouts() => _moreLayouts = !_moreLayouts;
+    private void ToggleMoreLayouts() => Model.ToggleMoreLayouts();
 
-    private void ToggleMoreSaved() => _moreSaved = !_moreSaved;
+    private void ToggleMoreSaved() => Model.ToggleMoreSaved();
 
-    /// <summary>Said to screen readers only; the picture shows what happened.</summary>
-    private void Announce(string text) => Say(text, shown: false);
+    private Task RunAsync(ArrangeCommand command) => Model.RunAsync(command);
 
-    /// <summary>Shown under the switches (and said to screen readers), for when nothing visible happened.</summary>
-    private void Show(string text) => Say(text, shown: true);
+    private Task ApplyPresetAsync(LayoutChoice choice) => Model.ApplyPresetAsync(choice);
 
-    private void Say(string text, bool shown)
-    {
-        // The same words twice in a row would not be read again, so the second time gets an invisible space.
-        _message = text == _lastSaid ? text + "\u00A0" : text;
-        _lastSaid = _message;
-        _shown = shown;
-    }
+    private Task PickFitAsync(FitModeChoice choice, ObsFitMode? shared) => Model.PickFitAsync(choice, shared);
 
-    private void ClearFeedback()
-    {
-        _message = "";
-        _shown = false;
-        _error = null;
-    }
+    private Task SetAnchorAsync(int alignment) => Model.SetAnchorAsync(alignment);
 
-    // ---- Changes. One at a time, each planned from the scene as it is when its turn comes. ----
+    private Task RemoveCropAsync() => Model.RemoveCropAsync();
 
-    private async Task ChangeAsync(Func<ObsScene?, ArrangeContext, LayoutSelection, LayoutChange?> plan, string failure, string? nothing = null)
-    {
-        var selection = Current;
-        await _gate.WaitAsync();
-        try
-        {
-            if (_disposed) return;
-            ClearFeedback();
-            var scene = CurrentScene();
-            var quiet = nothing ?? ArrangePresenter.NothingDone(scene, selection);
-            if (plan(scene, CurrentContext(scene), selection) is not { } change)
-            {
-                if (quiet.Length > 0) Show(quiet);
-                return;
-            }
+    private Task SetExactAsync(int id, ArrangeExactField exact, ChangeEventArgs e) => Model.SetExactAsync(id, exact, e.Value?.ToString());
 
-            if (await History.ChangeAsync(change with { Picture = Picture }))
-            {
-                Announce(change.Description);
-            }
-            else if (quiet.Length > 0)
-            {
-                Show(nothing ?? "That's already done.");
-            }
-        }
-        catch (Exception ex)
-        {
-            if (!_disposed) _error = $"{failure} {StudioUi.Describe(ex)}";
-        }
-        finally
-        {
-            _gate.Release();
-            if (!_disposed) ReadState();
-        }
-    }
+    private Task SetTurnAsync(int id, ChangeEventArgs e) => Model.SetTurnAsync(id, e.Value?.ToString());
 
-    private Task RunAsync(ArrangeCommand command)
-    {
-        if (IsTikTok && ArrangePresenter.ChangesOrder(command))
-        {
-            Show(ArrangeLayer.TikTokOrder);
-            return Task.CompletedTask;
-        }
+    private Task UndoAsync() => Model.UndoAsync();
 
-        return ChangeAsync((scene, context, selection) => ArrangePresenter.Plan(command, scene, selection, context), "Couldn't change it.");
-    }
+    private Task RedoAsync() => Model.RedoAsync();
 
-    private Task ApplyPresetAsync(LayoutChoice choice) =>
-        ChangeAsync((scene, context, selection) => ArrangePresenter.PlanPreset(choice.Preset, choice.Title, scene, selection, context), "Couldn't move it.");
+    private Task UnlockAsync() => Model.UnlockAsync();
 
-    private Task PickFitAsync(FitModeChoice choice, ObsFitMode? shared) => choice.Mode == shared ? Task.CompletedTask : RunAsync(choice.Command);
-
-    private Task SetAnchorAsync(int alignment) =>
-        ChangeAsync((scene, _, selection) => ArrangePresenter.PlanBoxAlignment(alignment, scene, selection), "Couldn't move the picture in its box.");
-
-    private Task RemoveCropAsync()
-    {
-        FinishCrop();
-        return RunAsync(ArrangeCommand.RemoveCrop);
-    }
-
-    private Task SetExactAsync(int id, ExactField exact, ChangeEventArgs e)
-    {
-        if (!TryReadNumber(e, out var number))
-        {
-            Show("Type a number.");
-            return Task.CompletedTask;
-        }
-
-        var keepShape = KeepShape;
-        return ChangeAsync((scene, _, _) =>
-        {
-            var item = scene?.Items.FirstOrDefault(i => i.Id == id);
-            if (item is null || !ObsLayoutMath.TryGetBox(item.Transform, out var box)) return null;
-            var value = exact.IsSize ? Math.Clamp(number, ObsLayoutMath.MinimumSize, 100000) : Math.Clamp(number, -100000, 100000);
-            var next = exact.Write(box, value);
-            if (exact.IsSize && keepShape && box.Width > 0 && box.Height > 0)
-            {
-                // Same shape: both sides grow or shrink together, from the top-left corner.
-                var factor = exact.Name == "width" ? next.Width / box.Width : next.Height / box.Height;
-                factor = Math.Max(factor, Math.Max(ObsLayoutMath.MinimumSize / box.Width, ObsLayoutMath.MinimumSize / box.Height));
-                next = box with { Width = box.Width * factor, Height = box.Height * factor };
-            }
-
-            return ArrangePresenter.PlanBox(next, scene, LayoutSelection.One(id));
-        }, "Couldn't move it.", nothing: "");
-    }
-
-    private Task SetTurnAsync(int id, ChangeEventArgs e)
-    {
-        if (!TryReadNumber(e, out var degrees))
-        {
-            Show("Type a number.");
-            return Task.CompletedTask;
-        }
-
-        degrees = Math.Clamp(degrees, -360, 360);
-        return ChangeAsync((scene, _, _) => ArrangePresenter.PlanRotation(degrees, scene, LayoutSelection.One(id)), "Couldn't turn it.", nothing: "");
-    }
-
-    private static bool TryReadNumber(ChangeEventArgs e, out double number) =>
-        double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out number) && double.IsFinite(number);
-
-    private async Task UndoAsync()
-    {
-        if (Target is not { } target) return;
-        await _gate.WaitAsync();
-        try
-        {
-            if (_disposed) return;
-            ClearFeedback();
-            FinishCrop();
-            var step = History.PeekUndo(target);
-            if (await History.UndoAsync(target)) Announce($"Undone: {step?.Description}.");
-            else Show("Nothing to undo.");
-        }
-        catch (Exception ex)
-        {
-            if (!_disposed) _error = "Couldn't undo that. " + StudioUi.Describe(ex);
-        }
-        finally
-        {
-            _gate.Release();
-            if (!_disposed)
-            {
-                ReadState();
-                Peek();
-            }
-        }
-    }
-
-    private async Task RedoAsync()
-    {
-        if (Target is not { } target) return;
-        await _gate.WaitAsync();
-        try
-        {
-            if (_disposed) return;
-            ClearFeedback();
-            FinishCrop();
-            var step = History.PeekRedo(target);
-            if (await History.RedoAsync(target)) Announce($"Redone: {step?.Description}.");
-            else Show("Nothing to redo.");
-        }
-        catch (Exception ex)
-        {
-            if (!_disposed) _error = "Couldn't redo that. " + StudioUi.Describe(ex);
-        }
-        finally
-        {
-            _gate.Release();
-            if (!_disposed)
-            {
-                ReadState();
-                Peek();
-            }
-        }
-    }
-
-    private async Task UnlockAsync()
-    {
-        if (SceneName is not { } sceneName) return;
-        var selection = Current;
-        await _gate.WaitAsync();
-        try
-        {
-            if (_disposed) return;
-            ClearFeedback();
-            var locked = ArrangePresenter.Picked(ObsStudio.State.FindScene(sceneName), selection).Where(i => i.Locked).ToList();
-            foreach (var item in locked)
-            {
-                await ObsStudio.SetItemLockedAsync(sceneName, item.Id, false);
-            }
-
-            if (locked.Count > 0)
-            {
-                Announce(locked.Count == 1 ? $"Unlocked “{locked[0].SourceName}”." : "Unlocked them.");
-                _focusHeading = true; // The Unlock button goes away; keep the keyboard in the panel.
-            }
-        }
-        catch (Exception ex)
-        {
-            if (!_disposed) _error = "Couldn't unlock it. " + StudioUi.Describe(ex);
-        }
-        finally
-        {
-            _gate.Release();
-            if (!_disposed) ReadState();
-        }
-    }
-
-    /// <summary>Hides the picked things on TikTok, or shows them there again. A switch like the eye, so not in Undo.</summary>
-    private async Task ToggleTikTokAsync()
-    {
-        var selection = Current;
-        await _gate.WaitAsync();
-        try
-        {
-            if (_disposed) return;
-            ClearFeedback();
-            if (ArrangePresenter.PlanTikTokToggle(CurrentView(), selection) is not { } toggle) return;
-            await TikTok.ApplyAsync(toggle.SceneName, toggle.Changes);
-            Announce(toggle.Description);
-        }
-        catch (Exception ex)
-        {
-            if (!_disposed) _error = "Couldn't change what TikTok shows. " + StudioUi.Describe(ex);
-        }
-        finally
-        {
-            _gate.Release();
-            if (!_disposed) ReadState();
-        }
-    }
+    private Task ToggleTikTokAsync() => Model.ToggleTikTokAsync();
 
     // ---- Crop sliders ----
 
     private static bool HasCrop(ObsTransform t) => t.CropLeft > 0 || t.CropTop > 0 || t.CropRight > 0 || t.CropBottom > 0;
 
     /// <summary>Crop sides in the order WithCrop takes them: left, top, right, bottom.</summary>
-    private int CropPercent(ObsSceneItem item, int index)
-    {
-        var t = item.Transform;
-        var pixels = _crop is { } crop && crop.ItemId == item.Id && crop.SceneName == SceneName && crop.Picture == Picture
-            ? crop.Pixels[index]
-            : index switch { 0 => t.CropLeft, 1 => t.CropTop, 2 => t.CropRight, _ => t.CropBottom };
-        return ObsLayoutMath.CropToPercent(pixels, index is 0 or 2 ? t.SourceWidth : t.SourceHeight);
-    }
+    private int CropPercent(ObsSceneItem item, int index) => Model.CropPercent(item, index);
 
     // Bound with bind:get/bind:set (not value= with oninput) so fast arrow presses never jump back and get lost.
-    private void OnCropInput(int id, int index, int percent) =>
-        SetCropPixels(id, index, percent, null);
+    private void OnCropInput(int id, int index, int percent) => Model.OnCropInput(id, index, percent);
 
-    private int CropPixels(ObsSceneItem item, int index)
-    {
-        var t = item.Transform;
-        return _crop is { } crop && crop.ItemId == item.Id && crop.SceneName == SceneName && crop.Picture == Picture
-            ? crop.Pixels[index]
-            : index switch { 0 => t.CropLeft, 1 => t.CropTop, 2 => t.CropRight, _ => t.CropBottom };
-    }
+    private int CropPixels(ObsSceneItem item, int index) => Model.CropPixels(item, index);
 
-    private async Task OnCropPixelsAsync(int id, int index, int pixels)
-    {
-        SetCropPixels(id, index, 0, Math.Max(0, pixels));
-        await OnCropDoneAsync();
-    }
+    private Task OnCropPixelsAsync(int id, int index, int pixels) => Model.OnCropPixelsAsync(id, index, pixels);
 
-    private void SetCropPixels(int id, int index, int percent, int? exactPixels)
-    {
-        if (_cropSender is null || SceneName is not { } sceneName) return;
-        var item = CurrentScene()?.Items.FirstOrDefault(i => i.Id == id);
-        if (item is null || item.Locked) return;
-        if (_crop is { } other && (other.ItemId != id || other.SceneName != sceneName || other.Picture != Picture))
-        {
-            FinishCrop();
-        }
-
-        var crop = _crop ??= new CropSession(sceneName, Picture, item, IsTikTok && CurrentView()?.Follows(id) == true);
-        var start = crop.Start;
-        crop.Pixels[index] = exactPixels ?? ObsLayoutMath.PercentToCrop(percent, index is 0 or 2 ? start.SourceWidth : start.SourceHeight);
-        crop.Version++;
-        crop.Last = ObsLayoutMath.WithCrop(start, crop.Pixels[0], crop.Pixels[1], crop.Pixels[2], crop.Pixels[3]);
-        _cropSender.Post(new CropChange(sceneName, crop.Picture, id, crop.Last));
-    }
-
-    private async Task OnCropDoneAsync()
-    {
-        if (_crop is not { } crop || _cropSender is null) return;
-        var version = crop.Version;
-        RecordCrop(crop);
-        await _cropSender.FlushAsync();
-
-        // Keep showing this go's values until the crop has landed, so the slider never jumps back for a moment.
-        if (ReferenceEquals(_crop, crop) && crop.Version == version)
-        {
-            _crop = null;
-            if (!_disposed) ReadState();
-        }
-    }
-
-    private void RecordCrop(CropSession crop)
-    {
-        if (crop.Version == crop.RecordedVersion) return;
-        var description = $"Crop “{crop.RecordedFrom.SourceName}”";
-        var following = crop.Following ? new HashSet<int> { crop.ItemId } : null;
-        History.Record(
-            LayoutStep.Moved(crop.SceneName, description, [crop.RecordedFrom], [new ObsItemTransform(crop.ItemId, crop.Last)], following) with { Picture = crop.Picture },
-            $"crop:{crop.Picture}:{crop.SceneName}:{crop.ItemId}");
-        crop.RecordedFrom = crop.RecordedFrom with { Transform = crop.Last };
-        crop.RecordedVersion = crop.Version;
-        crop.Following = false;
-    }
-
-    /// <summary>Records what the sliders did so far and lets the next change start from the real picture.</summary>
-    private void FinishCrop()
-    {
-        if (_crop is not { } crop) return;
-        RecordCrop(crop);
-        _crop = null;
-    }
+    private Task OnCropDoneAsync() => Model.OnCropDoneAsync();
 
     // ---- My layouts ----
 
-    private IEnumerable<SavedLayout> VisibleSaved(IReadOnlyList<SavedLayout> layouts) => _moreSaved ? layouts : layouts.Take(FirstSaved);
+    private IEnumerable<SavedLayout> VisibleSaved(IReadOnlyList<SavedLayout> layouts) => S.MoreSaved ? layouts : layouts.Take(FirstSaved);
 
     /// <summary>The tooltip: the full name first (long names are cut short on the button), then what it does.</summary>
     private static string UseTitle(SavedLayout layout)
@@ -857,11 +394,7 @@
         return layout.Name + "\n" + does;
     }
 
-    private Task UseLayoutAsync(SavedLayout layout) =>
-        ChangeAsync(
-            (scene, context, selection) => ArrangePresenter.PlanSavedLayout(layout, scene, selection, context),
-            "Couldn't use that layout.",
-            "Nothing changed: it already looks like that, or nothing in this scene matches it.");
+    private Task UseLayoutAsync(SavedLayout layout) => Model.UseLayoutAsync(layout);
 
     private void OpenSavedMenu(SavedLayout layout, MouseEventArgs e)
     {
@@ -874,168 +407,21 @@
         _savedMenu.OpenUnder(groups, anchor, keyboard: e.Detail == 0);
     }
 
-    private Task OnSavedPickAsync(string key)
-    {
-        var colon = key.IndexOf(':', StringComparison.Ordinal);
-        if (colon < 0) return Task.CompletedTask;
-        var id = key[(colon + 1)..];
-        if (Library.Layouts.FirstOrDefault(l => l.Id == id) is not { } layout) return Task.CompletedTask;
-        switch (key[..colon])
-        {
-            case "use":
-                return UseLayoutAsync(layout);
-            case "rename":
-                OpenRename(layout);
-                break;
-            case "delete":
-                DeleteLayout(layout);
-                break;
-        }
-
-        return Task.CompletedTask;
-    }
-
-    private void DeleteLayout(SavedLayout layout)
-    {
-        ClearFeedback();
-        (SavedLayout Layout, int Index)? removed;
-        try
-        {
-            removed = Library.Remove(layout.Id);
-        }
-        catch (Exception ex)
-        {
-            _error = "Couldn't delete it. " + StudioUi.Describe(ex);
-            return;
-        }
-
-        if (removed is not { } done) return;
-        _focusHeading = true; // Its button goes away; keep the keyboard in the panel.
-        StudioUi.OfferUndo(Undo, Toasts, $"Deleted “{done.Layout.Name}” from My layouts", () =>
-        {
-            Library.Restore(done.Layout, done.Index);
-            return Task.CompletedTask;
-        });
-    }
+    private Task OnSavedPickAsync(string key) => Model.PickSavedAsync(key);
 
     private Task OpenSaveAsync()
     {
-        var scene = ObsStudio.State.FindScene(SceneName);
-        if (scene is null) return Task.CompletedTask;
-        ClearFeedback();
-        var picked = ArrangePresenter.Picked(scene, Current);
-        _saveScene = scene.Name;
-        _saveIds = picked.Select(i => i.Id).ToHashSet();
-        _renaming = null;
-        _namingIntro = picked.Count switch
-        {
-            0 => $"Saves where everything in “{scene.Name}” is, so you can put it all back later, in this scene or another one with the same things.",
-            1 => $"Saves the spot “{picked[0].SourceName}” is in, with its size, turn and crop, so you can put anything in the same spot later.",
-            _ => $"Saves where these {picked.Count} things are, so you can put them back later, in this scene or another one with the same things.",
-        };
-        _namingInitial = UniqueName(picked.Count == 1 ? $"{picked[0].SourceName} spot" : $"{scene.Name} layout");
-        _naming = true;
+        Model.OpenSave();
         return Task.CompletedTask;
     }
 
-    private void OpenRename(SavedLayout layout)
-    {
-        ClearFeedback();
-        _renaming = layout;
-        _namingIntro = null;
-        _namingInitial = layout.Name;
-        _naming = true;
-    }
+    private void CloseNaming() => Model.CloseNaming();
 
-    private void CloseNaming()
-    {
-        _naming = false;
-        _renaming = null;
-    }
+    private string? ValidateName(string name) => Model.ValidateName(name);
 
-    /// <summary>A name she doesn't have yet, so saving never replaces a layout by surprise.</summary>
-    private string UniqueName(string name)
-    {
-        var start = SavedLayoutMath.CleanName(name);
-        if (start.Length > SavedLayoutMath.MaxNameLength - 4) start = start[..(SavedLayoutMath.MaxNameLength - 4)].TrimEnd();
-        if (!Library.NameExists(start)) return start;
-        for (var n = 2; n < 1000; n++)
-        {
-            var candidate = $"{start} {n}";
-            if (!Library.NameExists(candidate)) return candidate;
-        }
+    private string? NameNote(string name) => Model.NameNote(name);
 
-        return start;
-    }
-
-    private string? ValidateName(string name)
-    {
-        var trimmed = (name ?? "").Trim();
-        if (trimmed.Length == 0) return "Give it a name.";
-        if (trimmed.Length > SavedLayoutMath.MaxNameLength) return "That name is too long.";
-        var clean = SavedLayoutMath.CleanName(trimmed);
-        if (_renaming is { } layout)
-        {
-            return Library.Layouts.Any(l => l.Id != layout.Id && string.Equals(l.Name, clean, StringComparison.OrdinalIgnoreCase))
-                ? "You already have a layout called that. Pick another name."
-                : null;
-        }
-
-        return Library.IsFull && !Library.NameExists(clean) ? $"You have {Library.Layouts.Count} layouts saved. Delete one to save another." : null;
-    }
-
-    private string? NameNote(string name)
-    {
-        if (_renaming is not null || name.Length == 0) return null;
-        var clean = SavedLayoutMath.CleanName(name);
-        return Library.Layouts.FirstOrDefault(l => string.Equals(l.Name, clean, StringComparison.OrdinalIgnoreCase)) is { } existing
-            ? $"This replaces your layout “{existing.Name}”."
-            : null;
-    }
-
-    private Task<string?> SubmitNameAsync(string name) => Task.FromResult(_renaming is { } layout ? RenameLayout(layout, name) : SaveLayout(name));
-
-    private string? SaveLayout(string name)
-    {
-        var state = ObsStudio.State;
-        if (state.FindScene(_saveScene) is not { } scene) return "That scene isn't there any more.";
-        IReadOnlyList<ObsSceneItem> items = _saveIds.Count == 0 ? scene.Items : scene.Items.Where(i => _saveIds.Contains(i.Id)).ToList();
-        var context = ArrangePresenter.ContextFor(state, scene);
-        if (SavedLayoutMath.Capture(name, items, context.CanvasWidth, context.CanvasHeight, Time.GetLocalNow()) is not { } layout)
-        {
-            return "There's nothing here to save yet: sounds and things that haven't sent a picture can't be saved in a layout.";
-        }
-
-        SavedLayout? saved;
-        try
-        {
-            saved = Library.Save(layout);
-        }
-        catch (Exception ex)
-        {
-            return "Couldn't save it. " + StudioUi.Describe(ex);
-        }
-
-        if (saved is null) return $"You have {Library.Layouts.Count} layouts saved. Delete one to save another.";
-        Show($"Saved “{saved.Name}” to My layouts.");
-        return null;
-    }
-
-    private string? RenameLayout(SavedLayout layout, string name)
-    {
-        if (Library.Layouts.All(l => l.Id != layout.Id)) return "That layout isn't in My layouts any more.";
-        try
-        {
-            if (!Library.Rename(layout.Id, name)) return "You already have a layout called that. Pick another name.";
-        }
-        catch (Exception ex)
-        {
-            return "Couldn't rename it. " + StudioUi.Describe(ex);
-        }
-
-        Announce($"Renamed it “{SavedLayoutMath.CleanName(name)}”.");
-        return null;
-    }
+    private Task<string?> SubmitNameAsync(string name) => Model.SubmitNameAsync(name);
 
     // ---- How things fill their boxes ----
 
@@ -1090,7 +476,7 @@
     private IEnumerable<LayoutChoice> VisibleLayouts(ObsSceneItem item)
     {
         var all = AllLayouts(item);
-        return _moreLayouts ? all : all.Take(FirstLayouts);
+        return S.MoreLayouts ? all : all.Take(FirstLayouts);
     }
 
     private static LayoutChoice TikTokChoice(ObsSceneItem item) =>
@@ -1147,8 +533,8 @@
                 }
                 @if (AllLayouts(item).Count > FirstLayouts)
                 {
-                    <button type="button" class="arrange-chip arrange-chip-quiet" aria-expanded="@(_moreLayouts ? "true" : "false")"
-                            @onclick="ToggleMoreLayouts">@(_moreLayouts ? "Fewer layouts" : "More layouts…")</button>
+                    <button type="button" class="arrange-chip arrange-chip-quiet" aria-expanded="@(S.MoreLayouts ? "true" : "false")"
+                            @onclick="ToggleMoreLayouts">@(S.MoreLayouts ? "Fewer layouts" : "More layouts…")</button>
                 }
             </div>
         </div>;
@@ -1178,8 +564,8 @@
                 }
                 @if (layouts.Count > FirstSaved)
                 {
-                    <button type="button" class="arrange-chip arrange-chip-quiet" aria-expanded="@(_moreSaved ? "true" : "false")"
-                            @onclick="ToggleMoreSaved">@(_moreSaved ? "Fewer" : $"More… ({layouts.Count - FirstSaved})")</button>
+                    <button type="button" class="arrange-chip arrange-chip-quiet" aria-expanded="@(S.MoreSaved ? "true" : "false")"
+                            @onclick="ToggleMoreSaved">@(S.MoreSaved ? "Fewer" : $"More… ({layouts.Count - FirstSaved})")</button>
                 }
                 @(Tool("Save as a layout…", new Icons.Regular.Size20.Save(), OpenSaveAsync, chip: true))
             </div>
@@ -1225,9 +611,9 @@
     private RenderFragment OrderOrTikTok(ObsScene scene, IReadOnlyList<ObsSceneItem> picked) =>
         IsTikTok ? OnTikTok(picked) : FrontToBack(scene, picked);
 
-    private bool AllHiddenOnTikTok(IReadOnlyList<ObsSceneItem> picked) => _view is { } view && picked.Count > 0 && picked.All(i => view.IsHidden(i.Id));
+    private bool AllHiddenOnTikTok(IReadOnlyList<ObsSceneItem> picked) => S.View is { } view && picked.Count > 0 && picked.All(i => view.IsHidden(i.Id));
 
-    private bool CanMatchTwitch(IReadOnlyList<ObsSceneItem> picked) => _view is { } view && picked.Any(i => !i.Locked && !view.Follows(i.Id));
+    private bool CanMatchTwitch(IReadOnlyList<ObsSceneItem> picked) => S.View is { } view && picked.Any(i => !i.Locked && !view.Follows(i.Id));
 
     private static string HideTitle(bool allHidden, bool several) => allHidden
         ? (several ? "TikTok viewers see them again" : "TikTok viewers see it again")
@@ -1248,7 +634,7 @@
                 @(Tool("Match Twitch", new Icons.Regular.Size20.ArrowSync(), () => RunAsync(ArrangeCommand.MatchMain), CanMatchTwitch(picked), chip: true,
                        title: MatchTitle(CanMatchTwitch(picked), picked.Count > 1)))
             </div>
-            @if (ArrangePresenter.TikTokChatNote(_view, picked) is { } chatNote)
+            @if (ArrangePresenter.TikTokChatNote(S.View, picked) is { } chatNote)
             {
                 <p class="ss-note arrange-hint">@chatNote</p>
             }
@@ -1260,7 +646,7 @@
             <div class="arrange-buttons">
                 @foreach (var order in Orders)
                 {
-                    @(OrderTool(order, ArrangePresenter.Plan(order.Command, scene, Current, _context) is not null, picked.Count > 1))
+                    @(OrderTool(order, ArrangePresenter.Plan(order.Command, scene, Current, S.Context) is not null, picked.Count > 1))
                 }
             </div>
         </div>;
@@ -1301,7 +687,7 @@
     private RenderFragment ExactSection(ObsSceneItem item, ObsBox box) =>
         @<details class="arrange-section">
             <summary>Exact position and size</summary>
-            <p class="ss-field-hint">In pixels on a @Px(_context.CanvasWidth) × @Px(_context.CanvasHeight) picture. The top-left corner is 0, 0.</p>
+            <p class="ss-field-hint">In pixels on a @Px(S.Context.CanvasWidth) × @Px(S.Context.CanvasHeight) picture. The top-left corner is 0, 0.</p>
             <div class="arrange-exact">
                 @foreach (var exact in ExactFields)
                 {
@@ -1339,8 +725,8 @@
                         @(CropSlider(item, side, CropPercent(item, side.Index)))
                     }
                     <div class="arrange-crop-foot">
-                        @(Tool("Remove the crop", new Icons.Regular.Size20.ArrowReset(), RemoveCropAsync, HasCrop(item.Transform) || _crop is not null, chip: true,
-                               title: HasCrop(item.Transform) || _crop is not null ? null : "It isn't cropped"))
+                        @(Tool("Remove the crop", new Icons.Regular.Size20.ArrowReset(), RemoveCropAsync, HasCrop(item.Transform) || Model.HasCrop, chip: true,
+                               title: HasCrop(item.Transform) || Model.HasCrop ? null : "It isn't cropped"))
                         @if (ObsLayoutMath.FitModeOf(item.Transform) == ObsFitMode.Free)
                         {
                             <span class="ss-field-hint">Tip: hold Alt and drag an edge on the picture to crop it.</span>
@@ -1373,14 +759,14 @@
                    title: WithShortcut(several ? "Back to their original sizes, with no turn, flip or crop" : "Back to its original size, with no turn, flip or crop", ArrangeCommand.Reset)))
         </div>;
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        _disposed = true;
-        ObsStudio.StateChanged -= OnStudioChanged;
-        TikTok.Changed -= OnStudioChanged;
-        History.Changed -= OnHistoryChanged;
-        Library.Changed -= OnLibraryChanged;
-        FinishCrop(); // Keep a crop that's still going undoable.
-        _pendingFlush?.Dispose();
+        if (disposing)
+        {
+            _disposed = true;
+            Model.Changed -= OnModelChanged;
+        }
+
+        base.Dispose(disposing);
     }
 }

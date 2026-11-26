@@ -1,8 +1,10 @@
 @page "/obs"
 @using StreamStudio.App.Components.Obs
+@using StreamStudio.Core.Presentation.GoLive
 @using StreamStudio.Core.Presentation.Obs
 @implements IDisposable
 @inject IObsController Obs
+@inject IDialogService Dialogs
 @inject ISettingsService Settings
 @inject ISecretStore Secrets
 @inject ISecretMasker Masker
@@ -405,10 +407,20 @@ else
         }, "Couldn't connect to OBS. Check the password and try again.");
     }
 
-    private async Task DisconnectAsync() => await SafeRunAsync(async () => { await Obs.DisconnectAsync(); UpdateStatus(); }, "Couldn't disconnect from OBS.");
+    private async Task DisconnectAsync()
+    {
+        if (!await StudioUi.ConfirmAsync(Dialogs, new ConfirmView("Disconnect from OBS?", "Stream Studio stops controlling OBS until you connect again. OBS keeps running.", "Disconnect"))) return;
+        await SafeRunAsync(async () => { await Obs.DisconnectAsync(); UpdateStatus(); }, "Couldn't disconnect from OBS.");
+    }
     private async Task RefreshAsync() => await SafeRunAsync(async () => { await Obs.RefreshAsync(); UpdateStatus(); }, "Couldn't refresh OBS. Try reconnecting.");
     private async Task StartStreamingAsync() => await SafeRunAsync(async () => { await Obs.StartStreamingAsync(); UpdateStatus(); }, "OBS couldn't start streaming.");
-    private async Task StopStreamingAsync() => await SafeRunAsync(async () => { await Obs.StopStreamingAsync(); UpdateStatus(); }, "OBS couldn't stop streaming.");
+    private async Task StopStreamingAsync()
+    {
+        if (!await StudioUi.ConfirmAsync(Dialogs, GoLivePresenter.ConfirmStop(false))) return;
+        await StopStreamingNowAsync();
+    }
+
+    private async Task StopStreamingNowAsync() => await SafeRunAsync(async () => { await Obs.StopStreamingAsync(); UpdateStatus(); }, "OBS couldn't stop streaming.");
 
     private async Task RunSetupAsync() => await RunSetupCoreAsync(new ObsSetupOptions(_setStream, _addOverlay, _overlayAllScenes, _enableMonitoring, _applyOutput));
     private async Task FixStreamSettingsAsync() => await RunSetupCoreAsync(new ObsSetupOptions(SetStreamSettings: true, AddOverlay: false, EnableSoundMonitoring: false, ApplyRecommendedOutput: false));

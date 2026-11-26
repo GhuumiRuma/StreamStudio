@@ -1,3 +1,5 @@
+using StreamStudio.Core.Storage;
+
 namespace StreamStudio.Core.Processes;
 
 /// <summary>One process written down in the helpers marker.</summary>
@@ -43,7 +45,7 @@ public static class HelperSweep
         ArgumentNullException.ThrowIfNull(ownFolders);
         return current is not null
             && recorded.ToIdentity().IsSameProcessAs(current)
-            && ownFolders.Any(folder => ProcessIdentity.IsUnder(current.ExecutablePath, folder));
+            && ownFolders.Any(folder => PathGuard.IsUnder(current.ExecutablePath, folder));
     }
 
     public static HelperSweepResult Run(HelperMarker? marker, IProcessInspector inspector, IReadOnlyList<string> ownFolders, TimeSpan waitEach)

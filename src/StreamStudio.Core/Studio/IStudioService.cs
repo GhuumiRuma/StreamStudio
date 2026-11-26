@@ -13,6 +13,12 @@ public interface IStudioService : IStudioStateProvider
     /// <param name="area">One of <see cref="StudioAreas"/>; tells listeners what changed.</param>
     StudioState Update(string area, Action<StudioState> mutate);
 
+    /// <summary>
+    /// Same, and records each property that changed in the undo history under <paramref name="description"/> (inside an
+    /// action group it joins that action's entry). Live controls call the overload without a description, so they never enter the history.
+    /// </summary>
+    StudioState Update(string area, Action<StudioState> mutate, string? description, string? mergeKey = null) => Update(area, mutate);
+
     /// <summary>Writes any debounced in-memory changes to studio.json immediately.</summary>
     Task FlushAsync() => Task.CompletedTask;
 
@@ -76,7 +82,8 @@ public interface IStudioEvents
 /// <summary>Plays one sound through an on-stream overlay and reports completion, not just delivery.</summary>
 public interface IConfirmedSoundPlayback
 {
-    Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken);
+    /// <param name="started">Called once the sound has really been sent to an overlay. It is not called when there is nowhere to play it.</param>
+    Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken, Action? started = null);
 }
 
 /// <summary>Facts about the local overlay server, e.g. for OBS setup and the Go Live pre-flight checklist.</summary>

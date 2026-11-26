@@ -238,9 +238,6 @@ public static class StudioActions
         }
     }
 
-    [Obsolete("Use AddTimerTime(state, timerId, milliseconds, now).")]
-    public static void AddTimerTime(StudioState state, string timerId, long milliseconds) => AddTimerTime(state, timerId, milliseconds, DateTimeOffset.UtcNow);
-
     /// <summary>Adds to (or subtracts from) a goal's current value; it never goes below zero.</summary>
     public static void AddToGoal(StudioState state, string goalId, double amount)
     {

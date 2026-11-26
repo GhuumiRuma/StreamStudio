@@ -17,6 +17,7 @@ public sealed partial class ExitWatchdog : IDisposable
     private static readonly TimeSpan LongestWait = TimeSpan.FromMilliseconds(int.MaxValue);
 
     private readonly Action<TimeSpan> _expired;
+    private readonly Action<Exception>? _failed;
     private readonly object _gate = new();
     private Thread? _thread;
     private long _deadline;
@@ -28,10 +29,12 @@ public sealed partial class ExitWatchdog : IDisposable
     /// Runs on the watchdog's thread when time is up, with the time limit that passed. It should end the process, with
     /// <see cref="EndThisProcess"/> for example.
     /// </param>
-    public ExitWatchdog(Action<TimeSpan> expired)
+    /// <param name="failed">Told when <paramref name="expired"/> itself threw, so it is kept in the log instead of vanishing.</param>
+    public ExitWatchdog(Action<TimeSpan> expired, Action<Exception>? failed = null)
     {
         ArgumentNullException.ThrowIfNull(expired);
         _expired = expired;
+        _failed = failed;
     }
 
     /// <summary>Whether time ran out (so <c>expired</c> was called).</summary>
@@ -168,9 +171,11 @@ public sealed partial class ExitWatchdog : IDisposable
         {
             _expired(limit);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Nothing may escape this thread: that would be a crash, with a problem report, instead of a quiet end.
+            try { _failed?.Invoke(ex); }
+            catch (Exception) { }
         }
     }
 

@@ -1,0 +1,241 @@
+using System.Reflection;
+using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.Core.Engine;
+using StreamStudio.Core.Engine.Import;
+using StreamStudio.Core.Engine.Import.Reimport;
+using StreamStudio.Core.Logging;
+using StreamStudio.Core.Obs;
+using StreamStudio.Core.Presentation.Changes;
+using StreamStudio.Core.Presentation.Settings;
+using StreamStudio.Core.Relay;
+using StreamStudio.Core.Security;
+using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
+using StreamStudio.Core.Storage;
+using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Obs;
+using StreamStudio.Core.Tools;
+
+namespace StreamStudio.Core.Tests.Presentation.Settings;
+
+public sealed class SettingsPageModelTests
+{
+    [Fact]
+    public void Redraws_for_a_change_in_any_service_and_stops_after_dispose()
+    {
+        var rig = new Rig();
+        var raised = 0;
+        rig.Model.Changed += (_, _) => raised++;
+
+        rig.Settings.RaiseChanged();
+        rig.ToolsStub.Raise("Changed");
+        rig.RelayStub.Raise("StatusChanged");
+        rig.ActivityStub.Raise("Changed");
+        rig.ObsStub.Raise("StatusChanged");
+        rig.EngineStub.Raise("StatusChanged");
+        Assert.Equal(6, raised);
+
+        rig.ObsProcessStub.Set("Status", ObsProcessStatus.Unknown with { State = ObsProcessState.Running });
+        rig.ObsProcessStub.Raise("StatusChanged");
+        Assert.True(rig.Model.State.ObsOpen);
+        Assert.Equal(7, raised);
+
+        rig.Model.Dispose();
+        rig.Settings.RaiseChanged();
+        rig.ObsProcessStub.Raise("StatusChanged");
+        Assert.Equal(7, raised);
+        Assert.True(rig.WatchDisposed);
+    }
+
+    [Fact]
+    public async Task Choosing_the_other_engine_waits_for_a_yes_and_never_while_live()
+    {
+        var rig = new Rig();
+        rig.Settings.Current.VideoEngine = VideoEngineKind.BuiltIn;
+        rig.Settings.Current.FirstRunCompleted = true;
+
+        var declined = await rig.Model.ChooseEngineAsync(VideoEngineKind.OwnObs, _ => Task.FromResult(false));
+        Assert.Equal(EngineChoiceOutcome.Nothing, declined);
+        Assert.Equal(VideoEngineKind.BuiltIn, rig.Settings.Current.VideoEngine);
+        Assert.False(rig.Model.State.Switching);
+
+        var accepted = await rig.Model.ChooseEngineAsync(VideoEngineKind.OwnObs, _ =>
+        {
+            Assert.True(rig.Model.State.Switching);
+            return Task.FromResult(true);
+        });
+        Assert.Equal(EngineChoiceOutcome.SwitchedToOwnObs, accepted);
+        Assert.Equal(VideoEngineKind.OwnObs, rig.Settings.Current.VideoEngine);
+        Assert.Contains(HistoryWords.SwitchedVideoEngine, rig.Settings.Descriptions);
+
+        rig.ActivityStub.Set("Busy", StudioBusy.Streaming);
+        Assert.Equal(EngineChoiceOutcome.Nothing, await rig.Model.ChooseEngineAsync(VideoEngineKind.BuiltIn, _ => Task.FromResult(true)));
+    }
+
+    [Fact]
+    public async Task The_built_in_engine_needs_its_setup_first_when_it_has_no_scenes()
+    {
+        var rig = new Rig();
+        rig.Settings.Current.VideoEngine = VideoEngineKind.OwnObs;
+        Assert.Equal(EngineChoiceOutcome.OpenEngineSetup, await rig.Model.ChooseEngineAsync(VideoEngineKind.BuiltIn, _ => Task.FromResult(true)));
+        Assert.Equal(VideoEngineKind.OwnObs, rig.Settings.Current.VideoEngine);
+    }
+
+    [Fact]
+    public async Task A_port_typed_is_kept_in_range_and_applied_at_once_or_after_the_stream_stops()
+    {
+        var rig = new Rig();
+        var starts = 0;
+        rig.RelayStub.On("StartAsync", _ => { starts++; return Task.CompletedTask; });
+
+        await rig.Model.SetPortAsync("99999");
+        Assert.Equal(65535, rig.Settings.Current.Relay.IngestPort);
+        Assert.Equal(1, starts);
+        Assert.Equal(SettingsPageWords.PortSavedOwnObs, rig.Model.State.Message);
+
+        await rig.Model.SetPortAsync("nonsense");
+        Assert.Equal(1, starts);
+
+        rig.RelayStub.Set("Status", RelayStatus.Initial with { Phase = RelayPhase.Live });
+        await rig.Model.SetPortAsync("1936");
+        Assert.Equal(1, starts);
+        Assert.Equal(SettingsPageWords.AppliesAfterStop(SettingsPageWords.PortSavedOwnObs), rig.Model.State.Message);
+    }
+
+    [Fact]
+    public async Task A_relay_that_will_not_start_shows_its_message_with_keys_masked()
+    {
+        var rig = new Rig();
+        rig.RelayStub.On("StartAsync", _ => throw new InvalidOperationException("nope"));
+        await rig.Model.SetPortAsync("1936");
+        Assert.Equal("nope", rig.Model.State.Message);
+    }
+
+    [Fact]
+    public void A_bad_other_PC_name_shows_a_hint_and_is_not_saved()
+    {
+        var rig = new Rig();
+        rig.Model.SetLanPublisher("bad name!!");
+        Assert.Equal(SettingsPageWords.LanNameProblem, rig.Model.State.LanNameProblem);
+        Assert.Empty(rig.Settings.Descriptions);
+
+        rig.Model.SetLanPublisher("GAMING-PC");
+        Assert.Null(rig.Model.State.LanNameProblem);
+        Assert.Equal("GAMING-PC", rig.Settings.Current.Relay.LanPublisherAddress);
+        Assert.Contains(HistoryWords.ChangedOtherPc, rig.Settings.Descriptions);
+    }
+
+    [Fact]
+    public async Task Tool_changes_show_their_message_and_progress_is_cleared()
+    {
+        var rig = new Rig();
+        await rig.Model.RepairToolsAsync();
+        Assert.Equal(SettingsPageWords.ToolsReady, rig.Model.State.Message);
+        Assert.Null(rig.Model.State.Progress);
+
+        await rig.Model.ImportZipsAsync([]);
+        Assert.Null(rig.Model.State.Message);
+        await rig.Model.ImportZipsAsync(["a.zip"]);
+        Assert.Equal(SettingsPageWords.ToolsImported, rig.Model.State.Message);
+
+        await rig.Model.UseFfmpegAsync(null);
+        Assert.Equal(SettingsPageWords.UsingDownloadedFfmpeg, rig.Model.State.Message);
+        await rig.Model.UseFfmpegAsync("C:\\ffmpeg.exe");
+        Assert.Equal(SettingsPageWords.UsingFfmpeg("1.0"), rig.Model.State.Message);
+    }
+
+    [Fact]
+    public void Copied_diagnostics_hide_keys_and_the_reports_count_comes_from_the_folder()
+    {
+        var rig = new Rig();
+        rig.Secrets.Set("some-key", "sk-live-abcdef1234567890");
+        Assert.DoesNotContain("sk-live-abcdef1234567890", rig.Model.BuildDiagnostics());
+        rig.Model.NoteDiagnosticsCopied();
+        Assert.False(string.IsNullOrEmpty(rig.Model.State.Message));
+        rig.Model.DeleteReports();
+        Assert.Equal(0, rig.Model.ReportCount);
+    }
+
+    [Fact]
+    public void Each_setting_is_recorded_as_one_undo_step_with_its_own_words()
+    {
+        var rig = new Rig();
+        rig.Model.SetTheme("Dark");
+        rig.Model.SetEncoder("X264");
+        rig.Model.SetCloseWindow("Tray");
+        rig.Model.SetBitrate("999999");
+        rig.Model.SetKeepDays("30");
+        rig.Model.SetTheme("nonsense");
+
+        Assert.Equal(20000, rig.Settings.Current.Relay.ObsVideoBitrateKbps);
+        Assert.Equal(
+            [HistoryWords.ChangedTheme, HistoryWords.ChangedEncoder, HistoryWords.ChangedCloseBehaviour, HistoryWords.ChangedVideoQuality, HistoryWords.ChangedSetting],
+            rig.Settings.Descriptions);
+    }
+
+    [Fact]
+    public void Every_sentence_in_SettingsPageWords_is_plain_words()
+    {
+        string[] banned = ["error", "exception", "http", "oauth", "token", "scope", "401", "null", "json"];
+        var texts = typeof(SettingsPageWords).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.FieldType == typeof(string)).Select(f => (string)f.GetRawConstantValue()!).ToList();
+        texts.Add(SettingsPageWords.UsingFfmpeg("1.0"));
+        texts.Add(SettingsPageWords.AppliesAfterStop("Saved."));
+        foreach (var text in texts)
+        {
+            foreach (var word in banned) Assert.DoesNotContain(word, text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private sealed class Rig
+    {
+        private readonly string _root = Path.Combine(Path.GetTempPath(), "ss-settingsmodel-" + Guid.NewGuid().ToString("N"));
+
+        public Rig()
+        {
+            Settings = new RecordingSettings();
+            Secrets = new TestSecrets();
+            var tools = StubInterface.Create<IToolsManager>();
+            ToolsStub = StubInterface.Of(tools).Set("Status", new ToolsStatus(ToolsState.Ready, null, null, false, null)).On("SetCustomFfmpegAsync", a => Task.FromResult(new CustomFfmpegCheck(true, "1.0", [])));
+            var activity = StubInterface.Create<IStudioActivity>();
+            ActivityStub = StubInterface.Of(activity).Set("Busy", StudioBusy.Nothing);
+            var relay = StubInterface.Create<IRelayEngine>();
+            RelayStub = StubInterface.Of(relay).Set("Status", RelayStatus.Initial);
+            var obs = StubInterface.Create<IObsController>();
+            ObsStub = StubInterface.Of(obs).Set("Status", ObsStatus.Disconnected);
+            var engine = StubInterface.Create<IEngineSupervisor>();
+            EngineStub = StubInterface.Of(engine).Set("Status", BuiltInEngineStatus.Off);
+            var obsProcess = StubInterface.Create<IObsProcess>();
+            ObsProcessStub = StubInterface.Of(obsProcess).Set("Status", ObsProcessStatus.Unknown).On("Watch", _ => new Watch(this));
+            Paths = new AppPaths(Path.Combine(_root, "roaming"), Path.Combine(_root, "local"));
+            var studio = StubInterface.Create<IStudioService>();
+            var import = StubInterface.Create<IObsImport>();
+            var bring = StubInterface.Create<ISceneImportBringOver>();
+            var overlay = StubInterface.Create<IOverlayInfo>();
+            var logs = StubInterface.Create<ILogHistory>();
+            StubInterface.Of(logs).On("Recent", _ => (IReadOnlyList<string>)[]);
+            var crashes = StubInterface.Create<ICrashReportWriter>();
+            StubInterface.Of(crashes).On("List", _ => (IReadOnlyList<CrashReportInfo>)[]).On("DeleteAll", _ => 0);
+            Model = new SettingsPageModel(
+                Settings, activity, Secrets, studio, tools, relay, obs, engine, import, bring, obsProcess, Paths, overlay, logs, crashes,
+                new SecretMasker(null), NullLogger<SettingsPageModel>.Instance);
+        }
+
+        public bool WatchDisposed { get; private set; }
+        public RecordingSettings Settings { get; }
+        public TestSecrets Secrets { get; }
+        public StubInterface ToolsStub { get; }
+        public AppPaths Paths { get; }
+        public StubInterface ActivityStub { get; }
+        public StubInterface RelayStub { get; }
+        public StubInterface ObsStub { get; }
+        public StubInterface EngineStub { get; }
+        public StubInterface ObsProcessStub { get; }
+        public SettingsPageModel Model { get; }
+
+        private sealed class Watch(Rig rig) : IDisposable
+        {
+            public void Dispose() => rig.WatchDisposed = true;
+        }
+    }
+}

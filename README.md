@@ -351,6 +351,13 @@ Moving and resizing things on the picture is calmer, and it does a lot more. See
   crop, as in OBS and Streamlabs.
 - **Undo and Redo** for every move, resize, crop and layout, with no time limit: **Ctrl+Z**, and
   **Ctrl+Y** or **Ctrl+Shift+Z**.
+- **One Undo and Redo for everything.** Two buttons at the top of every page (and **Ctrl+Z** / **Ctrl+Y**) take back or put back your last change, newest first, whichever page it was on. Edits to the soundboard, stickers, goals, timers, text, screens, alerts and the chat overlay are in it (a slider drag or typing is one step). Each button says what it would change; if a step can't be taken back, it says why. A quiet note appears after a change, with **Undo**; it closes by itself. Typing in a box keeps its own Ctrl+Z.
+
+  **Recent changes** (the clock button beside Undo and Redo) lists your last changes, newest first, each with where you made it and how long ago. Pick one to undo it and everything after it; it stops, and says why, at a change that can't be taken back. Press **Ctrl+Z** and Stream Studio undoes only the change the button names, never a different one. **Try again** after a failure retries that same change.
+
+  **The ⋯ menu on a card** (boards, sounds, sound groups, stickers, sticker groups, goals, timers, texts, screens and social links) offers **Rename** (**F2**), **Duplicate** (**Ctrl+D**), **Delete** (**Del**), **Move up** and **Move down** (**Alt+↑** / **Alt+↓**), wherever each makes sense. The keys work when the card itself (or its ⋯ button) is selected, never while you're typing or using a control inside it, and each command is one step in Undo. Copies of goals, timers, texts and stickers start hidden, so nothing appears on stream by surprise. Playing sounds, showing or hiding on stream, and starting or pausing timers are live controls, so they aren't in the list.
+- **Undo and Redo beyond the picture.** Scenes (adding, renaming, deleting and restoring them), sources and their settings, effects (adding, turning on or off, moving, removing and green screen), the audio mixer (volume, headphones and the main mic), makeup looks (every slider, ready-made looks, **My looks**), and **My recordings** (rename, delete and bring in) are all in the same list. A deleted recording moves into a `trash` folder inside the recordings folder, so Undo gets the very same sound back; it is removed for good once Undo could no longer bring it back, or the next time Stream Studio starts. The **Magic Mirror** window has its own Undo and Redo buttons, change note and **Ctrl+Z** / **Ctrl+Y**, which use the same list. Muting and unmuting are live controls, so they aren't in it.
+- **Undo and Redo for settings, shortcuts, destinations and more.** Every choice on the Settings page, each shortcut you set, change or clear, and each destination's on/off, mode, name and server are in the list. A stream key you change can be put back by Undo without ever being shown. Changes that would restart the video engine or the link are refused while you're live, with a plain reason. Deleted rewards can be re-created with Undo, and a deleted clip (**Delete this clip**) moves into a `.trash` folder so Undo brings it back. After changing your stream title, **Put back the previous title** restores it. Going live, ending the stream, a new overlay key and disconnecting ask first.
 - **My layouts.** Save where things are, and put them back in one click, in any scene.
 - **Your own TikTok picture.** With the built-in video engine, pick **TikTok** above the picture to
   arrange what TikTok viewers see in each scene, or hide things there. Twitch doesn't change. See
@@ -1027,11 +1034,13 @@ never tries to work out who anyone is.
   **Even out skin tone**, **Soft glow**, **Reduce shine**, **Under eyes** (**Brighten**, **Smooth**),
   **Eyes** (**Brighten whites**, **Sharpen**), **Whiten teeth** and **Skin warmth** (**Cooler to
   warmer**).
-- **Makeup** (tick the ones you want): **Foundation** (**Colour**, **Coverage**), **Blush**
+- **Makeup** (tick the ones you want): **Foundation** (**Colour**, **Coverage**), **Brow sides** (**Colour**,
+  **Strength**: a tint on the skin at the sides of your eyebrows), **Blush**
   (**Colour**, **Strength**, **Size**, **Height**), **Contour** and **Highlight** (**Colour**,
   **Strength**), **Lipstick** (**Colour**, **Strength**, **Finish**: **Matte**, **Satin**, **Gloss** or
-  **Metallic**, then **Shine** and **Lip liner**), **Eyeshadow** (**Lid colour**, **Crease colour**,
-  **Strength**, **Sparkle**, **Reach**), **Eyeliner** (**Colour**, **Strength**, **Thickness**,
+  **Metallic**, then **Shine**, **Lip liner** with its own **Lip liner colour**, and **Fuller lips**), **Eyeshadow** (**Lid colour**, **Crease colour**,
+  **Strength**, **Sparkle**, **Reach**, plus **Inner corner** and **Outer corner** with their own colours),
+  **Eyeliner** (**Colour**, **Strength**, **Thickness**,
   **Wing**), **Lashes** (**Colour**, **Strength**, **Length**) and **Eyebrows** (**Colour**,
   **Strength**, **Thickness**).
 - **Following your face** (a part you open) has **Keep it steady** (higher stops the makeup wobbling
@@ -1055,6 +1064,18 @@ Good to know:
 - It uses some of your PC's power while a face is in view (very little when there isn't one). If your
   stream or recording stutters, lower **How often it looks for your face**.
 
+### Magic Mirror: try makeup on
+
+**Magic Mirror** (in the sidebar) opens its own window, like the ReelForge editor does, for trying
+makeup on in peace. It shows your camera large, with every makeup setting beside it: all the areas,
+the ready-made looks and **My looks**. What you change shows straight away, and on your stream too
+if that camera is on air.
+
+- **Camera:** pick which camera to try makeup on. If it doesn't have **Makeup and touch-up** yet,
+  **Try makeup on this camera** adds it with the light **Natural** look.
+- **Show me like a mirror** flips the picture in this window only. Your viewers and recordings are never
+  flipped.
+- It needs Stream Studio's own video engine. Close the window when you're done.
 ### When another app has your camera
 
 Only one app at a time can use a camera or capture card. If another app has it, its row in the scene
@@ -1064,6 +1085,14 @@ app), then click **Try again**. Stream Studio never closes other apps for you.
 
 If that app is TikTok LIVE Studio, show your camera there with the
 [camera window](#camera-window-share-your-camera-with-tiktok-live-studio) instead, so both apps have it.
+
+#### The same camera added twice
+
+If one camera or capture card was added as several sources (for example “Capture card” and “Capture card 2”), only one of them can use it, and the others say it's in use. Studio then says so plainly and offers **Share “Capture card” in every scene**. One click points every scene at that one source, keeps each picture's place, size, crop, order, whether it's shown, its blend mode and (in the built-in engine) its scale filter and TikTok arrangement, and removes the extra source. **Undo** puts everything back.
+
+Effects are never mixed. If the copies have different effects or settings, you pick whose set-up is kept (**Keep the set-up from “…”**); the others' effects are dropped, and Undo brings them back. A scene that shows both copies gets the shared source twice, and the new picture is in place before the old one goes, so viewers never see a gap. Nothing changes without your click, **Not now** is remembered for that camera, and it works in the built-in engine and with your own OBS.
+
+Limits: a camera that's inside a group isn't offered for sharing (the note says why). Show and hide transitions can't be read, so they aren't carried over. With your own OBS, the scale filter and the TikTok arrangement can't be read either, so they aren't carried over.
 
 ### Move and resize
 
@@ -1120,8 +1149,7 @@ Keys, after you click the picture:
 | Arrow keys, Shift+arrow keys | Move by 1 pixel, by 10 pixels |
 | Esc | Unselect |
 
-**Undo** and **Redo**, at the top of the panel, cover every move, resize, crop and layout: up to 100
-steps for each scene, until Stream Studio closes or the video engine restarts. **Ctrl+Z** undoes, and
+**Undo** and **Redo**, at the top of the panel, cover every move, resize, crop and layout. They share one list of your last 100 changes, in the order you made them, so Undo always takes back the latest change, wherever you made it. A change you make after undoing clears Redo. The list is kept only while Stream Studio is open, and changes to the picture end when the video engine restarts. **Ctrl+Z** undoes, and
 **Ctrl+Y** or **Ctrl+Shift+Z** redoes, anywhere in Stream Studio except while you're typing. Other
 changes (settings, renames, removals, new sources and deleted scenes) can be put back with **Undo**
 (or **Ctrl+Z**) for 15 seconds.
@@ -2183,7 +2211,7 @@ buttons. Each recording also has:
 |---|---|
 | **Play** / **Stop** | Plays the recording so you can hear it before you use it. While it plays, the recording says **Playing** and its button says **Stop**. |
 | **Rename** | Changes its name. Press **Save** (or **Enter**), or **Cancel** to leave it as it was. **Esc** closes the whole list, not just the rename. |
-| **Delete** | Asks **Delete this recording? Sounds you've already added keep working.** **Delete** removes it from My recordings, and **Keep it** doesn't. |
+| **Delete** | Asks **Delete this recording? Sounds you've already added keep working.** **Delete** removes it from My recordings, and **Keep it** doesn't. **Undo** (or **Ctrl+Z**) brings it back, even after the note has closed. |
 
 **Import from soundboard**, at the top, copies the sounds that are on your soundboards into My recordings, under
 the names they have there, and says what it did, like **Added 5 sounds from your soundboard. 2 were already in
@@ -2342,6 +2370,20 @@ words; this section has the details.
   leaks (for example, on screen) while you use your own OBS, use **Reset overlay link** on the OBS setup
   page, then set up OBS again.
 
+## Problems and logs
+
+If something goes wrong, Stream Studio writes it to a log on this PC and, when it or its video engine
+stops unexpectedly, saves a short note about it. **Nothing is ever sent anywhere.** Keys are hidden,
+and alert names and messages, chat text and anything your camera saw are never written down.
+
+Open **Settings**, then **Help**, then **Problems and logs**:
+
+- **Save a note when something stops unexpectedly** switches the notes on or off.
+- **Keep notes and logs for** 7, 14 or 30 days. Stream Studio never deletes a log less than 30 days old when it starts, then trims the notes, its logs and the video engine's logs to the number you picked.
+- **Write extra detail** adds more steps to the log (and to the video engine's log) to help find a problem. Keys are still hidden, and it all stays on this PC. Turn it off again when you're done: logs get bigger.
+- **Copy help info** copies a short summary (versions and recent log lines, keys hidden) to share when you ask for help.
+- **Open notes folder** and **Open log folder** show the files; **Delete all notes** removes the notes.
+- If the last time Stream Studio ended unexpectedly, a small message at the top says so, with **See help info** and **Dismiss**.
 ## Troubleshooting
 
 | Problem | What to do |
@@ -3139,7 +3181,7 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   scene picked on the page. Tests: `Core.Tests/Studio/` (`SceneVisibilityTests`,
   `SocialLinksTests`, `LayoutPlacementTests`), `Core.Tests/Obs/SceneFollowingTests`,
   `Core.Tests/Presentation/Widgets/WidgetsPresentationTests`, `Overlay.Tests/OverlayTests`, the scene and social
-  media tests in `IntegrationTests/OverlayPlaywrightTests` (opt-in with `STREAMSTUDIO_INTEGRATION=1`),
+  media tests in `IntegrationTests/Overlay/OverlayPlaywrightTests` (opt-in with `STREAMSTUDIO_INTEGRATION=1`),
   `Overlay/overlay-scenes.test.mjs` and `Shell/TextBannersE2ETests`. That one has two opt-in tests like
   `Shell/ChatPanelE2ETests`: one gives each of three scenes its own texts and a social media bar, the other checks that
   the scene on air decides what shows and that a scene can be picked to delete.

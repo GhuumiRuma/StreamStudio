@@ -335,23 +335,29 @@ internal sealed class AppUnderTest : IAsyncDisposable
         Process.Dispose();
     }
 
-    private Task PostAsync(uint message, nint wParam, nint lParam) =>
-        _fixture.Desktop.RunAsync(() =>
+    private async Task PostAsync(uint message, nint wParam, nint lParam)
+    {
+        var line = await _fixture.Desktop.RunAsync(() =>
         {
             nint window = 0;
+            var seen = new List<string>();
             foreach (var handle in _fixture.Desktop.Windows())
             {
                 if (E2ENative.ProcessIdOf(handle) != ProcessId || E2ENative.HasOwner(handle)) continue;
                 if (!string.Equals(E2ENative.Title(handle), MainWindowTitle, StringComparison.Ordinal)) continue;
                 if (!E2ENative.ClassName(handle).StartsWith("HwndWrapper[", StringComparison.Ordinal)) continue;
-                window = handle;
-                break;
+                seen.Add(handle.ToString("X"));
+                if (window == 0) window = handle;
             }
 
             if (window == 0) throw new InvalidOperationException($"Stream Studio (process {ProcessId}) has no main window.");
             if (!E2ENative.PostMessageW(window, message, wParam, lParam)) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Couldn't send the window message.");
-            return true;
+            return $"Posted message 0x{message:X} to window {window:X} (candidates: {string.Join(", ", seen)}).";
         });
+
+        // Logged here, not on the desktop thread, which has no test output.
+        _fixture.Log(line);
+    }
 
     private void ThrowIfExited(string what)
     {

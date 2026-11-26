@@ -1,27 +1,11 @@
 @page "/settings"
-@implements IDisposable
-@using System.Reflection
-@using StreamStudio.Core.Logging
 @using StreamStudio.Core.Presentation.Settings
-@inject ISettingsService Settings
-@inject ISecretStore Secrets
-@inject IStudioService Studio
-@inject IToolsManager Tools
-@inject IRelayEngine Relay
-@inject IObsController Obs
-@inject IEngineSupervisor Engine
-@inject IObsImport Import
-@inject ISceneImportBringOver BringOver
-@inject IObsProcess ObsProcess
-@inject AppPaths Paths
-@inject IOverlayInfo Overlay
-@inject ILogHistory Logs
-@inject ISecretMasker Masker
-@inject IClipboardService Clipboard
+@inherits OwningComponentBase<SettingsPageModel>
 @inject IFilePickerService Picker
 @inject IShellService Shell
 @inject IDialogService Dialogs
 @inject IToastService Toasts
+@inject IClipboardService Clipboard
 @inject NavigationManager Navigation
 
 <PageTitle>Settings</PageTitle>
@@ -30,28 +14,28 @@
     <Description>Tune streaming, app behaviour and troubleshooting without exposing your keys.</Description>
 </PageHeader>
 
-@if (Settings.LoadWarning is not null || Secrets.LoadWarning is not null || Studio.LoadWarning is not null)
+@if (Model.LoadWarning is not null)
 {
-    <div class="ss-warning">⚠ <span>@(Settings.LoadWarning ?? Secrets.LoadWarning ?? Studio.LoadWarning)</span></div>
+    <div class="ss-warning">⚠ <span>@Model.LoadWarning</span></div>
 }
-@if (_message is not null)
+@{ var state = Model.State; var card = Model.Card; }
+@if (state.Message is not null)
 {
-    <div class="ss-note" aria-live="polite">ℹ <span>@_message</span></div>
+    <div class="ss-note" aria-live="polite">ℹ <span>@state.Message</span></div>
 }
 
 <section class="settings-grid">
-    @{ var card = Card; }
     <article class="ss-card ss-stack engine-card" aria-labelledby="settings-engine-title">
         <h2 class="ss-card-title" id="settings-engine-title">Video engine</h2>
-        <VideoEngineChoice Selected="@card.Selected" LegendHidden="true" Disabled="@(card.LockedReason is not null || _switching)" ShowOwnObsDetails="@(!BuiltIn)"
+        <VideoEngineChoice Selected="@card.Selected" LegendHidden="true" Disabled="@(card.LockedReason is not null || state.Switching)" ShowOwnObsDetails="@(!Model.BuiltIn)"
                            Hint="@card.LockedReason" OnChoose="ChooseEngineAsync" />
         @if (card.Selected == VideoEngineKind.BuiltIn)
         {
             <div class="ss-row">
                 <StatusChip Kind="@StudioUi.Chip(card.Tone)" Text="@card.Status" />
-                @if (Engine.Status.State == BuiltInEngineState.Failed)
+                @if (Model.EngineStatus.State == BuiltInEngineState.Failed)
                 {
-                    <FluentButton Appearance="Appearance.Outline" OnClick="Engine.Retry">Try again</FluentButton>
+                    <FluentButton Appearance="Appearance.Outline" OnClick="Model.RetryEngine">Try again</FluentButton>
                 }
             </div>
             @if (card.Details is not null)
@@ -62,14 +46,14 @@
             {
                 <p class="ss-muted">@card.Copied</p>
             }
-            @if (_obsOpen)
+            @if (state.ObsOpen)
             {
                 <div class="ss-warning"><span aria-hidden="true">⚠</span><span>@VideoEnginePresenter.ObsStillOpen</span></div>
             }
             <div class="ss-row">
                 <FluentButton Appearance="Appearance.Outline" Disabled="@(card.LockedReason is not null)" OnClick="CopyScenes">@card.CopyText</FluentButton>
                 <FluentButton Appearance="Appearance.Outline" Disabled="@(card.LockedReason is not null)" OnClick="BringObsChanges">Bring my changes over from OBS</FluentButton>
-                @if (BringOver.ListStreamlabsCollections().Count > 0)
+                @if (Model.HasStreamlabsCollections)
                 {
                     <FluentButton Appearance="Appearance.Outline" Disabled="@(card.LockedReason is not null)" OnClick="CopyStreamlabs">Copy from Streamlabs</FluentButton>
                 }
@@ -88,11 +72,11 @@
 
     <article class="ss-card ss-stack">
         <h2 class="ss-card-title">Streaming tools</h2>
-        <p>@ToolsSummary</p>
-        @if (_progress is not null)
+        <p>@Model.ToolsSummary</p>
+        @if (state.Progress is not null)
         {
-            <FluentProgress Min="0" Max="100" Value="@ProgressPercent" />
-            <span class="ss-muted">@_progress.Stage</span>
+            <FluentProgress Min="0" Max="100" Value="@Model.ProgressPercent" />
+            <span class="ss-muted">@state.Progress!.Stage</span>
         }
         <div class="ss-row">
             <FluentButton Appearance="Appearance.Accent" OnClick="RepairToolsAsync">Check and repair</FluentButton>
@@ -105,30 +89,30 @@
 
     <article class="ss-card ss-stack">
         <h2 class="ss-card-title">Streaming</h2>
-        @if (!BuiltIn)
+        @if (!Model.BuiltIn)
         {
             <label class="ss-field-label" for="bitrate">OBS video bitrate</label>
-            <input id="bitrate" class="ss-input" type="number" min="500" max="20000" value="@Settings.Current.Relay.ObsVideoBitrateKbps" @onchange="e => SetBitrate(e.Value?.ToString())" />
+            <input id="bitrate" class="ss-input" type="number" min="500" max="20000" value="@Model.Current.Relay.ObsVideoBitrateKbps" @onchange="e => Model.SetBitrate(e.Value?.ToString())" />
         }
         <label class="ss-field-label" for="vertical">Vertical quality</label>
-        <select id="vertical" class="ss-input" value="@Settings.Current.Relay.VerticalPreset" @onchange="e => SetVerticalPreset(e.Value?.ToString())"><option value="Best">Best (up to 1080×1920)</option><option value="Light">Light</option></select>
+        <select id="vertical" class="ss-input" value="@Model.Current.Relay.VerticalPreset" @onchange="e => Model.SetVerticalPreset(e.Value?.ToString())"><option value="Best">Best (up to 1080×1920)</option><option value="Light">Light</option></select>
         <label class="ss-field-label" for="encoder">Encoder</label>
-        <select id="encoder" class="ss-input" value="@Settings.Current.Relay.Encoder" @onchange="e => SetEncoder(e.Value?.ToString())"><option value="Auto">Auto</option><option value="Nvenc">NVIDIA</option><option value="Qsv">Intel</option><option value="Amf">AMD</option><option value="X264">CPU</option></select>
-        <span class="ss-muted">Auto pick: @_encoderAuto</span>
+        <select id="encoder" class="ss-input" value="@Model.Current.Relay.Encoder" @onchange="e => Model.SetEncoder(e.Value?.ToString())"><option value="Auto">Auto</option><option value="Nvenc">NVIDIA</option><option value="Qsv">Intel</option><option value="Amf">AMD</option><option value="X264">CPU</option></select>
+        <span class="ss-muted">Auto pick: @state.EncoderAuto</span>
         <label class="ss-field-label" for="port">Local port</label>
-        <input id="port" class="ss-input" type="number" min="1024" max="65535" value="@Settings.Current.Relay.IngestPort" @onchange="e => SetPortAsync(e.Value?.ToString())" />
-        <span class="ss-muted">@(BuiltIn ? "If 1935 is busy, try 1936. The video engine uses the new port by itself." : "If 1935 is busy, try 1936, then run OBS setup again so OBS uses the new port.")</span>
-        @if (!BuiltIn)
+        <input id="port" class="ss-input" type="number" min="1024" max="65535" value="@Model.Current.Relay.IngestPort" @onchange="e => Model.SetPortAsync(e.Value?.ToString())" />
+        <span class="ss-muted">@(Model.BuiltIn ? "If 1935 is busy, try 1936. The video engine uses the new port by itself." : "If 1935 is busy, try 1936, then run OBS setup again so OBS uses the new port.")</span>
+        @if (!Model.BuiltIn)
         {
-            var lan = Relay.LanStatus;
-            <label class="switch-line"><input type="checkbox" checked="@Settings.Current.Relay.AllowLanIngest" @onchange="e => SetLanAsync(e.Value)" /> Allow OBS on another PC</label>
+            var lan = Model.LanStatus;
+            <label class="switch-line"><input type="checkbox" checked="@Model.Current.Relay.AllowLanIngest" @onchange="e => Model.SetLanAsync(e.Value)" /> Allow OBS on another PC</label>
             <span class="ss-muted">@LanIngest.SecurityNote</span>
-            @if (Settings.Current.Relay.AllowLanIngest)
+            @if (Model.Current.Relay.AllowLanIngest)
             {
                 <label class="ss-field-label" for="lan-pc">Your other PC's name or address</label>
                 <input id="lan-pc" class="ss-input" maxlength="@LanIngest.MaxNameLength" spellcheck="false" autocomplete="off" placeholder="For example GAMING-PC or 192.168.1.20"
-                       value="@Settings.Current.Relay.LanPublisherAddress" @onchange="e => SetLanPublisher(e.Value?.ToString())" aria-describedby="lan-pc-hint" aria-invalid="@(_lanNameProblem is null ? "false" : "true")" />
-                <span class="ss-muted" id="lan-pc-hint">@(_lanNameProblem ?? LanNameHint)</span>
+                       value="@Model.Current.Relay.LanPublisherAddress" @onchange="e => Model.SetLanPublisher(e.Value?.ToString())" aria-describedby="lan-pc-hint" aria-invalid="@(state.LanNameProblem is null ? "false" : "true")" />
+                <span class="ss-muted" id="lan-pc-hint">@(state.LanNameProblem ?? Model.LanNameHint)</span>
                 @if (lan.Listening)
                 {
                     <span class="ss-muted" aria-live="polite">@lan.Message</span>
@@ -146,21 +130,21 @@
     <article class="ss-card ss-stack">
         <h2 class="ss-card-title">App</h2>
         <label class="ss-field-label" for="theme">Theme</label>
-        <select id="theme" class="ss-input" value="@Settings.Current.Theme" @onchange="e => SetTheme(e.Value?.ToString())"><option value="System">System</option><option value="Light">Light</option><option value="Dark">Dark</option></select>
-        <label class="switch-line"><input type="checkbox" checked="@Settings.Current.StartWithWindows" @onchange="e => SetBool(s => s.StartWithWindows = ToBool(e.Value))" /> Start with Windows</label>
+        <select id="theme" class="ss-input" value="@Model.Current.Theme" @onchange="e => Model.SetTheme(e.Value?.ToString())"><option value="System">System</option><option value="Light">Light</option><option value="Dark">Dark</option></select>
+        <label class="switch-line"><input type="checkbox" checked="@Model.Current.StartWithWindows" @onchange="e => Model.SetBool(s => s.StartWithWindows = SettingsPageModel.ToBool(e.Value))" /> Start with Windows</label>
         <label class="ss-field-label" for="close-window">When I close the window</label>
-        <select id="close-window" class="ss-input" value="@Settings.Current.CloseWindow" @onchange="e => SetCloseWindow(e.Value?.ToString())">
-            @if (Settings.Current.CloseWindow == CloseWindowAction.Ask)
+        <select id="close-window" class="ss-input" value="@Model.Current.CloseWindow" @onchange="e => Model.SetCloseWindow(e.Value?.ToString())">
+            @if (Model.Current.CloseWindow == CloseWindowAction.Ask)
             {
                 <option value="Ask">Ask me next time</option>
             }
             <option value="Quit">Quit Stream Studio</option>
             <option value="Tray">Keep it running in the tray</option>
         </select>
-        <span class="ss-muted">@CloseWindowHint</span>
-        @if (!BuiltIn)
+        <span class="ss-muted">@Model.CloseWindowHint</span>
+        @if (!Model.BuiltIn)
         {
-            <label class="switch-line"><input id="close-obs-on-quit" type="checkbox" checked="@Settings.Current.Obs.CloseObsOnQuit" @onchange="e => SetBool(s => s.Obs.CloseObsOnQuit = ToBool(e.Value))" /> Close OBS when I quit Stream Studio (only the OBS that Stream Studio opened)</label>
+            <label class="switch-line"><input id="close-obs-on-quit" type="checkbox" checked="@Model.Current.Obs.CloseObsOnQuit" @onchange="e => Model.SetBool(s => s.Obs.CloseObsOnQuit = SettingsPageModel.ToBool(e.Value))" /> Close OBS when I quit Stream Studio (only the OBS that Stream Studio opened)</label>
             <span class="ss-muted">OBS stays open while it's streaming or recording. An OBS you opened yourself is never closed.</span>
         }
         <a href="/shortcuts" class="settings-link">Keyboard shortcuts and Stream Deck are on Shortcuts</a>
@@ -170,76 +154,54 @@
         <QualityPanel />
     </div>
 
-    <article class="ss-card ss-stack help-card">
-        <h2 class="ss-card-title">Help</h2>
+    <article id="problems" class="ss-card ss-stack help-card">
+        <h2 class="ss-card-title">@ProblemsWords.Title</h2>
+        <p class="ss-muted">@ProblemsWords.Intro</p>
+        <label class="switch-line"><input id="keep-reports" type="checkbox" checked="@Model.Current.Problems.KeepReports" @onchange="e => Model.SetBool(s => s.Problems.KeepReports = SettingsPageModel.ToBool(e.Value))" /> @ProblemsWords.KeepReportsLabel</label>
+        <label class="ss-field">@ProblemsWords.KeepDaysLabel
+            <select id="keep-days" class="ss-input" value="@Model.Current.Problems.KeepDaysOrDefault" @onchange="e => Model.SetKeepDays(e.Value?.ToString())">
+                @foreach (var days in ProblemReportSettings.KeepDaysChoices)
+                {
+                    <option value="@days">@ProblemsWords.KeepDaysChoice(days)</option>
+                }
+            </select>
+        </label>
+        <label class="switch-line"><input id="detailed-log" type="checkbox" checked="@Model.Current.Problems.DetailedLog" @onchange="e => Model.SetBool(s => s.Problems.DetailedLog = SettingsPageModel.ToBool(e.Value))" /> @ProblemsWords.DetailedLabel</label>
+        <p class="ss-muted">@ProblemsWords.DetailedHint</p>
+        <p class="ss-muted" role="status">@ProblemsWords.ReportCount(Model.ReportCount)</p>
         <div class="ss-row">
-            <FluentButton Appearance="Appearance.Accent" OnClick="CopyDiagnosticsAsync">Copy diagnostics</FluentButton>
-            <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenFolder(Logs.LogDirectory)">Open log folder</FluentButton>
+            <FluentButton Appearance="Appearance.Accent" OnClick="CopyDiagnosticsAsync">@ProblemsWords.CopyDiagnostics</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenFolder(Model.ReportsDirectory)">@ProblemsWords.OpenReportsFolder</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenFolder(Model.LogDirectory)">@ProblemsWords.OpenLogFolder</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" OnClick="Model.DeleteReports">@ProblemsWords.DeleteReports</FluentButton>
+        </div>
+        <div class="ss-row">
             <FluentButton Appearance="Appearance.Outline" OnClick="RunSetupAgain">Run setup again</FluentButton>
         </div>
-    </article>
-</section>
+    </article></section>
 
 @code {
-    private ToolInstallProgress? _progress;
-    private string? _message;
-    private string _encoderAuto = "Checking…";
-    private string? _lanNameProblem;
-    private bool _switching;
-    private bool _obsOpen;
-    private IDisposable? _obsWatch;
-    private int? ProgressPercent => _progress?.Fraction is double fraction ? (int)Math.Round(fraction * 100) : null;
-
-    private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
-    private bool Live => Relay.Status.Phase == RelayPhase.Live || Obs.Status.Streaming;
-    private VideoEngineCardView Card => VideoEnginePresenter.Card(Settings.Current, Engine.Status, Obs.Status, Tools.Status, Import.LastReport is not null, Live);
-    private string ToolsSummary => VideoEnginePresenter.ToolsSummary(Tools.Status, BuiltIn);
+    private SettingsPageModel Model => Service;
 
     protected override async Task OnInitializedAsync()
     {
-        Settings.Changed += OnChanged;
-        Tools.Changed += OnChanged;
-        Relay.StatusChanged += OnChanged;
-        Obs.StatusChanged += OnChanged;
-        Engine.StatusChanged += OnChanged;
-        ObsProcess.StatusChanged += OnObsProcessChanged;
-        _obsWatch = ObsProcess.Watch();
-        _obsOpen = ObsProcess.Status.IsRunning;
-        await DetectAutoEncoderAsync();
+        Model.Changed += OnChanged;
+        await Model.StartAsync();
     }
 
     private async Task ChooseEngineAsync(VideoEngineKind kind)
     {
-        if (_switching || Live || kind == (Settings.Current.VideoEngine ?? VideoEngineKind.OwnObs)) return;
-        _switching = true;
-        try
+        switch (await Model.ChooseEngineAsync(kind, view => StudioUi.ConfirmAsync(Dialogs, view)))
         {
-            if (kind == VideoEngineKind.OwnObs)
-            {
-                if (!await StudioUi.ConfirmAsync(Dialogs, VideoEnginePresenter.SwitchToOwnObs(Live)) || Live) return;
-                Settings.Update(s => s.VideoEngine = VideoEngineKind.OwnObs);
+            case EngineChoiceOutcome.SwitchedToOwnObs:
                 Toasts.ShowInfo(VideoEnginePresenter.SwitchedToOwnObs);
-                return;
-            }
-
-            // The first time, the setup page offers to copy her OBS scenes and downloads the engine.
-            var hasScenes = System.IO.File.Exists(Paths.EngineScenesFile);
-            if (!hasScenes || Tools.EngineRuntimeDirectory is null)
-            {
+                break;
+            case EngineChoiceOutcome.SwitchedToBuiltIn:
+                Toasts.ShowSuccess(VideoEnginePresenter.Switched(engineHasScenes: true));
+                break;
+            case EngineChoiceOutcome.OpenEngineSetup:
                 Navigation.NavigateTo("/engine-setup?from=settings");
-                return;
-            }
-
-            Settings.Update(s =>
-            {
-                s.VideoEngine = VideoEngineKind.BuiltIn;
-                s.BuiltInEngine.SetupOfferDismissed = true;
-            });
-            Toasts.ShowSuccess(VideoEnginePresenter.Switched(engineHasScenes: true));
-        }
-        finally
-        {
-            _switching = false;
+                break;
         }
     }
 
@@ -251,128 +213,45 @@
 
     private void SeeReport() => Navigation.NavigateTo("/engine-setup?view=report&from=settings");
 
-    private void OnObsProcessChanged(object? sender, EventArgs e)
-    {
-        _obsOpen = ObsProcess.Status.IsRunning;
-        _ = InvokeAsync(StateHasChanged);
-    }
-
-    private async Task RepairToolsAsync()
-    {
-        try { await Tools.InstallAsync(new Progress<ToolInstallProgress>(p => { _progress = p; InvokeAsync(StateHasChanged); })); _message = "Streaming tools are ready."; }
-        catch (Exception ex) { _message = Masker.Mask(ex.Message); }
-        finally { _progress = null; }
-    }
+    private Task RepairToolsAsync() => Model.RepairToolsAsync();
 
     private async Task PickZipAsync()
     {
+        var model = Model; // The page may close while the picker is open.
         var paths = await Picker.PickFilesAsync("Choose tool zips", "Zip files (*.zip)|*.zip", true);
-        foreach (var path in paths) await Tools.ImportZipAsync(path, new Progress<ToolInstallProgress>(p => { _progress = p; InvokeAsync(StateHasChanged); }));
-        _progress = null; _message = paths.Count == 0 ? null : "Imported and checked the tools.";
+        await model.ImportZipsAsync(paths);
     }
 
     private async Task BrowseFfmpegAsync()
     {
+        var model = Model; // The page may close while the picker is open.
         var paths = await Picker.PickFilesAsync("Choose ffmpeg.exe", "FFmpeg (ffmpeg.exe)|ffmpeg.exe", false);
         if (paths.Count == 0) return;
-        var result = await Tools.SetCustomFfmpegAsync(paths[0]);
-        _message = result.Ok ? $"Using FFmpeg {result.Version}." : string.Join(" ", result.Problems);
+        await model.UseFfmpegAsync(paths[0]);
     }
 
-    private async Task UseDownloadedFfmpegAsync()
-    {
-        var result = await Tools.SetCustomFfmpegAsync(null);
-        _message = result.Ok ? "Using the downloaded FFmpeg." : string.Join(" ", result.Problems);
-    }
-
-    private void SetBitrate(string? value) { if (int.TryParse(value, out var kbps)) Settings.Update(s => s.Relay.ObsVideoBitrateKbps = Math.Clamp(kbps, 500, 20000)); }
-    private void SetVerticalPreset(string? value) { if (Enum.TryParse<VerticalPreset>(value, out var preset)) Settings.Update(s => s.Relay.VerticalPreset = preset); }
-    private void SetEncoder(string? value) { if (Enum.TryParse<EncoderPreference>(value, out var encoder)) Settings.Update(s => s.Relay.Encoder = encoder); _ = DetectAutoEncoderAsync(); }
-    private void SetTheme(string? value) { if (Enum.TryParse<ThemePreference>(value, out var theme)) Settings.Update(s => s.Theme = theme); }
-    private void SetCloseWindow(string? value) { if (Enum.TryParse<CloseWindowAction>(value, out var action)) Settings.Update(s => s.CloseWindow = action); }
-    private string CloseWindowHint => Settings.Current.CloseWindow switch
-    {
-        CloseWindowAction.Quit => "Closes Stream Studio and everything it started.",
-        CloseWindowAction.Tray => "Shortcuts, alerts and overlays keep working. To quit, right-click the Stream Studio icon next to the clock and choose Quit.",
-        _ => "Stream Studio asks the next time you close the window.",
-    };
-    private void SetBool(Action<AppSettings> mutate) => Settings.Update(mutate);
-    private static bool ToBool(object? value) => value as bool? ?? string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
-
-    private async Task SetPortAsync(string? value)
-    {
-        if (!int.TryParse(value, out var port)) return;
-        Settings.Update(s => s.Relay.IngestPort = Math.Clamp(port, 1024, 65535));
-        await RestartRelayIfSafeAsync(BuiltIn ? "Port saved." : "Port saved. OBS must use the new server.");
-    }
-
-    private async Task SetLanAsync(object? value)
-    {
-        _lanNameProblem = null;
-        Settings.Update(s => s.Relay.AllowLanIngest = ToBool(value));
-        await RestartRelayIfSafeAsync(Settings.Current.Relay.AllowLanIngest
-            ? "OBS on another PC is allowed. If Windows asks, allow Stream Studio through the firewall."
-            : "Only OBS on this PC can send to Stream Studio.");
-    }
-
-    /// <summary>Her other PC, as she typed it. The relay looks it up and lets it in by itself (no restart needed).</summary>
-    private void SetLanPublisher(string? value)
-    {
-        if (!string.IsNullOrWhiteSpace(value) && !LanIngest.IsValidName(value))
-        {
-            _lanNameProblem = "Type the PC's name (letters, numbers and dashes) or its address, like 192.168.1.20.";
-            return;
-        }
-
-        _lanNameProblem = null;
-        Settings.Update(s => s.Relay.LanPublisherAddress = LanIngest.NormalizeName(value));
-    }
-
-    private string LanNameHint => !LanIngest.ObsIsOnAnotherPc(Settings.Current)
-        ? "On that PC, its name is in Windows Settings → System → About (Device name)."
-        : "Stream Studio already allows the PC where it controls OBS. Add a name here only for a different PC.";
-
-    private async Task RestartRelayIfSafeAsync(string savedMessage)
-    {
-        if (Relay.Status.Phase == RelayPhase.Live) { _message = savedMessage + " It applies after you stop."; return; }
-        try { await Relay.StartAsync(); _message = savedMessage; }
-        catch (Exception ex) { _message = Masker.Mask(ex.Message); }
-    }
-
-    private async Task DetectAutoEncoderAsync()
-    {
-        try { var info = await Relay.DetectVerticalEncoderAsync(); _encoderAuto = info.DisplayName; }
-        catch { _encoderAuto = "Auto will choose when you go live."; }
-    }
+    private Task UseDownloadedFfmpegAsync() => Model.UseFfmpegAsync(null);
 
     private async Task CopyDiagnosticsAsync()
     {
-        var version = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
-        var text = DiagnosticsBuilder.Build(new DiagnosticsSnapshot(version, Environment.OSVersion.VersionString, Tools.Status, Relay.Status, Obs.Status, Overlay.ObsClientCount, Overlay.BrowserClientCount, Settings.Current, Logs.Recent(300)), Masker.Mask);
-        await Clipboard.SetTextAsync(text);
-        _message = "Copied — keys are hidden.";
+        var model = Model; // The page may close while the clipboard is used.
+        await Clipboard.SetTextAsync(model.BuildDiagnostics());
+        model.NoteDiagnosticsCopied();
     }
 
     private void RunSetupAgain()
     {
-        Settings.Update(s => s.FirstRunCompleted = false);
+        Model.RunSetupAgain();
         Navigation.NavigateTo("/welcome");
     }
-
-    private void NavigateAbout() => Navigation.NavigateTo("/about");
 
     private void NavigateObs() => Navigation.NavigateTo("/obs");
 
     private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        Settings.Changed -= OnChanged;
-        Tools.Changed -= OnChanged;
-        Relay.StatusChanged -= OnChanged;
-        Obs.StatusChanged -= OnChanged;
-        Engine.StatusChanged -= OnChanged;
-        ObsProcess.StatusChanged -= OnObsProcessChanged;
-        _obsWatch?.Dispose();
+        if (disposing) Model.Changed -= OnChanged;
+        base.Dispose(disposing);
     }
 }

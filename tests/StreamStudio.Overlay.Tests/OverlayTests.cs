@@ -17,7 +17,7 @@ using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
-namespace StreamStudio.Overlay.Tests.Overlay;
+namespace StreamStudio.Overlay.Tests;
 
 public sealed class OverlayEndpointTests
 {
@@ -255,6 +255,32 @@ public sealed class OverlayEndpointTests
         Assert.Single(audio);
         fx.Events.StopAllSounds();
         Assert.Contains(audio, m => m.Contains("stopSounds", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SwitchingScenesVeryQuicklyNeitherDropsTheConnectionNorLosesTheNextSound()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Soundboards, s => s.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3" }));
+        await using var socket = new TestWebSocket();
+        var task = fx.Hub.AcceptWebSocketAsync(socket, CancellationToken.None);
+        await SpinWaitAsync(() => socket.Sent.Count > 0);
+        var before = socket.Sent.Count;
+
+        var since = fx.Time.GetUtcNow();
+        for (var i = 0; i < 300; i++)
+        {
+            fx.LiveScene.Set("Scene " + i, since.AddSeconds(i));
+        }
+
+        fx.Time.Advance(TimeSpan.FromMilliseconds(50));
+        fx.Events.PlaySound("sound");
+        await SpinWaitAsync(() => socket.Sent.Any(m => m.Contains("\"type\":\"sound\"", StringComparison.Ordinal)));
+
+        Assert.True(socket.Sent.Count - before < 10, "A burst of scene changes should reach the picture as one update.");
+        Assert.False(task.IsCompleted);
+        await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        await task.WaitAsync(TimeSpan.FromSeconds(1));
     }
 
     [Fact]
@@ -618,6 +644,7 @@ internal sealed class OverlayFixture : IDisposable
         LiveScene = new FakeLiveScene();
         Chat = new FakeChatFeed();
         Media = new FakeMediaLibrary();
+        Media.Add("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3", [1, 2, 3]);
         var builder = new WebHostBuilder()
             .ConfigureServices(services =>
             {

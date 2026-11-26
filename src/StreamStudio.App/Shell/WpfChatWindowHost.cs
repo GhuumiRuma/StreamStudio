@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
+using StreamStudio.App.Shell.Windows;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Platforms;

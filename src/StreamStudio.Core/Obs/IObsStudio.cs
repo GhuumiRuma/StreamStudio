@@ -7,7 +7,11 @@ namespace StreamStudio.Core.Obs;
 public sealed record ObsSourceDraft(ObsNewSourceType Type, string InputName, string InputKind, string SceneName, int SceneItemId);
 
 /// <summary>What happened when the overlay was added to scenes.</summary>
-public sealed record ObsOverlayAddResult(int Added, IReadOnlyList<string> Failed);
+public sealed record ObsOverlayAddResult(int Added, IReadOnlyList<string> Failed)
+{
+    /// <summary>The scene and item id of each overlay item this call added, so undo takes out only those.</summary>
+    public IReadOnlyList<(string SceneName, int ItemId)> Items { get; init; } = [];
+}
 
 /// <summary>A game that blocks game capture, swapped for its window or the whole screen, with what's needed to put it back.</summary>
 public sealed record ObsGameFallback(string GameSourceName, string NewSourceName, ObsNewSourceType Type, IReadOnlyList<ObsGameFallbackPlace> Places);
@@ -24,6 +28,9 @@ public sealed record ObsGameFallbackPlace(string SceneName, int GameItemId, bool
 public interface IObsStudio
 {
     ObsStudioState State { get; }
+
+    /// <summary>Goes up each time the connection to the video engine starts or ends. Undo entries made in an older session can't be replayed.</summary>
+    long SessionGeneration => 0;
 
     /// <summary>Raised on a background thread whenever <see cref="State"/> changes.</summary>
     event EventHandler? StateChanged;
@@ -54,6 +61,12 @@ public interface IObsStudio
     Task<ObsSceneRecipe> RemoveSceneAsync(string sceneName, CancellationToken cancellationToken = default);
     Task RestoreSceneAsync(ObsSceneRecipe recipe, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Puts a deleted scene back, keeping in <paramref name="progress"/> what it got done, so trying again carries on with the
+    /// half-restored scene. Returns the name it ended up with (a new one when another scene took the old name).
+    /// </summary>
+    Task<string> RestoreSceneAsync(ObsSceneRecipe recipe, ObsSceneRestore progress, CancellationToken cancellationToken = default);
+
     // Items in a scene
     Task SetItemEnabledAsync(string sceneName, int itemId, bool enabled, CancellationToken cancellationToken = default);
     Task SetItemLockedAsync(string sceneName, int itemId, bool locked, CancellationToken cancellationToken = default);
@@ -64,6 +77,9 @@ public interface IObsStudio
     Task RenameSourceAsync(string sourceName, string newName, CancellationToken cancellationToken = default);
     Task<ObsItemRecipe> RemoveItemAsync(string sceneName, int itemId, CancellationToken cancellationToken = default);
     Task<int> RestoreItemAsync(ObsItemRecipe recipe, CancellationToken cancellationToken = default);
+
+    /// <summary>Like <see cref="RestoreItemAsync(ObsItemRecipe, CancellationToken)"/>, but records how far it got so a retry finishes the same item.</summary>
+    Task<int> RestoreItemAsync(ObsItemRecipe recipe, ObsItemRestore progress, CancellationToken cancellationToken = default) => RestoreItemAsync(recipe, cancellationToken);
     Task<int> AddExistingSourceAsync(string sceneName, string sourceName, CancellationToken cancellationToken = default);
     Task SetTransformAsync(string sceneName, int itemId, ObsTransform transform, CancellationToken cancellationToken = default);
 
@@ -94,6 +110,9 @@ public interface IObsStudio
     Task<IReadOnlyList<ObsSourceFilterInfo>> GetSourceFiltersAsync(string sourceName, CancellationToken cancellationToken = default);
     Task<JsonElement> GetSourceFilterDefaultSettingsAsync(string filterKind, CancellationToken cancellationToken = default);
     Task CreateSourceFilterAsync(string sourceName, string filterName, string filterKind, JsonObject? settings = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Makes an effect straight at its place and state (used when an undo puts one back), so it never shows in the wrong spot.</summary>
+    Task CreateSourceFilterAsync(string sourceName, string filterName, string filterKind, JsonObject? settings, int index, bool enabled, CancellationToken cancellationToken = default);
     Task SetSourceFilterSettingsAsync(string sourceName, string filterName, JsonObject settings, CancellationToken cancellationToken = default);
     Task SetSourceFilterEnabledAsync(string sourceName, string filterName, bool enabled, CancellationToken cancellationToken = default);
     Task SetSourceFilterIndexAsync(string sourceName, string filterName, int index, CancellationToken cancellationToken = default);
@@ -101,6 +120,14 @@ public interface IObsStudio
 
     /// <summary>Asks a source to open its device again, used after another app releases a camera or capture card.</summary>
     Task TryReopenInputAsync(string inputName, CancellationToken cancellationToken = default);
+
+    /// <summary>Cameras and capture cards that were added as more than one source (each copy opens the device).</summary>
+    Task<IReadOnlyList<ObsDuplicateDevice>> FindDuplicateDevicesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Points every scene item of the copies at one source (<paramref name="keepName"/>, by default the suggested one), keeping each item's place and settings, then removes the copies. The kept source keeps its own set-up; nothing is merged.</summary>
+    Task<ObsDeviceShare> ShareDeviceAsync(ObsDuplicateDevice duplicate, string? keepName = null, CancellationToken cancellationToken = default);
+
+    Task UnshareDeviceAsync(ObsDeviceShare share, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// For a game that blocks game capture: puts the game's window (<see cref="ObsNewSourceType.Window"/>, only when the

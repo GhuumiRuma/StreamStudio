@@ -36,6 +36,12 @@ internal interface IObsTransport : IAsyncDisposable
 
     /// <summary>Several requests in one message; one result per request, in order. Failures don't throw.</summary>
     Task<IReadOnlyList<ObsBatchResult>> RequestBatchAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// A batch that runs inside one video frame (obs-websocket SerialFrame), so no frame is drawn halfway. Transports that
+    /// can't say so run it as an ordinary batch.
+    /// </summary>
+    Task<IReadOnlyList<ObsBatchResult>> RequestBatchInOneFrameAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default) =>
+        RequestBatchAsync(requests, haltOnFailure, cancellationToken);
 
     /// <summary>Changes which events are sent.</summary>
     Task ReidentifyAsync(int eventSubscriptions, CancellationToken cancellationToken = default);

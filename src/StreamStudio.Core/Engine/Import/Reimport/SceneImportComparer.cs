@@ -51,6 +51,26 @@ internal static partial class SceneImportComparer
         var renamedMine = new HashSet<string>(renames.Values.Select(r => r.Mine.Name), StringComparer.Ordinal);
         var changes = new List<SceneImportChange>();
 
+        AddSceneChanges(p, renames, ledger, hashes, changed, changes, app);
+        AddRemovedSceneChanges(input, p, ledger, hashes, renamedMine, changes, app);
+        AddSourceChanges(origin, p, ledger, hashes, users, changed, changes, app);
+
+        foreach (var key in ObsImportMapper.GlobalAudioKeys)
+        {
+            if (!p.TheirIndex.Channels.TryGetValue(key, out var theirs))
+            {
+                continue;
+            }
+
+            changes.AddRange(ChannelChange(p, key, theirs, LedgerItem(ledger?.Channels, key), hashes, app));
+        }
+
+        return new SceneImportPlan(origin, (JsonObject)input.IncomingCollection.DeepClone(), changes, notes ?? [], input.Now);
+    }
+
+    /// <summary>Renamed, new and changed scenes, with a changed TikTok layout after each.</summary>
+    private static void AddSceneChanges(Prepared p, Dictionary<string, (Entry Mine, bool SameLayout)> renames, OriginLedger? ledger, HashCache hashes, HashSet<string> changed, List<SceneImportChange> changes, string app)
+    {
         foreach (var theirs in p.TheirIndex.Scenes)
         {
             var name = theirs.Name;
@@ -108,7 +128,11 @@ internal static partial class SceneImportComparer
                 changes.Add(tikTok);
             }
         }
+    }
 
+    /// <summary>Scenes she has that the other app no longer has.</summary>
+    private static void AddRemovedSceneChanges(SceneImportCompareInput input, Prepared p, OriginLedger? ledger, HashCache hashes, HashSet<string> renamedMine, List<SceneImportChange> changes, string app)
+    {
         foreach (var mine in p.MineIndex.Scenes)
         {
             if (p.TheirIndex.Has(mine.Name) || renamedMine.Contains(mine.Name))
@@ -140,7 +164,11 @@ internal static partial class SceneImportComparer
                 summary, ScenePreview(p, mine, theirsFirst: false), true, ChoiceKind.KeepMine,
                 [Choice(ChoiceKind.KeepMine, "Keep it"), Choice(ChoiceKind.RemoveMine, "Remove it")]));
         }
+    }
 
+    /// <summary>Changed groups and sources, and sources that clash by name.</summary>
+    private static void AddSourceChanges(SceneImportOrigin origin, Prepared p, OriginLedger? ledger, HashCache hashes, Dictionary<string, List<string>> users, HashSet<string> changed, List<SceneImportChange> changes, string app)
+    {
         foreach (var group in p.TheirIndex.Groups)
         {
             if (!p.MineIndex.Has(group.Name))
@@ -201,18 +229,6 @@ internal static partial class SceneImportComparer
                 changed.Add(name);
             }
         }
-
-        foreach (var key in ObsImportMapper.GlobalAudioKeys)
-        {
-            if (!p.TheirIndex.Channels.TryGetValue(key, out var theirs))
-            {
-                continue;
-            }
-
-            changes.AddRange(ChannelChange(p, key, theirs, LedgerItem(ledger?.Channels, key), hashes, app));
-        }
-
-        return new SceneImportPlan(origin, (JsonObject)input.IncomingCollection.DeepClone(), changes, notes ?? [], input.Now);
     }
 
     private static IEnumerable<SceneImportChange> ChannelChange(Prepared p, string key, Entry theirs, ImportLedgerItem? last, HashCache hashes, string app)

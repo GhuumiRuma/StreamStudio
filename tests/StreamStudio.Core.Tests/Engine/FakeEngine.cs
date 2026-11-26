@@ -149,6 +149,8 @@ internal sealed class FakeEngineProcess : IEngineProcess
 
     public EngineLaunch Launch { get; }
 
+    public string ErrorTail { get; set; } = "";
+
     public FakeEnginePlan Plan => _plan;
 
     // The pipe checks the process at each end; both ends are this test process.

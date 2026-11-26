@@ -5,6 +5,10 @@
 @inject IJSRuntime JS
 
 <div @ref="_menu" class="ss-menu" popover="auto" role="menu" aria-label="@Label" tabindex="-1">
+    @if (_heading is not null)
+    {
+        <div class="ss-menu-heading" role="presentation">@_heading</div>
+    }
     @for (var g = 0; g < _groups.Count; g++)
     {
         if (g > 0)
@@ -18,6 +22,7 @@
                     role="@(choice.Checked is null ? "menuitem" : "menuitemcheckbox")"
                     aria-checked="@(choice.Checked is { } on ? (on ? "true" : "false") : null)"
                     aria-disabled="@(choice.Enabled ? null : "true")"
+                    aria-label="@choice.AccessibleName"
                     aria-keyshortcuts="@KeyShortcuts(choice.Shortcut)"
                     @onclick="() => PickAsync(choice)">
                 <span class="ss-menu-check" aria-hidden="true">@(choice.Checked == true ? "✓" : null)</span>
@@ -37,6 +42,7 @@
     private DotNetObjectReference<PopoverMenu>? _self;
     private IReadOnlyList<IReadOnlyList<MenuChoice>> _groups = [];
     private PendingOpen? _pending;
+    private string? _heading;
     private bool _open;
     private bool _disposed;
 
@@ -51,12 +57,18 @@
     private sealed record PendingOpen(double X, double Y, ElementReference? Anchor, bool Keyboard);
 
     /// <summary>Opens at a point in the window (a right-click). <paramref name="keyboard"/> puts focus on the first line.</summary>
-    public void OpenAt(IReadOnlyList<IReadOnlyList<MenuChoice>> groups, double clientX, double clientY, bool keyboard = false) =>
+    public void OpenAt(IReadOnlyList<IReadOnlyList<MenuChoice>> groups, double clientX, double clientY, bool keyboard = false)
+    {
+        _heading = null;
         Open(groups, new PendingOpen(clientX, clientY, null, keyboard));
+    }
 
     /// <summary>Opens under a button.</summary>
-    public void OpenUnder(IReadOnlyList<IReadOnlyList<MenuChoice>> groups, ElementReference anchor, bool keyboard = false) =>
+    public void OpenUnder(IReadOnlyList<IReadOnlyList<MenuChoice>> groups, ElementReference anchor, bool keyboard = false, string? heading = null)
+    {
+        _heading = heading;
         Open(groups, new PendingOpen(0, 0, anchor, keyboard));
+    }
 
     public async Task CloseAsync()
     {

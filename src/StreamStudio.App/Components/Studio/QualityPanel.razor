@@ -195,6 +195,7 @@
         Obs.StatusChanged += OnOtherChanged;
         Relay.StatusChanged += OnOtherChanged;
         Settings.Changed += OnOtherChanged;
+        Quality.Watch(); // So it is read as soon as the engine connects.
         if (Connected)
         {
             _ = RefreshAsync();

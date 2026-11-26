@@ -1,5 +1,5 @@
 @inherits LayoutComponentBase
-@implements IAsyncDisposable
+@implements IDisposable
 @inject ISettingsService Settings
 @inject IRelayEngine Relay
 @inject IObsController Obs
@@ -7,13 +7,17 @@
 @inject IClipboardService Clipboard
 @inject IShellNavigationRegistry NavigationRegistry
 @inject NavigationManager Navigation
-@inject IJSRuntime JS
+@inject IUiInterop Ui
+@inject IOverlayFeed OverlayFeed
+@inject IToastService Toasts
 
 <FluentDesignTheme Mode="@ThemeMode" OfficeColor="OfficeColor.Default" CustomColor="#8B5CF6" />
 <a class="skip-link" href="#main-content">Skip to content</a>
 <div class="app-shell @ThemeClass">
     <NavMenu />
     <main class="app-body" id="main-content" tabindex="-1">
+        <HistoryButtons />
+        <PreviousRunBanner />
         <EngineNoticeBanner />
         <ErrorBoundary @ref="_errorBoundary">
             <ChildContent>@Body</ChildContent>
@@ -44,7 +48,6 @@
 @code {
     private ErrorBoundary? _errorBoundary;
     private ThemePreference _theme;
-    private IJSObjectReference? _ui;
     private string _path = "";
     private bool _scrollToTop;
 
@@ -66,7 +69,11 @@
         Settings.Changed += OnChanged;
         Relay.StatusChanged += OnChanged;
         Obs.StatusChanged += OnChanged;
+        OverlayFeed.SoundFileMissing += OnSoundFileMissing;
     }
+
+    private void OnSoundFileMissing(object? sender, EventArgs e) =>
+        _ = InvokeAsync(() => Toasts.ShowWarning(Core.Presentation.Sounds.SoundProblemWords.MissingFile));
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -80,8 +87,7 @@
             _scrollToTop = false;
             try
             {
-                _ui ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/ui.js");
-                await _ui.InvokeVoidAsync("scrollToTop", "#main-content");
+                await Ui.ScrollToTopAsync("#main-content");
             }
             catch (JSDisconnectedException)
             {
@@ -107,21 +113,12 @@
 
     private Task CopyDetailsAsync(Exception error) => Clipboard.SetTextAsync(Masker.Mask(error.ToString()));
 
-    public async ValueTask DisposeAsync()
+    public void Dispose()
     {
         Settings.Changed -= OnChanged;
         Relay.StatusChanged -= OnChanged;
         Obs.StatusChanged -= OnChanged;
+        OverlayFeed.SoundFileMissing -= OnSoundFileMissing;
         Navigation.LocationChanged -= OnLocationChanged;
-        if (_ui is not null)
-        {
-            try
-            {
-                await _ui.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-        }
     }
 }

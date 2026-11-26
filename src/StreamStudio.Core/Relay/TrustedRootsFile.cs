@@ -61,7 +61,6 @@ internal sealed partial class WindowsTrustedRootsFile : ITrustedRootsFile
             // FFmpeg runs in this folder, so a name it can't open (GnuTLS opens the file with the ANSI file functions) is
             // given to it as the bare file name: see FfmpegArgs.TrustedRootsArgument.
             var path = Path.Combine(_paths.RuntimeDir, FileName);
-            var temp = path + ".tmp";
             try
             {
                 var text = ToPem(_readRoots(DateTime.UtcNow));
@@ -69,8 +68,7 @@ internal sealed partial class WindowsTrustedRootsFile : ITrustedRootsFile
                 Directory.CreateDirectory(_paths.RuntimeDir);
                 if (!File.Exists(path) || !string.Equals(File.ReadAllText(path, Encoding.ASCII), text, StringComparison.Ordinal))
                 {
-                    File.WriteAllText(temp, text, Encoding.ASCII);
-                    File.Move(temp, path, overwrite: true);
+                    AtomicFile.WriteText(path, text, Encoding.ASCII);
                 }
 
                 _lastProblem = null;
@@ -80,7 +78,6 @@ internal sealed partial class WindowsTrustedRootsFile : ITrustedRootsFile
             {
                 // An older list may still be there, but it isn't Windows' current one (a root Windows now distrusts, for
                 // example), so it isn't used: the next try writes it again.
-                TryDelete(temp);
                 return Problem(NotUpdatedProblem, ex);
             }
         }
@@ -95,17 +92,6 @@ internal sealed partial class WindowsTrustedRootsFile : ITrustedRootsFile
         }
 
         return null;
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
     }
 
     /// <summary>The DER bytes of the roots Windows trusts for websites now, in a fixed order.</summary>

@@ -56,6 +56,26 @@ public sealed class ObsPreviewServiceTests
     }
 
     [Fact]
+    public async Task Two_pictures_of_the_same_scene_at_the_same_size_cost_one_screenshot()
+    {
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+        // Both pictures open while the app is hidden and the clock stands still, so the first capture can't finish before the second feed
+        // exists, and no later tick can fall inside a slow run.
+        var visibility = new TestVisibility(false);
+        using var preview = new ObsPreviewService(controller, studio, visibility, new FakeTimeProvider(), NullLogger<ObsPreviewService>.Instance);
+
+        using var first = preview.OpenFeed(new ObsPreviewOptions(Width: 300, Fps: 1, Quality: 60));
+        using var second = preview.OpenFeed(new ObsPreviewOptions(Width: 300, Fps: 1, Quality: 60));
+        visibility.SetVisible(true);
+        await EventuallyAsync(() => first.Image is not null && second.Image is not null);
+
+        Assert.Equal(1, server.RequestTypes.Count(type => type == "GetSourceScreenshot"));
+    }
+
+    [Fact]
     public async Task FeedDoesNotRequestWhilePausedOrHiddenThenResumes()
     {
         await using var server = await FakeObsServer.StartAsync();

@@ -5,11 +5,14 @@
 @inject IEnginePreview EnginePreview
 @inject IJSRuntime JS
 
-<canvas class="live-picture-canvas" @ref="_canvas" role="img" aria-label="@Alt"></canvas>
-<div class="live-picture-placeholder" role="status">
-    <span class="live-picture-placeholder-icon" aria-hidden="true">📺</span>
-    <span>@Waiting</span>
-</div>
+<canvas class="live-picture-canvas @(Backdrop ? "is-backdrop" : null)" @ref="_canvas" role="@(Backdrop ? "presentation" : "img")" aria-label="@(Backdrop ? null : Alt)" aria-hidden="@(Backdrop ? "true" : null)"></canvas>
+@if (!Backdrop)
+{
+    <div class="live-picture-placeholder" role="status">
+        <span class="live-picture-placeholder-icon" aria-hidden="true">📺</span>
+        <span>@Waiting</span>
+    </div>
+}
 
 @code {
     private ElementReference _canvas;
@@ -21,6 +24,9 @@
     [Parameter] public string Alt { get; set; } = "";
 
     [Parameter] public string Waiting { get; set; } = "Getting the picture…";
+
+    /// <summary>Dimmed picture behind an editor: no waiting message, and screen readers skip it.</summary>
+    [Parameter] public bool Backdrop { get; set; }
 
     protected override void OnInitialized() => _lease = EnginePreview.Show();
 

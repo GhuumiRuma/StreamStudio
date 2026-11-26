@@ -1,10 +1,8 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Processes;
@@ -13,8 +11,8 @@ using StreamStudio.Core.Relay.Native;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
-using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tools;
+using StreamStudio.Core.Logging;
 
 namespace StreamStudio.Core.Relay;
 
@@ -66,6 +64,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private bool _apiFailureLogged;
     private ITimer? _trailingStatusTimer;
     private bool _trailingStatusPending;
+    private int _statusVersion;
     private EncoderPreference _cachedEncoderPreference;
     private EncoderInfo? _cachedEncoder;
     private string? _lastMediaMtxLine;
@@ -144,7 +143,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
 
     Task IHostedService.StartAsync(CancellationToken cancellationToken)
     {
-        _ = Task.Run(() => StartAsync(CancellationToken.None), CancellationToken.None);
+        Task.Run(() => StartAsync(CancellationToken.None), CancellationToken.None).FireAndLog(_logger, "StartAsync");
         return Task.CompletedTask;
     }
 
@@ -235,7 +234,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         _lanStatus = lan ? LanIngest.Describe(names, _lanLookup, _lanLookedUp, _lanPort, LocalAddressToward) : LanIngestStatus.Off;
         SetStatus(BuildOfflineStatus(RelayPhase.WaitingForObs, null), force: true);
         _pollTask = Task.Run(() => PollLoopAsync(generation, _runCts.Token), CancellationToken.None);
-        _ = Task.Run(() => DetectVerticalEncoderAsync(CancellationToken.None), CancellationToken.None);
+        Task.Run(() => DetectVerticalEncoderAsync(CancellationToken.None), CancellationToken.None).FireAndLog(_logger, "DetectVerticalEncoderAsync");
     }
 
     private async Task StopCoreAsync(CancellationToken cancellationToken)
@@ -310,9 +309,16 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         var candidates = preference == EncoderPreference.Auto ? ["h264_nvenc", "h264_qsv", "h264_amf", "libx264"] : new[] { EncoderName(preference), "libx264" }.Distinct(StringComparer.Ordinal).ToArray();
         foreach (var candidate in candidates)
         {
-            if (await ProbeEncoderAsync(candidate, cancellationToken).ConfigureAwait(false)) return _cachedEncoder = DescribeEncoder(candidate, preference != EncoderPreference.Auto && candidate == "libx264");
+            if (await ProbeEncoderAsync(candidate, cancellationToken).ConfigureAwait(false)) return Remember(preference, DescribeEncoder(candidate, preference != EncoderPreference.Auto && candidate == "libx264"));
         }
-        return _cachedEncoder = DescribeEncoder("libx264", true);
+        return Remember(preference, DescribeEncoder("libx264", true));
+    }
+
+    // A detection that started before the preference changed must not leave its answer behind.
+    private EncoderInfo Remember(EncoderPreference preference, EncoderInfo found)
+    {
+        if (preference == _settings.Current.Relay.Encoder) _cachedEncoder = found;
+        return found;
     }
 
     public BandwidthEstimate EstimateBandwidth(AppSettings settings)
@@ -374,9 +380,9 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
                     SetStatus(BuildOfflineStatus(RelayPhase.WaitingForObs, null), force: true);
                     Changed?.Invoke(this, EventArgs.Empty);
                 }
-                else if (LanIngest.IsWanted(_settings.Current) != _lanRunning)
+                else if (LanIngest.IsWanted(_settings.Current) != _lanRunning || _settings.Current.Relay.IngestPort != _lanPort)
                 {
-                    // "Allow OBS on another PC" (or the video engine) changed: while nothing is arriving, the relay
+                    // "Allow OBS on another PC" (or the video engine, or the port) changed: while nothing is arriving, the relay
                     // starts again listening the new way. This loop ends first, so nothing can go live in between.
                     RestartForLanChange(generation);
                     break;
@@ -477,7 +483,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         var stale = _time.GetUtcNow() - _lanLookedUpAt >= LanLookupInterval;
         if ((changed || stale) && Interlocked.CompareExchange(ref _lanLookupBusy, 1, 0) == 0)
         {
-            _ = Task.Run(() => LookUpOtherPcAsync(names, key, generation), CancellationToken.None);
+            Task.Run(() => LookUpOtherPcAsync(names, key, generation), CancellationToken.None).FireAndLog(_logger, "LookUpOtherPcAsync");
         }
     }
 
@@ -600,7 +606,15 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
             _destinationStartErrors[snapshot.Id] = new DestinationStatus(snapshot.Id, snapshot.DisplayName, snapshot.Kind, snapshot.Mode, DestinationPhase.Stopped, null, null, null, 0, null, error, null, false, null);
         }
     }
-    private void UpdateIngest(IngestInfo ingest) => SetStatus(Status with { Ingest = ingest, Warnings = WarningsForIngest(ingest, _settings.Current), Destinations = BuildDestinationStatuses() }, force: false);
+    private void UpdateIngest(IngestInfo ingest)
+    {
+        PublishComputed(() =>
+        {
+            var warnings = WarningsForIngest(ingest, _settings.Current);
+            var destinations = BuildDestinationStatuses();
+            return s => s with { Ingest = ingest, Warnings = warnings, Destinations = destinations };
+        });
+    }
 
     private IReadOnlyList<string> WarningsForIngest(IngestInfo ingest, AppSettings settings)
     {
@@ -655,16 +669,44 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
 
     private void PublishStatus()
     {
-        var ingest = Status.Ingest;
-        SetStatus(Status with { Destinations = BuildDestinationStatuses(), Warnings = ingest is null ? Status.Warnings : WarningsForIngest(ingest, _settings.Current) }, force: false);
+        PublishComputed(() =>
+        {
+            var ingest = Status.Ingest;
+            var destinations = BuildDestinationStatuses();
+            var warnings = ingest is null ? null : WarningsForIngest(ingest, _settings.Current);
+            return s => s with { Destinations = destinations, Warnings = warnings ?? s.Warnings };
+        });
     }
 
-    private void SetStatus(RelayStatus status, bool force)
+    private void SetStatus(RelayStatus status, bool force) => SetStatus(_ => status, force);
+
+    /// <summary>
+    /// Works out a change from the current picture, then applies it only if no other status change landed meanwhile,
+    /// so a slow publish can't put an old destination list back after a stop. After a few tries the stale update is
+    /// discarded, because whatever changed the status installed fresh data.
+    /// </summary>
+    private void PublishComputed(Func<Func<RelayStatus, RelayStatus>> compute)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            int version;
+            lock (_gate) version = _statusVersion;
+
+            var change = compute();
+            if (SetStatus(change, force: false, version)) return;
+        }
+        // Still racing after the retries: drop the stale update rather than apply it over a newer status.
+    }
+
+    // Changes that keep part of the old status are applied under the lock, so a request, timer or event can't overwrite each other.
+    private bool SetStatus(Func<RelayStatus, RelayStatus> change, bool force, int? expectedVersion = null)
     {
         var raiseNow = false;
         lock (_gate)
         {
-            Status = status;
+            if (expectedVersion is { } expected && expected != _statusVersion) return false;
+            _statusVersion++;
+            Status = change(Status);
             var now = _time.GetUtcNow();
             if (force || now - _lastRaised >= TimeSpan.FromMilliseconds(250))
             {
@@ -685,6 +727,8 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         {
             StatusChanged?.Invoke(this, EventArgs.Empty);
         }
+
+        return true;
     }
 
     private void FireTrailingStatusChanged()
@@ -826,7 +870,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
             _cachedEncoder = null;
             if (_tools.IsReady)
             {
-                _ = Task.Run(() => DetectVerticalEncoderAsync(CancellationToken.None), CancellationToken.None);
+                Task.Run(() => DetectVerticalEncoderAsync(CancellationToken.None), CancellationToken.None).FireAndLog(_logger, "DetectVerticalEncoderAsync");
             }
         }
         PublishStatus();

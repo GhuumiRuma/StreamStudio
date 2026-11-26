@@ -1,3 +1,5 @@
+using StreamStudio.Core.Audio;
+
 namespace StreamStudio.Core.Recording;
 
 /// <summary>

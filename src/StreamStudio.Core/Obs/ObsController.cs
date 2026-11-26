@@ -95,6 +95,12 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         return await client.RequestBatchAsync(requests, haltOnFailure, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<ObsBatchResult>> RequestBatchInOneFrameAsync(IReadOnlyList<ObsBatchRequest> requests, bool haltOnFailure = false, CancellationToken cancellationToken = default)
+    {
+        var client = CurrentClientOrThrow();
+        return await client.RequestBatchInOneFrameAsync(requests, haltOnFailure, cancellationToken).ConfigureAwait(false);
+    }
+
     public IDisposable LeaseEvents(int eventSubscriptions)
     {
         var lease = new EventLease(this, eventSubscriptions);

@@ -117,16 +117,21 @@ internal sealed class FaceMasks
             DrawSkin();
         }
 
-        if (Has(build, MaskPlanes.Lips | MaskPlanes.Teeth | MaskPlanes.LipLiner | MaskPlanes.LipGloss))
-        {
-            DrawMouth(build);
-        }
-
         DrawEyes(build, shape);
 
         if (Has(build, MaskPlanes.Brows))
         {
             DrawBrows(shape.BrowThickness);
+        }
+
+        if (Has(build, MaskPlanes.BrowSide))
+        {
+            DrawBrowSides();
+        }
+
+        if (Has(build, MaskPlanes.Lips | MaskPlanes.Teeth | MaskPlanes.LipLiner | MaskPlanes.LipGloss | MaskPlanes.LipFull))
+        {
+            DrawMouth(build);
         }
 
         if (Has(build, MaskPlanes.Blush | MaskPlanes.Contour | MaskPlanes.Highlight))
@@ -407,6 +412,18 @@ internal sealed class FaceMasks
         Gather(FaceRegions.LipsOuter, outer);
         Gather(FaceRegions.LipsInner, inner);
 
+        if (Has(build, MaskPlanes.LipFull))
+        {
+            // The band just past the real edge of the lips, more above and below than at the sides.
+            Span<Vector2> wider = stackalloc Vector2[20];
+            outer.CopyTo(wider);
+            Stretch(wider, Vector2.UnitX, 1.04f, 1.35f);
+            var band = Plane(MaskPlanes.LipFull);
+            Fill(band, wider, MaskBlend.Strongest);
+            Fill(band, outer, MaskBlend.Cut);
+            Soften(band, 0.004f);
+        }
+
         var lips = Plane(MaskPlanes.Lips);
         if (Has(build, MaskPlanes.Lips))
         {
@@ -473,7 +490,7 @@ internal sealed class FaceMasks
 
     private void DrawEyes(MaskPlanes build, in FaceShape shape)
     {
-        var any = Has(build, MaskPlanes.EyeWhites | MaskPlanes.EyeZone | MaskPlanes.UnderEye | MaskPlanes.Lid | MaskPlanes.Crease | MaskPlanes.Liner | MaskPlanes.Lashes);
+        var any = Has(build, MaskPlanes.EyeWhites | MaskPlanes.EyeZone | MaskPlanes.UnderEye | MaskPlanes.Lid | MaskPlanes.Crease | MaskPlanes.Liner | MaskPlanes.Lashes | MaskPlanes.InnerCorner | MaskPlanes.OuterCorner);
         if (!any)
         {
             return;
@@ -531,6 +548,24 @@ internal sealed class FaceMasks
                 Fill(Plane(MaskPlanes.UnderEye), area, MaskBlend.Strongest);
             }
 
+            if (Has(build, MaskPlanes.InnerCorner | MaskPlanes.OuterCorner))
+            {
+                var outer = At(eye.Outer);
+                var inner = At(eye.Inner);
+                var width = Vector2.Distance(outer, inner);
+                var toOuter = Direction(inner, outer);
+                if (Has(build, MaskPlanes.InnerCorner))
+                {
+                    // Next to the nose, on the lid and a little under the corner.
+                    Blob(Plane(MaskPlanes.InnerCorner), inner - toOuter * (0.04f * width) + s_up * (0.03f * width), toOuter, 0.2f * width, 0.14f * width, 0.95f);
+                }
+
+                if (Has(build, MaskPlanes.OuterCorner))
+                {
+                    Blob(Plane(MaskPlanes.OuterCorner), outer + toOuter * (0.05f * width) + s_up * (0.06f * width), toOuter, 0.24f * width, 0.17f * width, 0.95f);
+                }
+            }
+
             if (Has(build, MaskPlanes.Lid | MaskPlanes.Crease))
             {
                 DrawShadow(eye, build, shape.ShadowSpread);
@@ -568,6 +603,32 @@ internal sealed class FaceMasks
         {
             Soften(Plane(MaskPlanes.Crease), 0.012f);
         }
+
+        if (Has(build, MaskPlanes.InnerCorner))
+        {
+            Soften(Plane(MaskPlanes.InnerCorner), 0.008f);
+        }
+
+        if (Has(build, MaskPlanes.OuterCorner))
+        {
+            Soften(Plane(MaskPlanes.OuterCorner), 0.01f);
+        }
+    }
+
+    // The skin just outside the ear end of each eyebrow, where face tints often go.
+    private void DrawBrowSides()
+    {
+        var plane = Plane(MaskPlanes.BrowSide);
+        foreach (var eye in FaceRegions.Eyes)
+        {
+            var end = (At(eye.BrowUpper[0]) + At(eye.BrowLower[0])) * 0.5f;
+            var outward = Direction(At(eye.Inner), At(eye.Outer));
+            var down = new Vector2(0f, 1f);
+            Blob(plane, end + outward * (0.045f * FaceWidth) + down * (0.03f * FaceWidth), Direction(Vector2.Zero, outward * 0.5f + down), 0.07f * FaceWidth, 0.04f * FaceWidth, 0.9f);
+        }
+
+        Soften(plane, 0.015f);
+        CutToSkin(plane);
     }
 
     private void DrawShadow(EyeLandmarks eye, MaskPlanes build, float spread)

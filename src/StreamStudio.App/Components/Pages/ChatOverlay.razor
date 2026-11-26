@@ -29,7 +29,7 @@
 <div class="tools-page widgets-page">
     @if (Chat.Enabled)
     {
-        <PositionButtons Current="@CurrentPosition(Chat.Box)" OnPlace="@(pos => PlaceChat(pos))" />
+        <PositionButtons Current="@StagePlacement.CurrentPosition(Chat.Box)" OnPlace="@(pos => PlaceChat(pos))" />
         <StageEditor EditableKinds="@ChatKinds" @bind-Selected="_selected" Class="widgets-stage" />
     }
     else
@@ -182,7 +182,7 @@
     private void OnMessage(object? sender, ChatMessage e) => _redraw?.Request();
     private void OnDelete(object? sender, ChatDeletion e) => _redraw?.Request();
 
-    private void UpdateChat(Action<ChatOverlaySettings> mutate) => Studio.Update(StudioAreas.Chat, state => mutate(state.Chat));
+    private void UpdateChat(Action<ChatOverlaySettings> mutate, string description = HistoryWords.ChangedChatOverlay, string? field = null) => Studio.Update(StudioAreas.Chat, state => mutate(state.Chat), description, field is null ? null : $"chat:{field}");
 
     private void CommitChannel(ChangeEventArgs e)
     {
@@ -214,7 +214,7 @@
         OverlayFeed.PublishSampleChat(message);
     }
 
-    private void PlaceChat(StagePosition position) => Studio.Update(StudioAreas.Chat, state => StageItems.SetBox(state, new StageItemRef(StageItemKind.Chat, StageItems.ChatId), StagePlacement.Place(state.Chat.Box, position)));
+    private void PlaceChat(StagePosition position) => Studio.Update(StudioAreas.Chat, state => StageItems.SetBox(state, new StageItemRef(StageItemKind.Chat, StageItems.ChatId), StagePlacement.Place(state.Chat.Box, position)), HistoryWords.MovedChatOverlay, "chat:box");
     private static string Value(ChangeEventArgs e, string? fallback) => e.Value?.ToString() ?? fallback ?? string.Empty;
     private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
     private static double Number(ChangeEventArgs e, double fallback, double min, double max) => double.TryParse(e.Value?.ToString(), out var value) ? Math.Clamp(value, min, max) : fallback;
@@ -228,15 +228,6 @@
     }
 
 
-    private static StagePosition? CurrentPosition(LayoutBox box)
-    {
-        foreach (var position in Enum.GetValues<StagePosition>())
-        {
-            var placed = StagePlacement.Place(box, position);
-            if (Math.Abs(placed.X - box.X) < 1 && Math.Abs(placed.Y - box.Y) < 1) return position;
-        }
-        return null;
-    }
 
     public void Dispose()
     {

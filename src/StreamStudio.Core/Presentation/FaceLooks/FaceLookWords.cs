@@ -53,7 +53,6 @@ public static class FaceLookWords
     public const string NamePlaceholder = "For example, Date night";
     public const string StartedAgain = "Started again with Natural.";
     public const string SwitchedOff = "Switched everything off.";
-    public const string Undone = "Undone.";
     public const string CantChange = "Couldn't change your look.";
     public const string CantCompare = "Couldn't switch your makeup off and on.";
 

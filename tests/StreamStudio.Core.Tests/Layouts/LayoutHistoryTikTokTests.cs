@@ -141,19 +141,18 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
         Assert.True(await history.ChangeAsync(new LayoutChange("Scene", "Move Camera on Twitch") { Transforms = [new(camera.Id, camera.Transform with { PositionX = 100 })] }, ct));
         Assert.Equal(100, X(server, "Camera"));
 
-        // A change in one picture never empties the other's Redo.
+        // The two pictures keep their own steps, but a new change in either one empties Redo for both (one global order).
         Assert.True(await history.UndoAsync("Scene", ct));
         Assert.Equal(0, X(server, "Camera"));
         Assert.Equal(place, tiktok.PlaceOf("Scene", camera.Id));
         Assert.True(await history.ChangeAsync(new LayoutChange("Scene", "Move Camera on TikTok again") { Picture = LayoutPicture.TikTok, Transforms = [new(camera.Id, place with { PositionY = 1600 })] }, ct));
-        Assert.Equal("Move Camera on Twitch", history.PeekRedo("Scene")?.Description);
+        Assert.Null(history.PeekRedo("Scene"));
 
         Assert.True(await history.UndoAsync(TikTokScene, ct));
         Assert.True(await history.UndoAsync(TikTokScene, ct));
         Assert.Null(tiktok.PlaceOf("Scene", camera.Id));
         Assert.Equal(0, X(server, "Camera"));
-        Assert.True(await history.RedoAsync("Scene", ct));
-        Assert.Equal(100, X(server, "Camera"));
+        Assert.False(await history.RedoAsync("Scene", ct));
         Assert.Null(tiktok.PlaceOf("Scene", camera.Id));
     }
 
@@ -176,7 +175,7 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
     }
 
     [Fact]
-    public async Task TikTokUndoStepsOverAChangeThatWasAlreadyPutBack()
+    public async Task TikTokAChangeThatWasAlreadyPutBackEndsThePress()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await StartAsync();
@@ -193,7 +192,9 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
         tiktok.SetQuietly("Scene", camera.Id, null);
         var applied = tiktok.Applied.Length;
 
-        // The camera already follows the normal picture again, so Ctrl+Z goes straight to the title's step.
+        // The camera already follows the normal picture again: that press ends there, and the next one takes the title.
+        Assert.False(await history.UndoAsync(TikTokScene, ct));
+        Assert.Equal("Move Title", history.PeekUndo(TikTokScene)?.Description);
         Assert.True(await history.UndoAsync(TikTokScene, ct));
         Assert.Null(tiktok.PlaceOf("Scene", title.Id));
         Assert.Equal(title.Id, Assert.Single(Assert.Single(tiktok.Applied[applied..]).Changes).Id);
@@ -222,6 +223,7 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
         await studio.RemoveItemAsync("Scene", camera.Id, ct);
         await WaitUntilAsync(() => !studio.State.FindScene("Scene")!.Contains("Camera"), ct);
 
+        Assert.False(await history.UndoAsync(TikTokScene, ct));
         Assert.True(await history.UndoAsync(TikTokScene, ct));
         Assert.Null(tiktok.PlaceOf("Scene", title.Id));
         Assert.Null(history.PeekUndo(TikTokScene));
@@ -229,7 +231,7 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedTikTokUndoKeepsTheStepToTryAgain()
+    public async Task FailedTikTokUndoKeepsTheStepForARetry()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await StartAsync();
@@ -241,10 +243,11 @@ public sealed class LayoutHistoryTikTokTests : IDisposable
         Assert.True(await history.ChangeAsync(new LayoutChange("Scene", "Move Camera") { Picture = LayoutPicture.TikTok, Transforms = [new(camera.Id, camera.Transform with { PositionX = 50 })] }, ct));
 
         tiktok.FailNextApply(new InvalidOperationException("The video engine didn't answer. Try again in a moment."));
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => history.UndoAsync(TikTokScene, ct));
+        Assert.False(await history.UndoAsync(TikTokScene, ct));
 
-        Assert.Equal("The video engine didn't answer. Try again in a moment.", failure.Message);
-        Assert.Equal("Move Camera", history.PeekUndo(TikTokScene)?.Description);
+        Assert.NotNull(history.PeekUndo(TikTokScene));
+        Assert.NotNull(tiktok.PlaceOf("Scene", camera.Id));
+
         Assert.True(await history.UndoAsync(TikTokScene, ct));
         Assert.Null(tiktok.PlaceOf("Scene", camera.Id));
     }

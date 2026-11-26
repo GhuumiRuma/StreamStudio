@@ -78,7 +78,7 @@ public sealed class ObsStudioServiceLayoutTests : IDisposable
         Assert.Equal(camera.Id, request.Payload.GetProperty("sceneItemId").GetInt32());
         Assert.Equal(20, (double?)Item(server, "Camera").Transform["positionX"]);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => studio.SetTransformsAsync("No such scene", [new ObsItemTransform(camera.Id, camera.Transform)], ct));
+        await Assert.ThrowsAsync<ObsGoneException>(() => studio.SetTransformsAsync("No such scene", [new ObsItemTransform(camera.Id, camera.Transform)], ct));
     }
 
     [Fact]
@@ -165,6 +165,8 @@ public sealed class ObsStudioServiceLayoutTests : IDisposable
     {
         return await FakeObsServer.StartAsync(configure: s =>
         {
+            // STREAMSTUDIO_TEST_JITTER_SEED=n runs the tests that use this server with random delays, to look for races.
+            if (int.TryParse(Environment.GetEnvironmentVariable("STREAMSTUDIO_TEST_JITTER_SEED"), out var seed)) s.JitterSeed = seed;
             s.AddInput("Background", "image_source", new JsonObject(), "Scene");
             s.AddInput("Camera", "dshow_input", new JsonObject(), "Scene");
             s.AddInput("Title", "text_gdiplus_v3", new JsonObject { ["text"] = "Live" }, "Scene");
@@ -176,6 +178,12 @@ public sealed class ObsStudioServiceLayoutTests : IDisposable
     {
         var studio = new ObsStudioService(controller, new TestSettings(), new TestOverlay(), NullLogger<ObsStudioService>.Instance);
         await studio.RefreshAsync(TestContext.Current.CancellationToken);
+        // The constructor scheduled a refresh of its own; let it land so it can't read the server mid-test.
+        // A debounce too long to land during a test means the caller chose to hold it back.
+        if (ObsStudioService.RefreshDebounce > TimeSpan.FromSeconds(1)) return studio;
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!studio.IsRefreshIdle && DateTime.UtcNow < deadline) await Task.Delay(1, TestContext.Current.CancellationToken);
+        Assert.True(studio.IsRefreshIdle, "The constructor's refresh never landed.");
         return studio;
     }
 

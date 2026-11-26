@@ -1,5 +1,6 @@
 @using System.Text.Json.Nodes
 @inject IObsStudio ObsStudio
+@inject EngineChanges Changes
 
 <div class="more-settings-panel">
     <details open="@OpenByDefault">
@@ -81,11 +82,11 @@
         {
             if (FilterName is { Length: > 0 } filterName)
             {
-                await ObsStudio.SetSourceFilterSettingsAsync(SourceName, filterName, settings);
+                await Changes.ChangeFormSettingsAsync(SourceName, filterName, settings, null);
             }
             else
             {
-                await ObsStudio.SetInputSettingsAsync(SourceName, settings);
+                await Changes.ChangeFormSettingsAsync(SourceName, null, settings, null);
             }
             _saved = "Saved.";
             await LoadAsync();

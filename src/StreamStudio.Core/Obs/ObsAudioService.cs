@@ -137,10 +137,13 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
         PatchProbe(inputName, p => p.Muted = muted);
     }
 
-    public async Task SetMonitoringAsync(string inputName, bool hearInHeadphones, CancellationToken cancellationToken = default)
+    public Task SetMonitoringAsync(string inputName, bool hearInHeadphones, CancellationToken cancellationToken = default) =>
+        SetMonitorTypeAsync(inputName, hearInHeadphones ? ObsAudioMath.MonitorAndOutput : ObsAudioMath.MonitorNone, cancellationToken);
+
+    public async Task SetMonitorTypeAsync(string inputName, string monitorType, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        var type = hearInHeadphones ? ObsAudioMath.MonitorAndOutput : ObsAudioMath.MonitorNone;
+        var type = monitorType;
         await _obs.RequestAsync("SetInputAudioMonitorType", new JsonObject { ["inputName"] = inputName, ["monitorType"] = type }, cancellationToken).ConfigureAwait(false);
         PatchProbe(inputName, p => p.MonitorType = type);
     }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Relay.Native;
 using StreamStudio.Core.Storage;
@@ -290,7 +291,7 @@ public sealed class HelperProcesses : IDisposable
 
                 // Only programs in Stream Studio's own folders could ever be ended by the next start, so only they are listed.
                 var own = OwnFolders;
-                members.RemoveAll(m => !own.Any(folder => ProcessIdentity.IsUnder(m.ExecutablePath, folder)));
+                members.RemoveAll(m => !own.Any(folder => PathGuard.IsUnder(m.ExecutablePath, folder)));
                 if (members.Count == 0)
                 {
                     DeleteMarker();
@@ -304,9 +305,7 @@ public sealed class HelperProcesses : IDisposable
                 }
 
                 Directory.CreateDirectory(_paths.RuntimeDir);
-                var temp = MarkerPath + ".tmp";
-                File.WriteAllText(temp, json);
-                File.Move(temp, MarkerPath, overwrite: true);
+                AtomicFile.WriteText(MarkerPath, json, new UTF8Encoding(false));
                 _written = json;
             }
         }

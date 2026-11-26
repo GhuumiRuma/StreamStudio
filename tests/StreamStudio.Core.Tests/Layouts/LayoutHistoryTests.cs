@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using StreamStudio.Core.History;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Tests.Obs;
@@ -186,7 +187,8 @@ public sealed class LayoutHistoryTests : IDisposable
         await MoveAsync(studio, history, "Camera", 100, ct);
         await studio.RemoveItemAsync("Scene", Find(studio, "Camera").Id, ct);
 
-        // The camera's step has nothing left to move, so Ctrl+Z goes straight to the title's.
+        // The camera's step has nothing left to move: it greys out, and the next press takes the title's.
+        Assert.False(await history.UndoAsync("Scene", ct));
         Assert.True(await history.UndoAsync("Scene", ct));
         Assert.Equal(0, X(server, "Title"));
         Assert.Null(history.PeekUndo("Scene"));
@@ -194,7 +196,7 @@ public sealed class LayoutHistoryTests : IDisposable
     }
 
     [Fact]
-    public async Task UndoStepsOverAChangeThatWasAlreadyPutBack()
+    public async Task AChangeThatWasAlreadyPutBackEndsThePress()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await StartAsync();
@@ -207,6 +209,10 @@ public sealed class LayoutHistoryTests : IDisposable
         var camera = Find(studio, "Camera");
         await studio.SetTransformAsync("Scene", camera.Id, camera.Transform with { PositionX = 0 }, ct);
 
+        // The press ends at the change it names; it never reaches past it to an older one.
+        Assert.False(await history.UndoAsync("Scene", ct));
+        Assert.Equal(300, X(server, "Title"));
+        Assert.Equal("Move Title", history.PeekUndo("Scene")?.Description);
         Assert.True(await history.UndoAsync("Scene", ct));
 
         Assert.Equal(0, X(server, "Title"));
@@ -301,7 +307,7 @@ public sealed class LayoutHistoryTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedUndoKeepsTheStepToTryAgain()
+    public async Task FailedUndoKeepsTheStepForARetry()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await StartAsync();
@@ -311,10 +317,11 @@ public sealed class LayoutHistoryTests : IDisposable
 
         await MoveAsync(studio, history, "Camera", 100, ct);
         server.FailRequestType = "SetSceneItemTransform";
-        await Assert.ThrowsAsync<ObsRequestException>(() => history.UndoAsync("Scene", ct));
-        Assert.Equal("Move Camera", history.PeekUndo("Scene")?.Description);
+        Assert.False(await history.UndoAsync("Scene", ct));
         Assert.Equal(100, X(server, "Camera"));
 
+        // A passing failure keeps the step available for a retry.
+        Assert.NotNull(history.PeekUndo("Scene"));
         server.FailRequestType = null;
         Assert.True(await history.UndoAsync("Scene", ct));
         Assert.Equal(0, X(server, "Camera"));
@@ -449,6 +456,34 @@ public sealed class LayoutHistoryTests : IDisposable
         Assert.Null(history.PeekUndo("Scene"));
     }
 
+    [Fact]
+    public async Task Layout_steps_sit_in_the_global_history_between_changes_from_other_areas()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = await StudioAsync(controller);
+        using var global = new UndoHistory(_time, NullLogger<UndoHistory>.Instance, () => studio.SessionGeneration);
+        using var history = new LayoutHistory(studio, _time, NullLogger<LayoutHistory>.Instance, null, global);
+        var log = new List<string>();
+
+        await MoveAsync(studio, history, "Title", 300, ct);
+        global.Record(new DelegateEntry("Renamed a goal", "widgets", _ => { log.Add("goal"); return Task.CompletedTask; }));
+        await MoveAsync(studio, history, "Camera", 100, ct);
+
+        Assert.Equal(["Move Camera", "Renamed a goal", "Move Title"], global.UndoItems.Select(i => i.Description));
+
+        Assert.True((await global.UndoAsync(ct)).Done);
+        Assert.Equal(0, X(server, "Camera"));
+        Assert.Equal(300, X(server, "Title"));
+        Assert.True((await global.UndoAsync(ct)).Done);
+        Assert.Equal(["goal"], log);
+        Assert.True((await global.UndoAsync(ct)).Done);
+        Assert.Equal(0, X(server, "Title"));
+
+        Assert.True((await global.RedoAsync(ct)).Done);
+        Assert.Equal(300, X(server, "Title"));
+    }
     private LayoutHistory Create(IObsStudio studio) => new(studio, _time, NullLogger<LayoutHistory>.Instance);
 
     private static double? X(FakeObsServer server, string sourceName, string sceneName = "Scene") => (double?)Item(server, sourceName, sceneName).Transform["positionX"];

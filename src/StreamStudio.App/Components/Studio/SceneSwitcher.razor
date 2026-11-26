@@ -1,13 +1,12 @@
 @* Scenes as big tiles with small pictures. On Go Live and Record one click shows a scene to viewers. On the Studio
-   page a click selects a scene to change, rename, copy or delete (with Undo) without viewers seeing it, and
+   page a click selects a scene to change, rename, copy or delete without viewers seeing it, and
    "Show to viewers" or a double-click shows it. *@
 @implements IDisposable
 @inject IObsStudio ObsStudio
 @inject IObsPreview Preview
 @inject IRelayEngine Relay
 @inject IDialogService Dialogs
-@inject IUndoService Undo
-@inject IToastService Toasts
+@inject EngineChanges Changes
 @inject ISettingsService Settings
 @inject IStudioService Studio
 @inject ISceneImportBringOver BringOver
@@ -292,7 +291,7 @@
         if (request.GroupId is null)
         {
             var created = new SceneGroup { Name = name };
-            Settings.Update(s => s.SceneGroups.Add(created));
+            Settings.Update(s => s.SceneGroups.Add(created), HistoryWords.AddedTheGroup(name));
             _groupId = created.Id;
         }
         else
@@ -303,7 +302,7 @@
                 {
                     group.Name = name;
                 }
-            });
+            }, HistoryWords.RenamedGroupTo(name));
         }
 
         return Task.FromResult<string?>(null);
@@ -311,15 +310,9 @@
 
     private void DeleteGroup(SceneGroup group)
     {
-        var snapshot = new SceneGroup { Id = group.Id, Name = group.Name, Scenes = [.. group.Scenes] };
-        var index = Groups.ToList().FindIndex(g => g.Id == group.Id);
-        Settings.Update(s => s.SceneGroups.RemoveAll(g => g.Id == snapshot.Id));
+        // A group lives in the settings, so this is an ordinary recorded change (no engine involved).
+        Settings.Update(s => s.SceneGroups.RemoveAll(g => g.Id == group.Id), HistoryWords.DeletedTheGroup(group.Name));
         _groupId = null;
-        StudioUi.OfferUndo(Undo, Toasts, $"Deleted the group “{snapshot.Name}”", () =>
-        {
-            Settings.Update(s => s.SceneGroups.Insert(Math.Clamp(index, 0, s.SceneGroups.Count), snapshot));
-            return Task.CompletedTask;
-        });
     }
 
     private void SetInGroup(string groupId, string sceneName, bool included) =>
@@ -335,7 +328,7 @@
             {
                 group.Scenes.Add(sceneName);
             }
-        });
+        }, included ? HistoryWords.PutInGroup(sceneName) : HistoryWords.TookOutOfGroup(sceneName), $"scene-group:{groupId}:{sceneName}");
 
     private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {
@@ -433,34 +426,18 @@
             switch (request.Kind)
             {
                 case NameKind.New:
-                    var created = await ObsStudio.AddSceneAsync(newName, _includeOverlay);
+                    var created = await Changes.AddSceneAsync(newName, _includeOverlay);
                     ObsStudio.SelectScene(created);
                     break;
                 case NameKind.Rename:
                     if (!string.Equals(newName, request.SceneName, StringComparison.Ordinal))
                     {
-                        await ObsStudio.RenameSceneAsync(request.SceneName!, newName);
-                        Settings.Update(s =>
-                        {
-                            foreach (var group in s.SceneGroups)
-                            {
-                                var i = group.Scenes.IndexOf(request.SceneName!);
-                                if (i >= 0 && !group.Scenes.Contains(newName, StringComparer.Ordinal))
-                                {
-                                    group.Scenes[i] = newName;
-                                }
-                            }
-                        });
+                        await Changes.RenameSceneAsync(request.SceneName!, newName);
                     }
 
                     break;
                 case NameKind.Duplicate:
-                    var copy = await ObsStudio.DuplicateSceneAsync(request.SceneName!, newName);
-                    if (SceneVisibility.IsUsed(Studio.Current, request.SceneName!))
-                    {
-                        Studio.Update(StudioAreas.Texts, s => SceneVisibility.CopyScene(s, request.SceneName!, copy));
-                    }
-
+                    var copy = await Changes.DuplicateSceneAsync(request.SceneName!, newName);
                     ObsStudio.SelectScene(string.Equals(copy, _state.ProgramScene, StringComparison.Ordinal) ? null : copy);
                     break;
             }
@@ -488,12 +465,8 @@
         _busy = true;
         try
         {
-            var recipe = await ObsStudio.RemoveSceneAsync(name);
+            await Changes.RemoveSceneAsync(name);
             ObsStudio.SelectScene(null);
-            StudioUi.OfferUndo(Undo, Toasts, $"Deleted “{name}”", async () =>
-            {
-                await ObsStudio.RestoreSceneAsync(recipe);
-            });
         }
         catch (Exception ex)
         {

@@ -1,18 +1,30 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Hotkeys;
+using StreamStudio.Core.History;
+using StreamStudio.Core.Presentation.Changes;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Settings;
 
-internal sealed class SettingsService : ISettingsService
+internal sealed class SettingsService : ISettingsService, IPropertyStore
 {
     private readonly object _gate = new();
     private readonly AppPaths _paths;
     private readonly ILogger<SettingsService> _logger;
     private AppSettings _current;
 
-    public SettingsService(AppPaths paths, ILogger<SettingsService> logger)
+    private static readonly HashSet<string> Recorded = new(StringComparer.Ordinal) { "theme", "closeWindow", "closeToTray", "startWithWindows", "hotkeys", "editor", "sceneGroups", "streamRecording", "chatPanel", "relay", "destinations", "videoEngine", "recorder", "problems" };
+
+    /// <summary>Choices that restart the relay or the video engine when they change, so undo and redo wait until the stream is over.</summary>
+    private static readonly string[][] Restarting = [["videoEngine"], ["relay", "ingestPort"], ["relay", "allowLanIngest"]];
+    private readonly Func<StudioBusy>? _busy;
+    private readonly IUndoHistory? _history;
+
+    public SettingsService(AppPaths paths, ILogger<SettingsService> logger, IUndoHistory? history = null, Func<StudioBusy>? busy = null)
     {
+        _history = history;
+        _busy = busy;
         _paths = paths;
         _logger = logger;
         var result = JsonFile.Load(paths.SettingsFile, CreateDefaultSettings, AppSettings.CurrentSchemaVersion, "settings", logger);
@@ -26,27 +38,73 @@ internal sealed class SettingsService : ISettingsService
 
     public event EventHandler? Changed;
 
-    public AppSettings Update(Action<AppSettings> mutate)
+    public AppSettings Update(Action<AppSettings> mutate) => Update(mutate, null);
+
+    public AppSettings Update(Action<AppSettings> mutate, string? description, string? mergeKey = null)
     {
         ArgumentNullException.ThrowIfNull(mutate);
-        AppSettings next;
-        lock (_gate)
+        return Commit(settings =>
         {
-            next = StudioJson.DeepClone(_current);
-            mutate(next);
-            next = Normalize(next);
-            _current = next;
-            try
-            {
-                JsonFile.Save(_paths.SettingsFile, next);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Could not save settings.json. Stream Studio will try again after the next settings change.");
-            }
+            mutate(settings);
+            return settings;
+        }, description, mergeKey);
+    }
+
+    /// <summary>Only settings the user picked on purpose are recorded: never window spots, dismissed notes or account details.</summary>
+    internal static bool IsRecorded(IReadOnlyList<string> path) =>
+        path.Count > 0 && (Recorded.Contains(path[0]) || (path.Count > 1 && path[0] == "obs" && path[1] == "micInputName")) && !path.Any(s => s.StartsWith("dismissed", StringComparison.OrdinalIgnoreCase) || s.StartsWith("placement", StringComparison.OrdinalIgnoreCase));
+
+    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone)
+    {
+        var busy = _busy?.Invoke() ?? StudioBusy.Nothing;
+        if (busy != StudioBusy.Nothing && changes.Any(c => Restarting.Any(r => c.Path.Count >= r.Length && r.Zip(c.Path).All(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase)))))
+        {
+            throw new HistoryBlockedException(busy == StudioBusy.Recording ? HistoryWords.StopTheRecordingFirst : HistoryWords.StopTheStreamFirst);
         }
 
-        Changed?.Invoke(this, EventArgs.Empty);
+        var skipped = 0;
+        Commit(settings => PropertyChanges.Apply(settings, changes, undo, out skipped), null, null);
+        leftAlone = skipped;
+    }
+
+    private AppSettings Commit(Func<AppSettings, AppSettings> transform, string? description, string? mergeKey)
+    {
+        AppSettings previous, next;
+        var hold = _history?.HoldFiles();
+        try
+        {
+            lock (_gate)
+            {
+                previous = _current;
+                next = Normalize(transform(StudioJson.DeepClone(_current)));
+                _current = next;
+                try
+                {
+                    JsonFile.Save(_paths.SettingsFile, next);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Could not save settings.json. Stream Studio will try again after the next settings change.");
+                }
+            }
+
+            if (_history is { } history && history.WouldRecord(description is not null))
+            {
+                var changes = PropertyChanges.Diff(previous, next, IsRecorded);
+                if (changes.Count > 0) history.Record(new PropertyEntry(this, "settings", description ?? "", changes) { MergeKey = mergeKey });
+            }
+        }
+        finally
+        {
+            hold?.Dispose();
+        }
+
+        // Listeners run outside the action group: what they start, and the changes they make, are not part of it.
+        using (_history?.SuppressGroup())
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
         return next;
     }
 

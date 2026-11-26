@@ -3,6 +3,7 @@
 @implements IDisposable
 @inject IObsAudio Audio
 @inject ISettingsService Settings
+@inject EngineChanges Changes
 
 @if (_state.Connected)
 {
@@ -147,7 +148,7 @@
                                 <div class="mixer-options">
                                     @if (showMonitor)
                                     {
-                                        <FluentSwitch Value="@channel.Monitoring" ValueChanged="@(v => SetAsync(name, () => Audio.SetMonitoringAsync(name, v)))" Disabled="@busy">
+                                        <FluentSwitch Value="@channel.Monitoring" ValueChanged="@(v => SetAsync(name, () => Changes.SetMonitoringAsync(name, v)))" Disabled="@busy">
                                             Hear it in my headphones<span class="ss-visually-hidden"> (@name)</span>
                                         </FluentSwitch>
                                     }
@@ -311,7 +312,7 @@
     {
         if (!_senders.TryGetValue(name, out var sender))
         {
-            sender = new LatestValueSender<double>(db => Audio.SetVolumeDbAsync(name, db), ex => ShowError("Couldn't change the volume. ", ex));
+            sender = new LatestValueSender<double>(db => Changes.SetVolumeAsync(name, db), ex => ShowError("Couldn't change the volume. ", ex));
             _senders[name] = sender;
         }
 
@@ -323,9 +324,9 @@
 
     // "Hear it in my headphones" plus the stream: she keeps hearing it, and viewers hear it again.
     private Task LetViewersHearAsync(string name) =>
-        SetAsync(name, () => Audio.SetMonitoringAsync(name, true));
+        SetAsync(name, () => Changes.LetViewersHearAsync(name));
 
-    private void MakeMainMic(string name) => Settings.Update(s => s.Obs.MicInputName = name);
+    private void MakeMainMic(string name) => Settings.Update(s => s.Obs.MicInputName = name, HistoryWords.ChoseMainMic(name), "mic");
 
     private async Task SetAsync(string name, Func<Task> change)
     {

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Logging;
 
 namespace StreamStudio.Core.Platforms.Twitch;
 
@@ -217,7 +218,7 @@ internal sealed class TwitchChannel : IChannelPlatform, IDisposable
         if (start is { } token)
         {
             _logger.LogInformation("Twitch viewer count: asking Twitch about once a minute while you're live.");
-            _ = Task.Run(() => PollAsync(round, token));
+            Task.Run(() => PollAsync(round, token)).FireAndLog(_logger, "PollAsync");
         }
 
         if (changed) RaiseChanged();

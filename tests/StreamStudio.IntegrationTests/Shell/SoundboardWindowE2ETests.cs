@@ -130,9 +130,11 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
     public async Task OpensAgainWhereSheLeftItWhenItWasOpenAsStreamStudioQuit()
     {
         E2ENative.Box main = default;
+        var scale = 1.0;
         await RunAppAsync(SkipReason, () =>
         {
             main = E2ENative.InScreenPixels(E2ENative.MainScreen);
+            scale = E2ENative.MainScreenScale();
             Assert.True(main.Width > 0 && main.Height > 0, "Couldn't read the main screen.");
             Prepare(s =>
             {
@@ -142,7 +144,7 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
                 // Mostly past the right edge of the main screen, as after a screen was moved or its scaling changed.
                 s.SoundboardWindow.Placement = new WindowPlacement { Left = main.Right - 150, Top = main.Top + 200, Width = 400, Height = 340 };
             });
-        }, ct => OpensAgainAsync(main, ct), TestContext.Current.CancellationToken);
+        }, ct => OpensAgainAsync(main, scale, ct), TestContext.Current.CancellationToken);
     }
 
     private async Task PopOutAsync(CancellationToken ct)
@@ -198,6 +200,14 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         var openUsage = await MeasureAsync(TimeSpan.FromSeconds(8), ct);
         Log($"Idle with the pop-out open, Stream Studio used {openUsage}.");
 
+        // One press on a sound in the window, made through UI Automation so no mouse, key or cursor of hers is touched.
+        Assert.True(await PressInSoundboardWindowAsync(handle, SoundName), "Couldn't press the sound in the soundboard window.");
+        await WaitForAsync("() => (window.__ssPlays || []).length >= 2", TimeSpan.FromSeconds(10), "the sound pressed in the soundboard window to play", ct);
+        var popOutPlays = JsonSerializer.Deserialize<Play[]>(await Page.EvaluateAsync<string>(PlaysScript), Web) ?? [];
+        Assert.Equal(2, popOutPlays.Length);
+        Assert.Equal(0.0, popOutPlays[1].Volume);
+        Log("A press on the sound in the soundboard window played it in the app, at volume 0.");
+
         // Up onto a screen with other scaling and back, as when she drags it to her second screen.
         await MovesAcrossScalingAsync(handle, ct);
 
@@ -226,7 +236,7 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         Assert.True(drawn.Success, "The soundboard window should say how often it was drawn.");
         var renders = int.Parse(drawn.Groups[1].Value, CultureInfo.InvariantCulture);
         Assert.InRange(renders, 1, 5);
-        Assert.Equal("0", drawn.Groups[2].Value);
+        Assert.Equal("1", drawn.Groups[2].Value);
         Assert.DoesNotContain("made the active window", log, StringComparison.Ordinal);
         Assert.DoesNotContain("Couldn't keep Windows from making the soundboard window active", log, StringComparison.Ordinal);
         Assert.DoesNotContain("Sound keys: test started.", log, StringComparison.Ordinal);
@@ -242,7 +252,7 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         LogRunTime();
     }
 
-    private async Task OpensAgainAsync(E2ENative.Box main, CancellationToken ct)
+    private async Task OpensAgainAsync(E2ENative.Box main, double scale, CancellationToken ct)
     {
         // It was open when Stream Studio last quit: it opens again at start without her asking, moved fully onto the screen.
         var handle = await WaitForSoundboardWindowAsync(TimeSpan.FromSeconds(60), ct);
@@ -250,8 +260,11 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         Log($"The soundboard window opened at start: {window}.");
         AssertStyle(window.ExStyle);
         Assert.True(window.Screen.Contains(window.Box), $"The soundboard window ({window.Box}) should be all on its screen ({window.Screen}).");
-        Assert.InRange(window.Box.Width, 399, 401);
-        Assert.InRange(window.Box.Height, 339, 341);
+        // A big, sharp screen makes the window's smallest size bigger than what she saved, and the window keeps to it.
+        var width = Math.Max(400, (int)Math.Ceiling(WindowPlacementMath.SoundboardWindowMinWidth * scale));
+        var height = Math.Max(340, (int)Math.Ceiling(WindowPlacementMath.SoundboardWindowMinHeight * scale));
+        Assert.InRange(window.Box.Width, width - 1, width + 1);
+        Assert.InRange(window.Box.Height, height - 1, height + 1);
         if (window.Screen == main)
         {
             Assert.Equal(main.Right, window.Box.Right);
@@ -353,6 +366,20 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         var dpi = screens.FirstOrDefault(s => s.Box == main)?.Dpi ?? 0;
         return WindowPlacementMath.SoundboardWindow(null, [new ScreenBounds(main.Left, main.Top, main.Width, main.Height)], dpi > 0 ? dpi / 96.0 : 1);
     }
+
+    /// <summary>Presses the button named <paramref name="name"/> in the window through UI Automation, from a thread on the hidden desktop.</summary>
+    private Task<bool> PressInSoundboardWindowAsync(nint handle, string name) => Desktop.RunAsync(() =>
+    {
+        var window = System.Windows.Automation.AutomationElement.FromHandle(handle);
+        var button = window.FindFirst(
+            System.Windows.Automation.TreeScope.Descendants,
+            new System.Windows.Automation.AndCondition(
+                new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.Button),
+                new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.NameProperty, name)));
+        if (button is null || !button.TryGetCurrentPattern(System.Windows.Automation.InvokePattern.Pattern, out var pattern)) return false;
+        ((System.Windows.Automation.InvokePattern)pattern).Invoke();
+        return true;
+    });
 
     private static bool Near(int value, double wanted) => Math.Abs(value - wanted) <= 2;
 

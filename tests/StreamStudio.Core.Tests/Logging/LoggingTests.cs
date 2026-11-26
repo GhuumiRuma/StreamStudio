@@ -33,6 +33,54 @@ public sealed class LoggingTests
     }
 
     [Fact]
+    public async Task StartingKeepsEveryLogTheLongestChoiceKeepsAndApplyTrimsAppAndEngineLogsToTheChoice()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-keep-" + Guid.NewGuid().ToString("N"));
+        var paths = AppPaths.ForRoot(root);
+        paths.EnsureCreated();
+        string Make(string name, int daysOld)
+        {
+            var file = Path.Combine(paths.LogsDir, name);
+            File.WriteAllText(file, "x");
+            File.SetLastWriteTime(file, DateTime.Now.AddDays(-daysOld));
+            return file;
+        }
+
+        var app20 = Make("streamstudio-20200101.log", 20);
+        var engine20 = Make("engine-20200101.log", 20);
+        var app40 = Make("streamstudio-20190101.log", 40);
+        await using (var provider = BuildProvider(paths))
+        {
+            var retention = provider.GetRequiredService<ILogRetention>();
+            Assert.True(File.Exists(app20) && File.Exists(engine20));
+            Assert.False(File.Exists(app40));
+            retention.Apply(14);
+            Assert.False(File.Exists(app20));
+            Assert.False(File.Exists(engine20));
+        }
+
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
+    public async Task DebugLinesAreWrittenOnlyWhileExtraDetailIsOn()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-detail-" + Guid.NewGuid().ToString("N"));
+        var paths = AppPaths.ForRoot(root);
+        await using (var provider = BuildProvider(paths))
+        {
+            var log = provider.GetRequiredService<ILogger<LoggingTests>>();
+            log.LogDebug("quiet-line");
+            provider.GetRequiredService<ILogRetention>().Detailed = true;
+            log.LogDebug("detail-line");
+        }
+
+        var text = string.Concat(Directory.GetFiles(paths.LogsDir, "streamstudio-*.log").Select(File.ReadAllText));
+        Assert.DoesNotContain("quiet-line", text, StringComparison.Ordinal);
+        Assert.Contains("detail-line", text, StringComparison.Ordinal);
+        Directory.Delete(root, recursive: true);
+    }
+    [Fact]
     public async Task RollsAtSizeLimit_CreatesDash1Dash2()
     {
         var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-roll-" + Guid.NewGuid().ToString("N"));
@@ -73,14 +121,14 @@ public sealed class LoggingTests
     }
 
     [Fact]
-    public async Task RetentionDeletesFilesOlderThan7Days()
+    public async Task RetentionDeletesFilesOlderThanTheLongestChoice()
     {
         var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-retention-" + Guid.NewGuid().ToString("N"));
         var paths = AppPaths.ForRoot(root);
         paths.EnsureCreated();
         var old = Path.Combine(paths.LogsDir, "streamstudio-20000101.log");
         await File.WriteAllTextAsync(old, "old", TestContext.Current.CancellationToken);
-        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-8));
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-31));
 
         await using var provider = BuildProvider(paths);
         _ = provider.GetRequiredService<ILogger<LoggingTests>>();
@@ -105,6 +153,28 @@ public sealed class LoggingTests
         }
 
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2));
+        await provider.DisposeAsync();
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
+    public async Task Disposing_the_file_logger_again_is_harmless_and_keeps_every_line()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-log-twice-" + Guid.NewGuid().ToString("N"));
+        var paths = AppPaths.ForRoot(root);
+        await using var provider = BuildProvider(paths);
+        var logger = provider.GetRequiredService<ILogger<LoggingTests>>();
+        for (var i = 0; i < 2_000; i++)
+        {
+            logger.LogInformation("twice-line {Index}", i);
+        }
+
+        var file = provider.GetServices<ILoggerProvider>().OfType<MaskedFileLoggerProvider>().Single();
+        Parallel.For(0, 4, _ => file.Dispose());
+        file.Dispose();
+
+        var text = string.Concat(Directory.GetFiles(paths.LogsDir, "streamstudio-*.log").Select(File.ReadAllText));
+        Assert.Contains("twice-line 1999", text, StringComparison.Ordinal);
         await provider.DisposeAsync();
         Directory.Delete(root, recursive: true);
     }
@@ -148,6 +218,8 @@ public sealed class LoggingTests
         Assert.Contains("Shutdown cleanup completed", flushed);
 
         logger.LogInformation("a late line");
+        // Flush first: Dispose deliberately gives the writer only 500 ms, and this test is about order, not that cap.
+        Assert.True(await provider.GetRequiredService<ILogFlushService>().FlushAsync(TimeSpan.FromSeconds(10)));
         await provider.DisposeAsync();
         var final = ReadLogs(paths);
         Assert.Contains("Shutdown cleanup completed", final);

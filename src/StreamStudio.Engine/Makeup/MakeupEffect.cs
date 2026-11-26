@@ -52,6 +52,7 @@ uniform texture2d maskA;
 uniform texture2d maskB;
 uniform texture2d maskC;
 uniform texture2d maskD;
+uniform texture2d maskE;
 
 sampler_state textureSampler {
 	Filter    = Linear;
@@ -156,6 +157,7 @@ float3 ApplyFace(float3 colour, float2 uv, float2 px, int index)
 	float4 mB = maskB.SampleLevel(textureSampler, at, 0) * rowA.w;
 	float4 mC = maskC.SampleLevel(textureSampler, at, 0) * rowA.w;
 	float4 mD = maskD.SampleLevel(textureSampler, at, 0) * rowA.w;
+	float4 mE = maskE.SampleLevel(textureSampler, at, 0) * rowA.w;
 
 	float scale = rowB.w;
 	float3 original = colour;
@@ -180,6 +182,10 @@ float3 ApplyFace(float3 colour, float2 uv, float2 px, int index)
 	float lipLine = mD.y;
 	float eyeZone = mD.z;
 	float lipGloss = mD.w;
+	float browSide = mE.x * gate;
+	float innerCorner = mE.y;
+	float outerCorner = mE.z;
+	float lipFull = mE.w;
 
 	// One blur serves smoothing, skin tone, glow, shine, under-eyes and eye sharpening.
 	float3 soft = colour;
@@ -237,10 +243,13 @@ float3 ApplyFace(float3 colour, float2 uv, float2 px, int index)
 	colour = Paint(colour, L_contour_color, L_contour_opacity * contour, 0.85);
 	colour = Paint(colour, L_blush_color, L_blush_opacity * blush, 0.35 + 0.4 * deep);
 	colour = Screen(colour, sheen, L_highlight_opacity * highlight * 0.9);
+	colour = Paint(colour, L_browSides_color, L_browSides_opacity * browSide, 0.5);
 
 	float shadow = L_eyeshadow_opacity;
 	colour = Paint(colour, L_eyeshadow_color, shadow * lid, 0.5);
 	colour = Paint(colour, L_eyeshadow_color2, shadow * crease * 0.9, 0.55);
+	colour = Paint(colour, L_eyeshadow_innerColor, L_eyeshadow_innerAmount * innerCorner, 0.5);
+	colour = Paint(colour, L_eyeshadow_cornerColor, L_eyeshadow_cornerAmount * outerCorner, 0.55);
 	float speck = Hash(floor(cell * 160.0));
 	float twinkle = 0.5 + 0.5 * sin(misc.y * 2.0 + speck * 40.0);
 	float glitter = step(0.93, speck) * twinkle;
@@ -270,10 +279,10 @@ float3 ApplyFace(float3 colour, float2 uv, float2 px, int index)
 		glossy = 0.6;
 		ink = lerp(ink, WithLuma(ink, Luma(ink) + 0.25), 0.6);
 	}
-	float worn = L_lips_opacity * lips;
+	float worn = L_lips_opacity * (lips + lipFull * L_lips_fullness);
 	float lipPower = saturate(L_lips_opacity * 2.0);
 	colour = Paint(colour, ink, worn, depth);
-	colour = Paint(colour, L_lips_color * 0.7, L_lips_liner * lipLine * lipPower, 0.6);
+	colour = Paint(colour, L_lips_linerColor, L_lips_liner * lipLine * lipPower, 0.6);
 	colour += saturate((Luma(original) - 0.45) * 2.0) * 0.1 * worn * (1.0 - glossy);
 	if (finish == 3)
 		colour += glitter * 0.4 * worn;

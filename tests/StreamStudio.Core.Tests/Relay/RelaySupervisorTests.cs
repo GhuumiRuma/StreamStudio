@@ -1,5 +1,4 @@
 using StreamStudio.Core.Relay;
-using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 
 namespace StreamStudio.Core.Tests.Relay;

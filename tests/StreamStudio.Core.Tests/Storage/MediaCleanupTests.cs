@@ -23,7 +23,7 @@ public sealed class MediaCleanupTests : IDisposable
         WriteOld(Path.Combine(paths.MediaDir, "keep.txt"));
         var service = new FakeStudioService(new StudioState { Stickers = [new Sticker { MediaId = referenced }] }, null);
         await new MediaCleanupHostedService(paths, service, NullLogger<MediaCleanupHostedService>.Instance).StartAsync(CancellationToken.None);
-        await Task.Delay(200);
+        await WaitUntilAsync(() => !File.Exists(Path.Combine(paths.MediaDir, "old.tmp")));
         Assert.True(File.Exists(Path.Combine(paths.MediaDir, referenced)));
         Assert.False(File.Exists(Path.Combine(paths.MediaDir, unreferenced)));
         Assert.True(File.Exists(Path.Combine(paths.MediaDir, recent)));
@@ -40,9 +40,15 @@ public sealed class MediaCleanupTests : IDisposable
         WriteOld(Path.Combine(paths.MediaDir, "old.tmp"));
         var service = new FakeStudioService(StudioState.CreateDefault(), "damaged");
         await new MediaCleanupHostedService(paths, service, NullLogger<MediaCleanupHostedService>.Instance).StartAsync(CancellationToken.None);
-        await Task.Delay(200);
+        await WaitUntilAsync(() => !File.Exists(Path.Combine(paths.MediaDir, "old.tmp")));
         Assert.True(File.Exists(Path.Combine(paths.MediaDir, media)));
         Assert.False(File.Exists(Path.Combine(paths.MediaDir, "old.tmp")));
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> done)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!done() && DateTime.UtcNow < until) await Task.Delay(20);
     }
 
     private static void WriteOld(string path)

@@ -1,5 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
-using StreamStudio.Core.TwitchChat;
+using StreamStudio.Core.Platforms.Twitch.Chat;
 
 namespace StreamStudio.Core.Chat;
 
