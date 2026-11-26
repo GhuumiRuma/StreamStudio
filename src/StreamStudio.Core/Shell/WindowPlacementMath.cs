@@ -70,72 +70,31 @@ public static class WindowPlacementMath
     }
 
     /// <summary>
-    /// Where the chat window opens, in screen pixels (<paramref name="screens"/> are whole screens, main screen first).
-    /// It goes back where she left it, moved fully onto the screen it's mostly on, so none of it is lost past an edge
-    /// after a screen was moved or its scaling changed. When it was never moved, or its screen is gone, it goes to the
-    /// right side of the main screen.
+    /// Where the chat window opens, in screen pixels (<paramref name="screens"/> are whole screens, main screen first):
+    /// back where she left it (<see cref="BackWhereSheLeftIt"/>), or on the right side of the main screen.
     /// </summary>
     /// <param name="scale">The main screen's scaling (1.5 for 150%), for the default size.</param>
-    public static WindowPlacement ChatWindow(WindowPlacement? saved, IReadOnlyList<ScreenBounds> screens, double scale = 1)
-    {
-        scale = double.IsFinite(scale) ? Math.Clamp(scale, 1, 5) : 1;
-        var primary = screens.Count > 0 ? screens[0] : new ScreenBounds(0, 0, 1920, 1080);
-        var fallback = ChatWindowDefault(primary, scale);
-        if (saved is null || !IsFinite(saved) || !screens.Any(s => Intersects(saved, s)))
-        {
-            return fallback;
-        }
-
-        var placement = Clamp(saved, screens, fallback.Width, fallback.Height, ChatWindowMinWidth, ChatWindowMinHeight);
-        var screen = screens.MaxBy(s => OverlapArea(placement, s)) ?? primary;
-        return FitInside(placement, screen);
-    }
+    public static WindowPlacement ChatWindow(WindowPlacement? saved, IReadOnlyList<ScreenBounds> screens, double scale = 1) =>
+        BackWhereSheLeftIt(saved, screens, ChatWindowMinWidth, ChatWindowMinHeight, primary => ChatWindowDefault(primary, Scale(scale)));
 
     /// <summary>
     /// Where the pop-out soundboard opens, in screen pixels (<paramref name="screens"/> are whole screens, main screen
-    /// first). Like <see cref="ChatWindow"/>: back where she left it, fully on the screen it's mostly on. When it was never
-    /// moved, or its screen is gone, it goes to the left side of the main screen, away from the chat window's spot.
+    /// first): back where she left it (<see cref="BackWhereSheLeftIt"/>), or on the left side of the main screen, away
+    /// from the chat window's spot.
     /// </summary>
     /// <param name="scale">The main screen's scaling (1.5 for 150%), for the default size.</param>
-    public static WindowPlacement SoundboardWindow(WindowPlacement? saved, IReadOnlyList<ScreenBounds> screens, double scale = 1)
-    {
-        scale = double.IsFinite(scale) ? Math.Clamp(scale, 1, 5) : 1;
-        var primary = screens.Count > 0 ? screens[0] : new ScreenBounds(0, 0, 1920, 1080);
-        var fallback = SoundboardWindowDefault(primary, scale);
-        if (saved is null || !IsFinite(saved) || !screens.Any(s => Intersects(saved, s)))
-        {
-            return fallback;
-        }
-
-        var placement = Clamp(saved, screens, fallback.Width, fallback.Height, SoundboardWindowMinWidth, SoundboardWindowMinHeight);
-        var screen = screens.MaxBy(s => OverlapArea(placement, s)) ?? primary;
-        return FitInside(placement, screen);
-    }
+    public static WindowPlacement SoundboardWindow(WindowPlacement? saved, IReadOnlyList<ScreenBounds> screens, double scale = 1) =>
+        BackWhereSheLeftIt(saved, screens, SoundboardWindowMinWidth, SoundboardWindowMinHeight, primary => SoundboardWindowDefault(primary, Scale(scale)));
 
     /// <summary>
-    /// Where the camera window opens, in screen pixels (<paramref name="screens"/> are whole screens, main screen first).
-    /// Like <see cref="ChatWindow"/>: back where she left it, fully on the screen it's mostly on. When it was never
-    /// moved, or its screen is gone, it goes in the middle of the main screen with a 16:9 picture.
+    /// Where the camera window opens, in screen pixels (<paramref name="screens"/> are whole screens, main screen first):
+    /// back where she left it (<see cref="BackWhereSheLeftIt"/>), or in the middle of the main screen with a 16:9 picture.
     /// </summary>
     /// <param name="scale">The main screen's scaling (1.5 for 150%), for the default size.</param>
     /// <param name="frameWidth">How much wider the window is than its picture (its borders), in screen pixels.</param>
     /// <param name="frameHeight">How much taller the window is than its picture (its title bar and borders).</param>
-    public static WindowPlacement CameraWindow(WindowPlacement? saved, IReadOnlyList<ScreenBounds> screens, double scale = 1, double frameWidth = 0, double frameHeight = 0)
-    {
-        scale = double.IsFinite(scale) ? Math.Clamp(scale, 1, 5) : 1;
-        frameWidth = double.IsFinite(frameWidth) ? Math.Clamp(frameWidth, 0, 200) : 0;
-        frameHeight = double.IsFinite(frameHeight) ? Math.Clamp(frameHeight, 0, 200) : 0;
-        var primary = screens.Count > 0 ? screens[0] : new ScreenBounds(0, 0, 1920, 1080);
-        var fallback = CameraWindowDefault(primary, scale, frameWidth, frameHeight);
-        if (saved is null || !IsFinite(saved) || !screens.Any(s => Intersects(saved, s)))
-        {
-            return fallback;
-        }
-
-        var placement = Clamp(saved, screens, fallback.Width, fallback.Height, CameraWindowMinWidth, CameraWindowMinHeight);
-        var screen = screens.MaxBy(s => OverlapArea(placement, s)) ?? primary;
-        return FitInside(placement, screen);
-    }
+    public static WindowPlacement CameraWindow(WindowPlacement? saved, IReadOnlyList<ScreenBounds> screens, double scale = 1, double frameWidth = 0, double frameHeight = 0) =>
+        BackWhereSheLeftIt(saved, screens, CameraWindowMinWidth, CameraWindowMinHeight, primary => CameraWindowDefault(primary, Scale(scale), Frame(frameWidth), Frame(frameHeight)));
 
     /// <summary>
     /// The window's size for a picture of <paramref name="pictureWidth"/> × <paramref name="pictureHeight"/> screen
@@ -149,8 +108,8 @@ public static class WindowPlacementMath
             pictureHeight = CameraWindowPictureHeight;
         }
 
-        frameWidth = double.IsFinite(frameWidth) ? Math.Clamp(frameWidth, 0, 200) : 0;
-        frameHeight = double.IsFinite(frameHeight) ? Math.Clamp(frameHeight, 0, 200) : 0;
+        frameWidth = Frame(frameWidth);
+        frameHeight = Frame(frameHeight);
         var room = Math.Min(1, Math.Min((screen.Width - frameWidth) / pictureWidth, (screen.Height - frameHeight) / pictureHeight));
         room = Math.Max(room, 0.01);
         var width = Math.Max(Math.Round(pictureWidth * room), CameraWindowMinWidth - frameWidth);
@@ -172,6 +131,14 @@ public static class WindowPlacementMath
             Width = width,
             Height = height,
         };
+    }
+
+    /// <summary>How much of <paramref name="p"/> is on <paramref name="s"/>, in square screen pixels.</summary>
+    public static double OverlapArea(WindowPlacement p, ScreenBounds s)
+    {
+        var width = Math.Min(p.Left + p.Width, s.Right) - Math.Max(p.Left, s.Left);
+        var height = Math.Min(p.Top + p.Height, s.Bottom) - Math.Max(p.Top, s.Top);
+        return width > 0 && height > 0 ? width * height : 0;
     }
 
     /// <summary>
@@ -262,6 +229,34 @@ public static class WindowPlacementMath
         return new PixelRect(left, top, left + (int)width, top + (int)height);
     }
 
+    /// <summary>
+    /// A pop-out window back where she left it, moved fully onto the screen it's mostly on, so none of it is lost past an
+    /// edge after a screen was moved or its scaling changed. When it was never moved, or its screen is gone, it goes
+    /// where <paramref name="byDefault"/> puts it on the main screen.
+    /// </summary>
+    private static WindowPlacement BackWhereSheLeftIt(
+        WindowPlacement? saved,
+        IReadOnlyList<ScreenBounds> screens,
+        double minWidth,
+        double minHeight,
+        Func<ScreenBounds, WindowPlacement> byDefault)
+    {
+        var primary = screens.Count > 0 ? screens[0] : new ScreenBounds(0, 0, 1920, 1080);
+        var fallback = byDefault(primary);
+        if (saved is null || !IsFinite(saved) || !screens.Any(s => Intersects(saved, s)))
+        {
+            return fallback;
+        }
+
+        var placement = Clamp(saved, screens, fallback.Width, fallback.Height, minWidth, minHeight);
+        var screen = screens.MaxBy(s => OverlapArea(placement, s)) ?? primary;
+        return FitInside(placement, screen);
+    }
+
+    private static double Scale(double scale) => double.IsFinite(scale) ? Math.Clamp(scale, 1, 5) : 1;
+
+    private static double Frame(double frame) => double.IsFinite(frame) ? Math.Clamp(frame, 0, 200) : 0;
+
     /// <summary>The right side of the main screen, halfway down, clear of the edge.</summary>
     private static WindowPlacement ChatWindowDefault(ScreenBounds primary, double scale)
     {
@@ -313,13 +308,6 @@ public static class WindowPlacementMath
     }
 
     private static bool IsFinite(WindowPlacement p) => double.IsFinite(p.Left) && double.IsFinite(p.Top) && double.IsFinite(p.Width) && double.IsFinite(p.Height) && p.Width > 0 && p.Height > 0;
-
-    private static double OverlapArea(WindowPlacement p, ScreenBounds s)
-    {
-        var width = Math.Min(p.Left + p.Width, s.Right) - Math.Max(p.Left, s.Left);
-        var height = Math.Min(p.Top + p.Height, s.Bottom) - Math.Max(p.Top, s.Top);
-        return width > 0 && height > 0 ? width * height : 0;
-    }
 
     private static bool Intersects(WindowPlacement p, ScreenBounds s)
     {

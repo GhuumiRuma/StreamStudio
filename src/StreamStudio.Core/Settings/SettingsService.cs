@@ -149,19 +149,29 @@ internal sealed class SettingsService : JsonStateStore<AppSettings>, ISettingsSe
         window ??= new ChatWindowSettings();
         window.Background = Limit(window.Background, ChatWindowSettings.MinBackground, ChatWindowSettings.MaxBackground, ChatWindowSettings.DefaultBackground);
         window.TextSize = Limit(window.TextSize, ChatWindowSettings.MinTextSize, ChatWindowSettings.MaxTextSize, ChatWindowSettings.DefaultTextSize);
-        if (window.Placement is { } placement)
+        KeepPlacementOnADesktop(window);
+        return window;
+    }
+
+    /// <summary>
+    /// A pop-out window's spot or size that isn't a number on a real desktop is dropped, so it opens in its default spot.
+    /// A spot that is one is never maximized.
+    /// </summary>
+    private static void KeepPlacementOnADesktop(IPopOutWindowSettings window)
+    {
+        if (window.Placement is not { } placement)
         {
-            if (IsCoordinate(placement.Left) && IsCoordinate(placement.Top) && IsSize(placement.Width) && IsSize(placement.Height))
-            {
-                placement.Maximized = false;
-            }
-            else
-            {
-                window.Placement = null;
-            }
+            return;
         }
 
-        return window;
+        if (IsCoordinate(placement.Left) && IsCoordinate(placement.Top) && IsSize(placement.Width) && IsSize(placement.Height))
+        {
+            placement.Maximized = false;
+        }
+        else
+        {
+            window.Placement = null;
+        }
     }
 
     /// <summary>
@@ -210,33 +220,21 @@ internal sealed class SettingsService : JsonStateStore<AppSettings>, ISettingsSe
 
     /// <summary>
     /// The pop-out soundboard's settings, so a damaged or hand-edited file can't lose it or point it at nonsense: a
-    /// spot or size that isn't a number on a real desktop is dropped (it opens in its default spot), and a board id that
-    /// can't be one is dropped (it shows the first board).
+    /// damaged spot is dropped (it opens in its default spot), and a board id that can't be one is dropped (it shows the
+    /// first board).
     /// </summary>
     private static SoundboardWindowSettings NormalizeSoundboardWindow(SoundboardWindowSettings? window)
     {
         window ??= new SoundboardWindowSettings();
         var board = window.BoardId?.Trim();
         window.BoardId = string.IsNullOrEmpty(board) || board.Length > SoundboardWindowSettings.MaxBoardIdLength || board.Any(char.IsControl) ? null : board;
-        if (window.Placement is { } placement)
-        {
-            if (IsCoordinate(placement.Left) && IsCoordinate(placement.Top) && IsSize(placement.Width) && IsSize(placement.Height))
-            {
-                placement.Maximized = false;
-            }
-            else
-            {
-                window.Placement = null;
-            }
-        }
-
+        KeepPlacementOnADesktop(window);
         return window;
     }
 
     /// <summary>
-    /// The camera window's settings, so a damaged or hand-edited file can't lose it: a spot or size that isn't a number
-    /// on a real desktop is dropped (it opens in its default spot), and a camera name that can't be one is dropped (it
-    /// shows her first camera).
+    /// The camera window's settings, so a damaged or hand-edited file can't lose it: a damaged spot is dropped (it opens
+    /// in its default spot), and a camera name that can't be one is dropped (it shows her first camera).
     /// </summary>
     private static CameraWindowSettings NormalizeCameraWindow(CameraWindowSettings? window)
     {
@@ -246,18 +244,7 @@ internal sealed class SettingsService : JsonStateStore<AppSettings>, ISettingsSe
             window.Camera = null;
         }
 
-        if (window.Placement is { } placement)
-        {
-            if (IsCoordinate(placement.Left) && IsCoordinate(placement.Top) && IsSize(placement.Width) && IsSize(placement.Height))
-            {
-                placement.Maximized = false;
-            }
-            else
-            {
-                window.Placement = null;
-            }
-        }
-
+        KeepPlacementOnADesktop(window);
         return window;
     }
 

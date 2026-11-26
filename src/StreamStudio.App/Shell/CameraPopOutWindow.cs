@@ -16,7 +16,7 @@ namespace StreamStudio.App.Shell;
 /// no picture), never takes the keyboard when it opens, and its picture keeps its shape while she drags its edges.
 /// Use it only on the thread that made it.
 /// </summary>
-internal sealed unsafe class CameraPopOutWindow
+internal sealed unsafe class CameraPopOutWindow : IHostedWindow
 {
     private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1);
 
@@ -88,12 +88,12 @@ internal sealed unsafe class CameraPopOutWindow
         _front = GC.AllocateUninitializedArray<byte>(slot);
         _back = GC.AllocateUninitializedArray<byte>(slot);
 
-        var screens = ChatWindowNative.Screens();
+        var screens = User32.Screens();
         var bounds = screens.Select(s => s.Bounds).ToList();
         var scale = screens.Count > 0 ? screens[0].Scale : 1;
         var saved = _settings.Current.CameraWindow.Placement;
         _shapeToFrame = saved is null;
-        var spot = Round(WindowPlacementMath.CameraWindow(saved, bounds, scale));
+        var spot = User32.NativeRect.From(WindowPlacementMath.CameraWindow(saved, bounds, scale));
 
         nint hwnd;
         t_creating = this;
@@ -111,8 +111,8 @@ internal sealed unsafe class CameraPopOutWindow
         if (saved is null)
         {
             // Now its borders are known, its picture can be 16:9 exactly.
-            spot = Round(WindowPlacementMath.CameraWindow(null, bounds, scale, _borderWidth, _borderHeight));
-            ChatWindowNative.MoveAndSize(hwnd, spot.Left, spot.Top, spot.Width, spot.Height);
+            spot = User32.NativeRect.From(WindowPlacementMath.CameraWindow(null, bounds, scale, _borderWidth, _borderHeight));
+            User32.MoveAndSize(hwnd, spot.Left, spot.Top, spot.Width, spot.Height);
             MeasureBorders(hwnd);
         }
 
@@ -145,17 +145,17 @@ internal sealed unsafe class CameraPopOutWindow
         pictureWidth = Math.Round(pictureWidth * fit);
         pictureHeight = Math.Round(pictureHeight * fit);
 
-        var rect = ChatWindowNative.WindowRect(hwnd);
-        var screens = ChatWindowNative.Screens();
+        var rect = User32.WindowRect(hwnd);
+        var screens = User32.Screens();
         if (screens.Count == 0 || rect.Width <= 0 || rect.Height <= 0)
         {
             return;
         }
 
-        var current = Placement(rect);
-        var screen = screens.MaxBy(s => Overlap(current, s.Bounds))!.Bounds;
+        var current = rect.ToPlacement();
+        var screen = screens.MaxBy(s => WindowPlacementMath.OverlapArea(current, s.Bounds))!.Bounds;
         var (windowWidth, windowHeight) = WindowPlacementMath.CameraWindowSize(pictureWidth, pictureHeight, screen, _borderWidth, _borderHeight);
-        var spot = Round(WindowPlacementMath.FitInside(
+        var spot = User32.NativeRect.From(WindowPlacementMath.FitInside(
             new WindowPlacement
             {
                 Left = rect.Left + ((rect.Width - windowWidth) / 2),
@@ -166,7 +166,7 @@ internal sealed unsafe class CameraPopOutWindow
             screen));
 
         _shapeToFrame = false;
-        ChatWindowNative.MoveAndSize(hwnd, spot.Left, spot.Top, spot.Width, spot.Height);
+        User32.MoveAndSize(hwnd, spot.Left, spot.Top, spot.Width, spot.Height);
         MeasureBorders(hwnd);
         UpdateMaxSize(hwnd);
         SavePlacement(hwnd);
@@ -297,7 +297,7 @@ internal sealed unsafe class CameraPopOutWindow
             }
 
             case CameraWindowNative.WmSizing when wParam is >= 1 and <= 8:
-                KeepShape((int)wParam, (ChatWindowNative.NativeRect*)lParam);
+                KeepShape((int)wParam, (User32.NativeRect*)lParam);
                 result = 1;
                 return true;
 
@@ -389,7 +389,7 @@ internal sealed unsafe class CameraPopOutWindow
     /// Draws the latest picture, as big as fits, with black around it only where its shape differs. True when it has
     /// a picture whose shape differs from the window's.
     /// </summary>
-    private bool Draw(nint hdc, ChatWindowNative.NativeRect client)
+    private bool Draw(nint hdc, User32.NativeRect client)
     {
         ReadLatest();
         var box = WindowPlacementMath.CameraPictureBox(_frame.Width, _frame.Height, client.Width, client.Height);
@@ -447,17 +447,17 @@ internal sealed unsafe class CameraPopOutWindow
             return;
         }
 
-        var rect = ChatWindowNative.WindowRect(hwnd);
+        var rect = User32.WindowRect(hwnd);
         var width = Math.Max(box.Width + _borderWidth, (int)WindowPlacementMath.CameraWindowMinWidth);
         var height = Math.Max(box.Height + _borderHeight, (int)WindowPlacementMath.CameraWindowMinHeight);
-        ChatWindowNative.MoveAndSize(hwnd, rect.Left + ((rect.Width - width) / 2), rect.Top + ((rect.Height - height) / 2), width, height);
+        User32.MoveAndSize(hwnd, rect.Left + ((rect.Width - width) / 2), rect.Top + ((rect.Height - height) / 2), width, height);
         MeasureBorders(hwnd);
         UpdateMaxSize(hwnd);
         SavePlacement(hwnd);
     }
 
     /// <summary>While she drags an edge or corner: the picture keeps its shape, and stays between the smallest and biggest.</summary>
-    private void KeepShape(int edge, ChatWindowNative.NativeRect* rect)
+    private void KeepShape(int edge, User32.NativeRect* rect)
     {
         var (shapeWidth, shapeHeight) = PictureShape();
         var next = WindowPlacementMath.CameraWindowSizing(
@@ -481,7 +481,7 @@ internal sealed unsafe class CameraPopOutWindow
 
     private void MeasureBorders(nint hwnd)
     {
-        var rect = ChatWindowNative.WindowRect(hwnd);
+        var rect = User32.WindowRect(hwnd);
         var client = CameraWindowNative.ClientRect(hwnd);
         if (rect.Width <= 0 || rect.Height <= 0 || client.Width <= 0 || client.Height <= 0)
         {
@@ -515,21 +515,20 @@ internal sealed unsafe class CameraPopOutWindow
             return;
         }
 
-        var rect = ChatWindowNative.WindowRect(hwnd);
+        var rect = User32.WindowRect(hwnd);
         if (rect.Width <= 0 || rect.Height <= 0)
         {
             return;
         }
 
-        if (_settings.Current.CameraWindow.Placement is { } saved
-            && saved.Left == rect.Left && saved.Top == rect.Top && saved.Width == rect.Width && saved.Height == rect.Height)
+        if (rect.Matches(_settings.Current.CameraWindow.Placement))
         {
             return;
         }
 
         try
         {
-            _settings.Update(s => s.CameraWindow.Placement = Placement(rect));
+            _settings.Update(s => s.CameraWindow.Placement = rect.ToPlacement());
         }
         catch (Exception ex)
         {
@@ -578,18 +577,5 @@ internal sealed unsafe class CameraPopOutWindow
         ReleaseBuffers();
         _logger.LogInformation("The camera window was closed by Windows. It showed {Pictures} pictures.", FramesShown);
         _ = _dispatcher.InvokeAsync(() => Closed?.Invoke(this, EventArgs.Empty));
-    }
-
-    private static WindowPlacement Placement(ChatWindowNative.NativeRect rect) =>
-        new() { Left = rect.Left, Top = rect.Top, Width = rect.Width, Height = rect.Height };
-
-    private static (int Left, int Top, int Width, int Height) Round(WindowPlacement placement) =>
-        ((int)Math.Round(placement.Left), (int)Math.Round(placement.Top), (int)Math.Round(placement.Width), (int)Math.Round(placement.Height));
-
-    private static double Overlap(WindowPlacement placement, ScreenBounds screen)
-    {
-        var width = Math.Min(placement.Left + placement.Width, screen.Right) - Math.Max(placement.Left, screen.Left);
-        var height = Math.Min(placement.Top + placement.Height, screen.Bottom) - Math.Max(placement.Top, screen.Top);
-        return width > 0 && height > 0 ? width * height : 0;
     }
 }
