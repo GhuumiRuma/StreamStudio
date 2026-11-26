@@ -67,10 +67,10 @@ Each folder with services has a `*Registration.cs` that adds them to the app's s
 
 ## Code and test style
 
-There is no `.editorconfig` and no extra analyzer package, so the simple rule is: **match the code around you.** This is what the code does today:
+The `.editorconfig` at the root writes the main rules down for your editor. They're only suggestions: none of them warns or fails a build, and there's no extra analyzer package. So the simple rule is still: **match the code around you.** This is what the code does today:
 
-- C# with nullable reference types on, **file-scoped namespaces**, 4 spaces (no tabs) and braces on their own line.
-- PascalCase names. Async methods end in `Async`. Classes are `sealed` (and `internal` unless they need to be public). Services are interfaces, like `ISecretStore`, so tests can swap in fakes.
+- C# with nullable reference types on, **file-scoped namespaces**, 4 spaces (no tabs), braces on their own line, and files end with a newline. A short statement can sit on its line without braces (`if (x) return;`).
+- PascalCase names, and private fields are `_camelCase`. Async methods end in `Async` (an `async void` event handler keeps its `On...` name). Classes are `sealed` (and `internal` unless they need to be public). Services are interfaces, like `ISecretStore`, so tests can swap in fakes.
 - Package versions live in one place, `Directory.Packages.props`. Add a new package's version there, not in the project file.
 - Add a short `///` comment only where something isn't obvious. Try not to add compiler warnings.
 - State that changes from more than one thread lives in an `ObservableState<T>` (or a page model's `PageModel<TState>`) and changes with `Update(s => s with { ... })`, never by reading it and writing a copy in two steps, so two changes can't undo each other. `Changed` is raised after the lock is let go.
