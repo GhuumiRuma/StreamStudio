@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -27,7 +28,7 @@ internal sealed partial class ObsStudioService
         try
         {
             var list = await _obs.RequestAsync("GetSceneList", cancellationToken: cancellationToken).ConfigureAwait(false);
-            if (ObsSources.ReadString(list, "currentProgramSceneName") is { } live)
+            if (JsonRead.Text(list, "currentProgramSceneName") is { } live)
             {
                 if (!string.Equals(live, State.ProgramScene, StringComparison.Ordinal)) Announce(s => s with { ProgramScene = live });
                 return live;
@@ -55,22 +56,22 @@ internal sealed partial class ObsStudioService
         {
             foreach (var value in list.EnumerateArray())
             {
-                var name = ObsSources.ReadString(value, "transitionName");
+                var name = JsonRead.Text(value, "transitionName");
                 if (string.IsNullOrWhiteSpace(name) || transitions.Any(item => item.Name == name))
                 {
                     continue;
                 }
 
-                transitions.Add(new ObsSceneTransition(name, ObsSources.ReadString(value, "transitionKind") ?? name));
+                transitions.Add(new ObsSceneTransition(name, JsonRead.Text(value, "transitionKind") ?? name));
             }
         }
 
-        var currentName = ObsSources.ReadString(response, "currentSceneTransitionName");
+        var currentName = JsonRead.Text(response, "currentSceneTransitionName");
         int? duration = null;
         if (State.Capabilities.Supports("GetCurrentSceneTransition"))
         {
             var current = await _obs.RequestAsync("GetCurrentSceneTransition", cancellationToken: cancellationToken).ConfigureAwait(false);
-            var reportedDuration = ObsSources.ReadInt(current, "transitionDuration");
+            var reportedDuration = JsonRead.RoundedInt(current, "transitionDuration");
             if (reportedDuration is >= 1)
             {
                 duration = Math.Clamp(reportedDuration.Value, 50, 20_000);
@@ -173,7 +174,7 @@ internal sealed partial class ObsStudioService
                     ["sceneItemId"] = item.Id,
                     ["destinationSceneName"] = name,
                 }, cancellationToken).ConfigureAwait(false);
-                if (item.Locked && ObsSources.ReadInt(copy, "sceneItemId") is { } copyId)
+                if (item.Locked && JsonRead.RoundedInt(copy, "sceneItemId") is { } copyId)
                 {
                     await _obs.RequestAsync("SetSceneItemLocked", new JsonObject { ["sceneName"] = name, ["sceneItemId"] = copyId, ["sceneItemLocked"] = true }, cancellationToken).ConfigureAwait(false);
                 }
@@ -387,7 +388,7 @@ internal sealed partial class ObsStudioService
             var at = i * 5;
             if (at + 4 >= results.Count || !results[at].Success) continue;
             var settingsResponse = results[at].ResponseData;
-            var kind = ObsSources.ReadString(settingsResponse, "inputKind") ?? State.FindInput(inputNames[i])?.Kind;
+            var kind = JsonRead.Text(settingsResponse, "inputKind") ?? State.FindInput(inputNames[i])?.Kind;
             if (string.IsNullOrEmpty(kind)) continue;
             var settings = settingsResponse.TryGetProperty("inputSettings", out var s) ? s.Clone() : JsonSerializer.SerializeToElement(new JsonObject());
             var filters = new List<ObsFilterRecipe>();
@@ -395,11 +396,11 @@ internal sealed partial class ObsStudioService
             {
                 foreach (var filter in list.EnumerateArray())
                 {
-                    var filterName = ObsSources.ReadString(filter, "filterName");
-                    var filterKind = ObsSources.ReadString(filter, "filterKind");
+                    var filterName = JsonRead.Text(filter, "filterName");
+                    var filterKind = JsonRead.Text(filter, "filterKind");
                     if (filterName is null || filterKind is null) continue;
                     var filterSettings = filter.TryGetProperty("filterSettings", out var fs) ? fs.Clone() : JsonSerializer.SerializeToElement(new JsonObject());
-                    filters.Add(new ObsFilterRecipe(filterName, filterKind, ObsSources.ReadBool(filter, "filterEnabled") ?? true, filterSettings));
+                    filters.Add(new ObsFilterRecipe(filterName, filterKind, JsonRead.Bool(filter, "filterEnabled") ?? true, filterSettings));
                 }
             }
 
@@ -408,9 +409,9 @@ internal sealed partial class ObsStudioService
                 kind,
                 settings,
                 filters,
-                results[at + 2].Success ? ObsSources.ReadDouble(results[at + 2].ResponseData, "inputVolumeMul") : null,
-                results[at + 3].Success ? ObsSources.ReadBool(results[at + 3].ResponseData, "inputMuted") : null,
-                results[at + 4].Success ? ObsSources.ReadString(results[at + 4].ResponseData, "monitorType") : null);
+                results[at + 2].Success ? JsonRead.Double(results[at + 2].ResponseData, "inputVolumeMul") : null,
+                results[at + 3].Success ? JsonRead.Bool(results[at + 3].ResponseData, "inputMuted") : null,
+                results[at + 4].Success ? JsonRead.Text(results[at + 4].ResponseData, "monitorType") : null);
         }
 
         return result;
@@ -443,7 +444,7 @@ internal sealed partial class ObsStudioService
                 ["inputSettings"] = ToNode(input.Settings),
                 ["sceneItemEnabled"] = false,
             }, cancellationToken).ConfigureAwait(false);
-            itemId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
+            itemId = JsonRead.RoundedInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
             part.Id = itemId;
             await ApplyInputExtrasAsync(input, cancellationToken).ConfigureAwait(false);
             part.InputReady = true;
@@ -456,7 +457,7 @@ internal sealed partial class ObsStudioService
                 ["sourceName"] = recipe.SourceName,
                 ["sceneItemEnabled"] = false,
             }, cancellationToken).ConfigureAwait(false);
-            itemId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
+            itemId = JsonRead.RoundedInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
             part.Id = itemId;
         }
 
@@ -526,13 +527,13 @@ internal sealed partial class ObsStudioService
             if (caps.Supports("GetSceneItemBlendMode"))
             {
                 var blend = await _obs.RequestAsync("GetSceneItemBlendMode", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId }, cancellationToken).ConfigureAwait(false);
-                recipe = recipe with { BlendMode = ObsSources.ReadString(blend, "sceneItemBlendMode") };
+                recipe = recipe with { BlendMode = JsonRead.Text(blend, "sceneItemBlendMode") };
             }
 
             if (caps.Supports("GetSceneItemExtras"))
             {
                 var extras = await _obs.RequestAsync("GetSceneItemExtras", new JsonObject { ["sceneName"] = recipe.SceneName, ["sceneItemId"] = itemId }, cancellationToken).ConfigureAwait(false);
-                recipe = recipe with { ScaleFilter = ObsSources.ReadString(extras, "sceneItemScaleFilter") };
+                recipe = recipe with { ScaleFilter = JsonRead.Text(extras, "sceneItemScaleFilter") };
                 if (extras.ValueKind == JsonValueKind.Object && extras.TryGetProperty("sceneItemTikTok", out var tikTok) && tikTok.ValueKind == JsonValueKind.Object)
                 {
                     recipe = recipe with { TikTok = tikTok.Clone() };

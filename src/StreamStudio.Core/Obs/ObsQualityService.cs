@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -242,7 +243,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
 
         var profile = await _profile.RefreshAsync(cancellationToken).ConfigureAwait(false);
         var video = ObsVideoSettings.FromJson(answers[0].ResponseData);
-        var customServer = service is not { Success: true } || !string.Equals(ObsSources.ReadString(service.ResponseData, "streamServiceType"), "rtmp_common", StringComparison.Ordinal);
+        var customServer = service is not { Success: true } || !string.Equals(JsonRead.Text(service.ResponseData, "streamServiceType"), "rtmp_common", StringComparison.Ordinal);
         var advanced = string.Equals(Value(mode), "Advanced", StringComparison.OrdinalIgnoreCase);
         ObsQualityInfo info;
         if (advanced)
@@ -274,7 +275,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
             new("GetProfileParameter", new JsonObject { ["parameterCategory"] = category, ["parameterName"] = name });
 
         static string? Value(ObsBatchResult result) =>
-            result.Success ? ObsSources.ReadString(result.ResponseData, "parameterValue") ?? ObsSources.ReadString(result.ResponseData, "defaultParameterValue") : null;
+            result.Success ? JsonRead.Text(result.ResponseData, "parameterValue") ?? JsonRead.Text(result.ResponseData, "defaultParameterValue") : null;
     }
 
     /// <summary>
@@ -308,7 +309,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
         new("GetProfileParameter", new JsonObject { ["parameterCategory"] = category, ["parameterName"] = name });
 
     private static string? EngineValue(ObsBatchResult result) =>
-        result.Success ? ObsSources.ReadString(result.ResponseData, "parameterValue") ?? ObsSources.ReadString(result.ResponseData, "defaultParameterValue") : null;
+        result.Success ? JsonRead.Text(result.ResponseData, "parameterValue") ?? JsonRead.Text(result.ResponseData, "defaultParameterValue") : null;
 
     /// <summary>The engine's encoder as an Advanced-mode id (what <see cref="ObsQuality"/> expects); the engine never switches it for a preset.</summary>
     internal static string? EngineEncoderId(string? value) => ObsQuality.FamilyOf(value) switch
@@ -336,7 +337,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
         try
         {
             var status = await _obs.RequestAsync("GetStreamStatus", cancellationToken: cancellationToken).ConfigureAwait(false);
-            if (ObsSources.ReadBool(status, "outputActive") == true) return ObsActionResult.Failure("You're live, so the quality can't change right now. Stop streaming first, then pick the preset again.");
+            if (JsonRead.Bool(status, "outputActive") == true) return ObsActionResult.Failure("You're live, so the quality can't change right now. Stop streaming first, then pick the preset again.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

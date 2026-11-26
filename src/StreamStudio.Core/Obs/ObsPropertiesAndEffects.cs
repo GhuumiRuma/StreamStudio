@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using StreamStudio.Core.FaceLooks;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -8,11 +9,10 @@ public sealed record ObsPropertyForm(string SourceName, string? FilterName, stri
 {
     public static ObsPropertyForm FromJson(JsonElement response)
     {
-        static string ReadString(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : string.Empty;
         var properties = response.TryGetProperty("properties", out var p) && p.ValueKind == JsonValueKind.Array
             ? p.EnumerateArray().Select(ObsPropertyField.FromJson).ToArray()
             : [];
-        return new ObsPropertyForm(ReadString(response, "sourceName"), ReadString(response, "filterName") is { Length: > 0 } f ? f : null, ReadString(response, "kind"), properties);
+        return new ObsPropertyForm(JsonRead.StringOrEmpty(response, "sourceName"), JsonRead.String(response, "filterName") is { Length: > 0 } f ? f : null, JsonRead.StringOrEmpty(response, "kind"), properties);
     }
 }
 
@@ -44,38 +44,34 @@ public sealed record ObsPropertyField(
 {
     public static ObsPropertyField FromJson(JsonElement e)
     {
-        static string ReadString(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : string.Empty;
-        static string? ReadMaybeString(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-        static bool ReadBool(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False && v.GetBoolean();
-        static double? ReadDouble(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && double.IsFinite(d) ? d : null;
         static JsonElement? CloneValue(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Undefined ? v.Clone() : null;
         var items = e.TryGetProperty("items", out var its) && its.ValueKind == JsonValueKind.Array ? its.EnumerateArray().Select(ObsPropertyListItem.FromJson).ToArray() : [];
         var children = e.TryGetProperty("children", out var kids) && kids.ValueKind == JsonValueKind.Array ? kids.EnumerateArray().Select(FromJson).ToArray() : [];
         return new ObsPropertyField(
-            ReadString(e, "name"),
-            ReadString(e, "label"),
-            ReadString(e, "type"),
+            JsonRead.StringOrEmpty(e, "name"),
+            JsonRead.StringOrEmpty(e, "label"),
+            JsonRead.StringOrEmpty(e, "type"),
             !e.TryGetProperty("visible", out var visible) || visible.GetBoolean(),
             !e.TryGetProperty("enabled", out var enabled) || enabled.GetBoolean(),
             CloneValue(e, "value"),
             CloneValue(e, "defaultValue"),
-            ReadDouble(e, "min"),
-            ReadDouble(e, "max"),
-            ReadDouble(e, "step"),
-            ReadMaybeString(e, "suffix"),
-            ReadBool(e, "slider"),
-            ReadBool(e, "password"),
-            ReadBool(e, "multiline"),
-            ReadBool(e, "info"),
-            ReadMaybeString(e, "pathType"),
-            ReadMaybeString(e, "filter"),
-            ReadMaybeString(e, "defaultPath"),
-            ReadMaybeString(e, "listType"),
-            ReadMaybeString(e, "listFormat"),
+            JsonRead.Double(e, "min"),
+            JsonRead.Double(e, "max"),
+            JsonRead.Double(e, "step"),
+            JsonRead.String(e, "suffix"),
+            JsonRead.IsTrue(e, "slider"),
+            JsonRead.IsTrue(e, "password"),
+            JsonRead.IsTrue(e, "multiline"),
+            JsonRead.IsTrue(e, "info"),
+            JsonRead.String(e, "pathType"),
+            JsonRead.String(e, "filter"),
+            JsonRead.String(e, "defaultPath"),
+            JsonRead.String(e, "listType"),
+            JsonRead.String(e, "listFormat"),
             items,
             children,
-            ReadBool(e, "checkable"),
-            ReadBool(e, "checked"));
+            JsonRead.IsTrue(e, "checkable"),
+            JsonRead.IsTrue(e, "checked"));
     }
 }
 
@@ -83,10 +79,8 @@ public sealed record ObsPropertyListItem(string Name, JsonElement Value, bool En
 {
     public static ObsPropertyListItem FromJson(JsonElement e)
     {
-        var name = e.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? string.Empty : string.Empty;
         var value = e.TryGetProperty("value", out var v) ? v.Clone() : JsonSerializer.SerializeToElement(string.Empty);
-        var enabled = !e.TryGetProperty("enabled", out var en) || en.ValueKind is not (JsonValueKind.True or JsonValueKind.False) || en.GetBoolean();
-        return new ObsPropertyListItem(name, value, enabled);
+        return new ObsPropertyListItem(JsonRead.StringOrEmpty(e, "name"), value, JsonRead.Bool(e, "enabled") ?? true);
     }
 }
 
@@ -94,11 +88,8 @@ public sealed record ObsSourceFilterInfo(string Name, string Kind, bool Enabled,
 {
     public static ObsSourceFilterInfo FromJson(JsonElement e)
     {
-        static string ReadString(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : string.Empty;
-        static int ReadInt(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : 0;
-        var enabled = !e.TryGetProperty("filterEnabled", out var en) || en.ValueKind is not (JsonValueKind.True or JsonValueKind.False) || en.GetBoolean();
         var settings = e.TryGetProperty("filterSettings", out var s) ? s.Clone() : JsonSerializer.SerializeToElement(new JsonObject());
-        return new ObsSourceFilterInfo(ReadString(e, "filterName"), ReadString(e, "filterKind"), enabled, ReadInt(e, "filterIndex"), settings);
+        return new ObsSourceFilterInfo(JsonRead.StringOrEmpty(e, "filterName"), JsonRead.StringOrEmpty(e, "filterKind"), JsonRead.Bool(e, "filterEnabled") ?? true, JsonRead.Int(e, "filterIndex") ?? 0, settings);
     }
 }
 
@@ -167,14 +158,14 @@ public static class ObsEffects
         return json;
     }
 
-    public static string ColorType(JsonElement settings) => ObsSources.ReadString(settings, "key_color_type") ?? "green";
-    public static int Similarity(JsonElement settings) => ObsSources.ReadInt(settings, "similarity") ?? 400;
-    public static int Smoothness(JsonElement settings) => ObsSources.ReadInt(settings, "smoothness") ?? 80;
-    public static int Spill(JsonElement settings) => ObsSources.ReadInt(settings, "spill") ?? 100;
+    public static string ColorType(JsonElement settings) => JsonRead.Text(settings, "key_color_type") ?? "green";
+    public static int Similarity(JsonElement settings) => JsonRead.RoundedInt(settings, "similarity") ?? 400;
+    public static int Smoothness(JsonElement settings) => JsonRead.RoundedInt(settings, "smoothness") ?? 80;
+    public static int Spill(JsonElement settings) => JsonRead.RoundedInt(settings, "spill") ?? 100;
 
     public static string ObsColorToHex(JsonElement settings, string property = "key_color")
     {
-        var value = ObsSources.ReadInt(settings, property) ?? 0x00ff00;
+        var value = JsonRead.RoundedInt(settings, property) ?? 0x00ff00;
         var r = value & 0xff;
         var g = (value >> 8) & 0xff;
         var b = (value >> 16) & 0xff;

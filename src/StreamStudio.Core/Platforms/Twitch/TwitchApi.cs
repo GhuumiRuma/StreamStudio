@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Platforms.Twitch;
 
@@ -398,8 +399,8 @@ internal sealed class TwitchApi : IDisposable
                 string? message = null, error = null;
                 if (body is { ValueKind: JsonValueKind.Object } root)
                 {
-                    message = Text(root, "message");
-                    error = Text(root, "error");
+                    message = JsonRead.String(root, "message");
+                    error = JsonRead.String(root, "error");
                 }
 
                 if (kind != TwitchReplyKind.Ok)
@@ -496,12 +497,12 @@ internal sealed class TwitchApi : IDisposable
     private static TwitchDeviceCode? ReadDeviceCode(JsonElement? json)
     {
         if (json is not { ValueKind: JsonValueKind.Object } root) return null;
-        var device = Text(root, "device_code");
-        var user = Text(root, "user_code")?.Trim();
+        var device = JsonRead.String(root, "device_code");
+        var user = JsonRead.String(root, "user_code")?.Trim();
         var expires = Seconds(root, "expires_in");
         if (string.IsNullOrWhiteSpace(device) || string.IsNullOrEmpty(user) || user.Length > MaxUserCodeLength || expires is null) return null;
         if (!user.All(static c => char.IsAsciiLetterOrDigit(c) || c == '-')) return null;
-        var uri = Text(root, "verification_uri");
+        var uri = JsonRead.String(root, "verification_uri");
         return new TwitchDeviceCode(
             device,
             user,
@@ -513,8 +514,8 @@ internal sealed class TwitchApi : IDisposable
     private static TwitchTokens? ReadTokens(JsonElement? json)
     {
         if (json is not { ValueKind: JsonValueKind.Object } root) return null;
-        var access = Text(root, "access_token");
-        var refresh = Text(root, "refresh_token");
+        var access = JsonRead.String(root, "access_token");
+        var refresh = JsonRead.String(root, "refresh_token");
         if (string.IsNullOrWhiteSpace(access) || string.IsNullOrWhiteSpace(refresh)) return null;
         return new TwitchTokens(access, refresh, Strings(root, "scope"));
     }
@@ -522,12 +523,12 @@ internal sealed class TwitchApi : IDisposable
     private static TwitchTokenInfo? ReadTokenInfo(JsonElement? json)
     {
         if (json is not { ValueKind: JsonValueKind.Object } root) return null;
-        var userId = TwitchNames.UserId(Text(root, "user_id"));
+        var userId = TwitchNames.UserId(JsonRead.String(root, "user_id"));
         if (userId is null) return null;
         return new TwitchTokenInfo(
-            Text(root, "client_id") ?? string.Empty,
+            JsonRead.String(root, "client_id") ?? string.Empty,
             userId,
-            TwitchNames.Login(Text(root, "login")),
+            TwitchNames.Login(JsonRead.String(root, "login")),
             Strings(root, "scopes"),
             Seconds(root, "expires_in") ?? TimeSpan.Zero);
     }
@@ -543,8 +544,8 @@ internal sealed class TwitchApi : IDisposable
 
         foreach (var item in data.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.Object || Text(item, "id") is not { Length: > 0 } id) continue;
-            return new TwitchEventSubscription(id, Text(item, "status") ?? string.Empty, Count(item, "cost"), Count(root, "total_cost"), Count(root, "max_total_cost"));
+            if (item.ValueKind != JsonValueKind.Object || JsonRead.String(item, "id") is not { Length: > 0 } id) continue;
+            return new TwitchEventSubscription(id, JsonRead.String(item, "status") ?? string.Empty, JsonRead.Int(item, "cost") ?? 0, JsonRead.Int(root, "total_cost") ?? 0, JsonRead.Int(root, "max_total_cost") ?? 0);
         }
 
         return null;
@@ -571,8 +572,8 @@ internal sealed class TwitchApi : IDisposable
     private static TwitchReward? ParseReward(JsonElement item)
     {
         if (item.ValueKind != JsonValueKind.Object
-            || Text(item, "id") is not { Length: > 0 } id
-            || Text(item, "title") is not { Length: > 0 } title
+            || JsonRead.String(item, "id") is not { Length: > 0 } id
+            || JsonRead.String(item, "title") is not { Length: > 0 } title
             || !item.TryGetProperty("cost", out var cost) || !cost.TryGetInt32(out var points) || points is < 1 or > 1_000_000_000
             || !item.TryGetProperty("is_enabled", out var enabled) || enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
             || !item.TryGetProperty("is_paused", out var paused) || paused.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
@@ -595,14 +596,11 @@ internal sealed class TwitchApi : IDisposable
             || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array
             || data.GetArrayLength() != 1) return null;
         var item = data[0];
-        return item.ValueKind == JsonValueKind.Object && Text(item, "status") == "FULFILLED"
-            && Text(item, "id") == redemptionId
+        return item.ValueKind == JsonValueKind.Object && JsonRead.String(item, "status") == "FULFILLED"
+            && JsonRead.String(item, "id") == redemptionId
             && item.TryGetProperty("reward", out var reward) && reward.ValueKind == JsonValueKind.Object
-            && Text(reward, "id") == rewardId ? TwitchDone.Value : null;
+            && JsonRead.String(reward, "id") == rewardId ? TwitchDone.Value : null;
     }
-
-    private static int Count(JsonElement item, string name) =>
-        item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) ? number : 0;
 
     private static TwitchStream? ReadStream(JsonElement? json)
     {
@@ -616,7 +614,7 @@ internal sealed class TwitchApi : IDisposable
         foreach (var item in data.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.Object) continue;
-            if (Text(item, "type") is { Length: > 0 } type && !string.Equals(type, "live", StringComparison.Ordinal)) continue;
+            if (JsonRead.String(item, "type") is { Length: > 0 } type && !string.Equals(type, "live", StringComparison.Ordinal)) continue;
             if (item.TryGetProperty("viewer_count", out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var viewers))
             {
                 return new TwitchStream(true, Math.Max(0, viewers));
@@ -645,9 +643,6 @@ internal sealed class TwitchApi : IDisposable
 
         return null;
     }
-
-    private static string? Text(JsonElement item, string name) =>
-        item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static TimeSpan? Seconds(JsonElement item, string name) =>
         item.TryGetProperty(name, out var value)

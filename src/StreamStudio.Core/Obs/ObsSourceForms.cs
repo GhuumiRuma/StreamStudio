@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -109,7 +110,7 @@ public static partial class ObsSources
     public static ObsSourceForm ReadForm(ObsSourceKind kind, JsonElement settings)
     {
         var device = string.Empty;
-        if (kind == ObsSourceKind.Game && !string.Equals(ReadString(settings, "capture_mode"), "window", StringComparison.Ordinal))
+        if (kind == ObsSourceKind.Game && !string.Equals(JsonRead.Text(settings, "capture_mode"), "window", StringComparison.Ordinal))
         {
             device = string.Empty;
         }
@@ -121,18 +122,18 @@ public static partial class ObsSources
         return new ObsSourceForm(
             kind,
             device,
-            kind == ObsSourceKind.Camera && ReadInt(settings, "res_type") == 1 ? ReadString(settings, "resolution") ?? string.Empty : string.Empty,
+            kind == ObsSourceKind.Camera && JsonRead.RoundedInt(settings, "res_type") == 1 ? JsonRead.Text(settings, "resolution") ?? string.Empty : string.Empty,
             kind switch
             {
-                ObsSourceKind.Picture => ReadString(settings, "file") ?? string.Empty,
-                ObsSourceKind.Video => ReadString(settings, "local_file") ?? string.Empty,
+                ObsSourceKind.Picture => JsonRead.Text(settings, "file") ?? string.Empty,
+                ObsSourceKind.Video => JsonRead.Text(settings, "local_file") ?? string.Empty,
                 _ => string.Empty,
             },
-            kind == ObsSourceKind.Video && (ReadBool(settings, "looping") ?? false),
+            kind == ObsSourceKind.Video && (JsonRead.Bool(settings, "looping") ?? false),
             kind == ObsSourceKind.Text ? ReadTextStyle(settings) : null,
-            kind == ObsSourceKind.WebPage ? ReadString(settings, "url") ?? string.Empty : string.Empty,
-            kind == ObsSourceKind.WebPage ? ReadInt(settings, "width") ?? 800 : 0,
-            kind == ObsSourceKind.WebPage ? ReadInt(settings, "height") ?? 600 : 0,
+            kind == ObsSourceKind.WebPage ? JsonRead.Text(settings, "url") ?? string.Empty : string.Empty,
+            kind == ObsSourceKind.WebPage ? JsonRead.RoundedInt(settings, "width") ?? 800 : 0,
+            kind == ObsSourceKind.WebPage ? JsonRead.RoundedInt(settings, "height") ?? 600 : 0,
             kind == ObsSourceKind.Camera ? ReadDShowSettings(settings, CaptureDevices.LooksLikeCaptureCard(CaptureDevices.NameFromDeviceId(device))) : null);
     }
 
@@ -189,7 +190,7 @@ public static partial class ObsSources
                 {
                     changes["url"] = after.Url;
                     // A web page that showed a file from the PC shows the new address instead.
-                    if (ReadBool(current, "is_local_file") == true) changes["is_local_file"] = false;
+                    if (JsonRead.Bool(current, "is_local_file") == true) changes["is_local_file"] = false;
                 }
 
                 if (before.Width != after.Width) changes["width"] = Math.Clamp(after.Width, 16, 7680);
@@ -354,15 +355,15 @@ public static partial class ObsSources
         var defaults = ObsDShowSettings.Defaults(captureCard);
         return defaults with
         {
-            UseCustomAudioDevice = ReadBool(settings, "use_custom_audio_device") ?? defaults.UseCustomAudioDevice,
-            AudioDeviceId = ReadString(settings, "audio_device_id") ?? defaults.AudioDeviceId,
-            FrameInterval = ReadLong(settings, "frame_interval") ?? defaults.FrameInterval,
-            VideoFormat = ReadInt(settings, "video_format") ?? defaults.VideoFormat,
-            Buffering = ReadInt(settings, "buffering") ?? defaults.Buffering,
-            KeepRunningWhenHidden = !(ReadBool(settings, "deactivate_when_not_showing") ?? !defaults.KeepRunningWhenHidden),
-            FlipVertically = ReadBool(settings, "flip_vertically") ?? defaults.FlipVertically,
-            ColorSpace = ReadString(settings, "color_space") ?? defaults.ColorSpace,
-            ColorRange = ReadString(settings, "color_range") ?? defaults.ColorRange,
+            UseCustomAudioDevice = JsonRead.Bool(settings, "use_custom_audio_device") ?? defaults.UseCustomAudioDevice,
+            AudioDeviceId = JsonRead.Text(settings, "audio_device_id") ?? defaults.AudioDeviceId,
+            FrameInterval = JsonRead.Long(settings, "frame_interval") ?? defaults.FrameInterval,
+            VideoFormat = JsonRead.RoundedInt(settings, "video_format") ?? defaults.VideoFormat,
+            Buffering = JsonRead.RoundedInt(settings, "buffering") ?? defaults.Buffering,
+            KeepRunningWhenHidden = !(JsonRead.Bool(settings, "deactivate_when_not_showing") ?? !defaults.KeepRunningWhenHidden),
+            FlipVertically = JsonRead.Bool(settings, "flip_vertically") ?? defaults.FlipVertically,
+            ColorSpace = JsonRead.Text(settings, "color_space") ?? defaults.ColorSpace,
+            ColorRange = JsonRead.Text(settings, "color_range") ?? defaults.ColorRange,
         };
     }
 

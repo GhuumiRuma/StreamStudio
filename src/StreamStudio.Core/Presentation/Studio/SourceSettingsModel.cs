@@ -5,6 +5,7 @@ using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Presentation.Studio;
 
@@ -61,9 +62,9 @@ public sealed record SourceSettingsState(
 
     public bool DeviceChanged => Form is { } form && Before is { } before && !string.Equals(form.Device, before.Device, StringComparison.Ordinal);
 
-    public bool ReadsFromFile => ObsSources.ReadBool(Current, "read_from_file") == true;
+    public bool ReadsFromFile => JsonRead.Bool(Current, "read_from_file") == true;
 
-    public string FileTextNote => SourceSettingsWords.FileTextNote(ObsSources.ReadString(Current, "file"));
+    public string FileTextNote => SourceSettingsWords.FileTextNote(JsonRead.Text(Current, "file"));
 
     public bool PrivateLinkHidden => !string.IsNullOrWhiteSpace(PrivateUrlLabel) || !string.IsNullOrWhiteSpace(PrivateUrlError);
 
@@ -336,8 +337,8 @@ public sealed class SourceSettingsModel : PageModel<SourceSettingsState>, IDispo
                 Current = current,
                 Before = before,
                 Form = before,
-                PrivateUrlLabel = ObsSources.ReadString(current, "ss_url_label"),
-                PrivateUrlError = ObsSources.ReadString(current, "ss_url_error"),
+                PrivateUrlLabel = JsonRead.Text(current, "ss_url_label"),
+                PrivateUrlError = JsonRead.Text(current, "ss_url_error"),
                 ChangingPrivateLink = false,
                 PictureMediaId = null,
                 AutoPicked = null,

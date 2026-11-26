@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -42,7 +43,7 @@ internal sealed partial class ObsStudioService
         }
         else
         {
-            settings = new JsonObject { ["capture_cursor"] = ObsSources.ReadBool(gameSettings, "capture_cursor") ?? true };
+            settings = new JsonObject { ["capture_cursor"] = JsonRead.Bool(gameSettings, "capture_cursor") ?? true };
             baseName = $"{shortName} (whole screen)";
         }
 
@@ -61,7 +62,7 @@ internal sealed partial class ObsStudioService
             ["inputSettings"] = settings,
             ["sceneItemEnabled"] = false,
         }, cancellationToken).ConfigureAwait(false);
-        var firstId = ObsSources.ReadInt(created, "sceneItemId") ?? 0;
+        var firstId = JsonRead.RoundedInt(created, "sceneItemId") ?? 0;
         var places = new List<ObsGameFallbackPlace>();
         if (firstId > 0)
         {
@@ -97,7 +98,7 @@ internal sealed partial class ObsStudioService
                     cancellationToken).ConfigureAwait(false);
                 for (var i = 0; i < others.Length && i < results.Count; i++)
                 {
-                    if (results[i].Success && ObsSources.ReadInt(results[i].ResponseData, "sceneItemId") is { } id && id > 0)
+                    if (results[i].Success && JsonRead.RoundedInt(results[i].ResponseData, "sceneItemId") is { } id && id > 0)
                     {
                         places.Add(new ObsGameFallbackPlace(others[i].Scene, others[i].Item.Id, others[i].Item.Enabled, id));
                     }

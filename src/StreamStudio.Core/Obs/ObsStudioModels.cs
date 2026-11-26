@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -67,7 +68,7 @@ public sealed record ObsTransform(
         Number(e, "scaleX", 1),
         Number(e, "scaleY", 1),
         (int)Number(e, "alignment", ObsAlignment.TopLeft),
-        e.TryGetProperty("boundsType", out var bt) && bt.ValueKind == JsonValueKind.String ? bt.GetString() ?? BoundsNone : BoundsNone,
+        JsonRead.String(e, "boundsType") ?? BoundsNone,
         (int)Number(e, "boundsAlignment"),
         Number(e, "boundsWidth"),
         Number(e, "boundsHeight"),
@@ -77,7 +78,7 @@ public sealed record ObsTransform(
         (int)Number(e, "cropBottom"),
         Number(e, "sourceWidth"),
         Number(e, "sourceHeight"),
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty("cropToBounds", out var ctb) && ctb.ValueKind is JsonValueKind.True or JsonValueKind.False ? ctb.GetBoolean() : null);
+        JsonRead.Bool(e, "cropToBounds"));
 
     /// <summary>
     /// The writable fields for SetSceneItemTransform. Bounds sizes are only sent with a bounds type, because
@@ -114,8 +115,7 @@ public sealed record ObsTransform(
         return json;
     }
 
-    private static double Number(JsonElement e, string name, double fallback = 0) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && double.IsFinite(d) ? d : fallback;
+    private static double Number(JsonElement e, string name, double fallback = 0) => JsonRead.Double(e, name) ?? fallback;
 }
 
 /// <summary>OBS alignment flags (obs_align): centre is 0; combine LEFT/RIGHT with TOP/BOTTOM.</summary>
@@ -159,7 +159,7 @@ public sealed record ObsVideoSettings(int BaseWidth, int BaseHeight, int OutputW
 
     public static ObsVideoSettings? FromJson(JsonElement e)
     {
-        static int Int(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) ? (int)Math.Round(d) : 0;
+        static int Int(JsonElement e, string name) => JsonRead.RoundedInt(e, name) ?? 0;
         var settings = new ObsVideoSettings(Int(e, "baseWidth"), Int(e, "baseHeight"), Int(e, "outputWidth"), Int(e, "outputHeight"), Int(e, "fpsNumerator"), Int(e, "fpsDenominator"));
         return settings.BaseWidth > 0 && settings.BaseHeight > 0 ? settings : null;
     }
