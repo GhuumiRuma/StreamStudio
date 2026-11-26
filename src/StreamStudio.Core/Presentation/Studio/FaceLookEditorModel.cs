@@ -83,6 +83,7 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
     private bool _disabledByCompare;
     private bool _comparing;
     private Task _comparison = Task.CompletedTask;
+    private Task<Task>? _comparisonToStart;
     private List<FaceLookSavedEntry> _saved = [];
     private FaceLookPreset? _activePreset;
     private string? _activeSavedId;
@@ -178,33 +179,44 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
     private void Run(Action change)
     {
         Action[] notices = [];
+        Task<Task>? comparison = null;
         bool outermost;
-        lock (Gate)
+        try
         {
-            _depth++;
-            try
+            lock (Gate)
             {
-                change();
-            }
-            finally
-            {
-                _depth--;
-            }
+                _depth++;
+                try
+                {
+                    change();
+                }
+                finally
+                {
+                    _depth--;
+                    if (_depth == 0) (comparison, _comparisonToStart) = (_comparisonToStart, null);
+                }
 
-            outermost = _depth == 0;
-            if (outermost && _libraryDirty)
-            {
-                _libraryDirty = false;
-                RebuildSaved();
-                RefreshActive();
-            }
+                outermost = _depth == 0;
+                if (outermost && _libraryDirty)
+                {
+                    _libraryDirty = false;
+                    RebuildSaved();
+                    RefreshActive();
+                }
 
-            UpdateQuietly(_ => Snapshot());
-            if (outermost && _outbox.Count > 0)
-            {
-                notices = [.. _outbox];
-                _outbox.Clear();
+                UpdateQuietly(_ => Snapshot());
+                if (outermost && _outbox.Count > 0)
+                {
+                    notices = [.. _outbox];
+                    _outbox.Clear();
+                }
             }
+        }
+        finally
+        {
+            // A comparison the change claimed starts as soon as the lock is let go, before anyone is told, even when the
+            // change failed: until it has run, nothing else can compare and the effect can't be put back.
+            comparison?.RunSynchronously(TaskScheduler.Default);
         }
 
         // Nothing outside the model is called while the lock is held: a handler may read State, or take its own locks.
@@ -265,8 +277,7 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
         RefreshActive();
         if (_disabledByCompare && !_comparing)
         {
-            var start = ClaimComparisonLocked(true);
-            _outbox.Add(() => start.RunSynchronously(TaskScheduler.Default));
+            _comparisonToStart = ClaimComparisonLocked(true);
         }
     }
 

@@ -219,6 +219,29 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_list_that_fails_on_a_change_while_comparing_off_still_gets_the_effect_back_on()
+    {
+        var model = Open();
+        try
+        {
+            await model.ToggleCompareAsync();
+            model.SettingsChanged = _ => throw new InvalidOperationException("The list broke.");
+
+            Assert.Throws<InvalidOperationException>(() => model.ChangeStrength(60));
+            await model.RestoreAfterCompareAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+            Assert.True(model.State.Enabled);
+            Assert.False(model.State.DisabledByCompare);
+            Assert.Equal([("Makeup", false), ("Makeup", true)], _toggled);
+        }
+        finally
+        {
+            // A comparison that never started would keep the editor from closing, so this doesn't wait for it forever.
+            await model.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task The_list_switching_the_effect_off_wins_over_show_without()
     {
         await using var model = Open();
