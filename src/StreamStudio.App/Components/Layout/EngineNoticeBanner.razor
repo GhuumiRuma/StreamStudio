@@ -64,16 +64,6 @@
         _dismissedAt = Engine.RecentNotices.Select(n => (DateTimeOffset?)n.At).DefaultIfEmpty(null).Max();
 
         // The button goes away with the messages, so keep her place on the page.
-        try
-        {
-            await Ui.FocusAsync("#main-content");
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-        catch (JSException ex)
-        {
-            Logger.LogDebug(ex, "Couldn't move focus after dismissing the video engine messages.");
-        }
+        await JsModule.TryAsync(() => Ui.FocusAsync("#main-content"), ex => Logger.LogDebug(ex, "Couldn't move focus after dismissing the video engine messages."));
     }
 }

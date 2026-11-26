@@ -67,6 +67,11 @@
     <Compile Include="..\..\src\StreamStudio.App\Shell\ReconcilingWindowHost.cs" Link="Shell\ReconcilingWindowHost.cs" />
   </ItemGroup>
 
+  <!-- The pages' script handle, so which failures its Try calls swallow is checked without the app. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\StreamStudio.App\Components\JsModule.cs" Link="Components\JsModule.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>

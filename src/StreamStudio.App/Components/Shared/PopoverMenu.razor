@@ -79,16 +79,7 @@
         }
 
         _open = false;
-        try
-        {
-            await _script.InvokeVoidAsync("close", _menu);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-        catch (JSException)
-        {
-        }
+        await _script.TryInvokeVoidAsync("close", _menu);
     }
 
     private void Open(IReadOnlyList<IReadOnlyList<MenuChoice>> groups, PendingOpen pending)
@@ -115,18 +106,10 @@
         }
 
         _pending = null;
-        try
-        {
-            _self ??= DotNetObjectReference.Create(this);
-            _open = await _script.InvokeAsync<bool>("open", _menu, _self, pending.X, pending.Y, pending.Anchor, pending.Keyboard);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-        catch (JSException)
-        {
-            _open = false;
-        }
+        _self ??= DotNetObjectReference.Create(this);
+
+        // A menu the script couldn't open isn't open; when the page has gone, nothing changes.
+        await JsModule.TryAsync(async () => _open = await _script.InvokeAsync<bool>("open", _menu, _self, pending.X, pending.Y, pending.Anchor, pending.Keyboard), _ => _open = false);
     }
 
     private async Task PickAsync(MenuChoice choice)

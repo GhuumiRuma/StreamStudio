@@ -82,25 +82,15 @@
             return;
         }
 
-        try
+        if (!_attached)
         {
-            if (!_attached)
-            {
-                _self ??= DotNetObjectReference.Create(this);
-                await _script.InvokeVoidAsync("attach", _list, _self);
-                _attached = true;
-            }
-            else if (_showNewest && _script.IsLoaded)
-            {
-                _showNewest = false;
-                await _script.InvokeVoidAsync("scrollToNewest", _list, true);
-            }
+            _self ??= DotNetObjectReference.Create(this);
+            _attached = await _script.TryInvokeVoidAsync("attach", _list, _self);
         }
-        catch (JSDisconnectedException)
+        else if (_showNewest && _script.IsLoaded)
         {
-        }
-        catch (JSException)
-        {
+            _showNewest = false;
+            await _script.TryInvokeVoidAsync("scrollToNewest", _list, true);
         }
     }
 
