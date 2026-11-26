@@ -54,7 +54,7 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
     internal static bool IsRecorded(IReadOnlyList<string> path) =>
         path.Count > 0 && (Recorded.Contains(path[0]) || (path.Count > 1 && path[0] == "obs" && path[1] == "micInputName")) && !path.Any(s => s.StartsWith("dismissed", StringComparison.OrdinalIgnoreCase) || s.StartsWith("placement", StringComparison.OrdinalIgnoreCase));
 
-    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes,     bool undo, out int leftAlone, out IReadOnlyList<PropertyChange> refreshed)
+    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone, out IReadOnlyList<PropertyChange> refreshed)
     {
         var busy = _busy?.Invoke() ?? StudioBusy.Nothing;
         if (busy != StudioBusy.Nothing && changes.Any(c => Restarting.Any(r => c.Path.Count >= r.Length && r.Zip(c.Path).All(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase)))))

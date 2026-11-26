@@ -44,7 +44,7 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
 
     public ShallotState Edit(Action<ShallotState> mutate) => Commit(mutate, record: true);
 
-    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes,     bool undo, out int leftAlone, out IReadOnlyList<PropertyChange> refreshed)
+    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone, out IReadOnlyList<PropertyChange> refreshed)
     {
         // The take being recorded belongs to its story, so the rundown can't change under it.
         if (Current.RecordingRundownId is { } recording
