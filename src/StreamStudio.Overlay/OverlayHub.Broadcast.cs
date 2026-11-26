@@ -12,12 +12,7 @@ internal sealed partial class OverlayHub
 {
     public IDisposable SubscribePreview(Func<string, ValueTask> handler)
     {
-        var sub = new FeedSubscription(handler, RemovePreviewSubscriber, _logger);
-        lock (_gate)
-        {
-            _previewSubscribers.Add(sub);
-        }
-
+        var sub = _previewSubscribers.Add(new FeedSubscription(handler, _previewSubscribers.Remove, _logger));
         _ = sub.SendAsync(CurrentStateMessage);
         if (_stateProvider.Current.Chat.Enabled)
         {
@@ -27,16 +22,8 @@ internal sealed partial class OverlayHub
         return sub;
     }
 
-    public IDisposable SubscribePreviewAudio(Func<string, ValueTask> handler)
-    {
-        var sub = new FeedSubscription(handler, RemovePreviewAudioSubscriber, _logger);
-        lock (_gate)
-        {
-            _previewAudioSubscribers.Add(sub);
-        }
-
-        return sub;
-    }
+    public IDisposable SubscribePreviewAudio(Func<string, ValueTask> handler) =>
+        _previewAudioSubscribers.Add(new FeedSubscription(handler, _previewAudioSubscribers.Remove, _logger));
 
     public void PublishSampleChat(ChatMessage message)
     {
@@ -152,29 +139,13 @@ internal sealed partial class OverlayHub
         }
     }
 
-    private void BroadcastPreview(string message)
+    private void BroadcastPreview(string message) => Broadcast(_previewSubscribers, message);
+
+    private void BroadcastPreviewAudio(string message) => Broadcast(_previewAudioSubscribers, message);
+
+    private static void Broadcast(SubscriberSet<FeedSubscription> subscribers, string message)
     {
-        FeedSubscription[] subscribers;
-        lock (_gate)
-        {
-            subscribers = _previewSubscribers.ToArray();
-        }
-
-        foreach (var sub in subscribers)
-        {
-            _ = sub.SendAsync(message);
-        }
-    }
-
-    private void BroadcastPreviewAudio(string message)
-    {
-        FeedSubscription[] subscribers;
-        lock (_gate)
-        {
-            subscribers = _previewAudioSubscribers.ToArray();
-        }
-
-        foreach (var sub in subscribers)
+        foreach (var sub in subscribers.Snapshot())
         {
             _ = sub.SendAsync(message);
         }
@@ -202,22 +173,6 @@ internal sealed partial class OverlayHub
             Volatile.Write(ref _obsClients, obs);
             Volatile.Write(ref _browserClients, browsers);
             RaiseChanged();
-        }
-    }
-
-    private void RemovePreviewSubscriber(FeedSubscription subscription)
-    {
-        lock (_gate)
-        {
-            _previewSubscribers.Remove(subscription);
-        }
-    }
-
-    private void RemovePreviewAudioSubscriber(FeedSubscription subscription)
-    {
-        lock (_gate)
-        {
-            _previewAudioSubscribers.Remove(subscription);
         }
     }
 }

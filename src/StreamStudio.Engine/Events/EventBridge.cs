@@ -78,8 +78,8 @@ internal sealed unsafe partial class EventBridge : IDisposable
         }
         finally
         {
-            ObsEnum.DisposeAll(sources);
-            ObsEnum.DisposeAll(scenes);
+            sources.Dispose();
+            scenes.Dispose();
         }
     }
 
@@ -257,17 +257,10 @@ internal sealed unsafe partial class EventBridge : IDisposable
             return;
         }
 
-        var filters = ObsEnum.Filters(source);
-        try
+        using var filters = ObsEnum.Filters(source);
+        foreach (var filter in filters)
         {
-            foreach (var filter in filters)
-            {
-                Connect(filter.Handle, ObsSourceType.Filter);
-            }
-        }
-        finally
-        {
-            ObsEnum.DisposeAll(filters);
+            Connect(filter.Handle, ObsSourceType.Filter);
         }
     }
 

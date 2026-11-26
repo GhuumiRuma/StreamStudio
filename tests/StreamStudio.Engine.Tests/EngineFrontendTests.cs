@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using StreamStudio.Engine.Contracts.Json;
 using StreamStudio.Engine.Frontend;
 using StreamStudio.Engine.Runtime;
 
@@ -290,12 +291,30 @@ public sealed class EngineFrontendTests : IDisposable
         var obj = ObsJson.Parse("{\"s\":\"text\",\"n\":12,\"d\":12.5,\"b\":true,\"f\":false}");
 
         Assert.Empty(ObsJson.Parse("not json"));
-        Assert.Equal("text", ObsJson.ReadString(obj, "s"));
-        Assert.Equal(12, ObsJson.ReadLong(obj, "n"));
-        Assert.Null(ObsJson.ReadLong(obj, "d"));
-        Assert.True(ObsJson.ReadBool(obj, "b"));
-        Assert.False(ObsJson.ReadBool(obj, "f"));
-        Assert.Null(ObsJson.ReadBool(obj, "s"));
+        Assert.Equal("text", JsonRead.String(obj, "s"));
+        Assert.Equal(12, JsonRead.WholeLong(obj, "n"));
+        Assert.Null(JsonRead.WholeLong(obj, "d"));
+        Assert.True(JsonRead.Bool(obj, "b"));
+        Assert.False(JsonRead.Bool(obj, "f"));
+        Assert.Null(JsonRead.Bool(obj, "s"));
+    }
+
+    [Theory]
+    [InlineData("60", 60u)]
+    [InlineData("60.0", 60u)]
+    [InlineData("1e3", 1000u)]
+    [InlineData("2147483647", 2147483647u)]
+    [InlineData("2147483647.0", 2147483647u)]
+    [InlineData("2147483648", null)]
+    [InlineData("2147483648.0", null)]
+    [InlineData("59.94", null)]
+    [InlineData("\"60\"", null)]
+    public void EngineSettings_video_numbers_count_when_whole_and_they_fit_an_int(string fps, uint? expected)
+    {
+        var video = EngineSettings.VideoFromJson(JsonNode.Parse(
+            $$"""{"baseWidth":1920,"baseHeight":1080,"outputWidth":1280,"outputHeight":720.0,"fpsNumerator":{{fps}},"fpsDenominator":1}"""));
+
+        Assert.Equal(expected, video?.FpsNumerator);
     }
 
     private CollectionStore CreateStore(Func<string?> build, string? path = null, string? backups = null, CollectionStoreOptions? options = null) =>

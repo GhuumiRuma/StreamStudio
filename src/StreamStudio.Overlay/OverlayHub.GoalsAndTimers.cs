@@ -95,14 +95,14 @@ internal sealed partial class OverlayHub
 
             var due = sticker.ShownAt!.Value.AddSeconds(sticker.AutoHideSeconds!.Value);
             wanted.Add("s:" + sticker.Id);
-            SetAutoHideTimer("s:" + sticker.Id, due - now, () => HideSticker(sticker.Id));
+            SetAutoHideTimer("s:" + sticker.Id, due - now, () => Hide(StudioAreas.Stickers, static s => s.Stickers, sticker.Id));
         }
 
         foreach (var text in _stateProvider.Current.Texts.Where(t => t.Visible && t.AutoHideSeconds is > 0 && t.ShownAt is not null))
         {
             var due = text.ShownAt!.Value.AddSeconds(text.AutoHideSeconds!.Value);
             wanted.Add("t:" + text.Id);
-            SetAutoHideTimer("t:" + text.Id, due - now, () => HideText(text.Id));
+            SetAutoHideTimer("t:" + text.Id, due - now, () => Hide(StudioAreas.Texts, static s => s.Texts, text.Id));
         }
 
         foreach (var key in _autoHideTimers.Keys.Where(k => !wanted.Contains(k) && !k.StartsWith("timer:", StringComparison.Ordinal) && !k.StartsWith(TriggerHidePrefix, StringComparison.Ordinal)).ToArray())
@@ -147,7 +147,7 @@ internal sealed partial class OverlayHub
             if (timer.HideWhenDone && timer.Visible && !_hideQueuedTimers.Contains(timer.Id))
             {
                 _hideQueuedTimers.Add(timer.Id);
-                SetAutoHideTimer("timer:" + timer.Id, TimeSpan.FromSeconds(5), () => HideTimer(timer.Id));
+                SetAutoHideTimer("timer:" + timer.Id, TimeSpan.FromSeconds(5), () => Hide(StudioAreas.Timers, static s => s.Timers, timer.Id));
             }
         }
 
@@ -200,28 +200,12 @@ internal sealed partial class OverlayHub
         _autoHideTimers[key] = _timeProvider.CreateTimer(_ => _work.Writer.TryWrite(_ => { action(); return Task.CompletedTask; }), null, due, Timeout.InfiniteTimeSpan);
     }
 
-    private void HideSticker(string id) => _studioService.Update(StudioAreas.Stickers, s =>
+    /// <summary>Hides a sticker, text or timer that's still there, when <paramref name="only"/> (if given) agrees.</summary>
+    private void Hide<T>(string area, Func<StudioState, List<T>> items, string id, Func<T, bool>? only = null)
+        where T : class, IStageItem => _studioService.Update(area, s =>
     {
-        var item = s.Stickers.FirstOrDefault(x => x.Id == id);
-        if (item is not null)
-        {
-            item.Visible = false;
-        }
-    });
-
-    private void HideText(string id) => _studioService.Update(StudioAreas.Texts, s =>
-    {
-        var item = s.Texts.FirstOrDefault(x => x.Id == id);
-        if (item is not null)
-        {
-            item.Visible = false;
-        }
-    });
-
-    private void HideTimer(string id) => _studioService.Update(StudioAreas.Timers, s =>
-    {
-        var item = s.Timers.FirstOrDefault(x => x.Id == id);
-        if (item is not null)
+        var item = items(s).FirstOrDefault(x => x.Id == id);
+        if (item is not null && (only is null || only(item)))
         {
             item.Visible = false;
         }

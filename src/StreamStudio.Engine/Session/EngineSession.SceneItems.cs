@@ -67,32 +67,25 @@ internal sealed partial class EngineSession
     {
         long? found = null;
         var remaining = offset;
-        var items = ObsEnum.SceneItems(scene);
-        try
+        using var items = ObsEnum.SceneItems(scene);
+        foreach (var item in items)
         {
-            foreach (var item in items)
+            if (ObsObjects.Name(Obs.obs_sceneitem_get_source(item)) != sourceName)
             {
-                if (ObsObjects.Name(Obs.obs_sceneitem_get_source(item)) != sourceName)
-                {
-                    continue;
-                }
-
-                if (remaining > 0)
-                {
-                    remaining--;
-                    continue;
-                }
-
-                found = Obs.obs_sceneitem_get_id(item);
-                if (remaining == 0)
-                {
-                    break;
-                }
+                continue;
             }
-        }
-        finally
-        {
-            ObsEnum.DisposeAll(items);
+
+            if (remaining > 0)
+            {
+                remaining--;
+                continue;
+            }
+
+            found = Obs.obs_sceneitem_get_id(item);
+            if (remaining == 0)
+            {
+                break;
+            }
         }
 
         return found;

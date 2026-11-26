@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StreamStudio.Engine.Contracts.Json;
 using StreamStudio.Engine.Runtime;
 
 namespace StreamStudio.Engine.Frontend;
@@ -239,12 +240,12 @@ internal sealed class EngineSettings
             return null;
         }
 
-        var baseWidth = ReadInt(video, "baseWidth");
-        var baseHeight = ReadInt(video, "baseHeight");
-        var outputWidth = ReadInt(video, "outputWidth");
-        var outputHeight = ReadInt(video, "outputHeight");
-        var fpsNumerator = ReadInt(video, "fpsNumerator");
-        var fpsDenominator = ReadInt(video, "fpsDenominator");
+        var baseWidth = JsonRead.WholeInt(video, "baseWidth");
+        var baseHeight = JsonRead.WholeInt(video, "baseHeight");
+        var outputWidth = JsonRead.WholeInt(video, "outputWidth");
+        var outputHeight = JsonRead.WholeInt(video, "outputHeight");
+        var fpsNumerator = JsonRead.WholeInt(video, "fpsNumerator");
+        var fpsDenominator = JsonRead.WholeInt(video, "fpsDenominator");
         if (baseWidth is not (>= 8 and <= 4096) || baseHeight is not (>= 8 and <= 4096) ||
             outputWidth is not (>= 8 and <= 4096) || outputHeight is not (>= 8 and <= 4096) ||
             fpsNumerator is not >= 1 || fpsDenominator is not >= 1)
@@ -285,33 +286,6 @@ internal sealed class EngineSettings
         }
 
         StudioMode = root["studioMode"] is JsonValue studio && studio.GetValueKind() == JsonValueKind.True;
-    }
-
-    private static int? ReadInt(JsonObject obj, string name)
-    {
-        if (obj[name] is not JsonValue value || value.GetValueKind() != JsonValueKind.Number)
-        {
-            return null;
-        }
-
-        if (value.TryGetValue(out int whole))
-        {
-            return whole;
-        }
-
-        if (value.TryGetValue(out uint unsigned) && unsigned <= int.MaxValue)
-        {
-            return (int)unsigned;
-        }
-
-        if (value.TryGetValue(out long wide) && wide is >= int.MinValue and <= int.MaxValue)
-        {
-            return (int)wide;
-        }
-
-        return value.TryGetValue(out double number) && number >= int.MinValue && number <= int.MaxValue && Math.Floor(number) == number
-            ? (int)number
-            : null;
     }
 
     private static void TrySetAside(string path)

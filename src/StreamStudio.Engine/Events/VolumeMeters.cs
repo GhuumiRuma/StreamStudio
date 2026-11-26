@@ -63,17 +63,12 @@ internal sealed class VolumeMeters : IDisposable
 
         var timer = new PeriodicTimer(Interval);
         _timer = timer;
-        var sources = ObsEnum.Sources();
-        try
+        using (var sources = ObsEnum.Sources())
         {
             foreach (var source in sources)
             {
                 Add(source.Handle);
             }
-        }
-        finally
-        {
-            ObsEnum.DisposeAll(sources);
         }
 
         _ = RunAsync(timer);
