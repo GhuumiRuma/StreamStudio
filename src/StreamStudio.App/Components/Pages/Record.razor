@@ -1,13 +1,8 @@
 @page "/record"
 @implements IDisposable
 @using StreamStudio.Core.Recording
-@using StreamStudio.Core.Presentation.Recording
 @inject IOfflineRecording Recorder
 @inject IObsController Obs
-@inject IObsAudio Audio
-@inject IRelayEngine Relay
-@inject ISettingsService Settings
-@inject IToolsManager Tools
 
 <PageTitle>Record</PageTitle>
 <PageHeader Title="Record">
@@ -35,82 +30,7 @@
     </div>
 
     <div class="record-side">
-        <section class="ss-card recorder @PhaseClass" aria-labelledby="recorder-state">
-            <div class="recorder-state">
-                <span class="recorder-dot" aria-hidden="true"></span>
-                <h2 id="recorder-state">@RecordWords.Headline(Status)</h2>
-            </div>
-            <div class="recorder-clock" role="timer" aria-label="@($"Recorded {DurationText.Clock(Status.Elapsed)}")">@DurationText.Clock(Status.Elapsed)</div>
-
-            @if (BlockedReason is { } blocked && !Status.Active)
-            {
-                <p class="ss-muted">@blocked</p>
-                @if (!BuiltIn)
-                {
-                    <a class="record-link" href="/settings">Switch to the built-in video engine in Settings</a>
-                }
-            }
-
-            <div class="recorder-actions">
-                <FluentButton Appearance="@(Status.Active ? Appearance.Outline : Appearance.Accent)" Class="record-button"
-                              Disabled="@(Status.Phase is StreamRecordingPhase.Starting or StreamRecordingPhase.Finishing || (!Status.Active && BlockedReason is not null))"
-                              OnClick="ToggleAsync">@(Status.Active ? "Stop recording" : "Start recording")</FluentButton>
-                <FluentButton Appearance="Appearance.Outline" Disabled="@(Status.Phase != StreamRecordingPhase.Recording)" OnClick="PauseAsync">@(Status.Paused ? "Resume" : "Pause")</FluentButton>
-                <FluentButton Appearance="Appearance.Outline" Disabled="@(Status.Phase != StreamRecordingPhase.Recording)" OnClick="MarkAsync">Mark this moment</FluentButton>
-            </div>
-            @if (_marked is not null)
-            {
-                <span class="recorder-flash" role="status">Marked at @_marked</span>
-            }
-
-            <p class="recorder-voice">
-                @if (Status.Active)
-                {
-                    @(Status.VoiceTrack ? "Your microphone is also saved on its own track, so your pauses can be cut later." : "No microphone was found, so pauses will be found in all the sound.")
-                }
-                else if (VoiceNames.Count > 0)
-                {
-                    @($"Your voice ({string.Join(", ", VoiceNames)}) is also saved on its own track, so your pauses can be cut later.")
-                }
-                else
-                {
-                    @("Add a microphone in Studio to save your voice on its own track.")
-                }
-            </p>
-
-            @if (Status.Problem is { } problem)
-            {
-                <p class="ss-problem" role="alert">@problem</p>
-            }
-
-            @if (Status.Active && Status.MarkList.Count > 0)
-            {
-                <div class="recorder-marks">
-                    <h3>@RecordWords.Marks(Status.MarkList.Count)</h3>
-                    <ol>
-                        @foreach (var mark in Status.MarkList)
-                        {
-                            <li>@DurationText.Clock(mark)</li>
-                        }
-                    </ol>
-                </div>
-            }
-
-            <div class="recorder-keys">
-                <span>@KeyLine</span>
-                <a class="record-link" href="/shortcuts">@(AnyKeys ? "Change keys" : "Set keys")</a>
-            </div>
-        </section>
-
-        @if (Status.Phase == StreamRecordingPhase.Idle && Status.FilePath is { } saved && System.IO.File.Exists(saved))
-        {
-            <section class="ss-card ss-stack" aria-labelledby="saved-title">
-                <h2 class="ss-card-title" id="saved-title">Edit this video</h2>
-                <p class="ss-muted">@DurationText.Clock(Status.Elapsed) saved in Videos / Stream Studio. Your original stays untouched.</p>
-                <EditVideoOptions FilePath="@saved" />
-                <a class="record-link" href="/recordings">See all recordings</a>
-            </section>
-        }
+        <OfflineRecordingCard />
 
         @if (Ready)
         {
@@ -122,63 +42,13 @@
 </div>
 
 @code {
-    private string? _marked;
-    private System.Threading.Timer? _flash;
-
     private OfflineRecordingStatus Status => Recorder.Status;
-    private bool BuiltIn => Settings.Current.UsesBuiltInEngine();
     private bool Ready => Obs.Status.State == ObsConnectionState.Connected && Obs.Status.BuiltInEngine;
-    private IReadOnlyList<string> VoiceNames => OfflineRecordingVoices.Names(Audio.State);
-    private string PhaseClass => Status.Phase switch
-    {
-        StreamRecordingPhase.Recording when Status.Paused => "is-paused",
-        StreamRecordingPhase.Recording or StreamRecordingPhase.Starting => "is-recording",
-        StreamRecordingPhase.Failed => "is-failed",
-        _ => "is-idle",
-    };
-
-    private string? BlockedReason =>
-        !BuiltIn ? "Recording videos works with the built-in video engine."
-        : Tools.Status.EngineState != ToolsState.Ready ? "Download the video engine first, from Settings > Tools."
-        : !Ready ? Obs.Status.Error ?? "Starting the video engine..."
-        : Obs.Status.Streaming || Relay.Status.Phase == RelayPhase.Live ? "Stop streaming first. You can record while not live."
-        : null;
-
-    private HotkeySettings Keys => Settings.Current.Hotkeys;
-    private bool AnyKeys => Keys.ToggleRecording is not null || Keys.PauseRecording is not null || Keys.MarkMoment is not null;
-    private string KeyLine
-    {
-        get
-        {
-            var parts = new List<string>();
-            if (Key(Keys.ToggleRecording) is { } record) parts.Add($"{record} start/stop");
-            if (Key(Keys.PauseRecording) is { } pause) parts.Add($"{pause} pause");
-            if (Key(Keys.MarkMoment) is { } mark) parts.Add($"{mark} mark");
-            return parts.Count == 0 ? "Set keys (or Stream Deck buttons) to record, pause and mark from your game." : string.Join(" · ", parts);
-        }
-    }
-
-    private static string? Key(string? text) => HotkeyGesture.TryParse(text, out var gesture, out _) ? gesture.ToFriendlyString() : null;
 
     protected override void OnInitialized()
     {
         Recorder.Changed += OnChanged;
         Obs.StatusChanged += OnChanged;
-        Relay.StatusChanged += OnChanged;
-        Audio.StateChanged += OnChanged;
-        Settings.Changed += OnChanged;
-        Tools.Changed += OnChanged;
-    }
-
-    private Task ToggleAsync() => Recorder.ToggleAsync();
-    private Task PauseAsync() => Recorder.SetPausedAsync(!Status.Paused);
-
-    private async Task MarkAsync()
-    {
-        if (await Recorder.MarkAsync() is not { } at) return;
-        _marked = DurationText.Clock(at);
-        _flash?.Dispose();
-        _flash = new System.Threading.Timer(_ => InvokeAsync(() => { _marked = null; StateHasChanged(); }), null, TimeSpan.FromSeconds(3), Timeout.InfiniteTimeSpan);
     }
 
     private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
@@ -187,10 +57,5 @@
     {
         Recorder.Changed -= OnChanged;
         Obs.StatusChanged -= OnChanged;
-        Relay.StatusChanged -= OnChanged;
-        Audio.StateChanged -= OnChanged;
-        Settings.Changed -= OnChanged;
-        Tools.Changed -= OnChanged;
-        _flash?.Dispose();
     }
 }

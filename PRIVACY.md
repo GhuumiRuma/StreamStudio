@@ -1,6 +1,6 @@
 # Privacy notice
 
-*Last updated: November 22, 2026.*
+*Last updated: November 24, 2026.*
 
 Stream Studio runs on your own PC. **Its makers don't run a server for it, don't have accounts for it, and never receive anything about you or your stream.** This page says what Stream Studio keeps on your PC, who it talks to, and how to remove it all.
 
@@ -8,7 +8,7 @@ Stream Studio runs on your own PC. **Its makers don't run a server for it, don't
 
 - No accounts, no ads, no tracking, no analytics and no automatic crash reports.
 - Stream Studio never "phones home". It doesn't even check for updates by itself: you install a new version yourself.
-- Everything it saves stays on your PC: your settings, scenes, sounds and sign-ins.
+- Everything it saves stays on your PC: your settings, scenes, sounds, ShallotStudio rundown and scripts, and sign-ins.
 - If you turn on Makeup and touch-up, your camera's picture is looked at on your PC to find where faces are. It never works out who anyone is, and nothing about your face or your picture is saved or sent anywhere.
 - It only talks to the services you use it with: the platforms you stream to, Twitch (if you connect it or show Twitch chat), GitHub (to download its streaming tools once) and, only if you use them in the video editor, Hugging Face (for auto-captions) or the site of a link you paste.
 - It never sells or shares your information.
@@ -17,7 +17,7 @@ Stream Studio runs on your own PC. **Its makers don't run a server for it, don't
 
 | Where | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | Your settings, scenes, alert settings, the makeup looks you save, and the sounds and pictures you add. Also `secrets.dat`: your stream keys, your OBS password, your private publish key and your Twitch sign-in, **encrypted with Windows so only your Windows account can read them**. The video editor keeps its projects, and the speech model if you've used auto-captions, in the `reelforge` folder inside it. Kept when you update or uninstall. |
+| `%APPDATA%\StreamStudio` | Your settings, scenes, alert settings, the makeup looks you save, and the sounds and pictures you add. `shallot.json` keeps the private ShallotStudio rundown, teleprompter scripts and recorded-take links. Those scripts are never put in the browser overlay or sent to a streaming platform; ShallotStudio sends only the network bug, lower third and ticker fields when you take graphics. Also `secrets.dat`: your stream keys, your OBS password, your private publish key and your Twitch sign-in, **encrypted with Windows so only your Windows account can read them**. The video editor keeps its projects, and the speech model if you've used auto-captions, in the `reelforge` folder inside it. Kept when you update or uninstall. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded streaming tools and video engine, caches, and logs. Keys are masked in logs. Removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. |
 

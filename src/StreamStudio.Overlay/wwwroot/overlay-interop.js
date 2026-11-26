@@ -11,9 +11,16 @@ export function createPreview(root, options) {
   return id;
 }
 
-export function handleMessage(id, message) {
+export function handleMessage(id, message, previewState) {
   const handle = previews.get(id);
-  if (handle) { handle.handleMessage(message); }
+  if (!handle) { return; }
+  if (previewState) {
+    if (typeof message === 'string') { message = JSON.parse(message); }
+    if (message && message.type === 'state') {
+      message = { ...message, state: JSON.parse(previewState) };
+    }
+  }
+  handle.handleMessage(message);
 }
 
 export function setOptions(id, options) {

@@ -1,5 +1,8 @@
+@using System.Text.Json
 @using Microsoft.JSInterop
+@using StreamStudio.Core
 @using StreamStudio.Core.Storage
+@using StreamStudio.Core.Studio
 @inject IJSRuntime JS
 @inject IOverlayFeed OverlayFeed
 @implements IAsyncDisposable
@@ -15,6 +18,7 @@
     private int _handle;
     private IDisposable? _subscription;
     private bool _disposed;
+    private string? _previewState;
 
     [Parameter] public bool ShowSafeZone { get; set; }
 
@@ -30,6 +34,9 @@
 
     /// <summary>Draws every text whatever its scene (for an editor listing them all). It takes the place of <see cref="Scene"/>.</summary>
     [Parameter] public bool AllScenes { get; set; }
+
+    /// <summary>Optional preview-only overlay state. It is never published to the stream.</summary>
+    [Parameter] public StudioState? PreviewState { get; set; }
 
     [Parameter] public string? Class { get; set; }
 
@@ -87,19 +94,26 @@
         {
             if (_module is not null)
             {
-                await _module.InvokeVoidAsync("handleMessage", _handle, message);
+                await _module.InvokeVoidAsync("handleMessage", _handle, message, _previewState);
             }
         })));
-        await _module.InvokeVoidAsync("handleMessage", _handle, OverlayFeed.CurrentStateMessage);
+        await SendCurrentStateAsync();
     }
 
     protected override async Task OnParametersSetAsync()
     {
+        _previewState = PreviewState is null ? null : JsonSerializer.Serialize(PreviewState, StudioJson.Wire);
         if (_module is not null && _handle != 0)
         {
             await _module.InvokeVoidAsync("setOptions", _handle, new { showSafeZone = ShowSafeZone, showHidden = ShowHidden, animations = Animations, previewScreenId = PreviewScreenId, scene = Scene, allScenes = AllScenes });
+            await SendCurrentStateAsync();
         }
     }
+
+    private Task SendCurrentStateAsync() =>
+        _module is null
+            ? Task.CompletedTask
+            : _module.InvokeVoidAsync("handleMessage", _handle, OverlayFeed.CurrentStateMessage, _previewState).AsTask();
 
     public async ValueTask DisposeAsync()
     {

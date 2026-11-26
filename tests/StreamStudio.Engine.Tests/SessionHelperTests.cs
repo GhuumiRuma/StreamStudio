@@ -1,3 +1,8 @@
+using System.Text.Json;
+using StreamStudio.Engine.Contracts.Ipc;
+using StreamStudio.Engine.Hosting;
+using StreamStudio.Engine.Requests;
+using StreamStudio.Engine.Runtime;
 using StreamStudio.Engine.Session;
 
 namespace StreamStudio.Engine.Tests;
@@ -46,4 +51,42 @@ public sealed class SessionHelperTests
     [InlineData(1920, 0, 0, 0, 0, 0)]
     public void Screenshot_size_follows_obs_websocket(int sourceWidth, int sourceHeight, int width, int height, int expectedWidth, int expectedHeight) =>
         Assert.Equal((expectedWidth, expectedHeight), EngineSession.ScreenshotSize(sourceWidth, sourceHeight, width, height));
+
+    [Fact]
+    public async Task Built_in_engine_advertises_and_validates_scene_transition_routes()
+    {
+        await using var channel = new EngineChannel(new MemoryStream());
+        var session = new EngineSession(channel, new EngineDispatcher(), new EngineArguments());
+        var available = session.Router.AvailableRequests();
+
+        Assert.Contains("GetSceneTransitionList", available);
+        Assert.Contains("GetCurrentSceneTransition", available);
+        Assert.Contains("SetCurrentSceneTransition", available);
+        Assert.Contains("SetCurrentSceneTransitionDuration", available);
+
+        session.Router.IsReady = () => true;
+        var below = await session.Router.ExecuteAsync(
+            "SetCurrentSceneTransitionDuration",
+            Args("""{"transitionDuration":49}"""));
+        var above = await session.Router.ExecuteAsync(
+            "SetCurrentSceneTransitionDuration",
+            Args("""{"transitionDuration":20001}"""));
+        var minimum = await session.Router.ExecuteAsync(
+            "SetCurrentSceneTransitionDuration",
+            Args("""{"transitionDuration":50}"""));
+        var maximum = await session.Router.ExecuteAsync(
+            "SetCurrentSceneTransitionDuration",
+            Args("""{"transitionDuration":20000}"""));
+
+        Assert.Equal(EngineStatus.RequestFieldOutOfRange, below.Code);
+        Assert.Equal(EngineStatus.RequestFieldOutOfRange, above.Code);
+        Assert.Equal(EngineStatus.NotReady, minimum.Code);
+        Assert.Equal(EngineStatus.NotReady, maximum.Code);
+    }
+
+    private static RequestArgs Args(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return new RequestArgs(document.RootElement.Clone());
+    }
 }

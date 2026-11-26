@@ -53,3 +53,20 @@ test('a preview on the page starts, gets messages and goes away', () => {
   assert.deepEqual(preview.messages, ['first']);
   assert.notEqual(createPreview({}, {}), id);
 });
+
+test('a preview-only state replaces public overlay state without changing other messages', () => {
+  const id = createPreview({}, {});
+  const preview = made.at(-1);
+  const publicState = '{"type":"state","state":{"texts":[{"text":"old"}]},"scene":"Main"}';
+  const privateState = '{"texts":[{"text":"draft"}]}';
+
+  handleMessage(id, publicState, privateState);
+  handleMessage(id, '{"type":"chat","message":{"text":"hello"}}', privateState);
+
+  assert.deepEqual(preview.messages, [
+    { type: 'state', state: { texts: [{ text: 'draft' }] }, scene: 'Main' },
+    { type: 'chat', message: { text: 'hello' } }
+  ]);
+  assert.equal(publicState, '{"type":"state","state":{"texts":[{"text":"old"}]},"scene":"Main"}');
+  destroyPreview(id);
+});
