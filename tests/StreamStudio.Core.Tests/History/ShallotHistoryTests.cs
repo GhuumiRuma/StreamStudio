@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
+using StreamStudio.Core.Recording;
+using StreamStudio.Core.Relay;
 using StreamStudio.Core.Shallot;
 using StreamStudio.Core.Storage;
 
@@ -13,13 +15,15 @@ public sealed class ShallotHistoryTests : IDisposable
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly UndoHistory _history;
     private readonly ShallotService _shallot;
+    private readonly FakeRecorder _recorder = new();
+    private readonly AppPaths _paths;
 
     public ShallotHistoryTests()
     {
-        var paths = AppPaths.ForRoot(_root);
-        paths.EnsureCreated();
+        _paths = AppPaths.ForRoot(_root);
+        _paths.EnsureCreated();
         _history = new UndoHistory(_time, NullLogger<UndoHistory>.Instance, null);
-        _shallot = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance, _history);
+        _shallot = new ShallotService(_paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance, _history, _recorder);
         _shallot.Update(state => state.Rundown.Clear());
     }
 
@@ -196,9 +200,109 @@ public sealed class ShallotHistoryTests : IDisposable
         var item = Seed("Lead story");
         _shallot.Edit(state => state.Rundown.Add(new ShallotRundownItem { Slug = "Extra" }));
         _shallot.Update(state => { state.RecordingRundownId = item.Id; state.RecordingFilePath = @"C:\takes\now.mp4"; state.SelectedRundownId = item.Id; });
+        _recorder.Set(new OfflineRecordingStatus(StreamRecordingPhase.Recording, @"C:\takes\now.mp4"));
         var result = await _history.UndoAsync();
         Assert.False(result.Done);
         Assert.Contains(_shallot.Current.Rundown, x => x.Slug == "Extra");
+    }
+
+    [Theory]
+    [InlineData(StreamRecordingPhase.Starting)]
+    [InlineData(StreamRecordingPhase.Recording)]
+    [InlineData(StreamRecordingPhase.Finishing)]
+    public async Task Undo_and_redo_of_adding_removing_or_moving_stories_wait_while_the_recorder_is_busy_even_before_a_story_is_bound(StreamRecordingPhase phase)
+    {
+        var item = Seed("Lead story");
+        _shallot.Edit(state => state.Rundown.Add(new ShallotRundownItem { Slug = "Extra" }));
+        _shallot.Edit(state => ShallotRundownEdits.RemoveFrom(state, item.Id, 1));
+        _recorder.Set(new OfflineRecordingStatus(phase, @"C:\takes\now.mp4"));
+
+        var undo = await _history.UndoAsync();
+        Assert.False(undo.Done);
+        Assert.DoesNotContain(_shallot.Current.Rundown, x => x.Id == item.Id);
+
+        _recorder.Set(new OfflineRecordingStatus());
+        Assert.True((await _history.UndoAsync()).Done);
+        _recorder.Set(new OfflineRecordingStatus(phase, @"C:\takes\now.mp4"));
+        Assert.False((await _history.RedoAsync()).Done);
+        Assert.Contains(_shallot.Current.Rundown, x => x.Id == item.Id);
+    }
+
+    [Fact]
+    public async Task A_leftover_recording_link_with_the_recorder_idle_never_blocks_undo_or_redo()
+    {
+        var item = Seed("Lead story");
+        _shallot.Edit(state => state.Rundown.Add(new ShallotRundownItem { Slug = "Extra" }));
+        _shallot.Update(state => { state.RecordingRundownId = item.Id; state.RecordingFilePath = @"C:\takes\gone.mp4"; });
+
+        Assert.True((await _history.UndoAsync()).Done);
+        Assert.DoesNotContain(_shallot.Current.Rundown, x => x.Slug == "Extra");
+        Assert.True((await _history.RedoAsync()).Done);
+        Assert.Contains(_shallot.Current.Rundown, x => x.Slug == "Extra");
+    }
+
+    [Fact]
+    public void A_take_that_finishes_with_no_page_open_is_attached_to_its_story_even_after_another_recording()
+    {
+        var item = Seed("Lead story");
+        var take = Path.Combine(_root, "take.mp4");
+        File.WriteAllText(take, "made-up video");
+        var saved = new List<ShallotTakeSavedEventArgs>();
+        _shallot.TakeSaved += (_, e) => saved.Add(e);
+        _shallot.Update(state => { state.RecordingRundownId = item.Id; state.RecordingFilePath = take; });
+        _recorder.Set(new OfflineRecordingStatus(StreamRecordingPhase.Recording, take));
+        Assert.Equal(item.Id, _shallot.Current.RecordingRundownId);
+
+        // She left the page and later recorded something else; the recorder no longer remembers this take.
+        _recorder.Set(new OfflineRecordingStatus(StreamRecordingPhase.Idle, Path.Combine(_root, "other.mp4"), Elapsed: TimeSpan.FromSeconds(3)));
+
+        var story = _shallot.Current.Rundown.Single(x => x.Id == item.Id);
+        Assert.Equal(take, story.RecordingPath);
+        Assert.Null(_shallot.Current.RecordingRundownId);
+        Assert.Null(_shallot.Current.RecordingFilePath);
+        var one = Assert.Single(saved);
+        Assert.Equal("Lead story", one.Slug);
+    }
+
+    [Fact]
+    public async Task A_leftover_link_is_attached_on_load_when_its_file_exists_and_cleared_when_it_does_not()
+    {
+        var item = Seed("Lead story");
+        var take = Path.Combine(_root, "kept.mp4");
+        File.WriteAllText(take, "made-up video");
+        _shallot.Update(state => { state.RecordingRundownId = item.Id; state.RecordingFilePath = take; });
+        await _shallot.FlushAsync();
+
+        using (var again = new ShallotService(_paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance, null, new FakeRecorder()))
+        {
+            Assert.Equal(take, again.Current.Rundown.Single(x => x.Id == item.Id).RecordingPath);
+            Assert.Null(again.Current.RecordingRundownId);
+            again.Update(state => { state.RecordingRundownId = item.Id; state.RecordingFilePath = Path.Combine(_root, "missing.mp4"); });
+            await again.FlushAsync();
+        }
+
+        using var last = new ShallotService(_paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance, null, new FakeRecorder());
+        Assert.Null(last.Current.RecordingRundownId);
+        Assert.Null(last.Current.RecordingFilePath);
+        Assert.Equal(take, last.Current.Rundown.Single(x => x.Id == item.Id).RecordingPath);
+    }
+
+    private sealed class FakeRecorder : IOfflineRecording
+    {
+        public OfflineRecordingStatus Status { get; private set; } = new();
+        public event EventHandler? Changed;
+
+        public void Set(OfflineRecordingStatus status)
+        {
+            Status = status;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ToggleAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<TimeSpan?> MarkAsync(CancellationToken cancellationToken = default) => Task.FromResult<TimeSpan?>(null);
     }
 
     [Fact]

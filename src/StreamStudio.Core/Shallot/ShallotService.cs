@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Presentation.Changes;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
@@ -16,20 +17,72 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
     private readonly TimeProvider _time;
     private readonly ILogger<ShallotService> _logger;
     private readonly IUndoHistory? _history;
+    private readonly IOfflineRecording? _recorder;
     private ITimer? _timer;
     private ShallotState _current;
     private bool _dirty;
     private bool _disposed;
 
-    public ShallotService(AppPaths paths, TimeProvider time, ILogger<ShallotService> logger, IUndoHistory? history = null)
+    public ShallotService(AppPaths paths, TimeProvider time, ILogger<ShallotService> logger,     IUndoHistory? history = null, IOfflineRecording? recorder = null)
     {
         _history = history;
+            _recorder = recorder;
         _paths = paths;
         _time = time;
         _logger = logger;
         var result = JsonFile.Load(paths.ShallotFile, ShallotState.CreateDefault, ShallotState.CurrentSchemaVersion, "ShallotStudio", logger);
         _current = Normalize(result.Value);
         LoadWarning = result.Warning;
+        if (_recorder is not null)
+        {
+            _recorder.Changed += OnRecorderChanged;
+            AttachFinishedTake();
+        }
+    }
+
+    private void OnRecorderChanged(object? sender, EventArgs e)
+    {
+        try
+        {
+            AttachFinishedTake();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Could not attach a finished take to its story.");
+        }
+    }
+
+    // A take belongs to its story whether or not ShallotStudio is open: once nothing is recording, a saved link
+    // either gets its finished file attached, or is cleared when the file never appeared.
+    private void AttachFinishedTake()
+    {
+        if (_recorder is not { } recorder) return;
+        var status = recorder.Status;
+        var state = Current;
+        if (status.Active || state.RecordingRundownId is not { } id || state.RecordingFilePath is not { } path) return;
+
+        var fileExists = File.Exists(path);
+        var length = string.Equals(status.FilePath, path, StringComparison.Ordinal) ? status.Elapsed : TimeSpan.Zero;
+        var slug = state.Rundown.FirstOrDefault(item => item.Id == id)?.Slug;
+        var attached = false;
+        Update(next =>
+        {
+            if (next.RecordingRundownId != id || next.RecordingFilePath != path) return;
+            attached = fileExists && ShallotRecordingAssociation.TryReconcile(next, new OfflineRecordingStatus(StreamRecordingPhase.Idle, path), fileExists: true);
+            if (!attached)
+            {
+                next.RecordingRundownId = null;
+                next.RecordingFilePath = null;
+            }
+        });
+
+        if (attached && slug is not null)
+        {
+            TakeSaved?.Invoke(this, new ShallotTakeSavedEventArgs(slug, length));
+        }
     }
 
     public ShallotState Current
@@ -39,6 +92,7 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
 
     public string? LoadWarning { get; }
     public event EventHandler? Changed;
+    public event EventHandler<ShallotTakeSavedEventArgs>? TakeSaved;
 
     public ShallotState Update(Action<ShallotState> mutate) => Commit(mutate, record: false);
 
@@ -46,11 +100,16 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
 
     void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone, out IReadOnlyList<PropertyChange> refreshed)
     {
-        // The take being recorded belongs to its story, so the rundown can't change under it.
-        if (Current.RecordingRundownId is { } recording
-            && changes.Any(c => c.Kind != PropertyChangeKind.Value || c.Path.Contains("#" + recording)))
+        // While the recorder is busy, the rundown can't change under the take, and the story being recorded can't be edited.
+        // The recorder decides, not the saved link: a link left behind by a take that ended elsewhere must never block undo.
+        if (_recorder is { Status.Active: true })
         {
-            throw new HistoryBlockedException(HistoryWords.StopTheRecordingFirst);
+            var current = Current;
+            var recording = current.RecordingRundownId ?? current.SelectedRundownId;
+            if (changes.Any(c => c.Kind != PropertyChangeKind.Value || (recording is not null && c.Path.Contains("#" + recording))))
+            {
+                throw new HistoryBlockedException(HistoryWords.StopTheRecordingFirst);
+            }
         }
 
         var skipped = 0;
@@ -150,6 +209,7 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
             _timer?.Dispose();
         }
 
+        if (_recorder is not null) _recorder.Changed -= OnRecorderChanged;
         try
         {
             FlushAsync().GetAwaiter().GetResult();

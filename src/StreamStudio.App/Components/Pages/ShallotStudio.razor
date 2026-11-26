@@ -319,8 +319,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                                   ShowKeys="false"
                                   ShowRecordingsLink="false"
                                   BeforeStart="PrepareRecordingAsync"
-                                  RecordingStarted="OnRecordingStartedAsync"
-                                  RecordingFinished="OnRecordingFinishedAsync" />
+                                  RecordingStarted="OnRecordingStartedAsync" />
         }
         else
         {
@@ -468,7 +467,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         ObsStudio.StateChanged += OnObsChanged;
         Recorder.Changed += OnChanged;
         Relay.StatusChanged += OnChanged;
-        ReconcileRecording();
+        Shallot.TakeSaved += OnTakeSaved;
         _ = LoadTransitionsAsync();
     }
 
@@ -512,9 +511,11 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {
         if (_disposed) return;
-        ReconcileRecording();
         StateHasChanged();
     });
+
+    private void OnTakeSaved(object? sender, ShallotTakeSavedEventArgs e) =>
+        Toasts.ShowSuccess($"Saved “{e.Slug}” ({DurationText.Clock(e.Length)}).");
 
     private void OnObsChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
     {
@@ -551,29 +552,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         {
             Logger.LogWarning(ex, "Could not read scene transitions for ShallotStudio");
             _transitions = ObsSceneTransitionState.Empty;
-        }
-    }
-
-    private void ReconcileRecording(OfflineRecordingStatus? status = null)
-    {
-        status ??= Recorder.Status;
-        var state = State;
-        if (state.RecordingRundownId is not { } id
-            || state.RecordingFilePath is not { } expectedPath
-            || status.FilePath is not { } path
-            || !string.Equals(path, expectedPath, StringComparison.Ordinal)
-            || status.Active
-            || !File.Exists(path)
-            || state.Rundown.FirstOrDefault(item => item.Id == id) is not { } item)
-        {
-            return;
-        }
-
-        var reconciled = false;
-        Shallot.Update(next => reconciled = ShallotRecordingAssociation.TryReconcile(next, status, fileExists: true));
-        if (reconciled)
-        {
-            Toasts.ShowSuccess($"Saved “{item.Slug}” ({DurationText.Clock(status.Elapsed)}).");
         }
     }
 
@@ -654,7 +632,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             throw new InvalidOperationException("Add a story before recording a segment.");
         }
 
-        ReconcileRecording();
         _pendingRecordingRundownId = selected.Id;
         return Task.CompletedTask;
     }
@@ -680,11 +657,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             _problem = "The recording started, but its scene could not be taken. It was stopped before the wrong picture was saved.";
             await Recorder.StopAsync();
         }
-    }
-
-    private void OnRecordingFinishedAsync(OfflineRecordingStatus status)
-    {
-        ReconcileRecording(status);
     }
 
     private void OnEditOpened()
@@ -914,6 +886,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         ObsStudio.StateChanged -= OnObsChanged;
         Recorder.Changed -= OnChanged;
         Relay.StatusChanged -= OnChanged;
+        Shallot.TakeSaved -= OnTakeSaved;
         if (_prompterModule is not null)
         {
             try
