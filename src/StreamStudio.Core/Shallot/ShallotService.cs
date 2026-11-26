@@ -120,7 +120,7 @@ internal sealed class ShallotService : IShallotService, IDisposable
             item.DurationSeconds = Math.Clamp(item.DurationSeconds <= 0 ? 60 : item.DurationSeconds, 5, 3600);
         }
 
-        state.Graphics.NetworkBug = Clean(state.Graphics.NetworkBug, "SHALLOT", 40);
+        state.Graphics.NetworkBug = Clean(state.Graphics.NetworkBug, "NEWS", 40);
         state.Graphics.TickerLabel = Clean(state.Graphics.TickerLabel, "HEADLINES", 40);
         state.Graphics.TickerLines = (state.Graphics.TickerLines ?? [])
             .Select(line => Clean(line, "", 240))

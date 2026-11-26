@@ -77,6 +77,29 @@ public sealed class ShallotServiceTests : IDisposable
         Assert.Equal(20_000, normalized.TransitionDurationMs);
     }
 
+    [Fact]
+    public void Defaults_network_bug_to_news()
+    {
+        var state = ShallotState.CreateDefault();
+
+        Assert.Equal("NEWS", state.Graphics.NetworkBug);
+    }
+
+    [Theory]
+    [InlineData(null, "NEWS")]
+    [InlineData("", "NEWS")]
+    [InlineData("   ", "NEWS")]
+    [InlineData("  SHALLOT 24  ", "SHALLOT 24")]
+    public void Normalizes_network_bug_fallback_without_replacing_custom_names(string? value, string expected)
+    {
+        var state = ShallotState.CreateDefault();
+        state.Graphics.NetworkBug = value!;
+
+        var normalized = ShallotService.Normalize(state);
+
+        Assert.Equal(expected, normalized.Graphics.NetworkBug);
+    }
+
     [Theory]
     [InlineData(int.MinValue)]
     [InlineData(0)]

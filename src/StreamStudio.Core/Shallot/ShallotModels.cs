@@ -41,7 +41,7 @@ public sealed class ShallotRundownItem
 
 public sealed class ShallotGraphics
 {
-    public string NetworkBug { get; set; } = "SHALLOT";
+    public string NetworkBug { get; set; } = "NEWS";
     public string TickerLabel { get; set; } = "HEADLINES";
     public List<string> TickerLines { get; set; } = ["Sample headline — replace before taking", "Second sample update"];
     public double TickerSpeed { get; set; } = 120;
