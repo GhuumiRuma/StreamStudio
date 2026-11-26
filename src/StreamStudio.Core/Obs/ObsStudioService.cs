@@ -1,10 +1,10 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Logging;
+using StreamStudio.Core.Obs.Requests;
 using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
@@ -94,7 +94,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
         var cached = Volatile.Read(ref _inputKinds);
         if (cached is not null) return cached;
         var generation = Volatile.Read(ref _generation);
-        var response = await _obs.RequestAsync("GetInputKindList", new JsonObject { ["unversioned"] = false }, cancellationToken).ConfigureAwait(false);
+        var response = await _obs.SendAsync(new GetInputKindList(false), cancellationToken).ConfigureAwait(false);
         var kinds = new HashSet<string>(StringComparer.Ordinal);
         if (response.TryGetProperty("inputKinds", out var list) && list.ValueKind == JsonValueKind.Array)
         {
@@ -463,10 +463,10 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
         {
             var first = await _obs.RequestBatchAsync(
             [
-                new("GetSceneList"),
-                new("GetStudioModeEnabled"),
-                new("GetVideoSettings"),
-                new("GetInputList"),
+                new GetSceneList(),
+                new GetStudioModeEnabled(),
+                new GetVideoSettings(),
+                new GetInputList(),
             ], false, cancellationToken).ConfigureAwait(false);
 
             var sceneList = Expect(first[0]);
@@ -493,7 +493,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
 
             var itemResults = names.Count == 0
                 ? []
-                : await _obs.RequestBatchAsync(names.Select(n => new ObsBatchRequest("GetSceneItemList", new JsonObject { ["sceneName"] = n.Name })).ToArray(), false, cancellationToken).ConfigureAwait(false);
+                : await _obs.RequestBatchAsync(names.Select(n => new ObsBatchRequest(new GetSceneItemList(n.Name))).ToArray(), false, cancellationToken).ConfigureAwait(false);
             var parsedScenes = new List<ObsScene>(names.Count);
             for (var i = 0; i < names.Count; i++)
             {

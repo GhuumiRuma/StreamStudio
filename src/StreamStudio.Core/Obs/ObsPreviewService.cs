@@ -1,6 +1,6 @@
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
+using StreamStudio.Core.Obs.Requests;
 using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
@@ -318,14 +318,8 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
             var format = _obs.Capabilities.ScreenshotFormat ?? "jpg";
-            var request = new JsonObject
-            {
-                ["sourceName"] = work.SourceName,
-                ["imageFormat"] = format,
-                ["imageWidth"] = Math.Clamp(work.Width, 8, 4096),
-            };
-            if (!string.Equals(format, "png", StringComparison.OrdinalIgnoreCase)) request["imageCompressionQuality"] = Math.Clamp(work.Quality, 1, 100);
-            var response = await _obs.RequestAsync("GetSourceScreenshot", request, timeout.Token).ConfigureAwait(false);
+            var quality = string.Equals(format, "png", StringComparison.OrdinalIgnoreCase) ? (int?)null : Math.Clamp(work.Quality, 1, 100);
+            var response = await _obs.SendAsync(new GetSourceScreenshot(work.SourceName, format, Math.Clamp(work.Width, 8, 4096), quality), timeout.Token).ConfigureAwait(false);
             var image = ObsPreviewSchedule.NormalizeDataUrl(JsonRead.Text(response, "imageData"));
             var latency = _time.GetElapsedTime(started);
             if (work.Feed is { } feed)
