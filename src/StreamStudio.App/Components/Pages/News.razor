@@ -16,7 +16,7 @@
 @inject IUndoHistory Undo
 @inject IJSRuntime JS
 @inject TimeProvider Clock
-@inject ILogger<ShallotStudio> Logger
+@inject ILogger<News> Logger
 
 <!--
 THESIS: A broadcast is a cue sheet in motion, not a collection of unrelated graphics; the page refuses dashboard-card sprawl.
@@ -26,8 +26,8 @@ FIRST VIEWPORT: The ordered rundown, 16:9 program monitor, and private scrolling
 FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (seed 28b660ec).
 -->
 
-<PageTitle>ShallotStudio</PageTitle>
-<PageHeader Title="ShallotStudio">
+<PageTitle>News</PageTitle>
+<PageHeader Title="News">
     <Description>A newsroom desk for live reports and recorded news segments: cue the scene, write the package, prompt the presenter, then edit each take in ReelForge.</Description>
     <Actions>
         <a class="shallot-header-link" href="/recordings">Open recordings</a>
@@ -47,7 +47,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     </div>
 }
 
-<div class="shallot-modebar" aria-label="ShallotStudio workspace">
+<div class="shallot-modebar" aria-label="News workspace">
     <label class="shallot-edition">
         <span>Edition</span>
         <input class="shallot-edition-name" value="@State.BroadcastName" maxlength="100" aria-label="Broadcast name"
@@ -328,7 +328,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             <section class="shallot-live-panel">
                 <span class="shallot-live-indicator @(Live ? "is-live" : null)">@(Live ? "ON AIR" : "STANDBY")</span>
                 <h2>Live control room</h2>
-                <p>ShallotStudio can switch scenes and take graphics. Start or stop the platforms from Go Live.</p>
+                <p>News can switch scenes and take graphics. Start or stop the platforms from Go Live.</p>
                 <a class="shallot-primary-link" href="/">Open Go Live</a>
             </section>
         }
@@ -503,8 +503,8 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         {
             if (!_disposed && _problem is null)
             {
-                Logger.LogWarning(ex, "The ShallotStudio teleprompter could not start");
-                _problem = "The teleprompter could not start. Close and reopen ShallotStudio, then try again.";
+                Logger.LogWarning(ex, "The News teleprompter could not start");
+                _problem = "The teleprompter could not start. Close and reopen News, then try again.";
                 StateHasChanged();
             }
         }
@@ -550,7 +550,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         }
         catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException or InvalidOperationException)
         {
-            Logger.LogWarning(ex, "Could not read scene transitions for ShallotStudio");
+            Logger.LogWarning(ex, "Could not read scene transitions for News");
             _transitions = ObsSceneTransitionState.Empty;
         }
     }
@@ -774,7 +774,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         }
         catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException or InvalidOperationException)
         {
-            Logger.LogWarning(ex, "Could not take ShallotStudio story {Story}", selected.Slug);
+            Logger.LogWarning(ex, "Could not take News story {Story}", selected.Slug);
             _problem = "The scene or graphics could not be taken. Check the video engine connection, then try again.";
             Toasts.ShowError(_problem);
             return false;
@@ -916,7 +916,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         new("Headline slug", "A concise internal and on-air label that identifies the story.", "Each rundown row has its own slug and full headline.", "/shallot"),
         new("Ticker", "A continuously rolling strip for verified, short updates.", "One headline per line, with speed and a fixed label.", "/text"),
         new("Full screen", "A complete-frame title, weather card, break or correction.", "Build reusable full-screen covers in Screens, then cue the matching scene.", "/screens"),
-        new("Transition", "Cut, dissolve, wipe or stinger used between live pictures.", "ShallotStudio reads the video engine's real transition choices.", "/studio"),
+        new("Transition", "Cut, dissolve, wipe or stinger used between live pictures.", "News reads the video engine's real transition choices.", "/studio"),
         new("Teleprompter", "A private, presenter-paced script with a clear reading line.", "Per-story scripts scroll, mirror and size independently of the overlay.", "/shallot"),
         new("Audio mix", "Consistent voice, room, guest, package and music levels.", "The scene's microphones and desktop sound remain in the main mixer.", "/studio"),
     ];
@@ -940,7 +940,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             }
             catch (Exception ex) when (ex is JSException or JSDisconnectedException)
             {
-                Logger.LogDebug(ex, "Could not release the ShallotStudio teleprompter");
+                Logger.LogDebug(ex, "Could not release the News teleprompter");
             }
         }
     }

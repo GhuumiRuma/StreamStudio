@@ -22,7 +22,7 @@ public enum ShallotMode
     Live,
 }
 
-/// <summary>One cueable news segment. Scripts and recording paths stay private to ShallotStudio.</summary>
+/// <summary>One cueable news segment. Scripts and recording paths stay private to News.</summary>
 public sealed class ShallotRundownItem
 {
     public string Id { get; set; } = StudioIds.New();
@@ -41,7 +41,7 @@ public sealed class ShallotRundownItem
 
 public sealed class ShallotGraphics
 {
-    public string NetworkBug { get; set; } = "SHALLOT";
+    public string NetworkBug { get; set; } = "NEWS";
     public string TickerLabel { get; set; } = "HEADLINES";
     public List<string> TickerLines { get; set; } = ["Sample headline — replace before taking", "Second sample update"];
     public double TickerSpeed { get; set; } = 120;
@@ -49,7 +49,7 @@ public sealed class ShallotGraphics
     public bool UseLowerThird { get; set; } = true;
     public bool UseTicker { get; set; }
 
-    /// <summary>Ids of the Stream Studio text items ShallotStudio manages.</summary>
+    /// <summary>Ids of the Stream Studio text items News manages.</summary>
     public string? NetworkBugTextId { get; set; }
     public string? LowerThirdTextId { get; set; }
     public string? TickerTextId { get; set; }

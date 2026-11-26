@@ -23,7 +23,7 @@ internal sealed class ShallotService : IShallotService, IDisposable
         _paths = paths;
         _time = time;
         _logger = logger;
-        var result = JsonFile.Load(paths.ShallotFile, ShallotState.CreateDefault, ShallotState.CurrentSchemaVersion, "ShallotStudio", logger);
+        var result = JsonFile.Load(paths.ShallotFile, ShallotState.CreateDefault, ShallotState.CurrentSchemaVersion, "News", logger);
         _current = Normalize(result.Value);
         LoadWarning = result.Warning;
     }
@@ -89,7 +89,7 @@ internal sealed class ShallotService : IShallotService, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Could not save ShallotStudio while closing Stream Studio.");
+            _logger.LogError(ex, "Could not save News while closing Stream Studio.");
         }
     }
 
@@ -120,7 +120,7 @@ internal sealed class ShallotService : IShallotService, IDisposable
             item.DurationSeconds = Math.Clamp(item.DurationSeconds <= 0 ? 60 : item.DurationSeconds, 5, 3600);
         }
 
-        state.Graphics.NetworkBug = Clean(state.Graphics.NetworkBug, "SHALLOT", 40);
+        state.Graphics.NetworkBug = Clean(state.Graphics.NetworkBug, "NEWS", 40);
         state.Graphics.TickerLabel = Clean(state.Graphics.TickerLabel, "HEADLINES", 40);
         state.Graphics.TickerLines = (state.Graphics.TickerLines ?? [])
             .Select(line => Clean(line, "", 240))
@@ -223,7 +223,7 @@ internal sealed class ShallotService : IShallotService, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Could not save shallot.json. Stream Studio will try again after the next ShallotStudio change.");
+            _logger.LogError(ex, "Could not save shallot.json. Stream Studio will try again after the next News change.");
             lock (_gate) _dirty = true;
             return false;
         }
