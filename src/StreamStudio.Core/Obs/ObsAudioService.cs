@@ -23,7 +23,7 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
     private readonly ISettingsService _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<ObsAudioService> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Dictionary<string, Probe> _probes = new(StringComparer.Ordinal);
     private readonly HashSet<string> _global = new(StringComparer.Ordinal);

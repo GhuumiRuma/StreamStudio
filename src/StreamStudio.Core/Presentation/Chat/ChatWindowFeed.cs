@@ -12,7 +12,7 @@ public sealed class ChatWindowFeed : IDisposable, INotifyChanged
 {
     private readonly IChatFeed _feed;
     private readonly ChatRedraw _redraw;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private ChatWindowMessages _messages = ChatWindowMessages.Empty;
     private IReadOnlyList<ChatSourceStatus> _sources = [];
     private long _redraws;

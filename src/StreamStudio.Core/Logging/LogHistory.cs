@@ -3,7 +3,7 @@ namespace StreamStudio.Core.Logging;
 internal sealed class LogHistory(string logDirectory) : ILogHistory
 {
     private const int Capacity = 1000;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Queue<string> _lines = new(Capacity);
 
     public string LogDirectory { get; } = logDirectory;

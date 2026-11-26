@@ -1,0 +1,91 @@
+# Stream Studio's code style, written down so editors and the IDE follow it (CONTRIBUTING.md says the same in words).
+# Every rule is a suggestion at most: none of them warns or fails a build, and none asks you to reformat code you
+# aren't changing.
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cs,razor,xaml,css,ps1}]
+indent_size = 4
+
+[*.{csproj,props,targets,slnx,json,yml,yaml,manifest,config,mjs}]
+indent_size = 2
+
+# The page scripts (*.js) use 2 or 4 spaces, file by file: match the file you're in.
+
+[*.cs]
+csharp_style_namespace_declarations = file_scoped:suggestion
+
+# Braces on their own line, everywhere (types, methods, blocks, lambdas and initializers).
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+
+# A short statement can sit on its line without braces (`if (x) return;`). Never flagged: the code isn't uniform here.
+csharp_prefer_braces = when_multiline:silent
+
+# Names: types, methods, properties, events and local functions are PascalCase, interfaces start with I and type
+# parameters with T, async methods other code can call end in Async (a private one may be an event handler, which
+# keeps its On... name), and private fields are _camelCase. Private static fields are left out: the code names them
+# both ways today (s_gate, LongestWait).
+dotnet_naming_rule.interfaces_start_with_i.symbols = interfaces
+dotnet_naming_rule.interfaces_start_with_i.style = i_pascal_case
+dotnet_naming_rule.interfaces_start_with_i.severity = suggestion
+
+dotnet_naming_rule.type_parameters_start_with_t.symbols = type_parameters
+dotnet_naming_rule.type_parameters_start_with_t.style = t_pascal_case
+dotnet_naming_rule.type_parameters_start_with_t.severity = suggestion
+
+dotnet_naming_rule.async_methods_end_in_async.symbols = async_methods
+dotnet_naming_rule.async_methods_end_in_async.style = pascal_case_async
+dotnet_naming_rule.async_methods_end_in_async.severity = suggestion
+
+dotnet_naming_rule.types_and_members_are_pascal_case.symbols = types_and_members
+dotnet_naming_rule.types_and_members_are_pascal_case.style = pascal_case
+dotnet_naming_rule.types_and_members_are_pascal_case.severity = suggestion
+
+dotnet_naming_rule.private_fields_are_underscore_camel_case.symbols = private_fields
+dotnet_naming_rule.private_fields_are_underscore_camel_case.style = underscore_camel_case
+dotnet_naming_rule.private_fields_are_underscore_camel_case.severity = suggestion
+
+dotnet_naming_rule.private_static_fields_any_case.symbols = private_static_fields
+dotnet_naming_rule.private_static_fields_any_case.style = underscore_camel_case
+dotnet_naming_rule.private_static_fields_any_case.severity = none
+
+dotnet_naming_symbols.interfaces.applicable_kinds = interface
+dotnet_naming_symbols.interfaces.applicable_accessibilities = *
+dotnet_naming_symbols.type_parameters.applicable_kinds = type_parameter
+dotnet_naming_symbols.type_parameters.applicable_accessibilities = *
+dotnet_naming_symbols.async_methods.applicable_kinds = method
+dotnet_naming_symbols.async_methods.applicable_accessibilities = public, internal, protected, protected_internal, private_protected
+dotnet_naming_symbols.async_methods.required_modifiers = async
+dotnet_naming_symbols.types_and_members.applicable_kinds = namespace, class, struct, enum, delegate, method, property, event, local_function
+dotnet_naming_symbols.types_and_members.applicable_accessibilities = *
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_symbols.private_static_fields.applicable_kinds = field
+dotnet_naming_symbols.private_static_fields.applicable_accessibilities = private
+dotnet_naming_symbols.private_static_fields.required_modifiers = static
+
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+dotnet_naming_style.i_pascal_case.capitalization = pascal_case
+dotnet_naming_style.i_pascal_case.required_prefix = I
+dotnet_naming_style.t_pascal_case.capitalization = pascal_case
+dotnet_naming_style.t_pascal_case.required_prefix = T
+dotnet_naming_style.pascal_case_async.capitalization = pascal_case
+dotnet_naming_style.pascal_case_async.required_suffix = Async
+dotnet_naming_style.underscore_camel_case.capitalization = camel_case
+dotnet_naming_style.underscore_camel_case.required_prefix = _
+
+# libobs's functions keep their C names (obs_source_create), so they're easy to find in its headers.
+[src/StreamStudio.Engine/Interop/**.cs]
+dotnet_naming_rule.types_and_members_are_pascal_case.severity = none
+
+# A test's name is a sentence about what should happen, so an async test doesn't end in Async.
+[tests/**.cs]
+dotnet_naming_rule.async_methods_end_in_async.severity = none

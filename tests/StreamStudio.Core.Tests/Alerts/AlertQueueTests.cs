@@ -478,7 +478,7 @@ internal sealed class AlertStudio(StudioState state) : InMemoryStudio(state, Stu
 /// <summary>What the overlay was asked to do with alerts.</summary>
 internal sealed class RecordingEvents : IStudioEvents
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<string> _calls = [];
     private readonly List<AlertShow> _shown = [];
 

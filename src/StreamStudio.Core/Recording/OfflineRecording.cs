@@ -64,7 +64,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
     private readonly TimeProvider _time;
     private readonly ITimer _ticker;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly object _statusGate = new();
+    private readonly Lock _statusGate = new();
     private OfflineRecordingStatus _status = new();
     private int _ticking;
     private TimeSpan _lastLength;

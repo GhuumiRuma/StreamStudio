@@ -94,22 +94,29 @@ internal sealed class WpfChatWindowHost(
     private async void OnClipClicked(object? sender, EventArgs e)
     {
         if (sender is not GameChatWindow window) return;
-        window.SetClipState(busy: true, "Saving...");
-        string text;
         try
         {
-            var result = await recording.ClipAsync();
-            text = result.Success ? "Clip saved" : "No clip";
+            window.SetClipState(busy: true, "Saving...");
+            string text;
+            try
+            {
+                var result = await recording.ClipAsync();
+                text = result.Success ? "Clip saved" : "No clip";
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Couldn't save a clip from the chat window");
+                text = "No clip";
+            }
+
+            window.SetClipState(busy: false, text);
+            await Task.Delay(3000);
+            window.SetClipState(busy: false, null);
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Couldn't save a clip from the chat window");
-            text = "No clip";
+            Logger.LogWarning(ex, "The chat window's Clip button failed");
         }
-
-        window.SetClipState(busy: false, text);
-        await Task.Delay(3000);
-        window.SetClipState(busy: false, null);
     }
 
     private void OnLockClicked(object? sender, EventArgs e) => LockRequested?.Invoke(this, EventArgs.Empty);

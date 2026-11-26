@@ -57,6 +57,10 @@ public sealed class EngineSupervisorTests
         harness.Supervisor.Connected += (_, _) => Interlocked.Increment(ref later);
 
         await harness.StartRunningAsync();
+        // Connected reaches the harness's own handler first, so the one that throws may still be on its way to the log.
+        await harness.WaitUntilAsync(
+            () => harness.Logger.Messages.Any(m => m.StartsWith("Warning: A video engine connection handler failed.", StringComparison.Ordinal)),
+            "the connection handler's failure to be logged");
 
         Assert.Equal([Status(BuiltInEngineState.Starting, Starting), Running()], History(harness));
         Assert.Equal(0, Volatile.Read(ref later));

@@ -8,7 +8,7 @@ public sealed class LatestValueSender<T>
 {
     private readonly Func<T, Task> _send;
     private readonly Action<Exception>? _onError;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private T _pending = default!;
     private bool _hasPending;
     private bool _running;

@@ -50,7 +50,7 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
     private readonly TimeProvider _time;
     private readonly Action<RecorderSettings>? _remember;
     private readonly ILogger _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Slot _microphone;
     private readonly Slot _speakers;
     private readonly Slot[] _slots;
@@ -831,7 +831,7 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
     private void Attach(Slot slot, IAudioInput input)
     {
         input.Packet += (data, timestamp, silent, discontinuity) => OnPacket(slot, input, data, timestamp, silent, discontinuity);
-        input.Stopped += why => OnStopped(slot, input, why);
+        input.Stopped += (_, why) => OnStopped(slot, input, why);
     }
 
     /// <summary>Sound from a device, on its own thread. It must never throw (that would end the program).</summary>

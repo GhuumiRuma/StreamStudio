@@ -39,16 +39,7 @@
             return;
         }
 
-        try
-        {
-            await _script.InvokeVoidAsync("attach", _canvas);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-        catch (JSException)
-        {
-        }
+        await _script.TryInvokeVoidAsync("attach", _canvas);
     }
 
     public async ValueTask DisposeAsync()

@@ -24,7 +24,7 @@ public sealed class CloseQuestions : INotifyChanged
     private readonly Func<CloseButtonStep, string?, CloseQuestionResult> _messageBox;
     private readonly TimeProvider _time;
     private readonly ILogger? _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private TaskCompletionSource<CloseQuestionResult>? _pending;
     private ITimer? _deadline;
     private bool _shown;

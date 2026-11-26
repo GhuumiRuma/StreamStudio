@@ -25,7 +25,7 @@ internal sealed class EngineLog : IDisposable
 
     private static EngineLog s_current = new(null, verbose: false);
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly string? _directory;
     private StreamWriter? _writer;
     private DateOnly _day;

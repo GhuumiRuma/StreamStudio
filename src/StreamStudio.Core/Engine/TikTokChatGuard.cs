@@ -27,7 +27,7 @@ public sealed class TikTokChatGuard : ITikTokChatGuard, IHostedService, IDisposa
     private readonly IStudioStateProvider _studio;
     private readonly IOverlayInfo _overlay;
     private readonly ILogger<TikTokChatGuard> _logger;
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
     private EngineConnection? _sentTo;
     private string? _sent;
     private SceneChatReport? _report;

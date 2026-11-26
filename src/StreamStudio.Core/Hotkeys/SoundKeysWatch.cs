@@ -7,7 +7,7 @@ namespace StreamStudio.Core.Hotkeys;
 /// </summary>
 public sealed class SoundKeysWatch
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private HashSet<string>? _toldAbout;
 
     /// <summary>

@@ -88,7 +88,7 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
     private readonly IAppVisibility _visibility;
     private readonly TimeProvider _time;
     private readonly ILogger<ObsPreviewService> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<Feed> _feeds = [];
     private readonly Dictionary<string, Thumbnail> _thumbnails = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _signal = new(0, 1);

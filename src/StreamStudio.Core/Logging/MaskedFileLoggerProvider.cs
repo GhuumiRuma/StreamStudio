@@ -32,7 +32,7 @@ internal sealed class MaskedFileLoggerProvider : ILoggerProvider, ISupportExtern
     private readonly Channel<LogEntry> _channel;
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _writer;
-    private readonly object _enqueueGate = new();
+    private readonly Lock _enqueueGate = new();
     private volatile bool _detailed;
     private long _enqueued;
     private long _written;

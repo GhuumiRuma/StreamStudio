@@ -20,16 +20,16 @@ internal sealed partial class RecorderSourceRow : UserControl
     }
 
     /// <summary>She turned this source on or off.</summary>
-    public event Action<bool>? EnabledChanged;
+    public event EventHandler<bool>? EnabledChanged;
 
     /// <summary>She chose a device (null is the one Windows uses).</summary>
-    public event Action<string?>? DeviceChosen;
+    public event EventHandler<string?>? DeviceChosen;
 
     /// <summary>She asked to try listening again.</summary>
-    public event Action? RetryRequested;
+    public event EventHandler? RetryRequested;
 
     /// <summary>She asked for the Windows settings page that lets a program use the microphone.</summary>
-    public event Action? PrivacyRequested;
+    public event EventHandler? PrivacyRequested;
 
     /// <summary>The list of devices is open, so the Esc key belongs to it.</summary>
     public bool IsPickingDevice => Devices.IsDropDownOpen;
@@ -94,17 +94,17 @@ internal sealed partial class RecorderSourceRow : UserControl
         }
     }
 
-    private void OnToggleClick(object sender, RoutedEventArgs e) => EnabledChanged?.Invoke(Toggle.IsChecked == true);
+    private void OnToggleClick(object sender, RoutedEventArgs e) => EnabledChanged?.Invoke(this, Toggle.IsChecked == true);
 
     private void OnDeviceChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_updating && Devices.SelectedItem is DeviceChoice choice)
         {
-            DeviceChosen?.Invoke(choice.Id);
+            DeviceChosen?.Invoke(this, choice.Id);
         }
     }
 
-    private void OnRetryClick(object sender, RoutedEventArgs e) => RetryRequested?.Invoke();
+    private void OnRetryClick(object sender, RoutedEventArgs e) => RetryRequested?.Invoke(this, EventArgs.Empty);
 
-    private void OnPrivacyClick(object sender, RoutedEventArgs e) => PrivacyRequested?.Invoke();
+    private void OnPrivacyClick(object sender, RoutedEventArgs e) => PrivacyRequested?.Invoke(this, EventArgs.Empty);
 }

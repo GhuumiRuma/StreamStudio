@@ -12,7 +12,7 @@ namespace StreamStudio.Core.Tests.Storage;
 internal class InMemoryStateStore<TState> : IStateStore<TState>
     where TState : class
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<string?> _descriptions = [];
     private readonly Func<TState, TState> _normalize;
     private TState _current;

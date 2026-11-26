@@ -75,7 +75,7 @@ public interface IAudioInput : IDisposable
     event AudioPacketHandler? Packet;
 
     /// <summary>Listening ended without being asked to: null when it just ended, else why.</summary>
-    event Action<AudioInputProblem?>? Stopped;
+    event EventHandler<AudioInputProblem?>? Stopped;
 
     void Start();
 

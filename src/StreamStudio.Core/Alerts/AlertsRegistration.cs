@@ -64,7 +64,7 @@ internal sealed class SoundRewardLifecycle(
     ILogger<SoundRewardLifecycle> logger) : IHostedService
 {
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private Task _activeRestore = Task.CompletedTask;
     private bool _listening;
     private bool _live;

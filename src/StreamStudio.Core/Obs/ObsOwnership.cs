@@ -35,7 +35,7 @@ internal sealed class FileObsOwnership(AppPaths paths, ILogger<FileObsOwnership>
 {
     public const string FileName = "owned-obs.json";
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private bool _loaded;
     private ProcessIdentity? _owned;
 

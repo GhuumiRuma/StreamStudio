@@ -23,7 +23,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
     private readonly ISettingsService _settings;
     private readonly IOverlayInfo _overlay;
     private readonly ILogger<ObsStudioService> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly HashSet<string> _checkedCameras = new(StringComparer.Ordinal);
     private readonly HashSet<string> _camerasBeingChecked = new(StringComparer.Ordinal);

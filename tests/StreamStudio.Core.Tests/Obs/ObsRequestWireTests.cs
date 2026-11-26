@@ -162,7 +162,7 @@ public sealed class ObsRequestWireTests : IDisposable
     {
         await using var server = await FakeObsServer.StartAsync(advancedOutput: true);
         var relay = new TestRelay { LanStatus = new LanIngestStatus(true, "rtmp://192.168.1.10:1935", true, LanIngest.FoundMessage) };
-        await using var controller = ObsTestFactory.Controller(server.Port, relay: relay, options: new ObsWebSocketOptions { RequestTimeout = TimeSpan.FromSeconds(1), IsLocalHost = _ => false });
+        await using var controller = ObsTestFactory.Controller(server.Port, relay: relay, options: new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout, RequestTimeout = TimeSpan.FromSeconds(1), IsLocalHost = _ => false });
         Assert.Equal(ObsConnectionState.Connected, (await controller.ConnectAsync(Ct)).State);
         server.ClearRequests();
 

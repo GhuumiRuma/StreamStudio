@@ -85,7 +85,7 @@ public sealed partial class EngineFrameFeedService : IEngineFrameFeed, IDisposab
 
     private readonly IEngineSupervisor _supervisor;
     private readonly ILogger<EngineFrameFeedService> _logger;
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private SharedFeed? _buffer;
     private bool _bufferLost;

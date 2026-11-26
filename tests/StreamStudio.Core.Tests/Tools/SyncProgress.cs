@@ -6,7 +6,7 @@ namespace StreamStudio.Core.Tests.Tools;
 /// </summary>
 internal sealed class SyncProgress<T>(Action<T> handler) : IProgress<T>
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
 
     public void Report(T value)
     {

@@ -32,7 +32,7 @@ public sealed class ObsAdditionalProtocolTests
     public async Task ConcurrentRequestsAreCorrelatedWhenResponsesArriveInReverseOrder()
     {
         await using var server = await FlexibleObsServer.StartAsync(s => s.ReverseFirstTwoResponses = true);
-        await using var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { RequestTimeout = TimeSpan.FromSeconds(1) });
+        await using var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout, RequestTimeout = TimeSpan.FromSeconds(1) });
         await client.ConnectAsync("127.0.0.1", server.Port, null, TestContext.Current.CancellationToken);
         var first = client.RequestAsync("GetVersion", cancellationToken: TestContext.Current.CancellationToken);
         var second = client.RequestAsync("GetStreamStatus", cancellationToken: TestContext.Current.CancellationToken);
@@ -45,7 +45,7 @@ public sealed class ObsAdditionalProtocolTests
     public async Task RequestTimeoutIsFastAndDoesNotHang()
     {
         await using var server = await FlexibleObsServer.StartAsync(s => s.NeverRespond = true);
-        await using var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { RequestTimeout = TimeSpan.FromMilliseconds(50) });
+        await using var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout, RequestTimeout = TimeSpan.FromMilliseconds(50) });
         await client.ConnectAsync("127.0.0.1", server.Port, null, TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<TimeoutException>(() => client.RequestAsync("GetVersion", cancellationToken: TestContext.Current.CancellationToken));
     }
@@ -87,7 +87,7 @@ public sealed class ObsAdditionalProtocolTests
         for (var attempt = 0; attempt < 5; attempt++)
         {
             await using var server = await FlexibleObsServer.StartAsync(s => s.CloseFirstConnectionAfterIdentify = true);
-            var controller = CreateController(server.Port, options: new ObsWebSocketOptions { RequestTimeout = TimeSpan.FromMilliseconds(500) });
+            var controller = CreateController(server.Port, options: new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout, RequestTimeout = TimeSpan.FromMilliseconds(500) });
             await controller.ConnectAsync(TestContext.Current.CancellationToken);
             await EventuallyAsync(() => controller.Status.State == ObsConnectionState.Disconnected);
             await Task.Delay(100, TestContext.Current.CancellationToken);
@@ -100,7 +100,7 @@ public sealed class ObsAdditionalProtocolTests
     public async Task ConnectionDropBecomesDisconnectedAndAutoConnectReconnects()
     {
         await using var server = await FlexibleObsServer.StartAsync(s => s.CloseFirstConnectionAfterRequests = 6);
-        var options = new ObsWebSocketOptions { AutoConnectRetryDelay = TimeSpan.FromMilliseconds(20), ConnectedRefreshInterval = TimeSpan.FromSeconds(10) };
+        var options = new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout, AutoConnectRetryDelay = TimeSpan.FromMilliseconds(20), ConnectedRefreshInterval = TimeSpan.FromSeconds(10) };
         var settings = ObsOnThisPc(server.Port);
         var secrets = new FakeSecrets();
         var controller = CreateController(server.Port, secrets, options, settings);
@@ -180,7 +180,7 @@ public sealed class ObsAdditionalProtocolTests
     }
 
     private static ObsController CreateController(int port, FakeSecrets? secrets = null, ObsWebSocketOptions? options = null, InMemorySettings? settings = null, ILogger<ObsController>? logger = null) =>
-        new(settings ?? ObsOnThisPc(port), secrets ?? new FakeSecrets(), new FakeRelay(), new FakeOverlay(), logger ?? NullLogger<ObsController>.Instance, options);
+        new(settings ?? ObsOnThisPc(port), secrets ?? new FakeSecrets(), new FakeRelay(), new FakeOverlay(), logger ?? NullLogger<ObsController>.Instance, options ?? new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout });
 
     private static InMemorySettings ObsOnThisPc(int port) => new(new AppSettings { Obs = new ObsSettings { Host = "127.0.0.1", Port = port } });
 
@@ -198,7 +198,7 @@ public sealed class ObsAdditionalProtocolTests
     private sealed class FlexibleObsServer : IAsyncDisposable
     {
         private readonly WebApplication _app;
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly SemaphoreSlim _send = new(1, 1);
         private WebSocket? _socket;
         private (string RequestType, bool Active)? _streamEventBeforeAnswer;

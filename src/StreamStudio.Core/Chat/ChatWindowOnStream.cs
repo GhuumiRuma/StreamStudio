@@ -40,7 +40,7 @@ public sealed class ChatWindowOnStream : IChatWindowOnStream, IDisposable
     private readonly IObsStudio _studio;
     private readonly ILogger<ChatWindowOnStream> _logger;
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private string? _lookedAt;
     private long _generation;
     private bool _viewersCanSee;

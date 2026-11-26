@@ -6,8 +6,8 @@ namespace StreamStudio.IntegrationTests.Components;
 /// <summary>
 /// How a component's script (the app's <c>JsModule</c>, compiled in here) is let go of while the page is still busy with
 /// it: a call that hasn't gone yet never reaches the page afterwards, letting go never waits for the page, and the last
-/// call goes after the ones before it. The page is a fake that answers when the test says. These need nothing else, so
-/// they always run.
+/// call goes after the ones before it. Also which failures the Try calls pass over. The page is a fake that answers when
+/// the test says. These need nothing else, so they always run.
 /// </summary>
 public sealed class JsModuleTests
 {
@@ -79,6 +79,51 @@ public sealed class JsModuleTests
         Assert.Equal(["import", "import", "attach"], page.Asked);
     }
 
+    [Fact]
+    public async Task Try_calls_go_through_while_the_page_is_there()
+    {
+        var page = new FakePage();
+        var script = new JsModule(page, "./js/test.js");
+
+        Assert.True(await script.TryInvokeVoidAsync("attach", "list"));
+        Assert.True(await JsModule.TryAsync(async () => await script.InvokeAsync<bool>("open", "menu")));
+
+        Assert.Equal(["import", "attach", "open"], page.Asked);
+    }
+
+    [Fact]
+    public async Task Try_calls_say_no_when_the_page_went_or_the_call_failed_with_it_and_pass_on_only_the_failure()
+    {
+        var page = new FakePage();
+        var script = new JsModule(page, "./js/test.js");
+        var failed = new List<JSException>();
+
+        page.CallsFail = new JSDisconnectedException("The page went.");
+        Assert.False(await script.TryInvokeVoidAsync("attach", "list"));
+        Assert.False(await JsModule.TryAsync(() => script.InvokeVoidAsync("focus", "list"), failed.Add));
+        Assert.Empty(failed);
+
+        page.CallsFail = new JSException("The page reloaded.");
+        Assert.False(await script.TryInvokeVoidAsync("attach", "list"));
+        Assert.False(await JsModule.TryAsync(() => script.InvokeVoidAsync("focus", "list"), failed.Add));
+        Assert.Equal("The page reloaded.", Assert.Single(failed).Message);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await JsModule.TryAsync(() => throw new InvalidOperationException("A bug.")));
+    }
+
+    [Fact]
+    public async Task A_try_call_after_the_script_is_let_go_still_ends_canceled()
+    {
+        var page = new FakePage();
+        var script = new JsModule(page, "./js/test.js");
+        Assert.True(await script.TryInvokeVoidAsync("attach", "list"));
+
+        Assert.Null(await script.ReleaseAsync("detach", "list"));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => script.TryInvokeVoidAsync("scrollToNewest", "list").AsTask());
+        Assert.Equal(["import", "attach", "detach", "dispose"], page.Asked);
+    }
+
     /// <summary>
     /// The page. It notes what it's asked, in order (the import, each call by name, and "dispose" when the script is let
     /// go of), and answers at once unless the test holds the answer back.
@@ -106,6 +151,9 @@ public sealed class JsModuleTests
         /// <summary>Calls the page is still running, so it never answers them.</summary>
         public HashSet<string> Unanswered { get; } = [];
 
+        /// <summary>Calls to the script fail with this, like a page that has gone or reloaded.</summary>
+        public Exception? CallsFail { get; set; }
+
         public void FinishImport() => _finishImport!();
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => InvokeAsync<TValue>(identifier, CancellationToken.None, args);
@@ -129,6 +177,7 @@ public sealed class JsModuleTests
 
             public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
             {
+                if (page.CallsFail is { } fails) return ValueTask.FromException<TValue>(fails);
                 page._asked.Add(identifier);
                 return page.Unanswered.Contains(identifier) ? new ValueTask<TValue>(new TaskCompletionSource<TValue>().Task) : ValueTask.FromResult(default(TValue)!);
             }

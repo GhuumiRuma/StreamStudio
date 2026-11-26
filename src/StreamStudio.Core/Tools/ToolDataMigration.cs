@@ -23,7 +23,7 @@ public static class ToolDataMigration
     public static ToolDataMigrationResult MigrateAfterInstall(AppPaths paths)
     {
         var result = new ToolDataMigrationResult();
-        Migrate(paths, includeRenamedVelopackSiblings: true, startup: false, ToolManifest.CreateDefault(), FileHash.Sha256Async, result, CancellationToken.None).GetAwaiter().GetResult();
+        MigrateAsync(paths, includeRenamedVelopackSiblings: true, startup: false, ToolManifest.CreateDefault(), FileHash.Sha256Async, result, CancellationToken.None).GetAwaiter().GetResult();
         return result;
     }
 
@@ -49,7 +49,7 @@ public static class ToolDataMigration
         var result = new ToolDataMigrationResult();
         try
         {
-            Migrate(paths, includeRenamedVelopackSiblings: false, startup: true, manifest, hashFile, result, CancellationToken.None).GetAwaiter().GetResult();
+            MigrateAsync(paths, includeRenamedVelopackSiblings: false, startup: true, manifest, hashFile, result, CancellationToken.None).GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {
@@ -141,7 +141,7 @@ public static class ToolDataMigration
         CancellationToken cancellationToken = default)
     {
         var result = new ToolDataMigrationResult();
-        await Migrate(paths, includeRenamedVelopackSiblings, startup, manifest, hashFile ?? FileHash.Sha256Async, result, cancellationToken).ConfigureAwait(false);
+        await MigrateAsync(paths, includeRenamedVelopackSiblings, startup, manifest, hashFile ?? FileHash.Sha256Async, result, cancellationToken).ConfigureAwait(false);
         return result;
     }
 
@@ -161,7 +161,7 @@ public static class ToolDataMigration
         }
     }
 
-    private static async Task Migrate(
+    private static async Task MigrateAsync(
         AppPaths paths,
         bool includeRenamedVelopackSiblings,
         bool startup,

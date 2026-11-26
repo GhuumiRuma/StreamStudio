@@ -42,7 +42,7 @@ internal sealed class HotkeyCoordinator(
     ILogger<HotkeyCoordinator> logger) : IHostedService
 {
     private readonly SemaphoreSlim _applyGate = new(1, 1);
-    private readonly object _renameGate = new();
+    private readonly Lock _renameGate = new();
     private readonly ChatShortcutWatch _chatShortcut = new();
     private readonly SoundKeysWatch _soundKeysWatch = new();
     private IReadOnlyList<HotkeyBinding>? _applied;

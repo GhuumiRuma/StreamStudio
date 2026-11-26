@@ -21,7 +21,7 @@ internal sealed class WatchedTime : TimeProvider
 {
     public static readonly DateTimeOffset StartsAt = new(2026, 10, 24, 3, 0, 0, TimeSpan.Zero);
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<Alarm> _alarms = [];
     private DateTimeOffset _now = StartsAt;
     private long _order;
@@ -394,7 +394,7 @@ internal sealed class FakeTwitchApi(WatchedTime time) : HttpMessageHandler
         ["revoke"] = ["client_id", "token"],
     };
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<SeenRequest> _requests = [];
     private readonly List<string> _violations = [];
     private readonly List<string> _titleUpdates = [];

@@ -71,9 +71,12 @@ public sealed class ObsStudioServiceTests : IDisposable
 
         await studio.RefreshAsync(TestContext.Current.CancellationToken);
 
+        // The refresh the service queued when it was made runs alongside this one (this class waits only a millisecond
+        // before a queued refresh). When it started later, it's the one that shows what it read, and this one is dropped,
+        // so the listeners hear of it on that refresh's thread, a moment after RefreshAsync returns.
+        await EventuallyAsync(() => log.Messages.Any(m => m.StartsWith("Debug: A Studio listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal)));
         Assert.True(studio.State.Connected);
         Assert.Equal(0, Volatile.Read(ref later));
-        Assert.Contains(log.Messages, m => m.StartsWith("Debug: A Studio listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal));
     }
 
     [Theory]

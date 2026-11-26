@@ -101,7 +101,7 @@ internal sealed partial class OverlayHub : IStudioEvents, IConfirmedSoundPlaybac
 
     public event EventHandler? SoundFileMissing;
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public Task StartAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -125,7 +125,7 @@ internal sealed partial class OverlayHub : IStudioEvents, IConfirmedSoundPlaybac
             _logger.LogError(ex, "The overlay could not finish starting. Some stream tools may not update.");
         }
 
-        await Task.CompletedTask;
+        return Task.CompletedTask;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)

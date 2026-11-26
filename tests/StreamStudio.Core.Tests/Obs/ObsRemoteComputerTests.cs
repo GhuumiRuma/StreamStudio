@@ -189,7 +189,7 @@ public sealed class ObsRemoteComputerTests
 
     private static async Task<ObsWebSocketClient> ConnectClientAsync(FakeObsServer server, bool onAnotherComputer)
     {
-        var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { RequestTimeout = TimeSpan.FromSeconds(1), IsLocalHost = _ => !onAnotherComputer });
+        var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout, RequestTimeout = TimeSpan.FromSeconds(1), IsLocalHost = _ => !onAnotherComputer });
         await client.ConnectAsync("127.0.0.1", server.Port, null, Ct);
         server.ClearRequests();
         return client;
@@ -199,7 +199,7 @@ public sealed class ObsRemoteComputerTests
     {
         secrets = new TestSecrets();
         relay = new TestRelay();
-        return ObsTestFactory.Controller(server.Port, secrets: secrets, relay: relay, options: new ObsWebSocketOptions { RequestTimeout = TimeSpan.FromSeconds(1), IsLocalHost = _ => false });
+        return ObsTestFactory.Controller(server.Port, secrets: secrets, relay: relay, options: new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout, RequestTimeout = TimeSpan.FromSeconds(1), IsLocalHost = _ => false });
     }
 
     private static void AssertKept(ObsBatchResult result)

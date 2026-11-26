@@ -84,7 +84,7 @@ public sealed partial class EnginePreviewService : IEnginePreview, IDisposable
     private readonly IEngineSupervisor _supervisor;
     private readonly IAppVisibility _visibility;
     private readonly ILogger<EnginePreviewService> _logger;
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private SharedMemory? _buffer;
     private EngineConnection? _attachedTo;

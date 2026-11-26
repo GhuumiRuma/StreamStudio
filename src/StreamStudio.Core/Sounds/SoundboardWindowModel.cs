@@ -20,7 +20,7 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
     private readonly ISoundKeys _keys;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private SoundboardWindowView _view;
     private string? _boardId;
     private bool _disposed;

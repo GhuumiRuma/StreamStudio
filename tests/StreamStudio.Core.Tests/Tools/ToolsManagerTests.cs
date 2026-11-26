@@ -31,7 +31,7 @@ public sealed class ToolsManagerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(paths.ToolsDir, "ffmpeg", "2.0.0", "installed.json")));
 
         File.WriteAllText(Path.Combine(paths.ToolsDir, "ffmpeg", "2.0.0", "ffmpeg.exe"), "damaged");
-        await manager.RefreshFromDisk(checkHashes: true);
+        await manager.RefreshFromDiskAsync(checkHashes: true);
         Assert.Equal(ToolsState.Failed, manager.Status.State);
         Assert.Contains("damaged", manager.Status.Error);
     }
@@ -86,8 +86,8 @@ public sealed class ToolsManagerTests : IDisposable
             seen.Add(manager.Status);
         };
 
-        await manager.RefreshFromDisk(checkHashes: false);
-        await manager.RefreshFromDisk(checkHashes: false);
+        await manager.RefreshFromDiskAsync(checkHashes: false);
+        await manager.RefreshFromDiskAsync(checkHashes: false);
 
         Assert.Equal(2, seen.Count);
         Assert.Equal(seen[0], seen[1]);
@@ -100,7 +100,7 @@ public sealed class ToolsManagerTests : IDisposable
         var manager = Manager(paths, new ToolManifest([]), new BytesHandler([]), new FakeRunner());
         manager.Changed += (_, _) => throw new InvalidOperationException("The page broke.");
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.RefreshFromDisk(checkHashes: false));
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.RefreshFromDiskAsync(checkHashes: false));
 
         Assert.Equal("The page broke.", thrown.Message);
     }

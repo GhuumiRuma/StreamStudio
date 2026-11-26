@@ -12,10 +12,10 @@ public static class TaskLogging
     {
         ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(logger);
-        _ = Observe(task, logger, what);
+        _ = ObserveAsync(task, logger, what);
     }
 
-    private static async Task Observe(Task task, ILogger logger, string what)
+    private static async Task ObserveAsync(Task task, ILogger logger, string what)
     {
         try
         {

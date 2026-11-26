@@ -95,7 +95,7 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger<AlertQueue> _logger;
     private readonly IConfirmedSoundPlayback? _confirmedSound;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<Entry> _waiting = [];
     private readonly List<Entry> _recent = [];
     private readonly Queue<DateTimeOffset> _follows = new();

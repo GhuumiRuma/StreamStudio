@@ -48,7 +48,7 @@ internal abstract class ReconcilingWindowHost<TWindow, TState>(ILogger logger, s
     internal TWindow? Window { get; private set; }
 
     /// <summary>Guards what any thread may change: the latest call, and a host's own window thread.</summary>
-    protected object Gate { get; } = new();
+    protected Lock Gate { get; } = new();
 
     protected ILogger Logger { get; } = logger;
 

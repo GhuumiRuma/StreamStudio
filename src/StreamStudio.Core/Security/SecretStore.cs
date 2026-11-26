@@ -11,7 +11,7 @@ namespace StreamStudio.Core.Security;
 internal sealed class SecretStore : ISecretStore, IDisposable
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("StreamStudio.v1");
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly AppPaths _paths;
     private readonly ISecretRegistry _registry;
     private readonly ILogger<SecretStore> _logger;

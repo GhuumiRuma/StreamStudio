@@ -9,7 +9,7 @@ namespace StreamStudio.Engine.Runtime;
 /// </summary>
 internal sealed partial class LogMasker
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private string[] _values = [];
 
     public void Register(string? secret)

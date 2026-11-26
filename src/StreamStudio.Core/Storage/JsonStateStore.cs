@@ -32,7 +32,7 @@ internal enum StoreRecording
 internal abstract class JsonStateStore<TState> : IStateStore<TState>, IPropertyStore, IFlushableStore, IDisposable
     where TState : class
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private readonly StateFile<TState> _file;
     private readonly TimeProvider? _saveClock;

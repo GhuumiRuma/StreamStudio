@@ -123,8 +123,16 @@ internal sealed class TestObsProcess(string? configFolder) : IObsProcess
 
 internal static class ObsTestFactory
 {
+    /// <summary>
+    /// How long a test lets a connection to a fake OBS take. The app's 5 seconds is plenty on a PC at rest, but CI's two
+    /// cores start every test project at once, and there a connection to a fake OBS on this PC has taken longer than that
+    /// to get going; the controller then rightly said OBS wasn't running, and the test failed. A test that checks giving
+    /// up sets its own.
+    /// </summary>
+    public static readonly TimeSpan ConnectTimeout = TimeSpan.FromMinutes(1);
+
     public static ObsController Controller(int port, TestSettings? settings = null, TestSecrets? secrets = null, ObsWebSocketOptions? options = null, TestRelay? relay = null) =>
-        new(settings ?? new TestSettings(port), secrets ?? new TestSecrets(), relay ?? new TestRelay(), new TestOverlay(), NullLogger<ObsController>.Instance, options ?? new ObsWebSocketOptions { RequestTimeout = TimeSpan.FromSeconds(1) });
+        new(settings ?? new TestSettings(port), secrets ?? new TestSecrets(), relay ?? new TestRelay(), new TestOverlay(), NullLogger<ObsController>.Instance, options ?? new ObsWebSocketOptions { ConnectTimeout = ConnectTimeout, RequestTimeout = TimeSpan.FromSeconds(1) });
 
     public static async Task<ObsController> ConnectedControllerAsync(FakeObsServer server, TestSettings? settings = null)
     {

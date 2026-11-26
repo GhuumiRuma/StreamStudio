@@ -20,7 +20,7 @@ internal sealed class RecordingIndexStore(AppPaths paths, TimeProvider time, ILo
     private DateTimeOffset _retryAt = DateTimeOffset.MinValue;
     private bool _failureLogged;
 
-    internal readonly object Gate = new();
+    internal readonly Lock Gate = new();
     internal readonly List<LibraryEntry> Entries = [];
     internal volatile IReadOnlyList<SavedRecording> Snapshot = [];
     internal volatile bool Loaded;

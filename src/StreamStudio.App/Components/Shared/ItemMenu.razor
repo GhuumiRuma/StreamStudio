@@ -34,13 +34,8 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        try
-        {
-            _self = DotNetObjectReference.Create(this);
-            await _script.InvokeVoidAsync("attach", _button, _self);
-        }
-        catch (JSDisconnectedException) { }
-        catch (JSException) { }
+        _self = DotNetObjectReference.Create(this);
+        await _script.TryInvokeVoidAsync("attach", _button, _self);
     }
 
     private void Open()

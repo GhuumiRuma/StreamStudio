@@ -130,7 +130,7 @@ internal sealed class TwitchEventSub : IAsyncDisposable
     private readonly TwitchEventSubOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger<TwitchEventSub> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private readonly Queue<string> _seenOrder = new();
     private CancellationTokenSource? _stop;

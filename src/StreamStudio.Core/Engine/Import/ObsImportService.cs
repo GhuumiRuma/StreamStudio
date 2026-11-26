@@ -59,7 +59,7 @@ internal sealed class ObsImportService : IObsImport
     private readonly ILogger _logger;
     private readonly ObsImportOptions _options;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly object _reportLock = new();
+    private readonly Lock _reportLock = new();
     private ObsImportReport? _lastReport;
     private bool _reportLoaded;
 

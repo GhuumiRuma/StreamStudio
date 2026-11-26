@@ -104,7 +104,7 @@ public abstract class PopOutWindowController<TState> : IPopOutWindow, IRestorabl
     protected object Gate { get; } = new();
 
     /// <summary>Held while the window's state is saved, so it's saved one change at a time, each with the latest state.</summary>
-    protected object RememberGate { get; } = new();
+    protected Lock RememberGate { get; } = new();
 
     protected ISettingsService Settings { get; }
 

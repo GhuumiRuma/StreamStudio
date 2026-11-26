@@ -29,7 +29,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private readonly AppPaths _paths;
     private readonly TimeProvider _time;
     private readonly ILogger<RelayEngine> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly HttpClient _http = new();
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly JobObject _job = new();

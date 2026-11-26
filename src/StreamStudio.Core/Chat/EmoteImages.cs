@@ -107,7 +107,7 @@ public sealed class EmoteImages<TImage> : IDisposable where TImage : class
     private readonly TimeSpan _timeout;
     private readonly SemaphoreSlim _fetches = new(MaxFetches, MaxFetches);
     private readonly CancellationTokenSource _stop = new();
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<string, LinkedListNode<Entry>> _entries = new(StringComparer.Ordinal);
     private readonly LinkedList<Entry> _recent = new();
     private readonly Dictionary<string, Task<TImage?>> _loading = new(StringComparer.Ordinal);

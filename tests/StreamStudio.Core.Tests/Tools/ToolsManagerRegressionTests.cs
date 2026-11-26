@@ -28,7 +28,7 @@ public sealed class ToolsManagerRegressionTests : IDisposable
         var second = Manager(paths, new ToolManifest([package]), new BytesHandler(zip), runner);
         Assert.Equal(1, runner.Calls);
         File.WriteAllText(second.MediaMtxPath!, "damaged");
-        await second.RefreshFromDisk(checkHashes: true);
+        await second.RefreshFromDiskAsync(checkHashes: true);
         Assert.Equal(ToolsState.Failed, second.Status.State);
     }
 

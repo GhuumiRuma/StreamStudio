@@ -59,7 +59,7 @@ public sealed class SoundKeys : ISoundKeys, IDisposable
     private readonly IRelayEngine _relay;
     private readonly TimeProvider _time;
     private readonly ILogger<SoundKeys> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private SoundKeysState _state = SoundKeysState.Off;
     private ITimer? _graceTimer;
     private ITimer? _testTimer;

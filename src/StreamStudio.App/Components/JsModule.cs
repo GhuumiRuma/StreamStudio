@@ -6,7 +6,8 @@ namespace StreamStudio.App.Components;
 /// One of the page's scripts (under wwwroot/js) that a component uses: imported the first time it's needed and let go
 /// of when the component goes. By then the page may have gone (the window closed or reloaded), so letting go never throws.
 /// Once it's let go of, no call reaches the page: one still waiting for the import, or made later, ends canceled (which
-/// Blazor ignores), so the page is never handed something the component has let go of.
+/// Blazor ignores), so the page is never handed something the component has let go of. The Try calls, for a call made
+/// while the component is on the page, don't throw when the page has gone or the call failed with it either.
 /// </summary>
 public sealed class JsModule(IJSRuntime js, string path)
 {
@@ -23,6 +24,36 @@ public sealed class JsModule(IJSRuntime js, string path)
     public async ValueTask InvokeVoidAsync(string identifier, params object?[]? args) => await Calling(await ImportAsync()).InvokeVoidAsync(identifier, args);
 
     public async ValueTask<T> InvokeAsync<T>(string identifier, params object?[]? args) => await Calling(await ImportAsync()).InvokeAsync<T>(identifier, args);
+
+    /// <summary>
+    /// Calls <paramref name="identifier"/> while the component is on the page. False when the page went meanwhile, or
+    /// was reloaded and the call failed with it. Once the script is let go of, the call still ends canceled.
+    /// </summary>
+    public ValueTask<bool> TryInvokeVoidAsync(string identifier, params object?[]? args) => TryAsync(() => InvokeVoidAsync(identifier, args));
+
+    /// <summary>
+    /// Runs a call into the page the way the Try calls run theirs (moving focus, say, or a script call whose answer
+    /// matters): false when the page went meanwhile, or was reloaded and the call failed with it. <paramref name="failed"/>
+    /// hears about a call that failed, for a caller that logs it or undoes what it expected. Anything else still throws,
+    /// including a call canceled because the script was let go of.
+    /// </summary>
+    public static async ValueTask<bool> TryAsync(Func<ValueTask> call, Action<JSException>? failed = null)
+    {
+        try
+        {
+            await call();
+            return true;
+        }
+        catch (JSDisconnectedException)
+        {
+            return false;
+        }
+        catch (JSException ex)
+        {
+            failed?.Invoke(ex);
+            return false;
+        }
+    }
 
     /// <summary>
     /// Calls <paramref name="identifier"/> one last time when given (a "detach"), then lets the script go. That call goes
