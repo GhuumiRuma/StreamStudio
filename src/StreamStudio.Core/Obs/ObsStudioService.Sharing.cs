@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -79,7 +80,7 @@ internal sealed partial class ObsStudioService
 
                     // The new item goes in hidden and in place first, so viewers never see a gap or a jump.
                     var created = await _obs.RequestAsync("CreateSceneItem", new JsonObject { ["sceneName"] = scene, ["sourceName"] = keep, ["sceneItemEnabled"] = false }, cancellationToken).ConfigureAwait(false);
-                    var newId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
+                    var newId = JsonRead.RoundedInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
                     added.Add((scene, newId));
                     await ApplyItemSettingsAsync(recipe with { SourceName = keep }, newId, cancellationToken).ConfigureAwait(false);
                     await _obs.RequestAsync("SetSceneItemTransform", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = newId, ["sceneItemTransform"] = item.Transform.ToRequestJson() }, cancellationToken).ConfigureAwait(false);
@@ -170,7 +171,7 @@ internal sealed partial class ObsStudioService
                 {
                     foreach (var item in items.EnumerateArray())
                     {
-                        if (ObsSources.ReadString(item, "sourceName") is { } name) used.Add(name);
+                        if (JsonRead.Text(item, "sourceName") is { } name) used.Add(name);
                     }
                 }
             }
@@ -198,7 +199,7 @@ internal sealed partial class ObsStudioService
                 try
                 {
                     var response = await _obs.RequestAsync("GetInputAudioSyncOffset", new JsonObject { ["inputName"] = name }, cancellationToken).ConfigureAwait(false);
-                    offset = ObsSources.ReadInt(response, "inputAudioSyncOffset")?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                    offset = JsonRead.RoundedInt(response, "inputAudioSyncOffset")?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
                 }
                 catch (ObsRequestException)
                 {

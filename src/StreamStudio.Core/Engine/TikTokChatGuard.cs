@@ -6,6 +6,7 @@ using StreamStudio.Core.Chat;
 using StreamStudio.Core.Common;
 using StreamStudio.Core.Studio;
 using StreamStudio.Engine.Contracts.Ipc;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Engine;
 
@@ -110,9 +111,9 @@ public sealed class TikTokChatGuard : ITikTokChatGuard, IHostedService, IDisposa
         {
             foreach (var item in list.EnumerateArray())
             {
-                if (item.ValueKind == JsonValueKind.Object && Text(item, "sceneName") is { } scene && Text(item, "sourceName") is { } source)
+                if (item.ValueKind == JsonValueKind.Object && JsonRead.String(item, "sceneName") is { } scene && JsonRead.String(item, "sourceName") is { } source)
                 {
-                    boxes.Add(new ChatBoxInScene(scene, source, Flag(item, "visible"), Flag(item, "shownOnTikTok")));
+                    boxes.Add(new ChatBoxInScene(scene, source, JsonRead.IsTrue(item, "visible"), JsonRead.IsTrue(item, "shownOnTikTok")));
                 }
             }
         }
@@ -124,12 +125,6 @@ public sealed class TikTokChatGuard : ITikTokChatGuard, IHostedService, IDisposa
 
     private static JsonObject Area(double x, double y, double width, double height, double rotation) =>
         new() { ["x"] = x, ["y"] = y, ["width"] = width, ["height"] = height, ["rotation"] = rotation };
-
-    private static string? Text(JsonElement item, string key) =>
-        item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-
-    private static bool Flag(JsonElement item, string key) =>
-        item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
 
     private void Queue(bool send, bool read)
     {

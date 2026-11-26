@@ -3,6 +3,7 @@
    of source, and the less common settings, are under More settings with the built-in engine, or open in OBS. *@
 @using System.Text.Json
 @using System.Text.Json.Nodes
+@using StreamStudio.Engine.Contracts.Json
 @inherits ModelComponent<SourceSettingsModel>
 @inject IFilePickerService FilePicker
 
@@ -168,7 +169,7 @@
 
                         @if (Kind == ObsSourceKind.Video)
                         {
-                            @if (ObsSources.ReadBool(S.Current, "is_local_file") == false)
+                            @if (JsonRead.Bool(S.Current, "is_local_file") == false)
                             {
                                 <p class="ss-note">This plays from a web address. Choosing a video here plays that file instead.</p>
                             }
@@ -199,7 +200,7 @@
 
                         @if (Kind == ObsSourceKind.WebPage)
                         {
-                            @if (ObsSources.ReadBool(S.Current, "is_local_file") == true)
+                            @if (JsonRead.Bool(S.Current, "is_local_file") == true)
                             {
                                 <p class="ss-note">This web page shows a file from your PC. Typing a web address here shows that page instead.</p>
                             }

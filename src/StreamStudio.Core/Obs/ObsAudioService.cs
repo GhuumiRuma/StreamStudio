@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -224,7 +225,7 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
         var mic = State.MainMic;
         if (mic is null) return null;
         var response = await _obs.RequestAsync("ToggleInputMute", new JsonObject { ["inputName"] = mic.Name }, cancellationToken).ConfigureAwait(false);
-        var muted = ObsSources.ReadBool(response, "inputMuted") ?? !mic.Muted;
+        var muted = JsonRead.Bool(response, "inputMuted") ?? !mic.Muted;
         PatchProbe(mic.Name, p => p.Muted = muted);
         return muted;
     }
@@ -288,36 +289,36 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
                 OnLevels(data);
                 break;
             case "InputMuteStateChanged":
-                if (ObsSources.ReadString(data, "inputName") is { } mutedInput && ObsSources.ReadBool(data, "inputMuted") is { } muted) PatchProbe(mutedInput, p => p.Muted = muted);
+                if (JsonRead.Text(data, "inputName") is { } mutedInput && JsonRead.Bool(data, "inputMuted") is { } muted) PatchProbe(mutedInput, p => p.Muted = muted);
                 break;
             case "InputVolumeChanged":
-                if (ObsSources.ReadString(data, "inputName") is { } volumeInput)
+                if (JsonRead.Text(data, "inputName") is { } volumeInput)
                 {
-                    var db = ObsSources.ReadDouble(data, "inputVolumeMul") is { } mul ? ObsAudioMath.MulToDb(mul) : ObsSources.ReadDouble(data, "inputVolumeDb") ?? 0;
+                    var db = JsonRead.Double(data, "inputVolumeMul") is { } mul ? ObsAudioMath.MulToDb(mul) : JsonRead.Double(data, "inputVolumeDb") ?? 0;
                     PatchProbe(volumeInput, p => p.VolumeDb = db);
                 }
 
                 break;
             case "InputAudioMonitorTypeChanged":
-                if (ObsSources.ReadString(data, "inputName") is { } monitorInput && ObsSources.ReadString(data, "monitorType") is { } type) PatchProbe(monitorInput, p => p.MonitorType = type);
+                if (JsonRead.Text(data, "inputName") is { } monitorInput && JsonRead.Text(data, "monitorType") is { } type) PatchProbe(monitorInput, p => p.MonitorType = type);
                 break;
             case "SourceFilterCreated":
-                if (ObsSources.ReadString(data, "sourceName") is { } created && ObsSources.ReadString(data, "filterName") is { } createdName)
+                if (JsonRead.Text(data, "sourceName") is { } created && JsonRead.Text(data, "filterName") is { } createdName)
                 {
-                    var kind = ObsSources.ReadString(data, "filterKind") ?? string.Empty;
+                    var kind = JsonRead.Text(data, "filterKind") ?? string.Empty;
                     PatchFilters(created, list => list.Add(new FilterInfo(createdName, kind, true)));
                 }
 
                 break;
             case "SourceFilterRemoved":
-                if (ObsSources.ReadString(data, "sourceName") is { } removed && ObsSources.ReadString(data, "filterName") is { } removedName)
+                if (JsonRead.Text(data, "sourceName") is { } removed && JsonRead.Text(data, "filterName") is { } removedName)
                 {
                     PatchFilters(removed, list => list.RemoveAll(f => f.Name == removedName));
                 }
 
                 break;
             case "SourceFilterEnableStateChanged":
-                if (ObsSources.ReadString(data, "sourceName") is { } toggled && ObsSources.ReadString(data, "filterName") is { } toggledName && ObsSources.ReadBool(data, "filterEnabled") is { } filterEnabled)
+                if (JsonRead.Text(data, "sourceName") is { } toggled && JsonRead.Text(data, "filterName") is { } toggledName && JsonRead.Bool(data, "filterEnabled") is { } filterEnabled)
                 {
                     PatchFilters(toggled, list =>
                     {
@@ -328,7 +329,7 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
 
                 break;
             case "SourceFilterNameChanged":
-                if (ObsSources.ReadString(data, "sourceName") is { } renamedSource && ObsSources.ReadString(data, "oldFilterName") is { } oldFilter && ObsSources.ReadString(data, "filterName") is { } newFilter)
+                if (JsonRead.Text(data, "sourceName") is { } renamedSource && JsonRead.Text(data, "oldFilterName") is { } oldFilter && JsonRead.Text(data, "filterName") is { } newFilter)
                 {
                     PatchFilters(renamedSource, list =>
                     {
@@ -339,7 +340,7 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
 
                 break;
             case "InputNameChanged":
-                if (ObsSources.ReadString(data, "oldInputName") is { } oldName && ObsSources.ReadString(data, "inputName") is { } newName)
+                if (JsonRead.Text(data, "oldInputName") is { } oldName && JsonRead.Text(data, "inputName") is { } newName)
                 {
                     lock (_gate)
                     {
@@ -356,7 +357,7 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
 
                 break;
             case "InputRemoved":
-                if (ObsSources.ReadString(data, "inputName") is { } gone)
+                if (JsonRead.Text(data, "inputName") is { } gone)
                 {
                     lock (_gate) _probes.Remove(gone);
                 }
@@ -373,7 +374,7 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
         var levels = new Dictionary<string, ObsAudioLevel>(StringComparer.Ordinal);
         foreach (var input in inputs.EnumerateArray())
         {
-            var name = ObsSources.ReadString(input, "inputName");
+            var name = JsonRead.Text(input, "inputName");
             if (name is null || !input.TryGetProperty("inputLevelsMul", out var channels) || channels.ValueKind != JsonValueKind.Array) continue;
             levels[name] = ParseLevel(channels);
         }
@@ -506,10 +507,10 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
                     if (generation != _generation) return;
                     foreach (var key in new[] { "desktop1", "desktop2", "mic1", "mic2", "mic3", "mic4" })
                     {
-                        if (ObsSources.ReadString(special, key) is { Length: > 0 } name) _global.Add(name);
+                        if (JsonRead.Text(special, key) is { Length: > 0 } name) _global.Add(name);
                     }
 
-                    _globalMic = ObsSources.ReadString(special, "mic1");
+                    _globalMic = JsonRead.Text(special, "mic1");
                     _globalLoaded = true;
                 }
             }
@@ -555,9 +556,9 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
                     _probes[toProbe[i]] = new Probe
                     {
                         HasAudio = true,
-                        VolumeDb = ObsSources.ReadDouble(volume.ResponseData, "inputVolumeMul") is { } mul ? ObsAudioMath.MulToDb(mul) : ObsSources.ReadDouble(volume.ResponseData, "inputVolumeDb") ?? 0,
-                        Muted = results[at + 1].Success && ObsSources.ReadBool(results[at + 1].ResponseData, "inputMuted") == true,
-                        MonitorType = (results[at + 2].Success ? ObsSources.ReadString(results[at + 2].ResponseData, "monitorType") : null) ?? ObsAudioMath.MonitorNone,
+                        VolumeDb = JsonRead.Double(volume.ResponseData, "inputVolumeMul") is { } mul ? ObsAudioMath.MulToDb(mul) : JsonRead.Double(volume.ResponseData, "inputVolumeDb") ?? 0,
+                        Muted = results[at + 1].Success && JsonRead.Bool(results[at + 1].ResponseData, "inputMuted") == true,
+                        MonitorType = (results[at + 2].Success ? JsonRead.Text(results[at + 2].ResponseData, "monitorType") : null) ?? ObsAudioMath.MonitorNone,
                         Filters = results[at + 3].Success ? ParseFilters(results[at + 3].ResponseData) : null,
                     };
                 }
@@ -678,9 +679,9 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
         if (!response.TryGetProperty("filters", out var filters) || filters.ValueKind != JsonValueKind.Array) return result;
         foreach (var filter in filters.EnumerateArray())
         {
-            var name = ObsSources.ReadString(filter, "filterName");
+            var name = JsonRead.Text(filter, "filterName");
             if (name is null) continue;
-            result.Add(new FilterInfo(name, ObsSources.ReadString(filter, "filterKind") ?? string.Empty, ObsSources.ReadBool(filter, "filterEnabled") ?? true));
+            result.Add(new FilterInfo(name, JsonRead.Text(filter, "filterKind") ?? string.Empty, JsonRead.Bool(filter, "filterEnabled") ?? true));
         }
 
         return result;

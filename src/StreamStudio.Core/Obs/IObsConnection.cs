@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -73,7 +74,7 @@ public sealed record ObsCapabilities(string? ObsVersion, string? WebSocketVersio
         }
 
         var rpc = version.TryGetProperty("rpcVersion", out var rpcElement) && rpcElement.TryGetInt32(out var parsed) ? parsed : 1;
-        return new ObsCapabilities(ReadString(version, "obsVersion"), ReadString(version, "obsWebSocketVersion"), rpc, requests, formats);
+        return new ObsCapabilities(JsonRead.String(version, "obsVersion"), JsonRead.String(version, "obsWebSocketVersion"), rpc, requests, formats);
     }
 
     /// <summary>Parses "29.1.3", "30.0.0-rc1" or "31.0.0-beta1" into a version (ignoring the suffix).</summary>
@@ -98,8 +99,6 @@ public sealed record ObsCapabilities(string? ObsVersion, string? WebSocketVersio
             _ => new Version(parts[0], parts[1], parts[2], parts[3]),
         };
     }
-
-    private static string? ReadString(JsonElement element, string property) => element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }
 
 /// <summary>

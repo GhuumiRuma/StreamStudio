@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -240,7 +241,7 @@ internal sealed class ObsProfileService : IObsProfile, IDisposable
             try
             {
                 var list = await _obs.RequestAsync("GetProfileList", cancellationToken: cancellationToken).ConfigureAwait(false);
-                if (ObsSources.ReadString(list, "currentProfileName") is { Length: > 0 } name) location = ObsProfileFiles.FindByName(configRoot, name);
+                if (JsonRead.Text(list, "currentProfileName") is { Length: > 0 } name) location = ObsProfileFiles.FindByName(configRoot, name);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

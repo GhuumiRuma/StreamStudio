@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -218,7 +219,7 @@ internal sealed partial class ObsStudioService
                 .Select(p => ((string Scene, ObsSceneItem Item)?)p)
                 .FirstOrDefault();
         var created = await _obs.RequestAsync("CreateSceneItem", new JsonObject { ["sceneName"] = sceneName, ["sourceName"] = sourceName, ["sceneItemEnabled"] = audioOnly }, cancellationToken).ConfigureAwait(false);
-        var itemId = ObsSources.ReadInt(created, "sceneItemId") ?? 0;
+        var itemId = JsonRead.RoundedInt(created, "sceneItemId") ?? 0;
         if (!audioOnly && itemId > 0)
         {
             if (model is { } from)
@@ -391,8 +392,8 @@ internal sealed partial class ObsStudioService
         foreach (var item in items.EnumerateArray())
         {
             var value = item.TryGetProperty("itemValue", out var v) ? ObsSources.ListValue(v) : string.Empty;
-            var name = ObsSources.ReadString(item, "itemName");
-            result.Add(new ObsListItem(string.IsNullOrWhiteSpace(name) ? value : name, value, ObsSources.ReadBool(item, "itemEnabled") ?? true));
+            var name = JsonRead.Text(item, "itemName");
+            result.Add(new ObsListItem(string.IsNullOrWhiteSpace(name) ? value : name, value, JsonRead.Bool(item, "itemEnabled") ?? true));
         }
 
         return result;
@@ -403,7 +404,7 @@ internal sealed partial class ObsStudioService
         RequireConnected();
         var current = await _obs.RequestAsync("GetInputSettings", new JsonObject { ["inputName"] = inputName }, cancellationToken).ConfigureAwait(false);
         var settings = current.TryGetProperty("inputSettings", out var s) ? s : default;
-        var kind = ObsSources.ReadString(current, "inputKind") ?? State.FindInput(inputName)?.Kind;
+        var kind = JsonRead.Text(current, "inputKind") ?? State.FindInput(inputName)?.Kind;
         if (string.IsNullOrEmpty(kind)) return settings.ValueKind == JsonValueKind.Object ? settings.Clone() : JsonSerializer.SerializeToElement(new JsonObject());
         try
         {
@@ -483,7 +484,7 @@ internal sealed partial class ObsStudioService
                 throw;
             }
 
-            draft = new ObsSourceDraft(type, name, kind, sceneName, ObsSources.ReadInt(created, "sceneItemId") ?? 0);
+            draft = new ObsSourceDraft(type, name, kind, sceneName, JsonRead.RoundedInt(created, "sceneItemId") ?? 0);
             listFrom = name;
             ScheduleRefresh();
         }
@@ -599,7 +600,7 @@ internal sealed partial class ObsStudioService
                 ["inputSettings"] = settings,
                 ["sceneItemEnabled"] = false,
             }, cancellationToken).ConfigureAwait(false);
-            itemId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
+            itemId = JsonRead.RoundedInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
         }
 
         if (!ObsSources.IsAudioOnly(ObsSources.KindFor(source.Type)))
@@ -678,7 +679,7 @@ internal sealed partial class ObsStudioService
         var added = new List<(string Scene, int ItemId)>();
         for (var i = 0; i < others.Length && i < created.Count; i++)
         {
-            if (created[i].Success && ObsSources.ReadInt(created[i].ResponseData, "sceneItemId") is { } otherId) added.Add((others[i], otherId));
+            if (created[i].Success && JsonRead.RoundedInt(created[i].ResponseData, "sceneItemId") is { } otherId) added.Add((others[i], otherId));
         }
 
         var follow = new List<ObsBatchRequest>();
@@ -792,7 +793,7 @@ internal sealed partial class ObsStudioService
         if (overlayExists)
         {
             var created = await _obs.RequestAsync("CreateSceneItem", new JsonObject { ["sceneName"] = sceneName, ["sourceName"] = name, ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false);
-            itemId = ObsSources.ReadInt(created, "sceneItemId") ?? 0;
+            itemId = JsonRead.RoundedInt(created, "sceneItemId") ?? 0;
         }
         else
         {
@@ -806,7 +807,7 @@ internal sealed partial class ObsStudioService
                 ["inputSettings"] = settings,
                 ["sceneItemEnabled"] = true,
             }, cancellationToken).ConfigureAwait(false);
-            itemId = ObsSources.ReadInt(created, "sceneItemId") ?? 0;
+            itemId = JsonRead.RoundedInt(created, "sceneItemId") ?? 0;
             try
             {
                 // Like "Set up OBS for me": so she hears the soundboard in her headphones too.
@@ -917,7 +918,7 @@ internal sealed partial class ObsStudioService
             var settings = results[i * 2];
             var list = results[i * 2 + 1];
             if (!settings.Success || !list.Success) continue;
-            var device = settings.ResponseData.TryGetProperty("inputSettings", out var s) ? ObsSources.ReadString(s, "video_device_id") : null;
+            var device = settings.ResponseData.TryGetProperty("inputSettings", out var s) ? JsonRead.Text(s, "video_device_id") : null;
             if (ObsSources.IsCameraMissing(device, ParseListItems(list.ResponseData))) missing.Add(toCheck[i]);
             else found.Add(toCheck[i]);
         }

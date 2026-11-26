@@ -1,6 +1,7 @@
 using System.Text.Json;
 using StreamStudio.Core.Alerts;
 using StreamStudio.Core.Studio;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Platforms.Twitch;
 
@@ -53,8 +54,8 @@ internal static class TwitchEventSubParser
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("metadata", out var metadata) || metadata.ValueKind != JsonValueKind.Object
-                || Text(metadata, "message_id") is not { Length: > 0 } id
-                || Text(metadata, "message_type") is not { Length: > 0 } type)
+                || JsonRead.String(metadata, "message_id") is not { Length: > 0 } id
+                || JsonRead.String(metadata, "message_type") is not { Length: > 0 } type)
             {
                 return null;
             }
@@ -64,7 +65,7 @@ internal static class TwitchEventSubParser
             switch (type)
             {
                 case "session_welcome":
-                    if (session.ValueKind != JsonValueKind.Object || Text(session, "id") is not { Length: > 0 } sessionId) return null;
+                    if (session.ValueKind != JsonValueKind.Object || JsonRead.String(session, "id") is not { Length: > 0 } sessionId) return null;
                     return new EventSubFrame(EventSubFrameKind.Welcome, id)
                     {
                         SessionId = sessionId,
@@ -73,18 +74,18 @@ internal static class TwitchEventSubParser
                 case "session_keepalive":
                     return new EventSubFrame(EventSubFrameKind.Keepalive, id);
                 case "session_reconnect":
-                    return new EventSubFrame(EventSubFrameKind.Reconnect, id) { ReconnectUrl = session.ValueKind == JsonValueKind.Object ? Text(session, "reconnect_url") : null };
+                    return new EventSubFrame(EventSubFrameKind.Reconnect, id) { ReconnectUrl = session.ValueKind == JsonValueKind.Object ? JsonRead.String(session, "reconnect_url") : null };
                 case "notification":
                     if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("event", out var evt) || evt.ValueKind != JsonValueKind.Object) return null;
                     return new EventSubFrame(EventSubFrameKind.Notification, id)
                     {
-                        SubscriptionType = Text(metadata, "subscription_type") ?? SubscriptionText(payload, "type"),
+                        SubscriptionType = JsonRead.String(metadata, "subscription_type") ?? SubscriptionText(payload, "type"),
                         Event = evt.Clone(),
                     };
                 case "revocation":
                     return new EventSubFrame(EventSubFrameKind.Revocation, id)
                     {
-                        SubscriptionType = Text(metadata, "subscription_type") ?? SubscriptionText(payload, "type"),
+                        SubscriptionType = JsonRead.String(metadata, "subscription_type") ?? SubscriptionText(payload, "type"),
                         RevokedBecause = SubscriptionText(payload, "status"),
                     };
                 default:
@@ -111,41 +112,41 @@ internal static class TwitchEventSubParser
             case AlertKind.Follow:
                 return Named(evt) is { } follower ? new AlertEvent(AlertKind.Follow, follower) : null;
             case AlertKind.Subscribe:
-                if (Flag(evt, "is_gift")) return null;
-                return Named(evt) is { } subscriber ? new AlertEvent(AlertKind.Subscribe, subscriber) { Tier = AlertText.Tier(Text(evt, "tier")) } : null;
+                if (JsonRead.IsTrue(evt, "is_gift")) return null;
+                return Named(evt) is { } subscriber ? new AlertEvent(AlertKind.Subscribe, subscriber) { Tier = AlertText.Tier(JsonRead.String(evt, "tier")) } : null;
             case AlertKind.Resubscribe:
                 return Named(evt) is { } resubscriber
                     ? new AlertEvent(AlertKind.Resubscribe, resubscriber)
                     {
                         Amount = Number(evt, "cumulative_months") ?? 0,
-                        Tier = AlertText.Tier(Text(evt, "tier")),
-                        Message = evt.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.Object ? Text(message, "text") : null,
+                        Tier = AlertText.Tier(JsonRead.String(evt, "tier")),
+                        Message = evt.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.Object ? JsonRead.String(message, "text") : null,
                     }
                     : null;
             case AlertKind.GiftSubs:
                 return Number(evt, "total") is { } total and > 0
-                    ? new AlertEvent(AlertKind.GiftSubs, Flag(evt, "is_anonymous") ? "Anonymous" : Named(evt) ?? "Anonymous")
+                    ? new AlertEvent(AlertKind.GiftSubs, JsonRead.IsTrue(evt, "is_anonymous") ? "Anonymous" : Named(evt) ?? "Anonymous")
                     {
                         Amount = total,
-                        Tier = AlertText.Tier(Text(evt, "tier")),
+                        Tier = AlertText.Tier(JsonRead.String(evt, "tier")),
                     }
                     : null;
             case AlertKind.Cheer:
                 return Number(evt, "bits") is { } bits and > 0
-                    ? new AlertEvent(AlertKind.Cheer, Flag(evt, "is_anonymous") ? "Anonymous" : Named(evt) ?? "Anonymous") { Amount = bits, Message = Text(evt, "message") }
+                    ? new AlertEvent(AlertKind.Cheer, JsonRead.IsTrue(evt, "is_anonymous") ? "Anonymous" : Named(evt) ?? "Anonymous") { Amount = bits, Message = JsonRead.String(evt, "message") }
                     : null;
             case AlertKind.Raid:
-                return (Text(evt, "from_broadcaster_user_name") ?? Text(evt, "from_broadcaster_user_login")) is { Length: > 0 } raider
+                return (JsonRead.String(evt, "from_broadcaster_user_name") ?? JsonRead.String(evt, "from_broadcaster_user_login")) is { Length: > 0 } raider
                     ? new AlertEvent(AlertKind.Raid, raider) { Amount = Math.Max(0, Number(evt, "viewers") ?? 0) }
                     : null;
             case AlertKind.Redemption:
                 return Named(evt) is { } redeemer
                     ? new AlertEvent(AlertKind.Redemption, redeemer)
                     {
-                        Reward = evt.TryGetProperty("reward", out var reward) && reward.ValueKind == JsonValueKind.Object ? Text(reward, "title") : null,
-                        RewardId = reward.ValueKind == JsonValueKind.Object ? Text(reward, "id") : null,
-                        RedemptionId = Text(evt, "id"),
-                        Message = Text(evt, "user_input"),
+                        Reward = evt.TryGetProperty("reward", out var reward) && reward.ValueKind == JsonValueKind.Object ? JsonRead.String(reward, "title") : null,
+                        RewardId = reward.ValueKind == JsonValueKind.Object ? JsonRead.String(reward, "id") : null,
+                        RedemptionId = JsonRead.String(evt, "id"),
+                        Message = JsonRead.String(evt, "user_input"),
                     }
                     : null;
             case AlertKind.HypeTrainStart:
@@ -157,8 +158,8 @@ internal static class TwitchEventSubParser
                 return new AlertEvent(AlertKind.Charity, Named(evt) ?? "Someone")
                 {
                     Amount = value / (long)Math.Pow(10, places),
-                    AmountText = AlertText.Money(value, places, Text(amount, "currency")),
-                    Charity = Text(evt, "charity_name"),
+                    AmountText = AlertText.Money(value, places, JsonRead.String(amount, "currency")),
+                    Charity = JsonRead.String(evt, "charity_name"),
                 };
             default:
                 return null;
@@ -167,15 +168,12 @@ internal static class TwitchEventSubParser
 
     /// <summary>The viewer's display name, or their login when there's no display name.</summary>
     private static string? Named(JsonElement evt) =>
-        Text(evt, "user_name") is { Length: > 0 } name ? name : Text(evt, "user_login") is { Length: > 0 } login ? login : null;
+        JsonRead.String(evt, "user_name") is { Length: > 0 } name ? name : JsonRead.String(evt, "user_login") is { Length: > 0 } login ? login : null;
 
     private static string? SubscriptionText(JsonElement payload, string name) =>
         payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("subscription", out var subscription) && subscription.ValueKind == JsonValueKind.Object
-            ? Text(subscription, name)
+            ? JsonRead.String(subscription, name)
             : null;
-
-    private static string? Text(JsonElement item, string name) =>
-        item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static long? Number(JsonElement item, string name)
     {
@@ -183,6 +181,4 @@ internal static class TwitchEventSubParser
         if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number)) return number;
         return value.ValueKind == JsonValueKind.String && long.TryParse(value.GetString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var text) ? text : null;
     }
-
-    private static bool Flag(JsonElement item, string name) => item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 }

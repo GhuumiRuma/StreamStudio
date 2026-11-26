@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Logging;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Chat;
 
@@ -166,7 +167,7 @@ public sealed class ChatWindowOnStream : IChatWindowOnStream, IDisposable
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
                 timeout.CancelAfter(LookTimeout);
                 var settings = await _studio.GetInputSettingsAsync(name, timeout.Token).ConfigureAwait(false);
-                monitorId = ObsSources.ReadString(settings, MonitorSetting);
+                monitorId = JsonRead.Text(settings, MonitorSetting);
             }
             catch (ObsRequestException ex) when (ex.Code == ObsRequestException.ResourceNotFound)
             {

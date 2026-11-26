@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Engine.Import;
 
@@ -26,9 +27,9 @@ internal static class EngineSettingsFile
         try
         {
             if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject root && root["video"] is JsonObject video &&
-                Whole(video, "baseWidth") is int baseWidth && Whole(video, "baseHeight") is int baseHeight &&
-                Whole(video, "outputWidth") is int outputWidth && Whole(video, "outputHeight") is int outputHeight &&
-                Whole(video, "fpsNumerator") is >= 1 && Whole(video, "fpsDenominator") is >= 1 &&
+                JsonRead.Int(video, "baseWidth") is int baseWidth && JsonRead.Int(video, "baseHeight") is int baseHeight &&
+                JsonRead.Int(video, "outputWidth") is int outputWidth && JsonRead.Int(video, "outputHeight") is int outputHeight &&
+                JsonRead.Int(video, "fpsNumerator") is >= 1 && JsonRead.Int(video, "fpsDenominator") is >= 1 &&
                 baseWidth is >= 8 and <= 4096 && baseHeight is >= 8 and <= 4096 &&
                 outputWidth is >= 8 and <= 4096 && outputHeight is >= 8 and <= 4096)
             {
@@ -41,12 +42,6 @@ internal static class EngineSettingsFile
 
         return DefaultCanvas;
     }
-
-    private static int? Whole(JsonObject values, string name) =>
-        values[name] is JsonValue value && value.GetValueKind() == JsonValueKind.Number &&
-        value.TryGetValue(out long whole) && whole is >= int.MinValue and <= int.MaxValue
-            ? (int)whole
-            : null;
 
     /// <summary>The settings file's new text: <paramref name="existing"/> (null or damaged = a new file) with the picture and quality set.</summary>
     public static string Merge(string? existing, ObsImportVideo? video, ObsImportQuality? quality)
