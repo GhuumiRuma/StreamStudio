@@ -40,6 +40,35 @@ public sealed class OfflineRecordingTests
     }
 
     [Fact]
+    public async Task Recording_asks_the_engine_with_the_same_requests()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-offline-" + Guid.NewGuid().ToString("N"));
+        var connection = new FakeConnection();
+        var audio = new FakeAudio([Channel("Mic", ObsSourceKind.Microphone, main: true), Channel("Guest mic", ObsSourceKind.Microphone)]);
+        using var recording = new OfflineRecording(connection, new FakeController(), new TestRelay(), AppPaths.ForRoot(root), NullLogger<OfflineRecording>.Instance, audio, new FakeTimeProvider());
+        try
+        {
+            connection.Answer = (_, _) => new { };
+            await recording.StartAsync();
+            var file = recording.Status.FilePath!;
+            connection.Emit(file, true, true);
+            await recording.SetPausedAsync(true);
+            await recording.MarkAsync();
+            await recording.StopAsync();
+
+            Assert.Equal(
+                [
+                    $$"""EngineStartRecording {"path":{{JsonSerializer.Serialize(file)}},"voiceSources":["Mic","Guest mic"]}""",
+                    """EnginePauseRecording {"paused":true}""",
+                    "GetRecordStatus {}",
+                    "EngineStopRecording {}",
+                ],
+                connection.Requests.Select(r => $"{r.Type} {r.Data?.ToJsonString() ?? "{}"}"));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task Refuses_when_live_and_ignores_events_for_other_recordings()
     {
         var root = Path.Combine(Path.GetTempPath(), "ss-offline-" + Guid.NewGuid().ToString("N"));

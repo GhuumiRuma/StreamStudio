@@ -71,6 +71,31 @@ public sealed class BuiltInQualityTests : IDisposable
     }
 
     [Fact]
+    public async Task The_engines_quality_is_changed_with_the_same_requests()
+    {
+        await using var rig = await StartAsync();
+        rig.Obs.ClearRequests();
+
+        Assert.True((await rig.Quality.ApplyAsync(ObsQualityPreset.Recommended, cancellationToken: Ct)).Ok);
+
+        ObsWire.AssertSent(rig.Obs, """
+            GetVideoSettings {}
+            GetProfileParameter {"parameterCategory":"Output","parameterName":"Mode"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"StreamEncoder"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"VBitrate"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"Encoder"}
+            GetStreamStatus {}
+            SetVideoSettings {"outputWidth":1920,"outputHeight":1080,"fpsNumerator":30,"fpsDenominator":1}
+            SetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"VBitrate","parameterValue":"6000"}
+            GetVideoSettings {}
+            GetProfileParameter {"parameterCategory":"Output","parameterName":"Mode"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"StreamEncoder"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"VBitrate"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"Encoder"}
+            """);
+    }
+
+    [Fact]
     public async Task SharpAndSmoothMakesTheEngineSend1080pAt60WithoutTouchingObs()
     {
         await using var rig = await StartAsync();
