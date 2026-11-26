@@ -22,6 +22,7 @@ internal sealed class StreamRecording : IStreamRecording
     private readonly ILogger<StreamRecording> _logger;
     private readonly HelperProcesses? _helpers;
     private readonly IProcessLauncher _launcher;
+    private readonly IToolRunner _runner;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly SemaphoreSlim _clip = new(1, 1);
     private readonly RecordingStorage _storage;
@@ -45,6 +46,7 @@ internal sealed class StreamRecording : IStreamRecording
         _logger = logger;
         _helpers = helpers;
         _launcher = launcher ?? new ProcessLauncher();
+        _runner = new ToolRunner(helpers, _launcher);
         _storage = new(logger);
         _status = new ObservableState<StreamRecordingStatus>(new StreamRecordingStatus(), this);
     }
@@ -245,23 +247,11 @@ internal sealed class StreamRecording : IStreamRecording
 
     private async Task<string> RunAsync(string program, IEnumerable<string> arguments, CancellationToken ct)
     {
-        using var process = _launcher.Start(program, arguments, _paths.RuntimeDir);
-        if (process.InnerProcess is { } inner) _helpers?.Track(inner, "Clip saving");
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        try { await process.WaitForExitAsync(ct).ConfigureAwait(false); }
-        catch (OperationCanceledException)
-        {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
-            throw;
-        }
-        var result = await stdout.ConfigureAwait(false);
-        var detail = await stderr.ConfigureAwait(false);
-        if (process.ExitCode != 0)
-            throw new InvalidDataException($"Clip tool exited with {process.ExitCode}: {_masker.Mask(detail)}");
-        return result;
+        var run = new ToolRun(program, arguments) { Folder = _paths.RuntimeDir, TrackAs = "Clip saving", OnCancel = ToolCancel.WaitForOutput };
+        var result = await _runner.RunAsync(run, ct).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+            throw new InvalidDataException($"Clip tool exited with {result.ExitCode}: {_masker.Mask(result.Errors)}");
+        return result.Output;
     }
 
     public IReadOnlyList<StreamRecordingFile> Files()

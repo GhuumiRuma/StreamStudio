@@ -922,12 +922,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         catch (OperationCanceledException) { TryKill(process); }
     }
 
-    private static void TryKill(IChildProcess process)
-    {
-        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-        catch (InvalidOperationException) { }
-        catch (Win32Exception) { }
-    }
+    private static void TryKill(IChildProcess process) => ProcessKill.TryKillTree(process, static ex => ex is InvalidOperationException or Win32Exception);
 
     /// <summary>Ties a helper the relay started to Stream Studio, so it can never outlive the app.</summary>
     private void Adopt(IChildProcess process, string role)

@@ -44,6 +44,21 @@ internal sealed class ProcessLauncher : IProcessLauncher
         return new ProcessChild(process);
     }
 
+    /// <summary>
+    /// Starts a program in the folder Stream Studio runs in, reading its output and errors but giving it no input (a
+    /// quick check such as ffmpeg -version).
+    /// </summary>
+    public static IChildProcess StartInPlace(string fileName, IEnumerable<string> arguments)
+    {
+        var start = new ProcessStartInfo(fileName) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        return new ProcessChild(Process.Start(start) ?? throw new InvalidOperationException("Couldn't start the tool."));
+    }
+
     private sealed class ProcessChild(Process process) : IChildProcess
     {
         public int Id => process.Id;

@@ -1,17 +1,18 @@
 using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text.Json;
+using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Tools;
 
 /// <summary>Looks at what is on disk: where each tool lives, whether it is whole, whether it starts, and whether a custom FFmpeg can be used.</summary>
-internal sealed class ToolVerifier(AppPaths paths, ISettingsService settings, IToolProcessRunner runner)
+internal sealed class ToolVerifier(AppPaths paths, ISettingsService settings, IToolRunner runner)
 {
     private readonly AppPaths _paths = paths;
     private readonly ISettingsService _settings = settings;
-    private readonly IToolProcessRunner _runner = runner;
+    private readonly IToolRunner _runner = runner;
 
     internal CustomFfmpegCheck QuickCustomCheck()
     {
@@ -71,9 +72,9 @@ internal sealed class ToolVerifier(AppPaths paths, ISettingsService settings, IT
         try
         {
             var result = package.Id == "mediamtx"
-                ? await _runner.RunAsync(exe, ["--version"], TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false)
-                : await _runner.RunAsync(exe, ["-version"], TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
-            var output = package.Id == "ffmpeg" ? result.Output.Split('\n').FirstOrDefault() ?? string.Empty : result.Output;
+                ? await CheckAsync(exe, ["--version"], cancellationToken).ConfigureAwait(false)
+                : await CheckAsync(exe, ["-version"], cancellationToken).ConfigureAwait(false);
+            var output = package.Id == "ffmpeg" ? result.Split('\n').FirstOrDefault() ?? string.Empty : result;
             if (!output.Contains(package.Version, StringComparison.OrdinalIgnoreCase))
             {
                 throw new ToolFriendlyException($"{package.DisplayName} was downloaded but wouldn't start. Your antivirus may have blocked it — allow it, then click Repair.");
@@ -160,13 +161,13 @@ internal sealed class ToolVerifier(AppPaths paths, ISettingsService settings, IT
         if (!File.Exists(path)) return new CustomFfmpegCheck(false, null, ["Couldn't find that FFmpeg file. Pick ffmpeg.exe and try again."]);
         try
         {
-            var version = await _runner.RunAsync(path, ["-version"], TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
-            var versionLine = version.Output.Split('\n').FirstOrDefault()?.Trim();
-            var protocols = await _runner.RunAsync(path, ["-hide_banner", "-protocols"], TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
-            var encoders = await _runner.RunAsync(path, ["-hide_banner", "-encoders"], TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
-            if (!ContainsToken(protocols.Output, "rtmp")) problems.Add("This FFmpeg can't send RTMP streams.");
-            if (!ContainsToken(protocols.Output, "rtmps")) problems.Add("This FFmpeg can't send RTMPS, which YouTube needs.");
-            if (!ContainsToken(encoders.Output, "libx264")) problems.Add("This FFmpeg can't make H.264 streams with libx264.");
+            var version = await CheckAsync(path, ["-version"], cancellationToken).ConfigureAwait(false);
+            var versionLine = version.Split('\n').FirstOrDefault()?.Trim();
+            var protocols = await CheckAsync(path, ["-hide_banner", "-protocols"], cancellationToken).ConfigureAwait(false);
+            var encoders = await CheckAsync(path, ["-hide_banner", "-encoders"], cancellationToken).ConfigureAwait(false);
+            if (!ContainsToken(protocols, "rtmp")) problems.Add("This FFmpeg can't send RTMP streams.");
+            if (!ContainsToken(protocols, "rtmps")) problems.Add("This FFmpeg can't send RTMPS, which YouTube needs.");
+            if (!ContainsToken(encoders, "libx264")) problems.Add("This FFmpeg can't make H.264 streams with libx264.");
             return new CustomFfmpegCheck(problems.Count == 0, versionLine, problems);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -181,6 +182,17 @@ internal sealed class ToolVerifier(AppPaths paths, ISettingsService settings, IT
         {
             return new CustomFfmpegCheck(false, null, ["Couldn't run that file. Pick ffmpeg.exe."]);
         }
+    }
+
+    /// <summary>
+    /// Runs a tool's quick check (for example ffmpeg -version) for at most ten seconds, tied to Stream Studio while it
+    /// runs, and gives back everything it printed: its output, then its errors.
+    /// </summary>
+    private async Task<string> CheckAsync(string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        var check = new ToolRun(program, arguments) { TrackAs = "tool check", Timeout = TimeSpan.FromSeconds(10), OnCancel = ToolCancel.Abandon };
+        var result = await _runner.RunAsync(check, cancellationToken).ConfigureAwait(false);
+        return result.Output + result.Errors;
     }
 
     private static bool ContainsToken(string text, string token) => text.Split([' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries).Any(p => string.Equals(p, token, StringComparison.OrdinalIgnoreCase));

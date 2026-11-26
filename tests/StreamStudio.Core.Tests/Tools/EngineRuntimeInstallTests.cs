@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
@@ -560,19 +561,19 @@ public sealed class EngineRuntimeInstallTests : IDisposable
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => base.ReadAsync(buffer[..Math.Min(buffer.Length, 256)], cancellationToken);
     }
 
-    private sealed class FakeRunner : IToolProcessRunner
+    private sealed class FakeRunner : IToolRunner
     {
-        public Task<ToolProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken cancellationToken)
+        public Task<ToolRunResult> RunAsync(ToolRun run, CancellationToken cancellationToken)
         {
-            if (fileName.Contains(Path.DirectorySeparatorChar + "obs" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            if (run.Program.Contains(Path.DirectorySeparatorChar + "obs" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException("The engine runtime must not be started while installing.");
             }
 
-            if (Path.GetFileName(fileName).Equals("mediamtx.exe", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolProcessResult(0, "v1.0.0"));
-            if (arguments.Contains("-protocols")) return Task.FromResult(new ToolProcessResult(0, "rtmp\nrtmps"));
-            if (arguments.Contains("-encoders")) return Task.FromResult(new ToolProcessResult(0, "libx264"));
-            return Task.FromResult(new ToolProcessResult(0, "ffmpeg version 2.0.0"));
+            if (Path.GetFileName(run.Program).Equals("mediamtx.exe", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolRunResult(0, "v1.0.0", ""));
+            if (run.Arguments.Contains("-protocols")) return Task.FromResult(new ToolRunResult(0, "rtmp\nrtmps", ""));
+            if (run.Arguments.Contains("-encoders")) return Task.FromResult(new ToolRunResult(0, "libx264", ""));
+            return Task.FromResult(new ToolRunResult(0, "ffmpeg version 2.0.0", ""));
         }
     }
 }

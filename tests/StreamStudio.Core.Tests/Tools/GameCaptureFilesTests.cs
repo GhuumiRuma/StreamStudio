@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Engine;
@@ -561,9 +562,9 @@ public sealed class GameCaptureFilesTests : IDisposable
         }
     }
 
-    private sealed class NoPrograms : IToolProcessRunner
+    private sealed class NoPrograms : IToolRunner
     {
-        public Task<ToolProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken cancellationToken) =>
+        public Task<ToolRunResult> RunAsync(ToolRun run, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Nothing should be run while installing the engine.");
     }
 }

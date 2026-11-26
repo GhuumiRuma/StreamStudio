@@ -21,11 +21,11 @@ internal sealed class ToolsManager : IToolsManager
     private readonly SemaphoreSlim _operationGate = new(1, 1);
 
     public ToolsManager(AppPaths paths, ISettingsService settings, HttpClient http, TimeProvider timeProvider, ILogger<ToolsManager> logger, HelperProcesses? helpers = null)
-        : this(paths, settings, http, timeProvider, logger, ToolManifest.CreateDefault(), new ProcessToolRunner(helpers))
+        : this(paths, settings, http, timeProvider, logger, ToolManifest.CreateDefault(), new ToolRunner(helpers))
     {
     }
 
-    internal ToolsManager(AppPaths paths, ISettingsService settings, HttpClient http, TimeProvider timeProvider, ILogger<ToolsManager> logger, ToolManifest manifest, IToolProcessRunner runner)
+    internal ToolsManager(AppPaths paths, ISettingsService settings, HttpClient http, TimeProvider timeProvider, ILogger<ToolsManager> logger, ToolManifest manifest, IToolRunner runner)
     {
         _paths = paths;
         _settings = settings;

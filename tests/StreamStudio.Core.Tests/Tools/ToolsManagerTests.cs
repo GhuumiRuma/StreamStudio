@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
@@ -104,7 +105,7 @@ public sealed class ToolsManagerTests : IDisposable
         Assert.Equal("The page broke.", thrown.Message);
     }
 
-    private ToolsManager Manager(AppPaths paths, ToolManifest manifest, HttpMessageHandler handler, IToolProcessRunner runner)
+    private ToolsManager Manager(AppPaths paths, ToolManifest manifest, HttpMessageHandler handler, IToolRunner runner)
     {
         var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
         return new ToolsManager(paths, settings, new HttpClient(handler), TimeProvider.System, NullLogger<ToolsManager>.Instance, manifest, runner);
@@ -140,15 +141,15 @@ public sealed class ToolsManagerTests : IDisposable
         }
     }
 
-    private sealed class FakeRunner : IToolProcessRunner
+    private sealed class FakeRunner : IToolRunner
     {
-        public Task<ToolProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken cancellationToken)
+        public Task<ToolRunResult> RunAsync(ToolRun run, CancellationToken cancellationToken)
         {
-            if (Path.GetFileName(fileName).StartsWith("bad", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolProcessResult(0, "ffmpeg version bad\nProtocols:\n rtmp\nEncoders:\n libx264"));
-            if (Path.GetFileName(fileName).Equals("mediamtx.exe", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolProcessResult(0, "v1.0.0"));
-            if (arguments.Contains("-protocols")) return Task.FromResult(new ToolProcessResult(0, "rtmp\nrtmps"));
-            if (arguments.Contains("-encoders")) return Task.FromResult(new ToolProcessResult(0, "libx264"));
-            return Task.FromResult(new ToolProcessResult(0, "ffmpeg version 2.0.0"));
+            if (Path.GetFileName(run.Program).StartsWith("bad", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolRunResult(0, "ffmpeg version bad\nProtocols:\n rtmp\nEncoders:\n libx264", ""));
+            if (Path.GetFileName(run.Program).Equals("mediamtx.exe", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolRunResult(0, "v1.0.0", ""));
+            if (run.Arguments.Contains("-protocols")) return Task.FromResult(new ToolRunResult(0, "rtmp\nrtmps", ""));
+            if (run.Arguments.Contains("-encoders")) return Task.FromResult(new ToolRunResult(0, "libx264", ""));
+            return Task.FromResult(new ToolRunResult(0, "ffmpeg version 2.0.0", ""));
         }
     }
 }

@@ -120,7 +120,7 @@ public sealed class HelperProcesses : IDisposable
         {
             // Started while Stream Studio is closing: nothing would end it later, so it ends now.
             _logger.LogInformation("Ended the {Role} (process {Pid}) because Stream Studio is closing.", role, id);
-            TryKill(process);
+            ProcessKill.TryKillTree(process);
             return;
         }
 
@@ -365,18 +365,6 @@ public sealed class HelperProcesses : IDisposable
             {
                 DeleteMarker();
             }
-        }
-    }
-
-    private static void TryKill(Process process)
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
-        {
-            // Already gone.
         }
     }
 
