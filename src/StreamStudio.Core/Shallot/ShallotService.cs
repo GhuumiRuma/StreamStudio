@@ -23,10 +23,10 @@ internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposa
     private bool _dirty;
     private bool _disposed;
 
-    public ShallotService(AppPaths paths, TimeProvider time, ILogger<ShallotService> logger,     IUndoHistory? history = null, IOfflineRecording? recorder = null)
+    public ShallotService(AppPaths paths, TimeProvider time, ILogger<ShallotService> logger, IUndoHistory? history = null, IOfflineRecording? recorder = null)
     {
         _history = history;
-            _recorder = recorder;
+        _recorder = recorder;
         _paths = paths;
         _time = time;
         _logger = logger;
