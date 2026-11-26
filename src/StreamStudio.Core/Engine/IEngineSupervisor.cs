@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using StreamStudio.Engine.Contracts.Ipc;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Engine;
 
@@ -145,8 +146,7 @@ public sealed record EngineGameCaptureInfo(bool Loaded, bool FilesReady, bool Vu
             return null;
         }
 
-        static bool Flag(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
-        return new EngineGameCaptureInfo(Flag(game, "loaded"), Flag(game, "filesReady"), Flag(game, "vulkanReady"));
+        return new EngineGameCaptureInfo(JsonRead.IsTrue(game, "loaded"), JsonRead.IsTrue(game, "filesReady"), JsonRead.IsTrue(game, "vulkanReady"));
     }
 }
 
@@ -188,9 +188,9 @@ public sealed record EngineStartInfo(
         {
             foreach (var item in m.EnumerateArray())
             {
-                if (item.ValueKind == JsonValueKind.Object && ReadString(item, "name") is { } name)
+                if (item.ValueKind == JsonValueKind.Object && JsonRead.String(item, "name") is { } name)
                 {
-                    modules.Add(new EngineModuleInfo(name, item.TryGetProperty("loaded", out var loaded) && loaded.ValueKind == JsonValueKind.True, ReadString(item, "detail")));
+                    modules.Add(new EngineModuleInfo(name, JsonRead.IsTrue(item, "loaded"), JsonRead.String(item, "detail")));
                 }
             }
         }
@@ -200,21 +200,21 @@ public sealed record EngineStartInfo(
         {
             foreach (var item in u.EnumerateArray())
             {
-                if (item.ValueKind == JsonValueKind.Object && ReadString(item, "source") is { Length: > 0 } source && ReadString(item, "kind") is { Length: > 0 } kind)
+                if (item.ValueKind == JsonValueKind.Object && JsonRead.String(item, "source") is { Length: > 0 } source && JsonRead.String(item, "kind") is { Length: > 0 } kind)
                 {
-                    unsupported.Add(new EngineUnsupportedItem(source, kind, ReadString(item, "filter")));
+                    unsupported.Add(new EngineUnsupportedItem(source, kind, JsonRead.String(item, "filter")));
                 }
             }
         }
 
         return new EngineStartInfo(
-            ReadString(response, "obsVersion") ?? "unknown",
-            ReadString(response, "videoEncoder"),
-            response.TryGetProperty("nvencAvailable", out var nvenc) && nvenc.ValueKind == JsonValueKind.True,
-            hasCollection && collection.TryGetProperty("createdDefault", out var created) && created.ValueKind == JsonValueKind.True,
-            hasCollection ? ReadString(collection, "fromBackup") : null,
-            hasCollection ? ReadInt(collection, "scenes") : 0,
-            hasCollection ? ReadInt(collection, "inputs") : 0,
+            JsonRead.String(response, "obsVersion") ?? "unknown",
+            JsonRead.String(response, "videoEncoder"),
+            JsonRead.IsTrue(response, "nvencAvailable"),
+            hasCollection && JsonRead.IsTrue(collection, "createdDefault"),
+            hasCollection ? JsonRead.String(collection, "fromBackup") : null,
+            hasCollection ? Count(collection, "scenes") : 0,
+            hasCollection ? Count(collection, "inputs") : 0,
             notices,
             modules)
         {
@@ -223,10 +223,8 @@ public sealed record EngineStartInfo(
         };
     }
 
-    private static string? ReadString(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-
-    private static int ReadInt(JsonElement element, string name)
+    /// <summary>A number, the length of a list, or a number written as text; 0 for anything else.</summary>
+    private static int Count(JsonElement element, string name)
     {
         if (!element.TryGetProperty(name, out var value))
         {

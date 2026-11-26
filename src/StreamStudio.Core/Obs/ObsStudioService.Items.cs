@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Obs.Requests;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -9,14 +11,14 @@ internal sealed partial class ObsStudioService
     public async Task SetItemEnabledAsync(string sceneName, int itemId, bool enabled, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        await _obs.RequestAsync("SetSceneItemEnabled", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemEnabled"] = enabled }, cancellationToken).ConfigureAwait(false);
+        await _obs.SendAsync(new SetSceneItemEnabled(sceneName, itemId, enabled), cancellationToken).ConfigureAwait(false);
         Announce(s => ReplaceItem(s, sceneName, itemId, i => i with { Enabled = enabled }));
     }
 
     public async Task SetItemLockedAsync(string sceneName, int itemId, bool locked, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        await _obs.RequestAsync("SetSceneItemLocked", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemLocked"] = locked }, cancellationToken).ConfigureAwait(false);
+        await _obs.SendAsync(new SetSceneItemLocked(sceneName, itemId, locked), cancellationToken).ConfigureAwait(false);
         Announce(s => ReplaceItem(s, sceneName, itemId, i => i with { Locked = locked }));
     }
 
@@ -34,7 +36,7 @@ internal sealed partial class ObsStudioService
         var item = scene.Items.FirstOrDefault(i => i.Id == itemId) ?? throw new ObsGoneException("That source isn't in this scene any more.");
         var target = Math.Clamp(index, 0, Math.Max(0, scene.Items.Count - 1));
         if (target == item.Index) return;
-        await _obs.RequestAsync("SetSceneItemIndex", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemIndex"] = target }, cancellationToken).ConfigureAwait(false);
+        await _obs.SendAsync(new SetSceneItemIndex(sceneName, itemId, target), cancellationToken).ConfigureAwait(false);
         Announce(s => Reorder(s, sceneName, itemId, target));
         ScheduleRefresh();
     }
@@ -90,7 +92,7 @@ internal sealed partial class ObsStudioService
             return;
         }
 
-        await _obs.RequestAsync("SetInputName", new JsonObject { ["inputName"] = sourceName, ["newInputName"] = name }, cancellationToken).ConfigureAwait(false);
+        await _obs.SendAsync(new SetInputName(sourceName, name), cancellationToken).ConfigureAwait(false);
         lock (_gate) _checkedCameras.Remove(sourceName);
         Announce(s => s with
         {
@@ -119,7 +121,7 @@ internal sealed partial class ObsStudioService
         // the source is always captured first, and kept only when OBS says it is gone afterwards.
         ObsInputRecipe? captured = item.IsGroup ? null : (await CaptureInputsAsync([item.SourceName], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(item.SourceName);
         var recipe = await CaptureItemSettingsAsync(new ObsItemRecipe(sceneName, item.SourceName, item.Index, item.Enabled, item.Locked, item.Transform, null), itemId, cancellationToken).ConfigureAwait(false);
-        await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId }, cancellationToken).ConfigureAwait(false);
+        await _obs.SendAsync(new RemoveSceneItem(sceneName, itemId), cancellationToken).ConfigureAwait(false);
         // Best effort: the item is already gone, so a failed check must not fail the removal.
         var input = captured is not null && await IsGoneAsync(item.SourceName, cancellationToken).ConfigureAwait(false) ? captured : null;
         recipe = recipe with { Input = input, Backup = captured };
@@ -154,7 +156,7 @@ internal sealed partial class ObsStudioService
     {
         var gone = new HashSet<string>(StringComparer.Ordinal);
         if (names.Count == 0) return gone;
-        var results = await _obs.RequestBatchAsync(names.Select(n => new ObsBatchRequest("GetInputSettings", new JsonObject { ["inputName"] = n })).ToArray(), false, cancellationToken).ConfigureAwait(false);
+        var results = await _obs.RequestBatchAsync(names.Select(n => new ObsBatchRequest(new GetInputSettings(n))).ToArray(), false, cancellationToken).ConfigureAwait(false);
         for (var i = 0; i < names.Count && i < results.Count; i++)
         {
             if (!results[i].Success) gone.Add(names[i]);
@@ -217,8 +219,7 @@ internal sealed partial class ObsStudioService
                 .SelectMany(s => s.Items.Where(i => string.Equals(i.SourceName, sourceName, StringComparison.Ordinal)).Select(i => (Scene: s.Name, Item: i)))
                 .Select(p => ((string Scene, ObsSceneItem Item)?)p)
                 .FirstOrDefault();
-        var created = await _obs.RequestAsync("CreateSceneItem", new JsonObject { ["sceneName"] = sceneName, ["sourceName"] = sourceName, ["sceneItemEnabled"] = audioOnly }, cancellationToken).ConfigureAwait(false);
-        var itemId = ObsSources.ReadInt(created, "sceneItemId") ?? 0;
+        var itemId = await _obs.SendAsync(new CreateSceneItem(sceneName, sourceName, audioOnly), cancellationToken).ConfigureAwait(false) ?? 0;
         if (!audioOnly && itemId > 0)
         {
             if (model is { } from)
@@ -226,7 +227,7 @@ internal sealed partial class ObsStudioService
                 try
                 {
                     var placed = await GetItemTransformAsync(from.Scene, from.Item.Id, cancellationToken).ConfigureAwait(false);
-                    await _obs.RequestAsync("SetSceneItemTransform", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemTransform"] = placed.ToRequestJson() }, cancellationToken).ConfigureAwait(false);
+                    await _obs.SendAsync(new SetSceneItemTransform(sceneName, itemId, placed.ToRequestJson()), cancellationToken).ConfigureAwait(false);
                 }
                 catch (ObsRequestException ex)
                 {
@@ -235,7 +236,7 @@ internal sealed partial class ObsStudioService
             }
 
             await MoveUnderOverlayAsync(sceneName, itemId, cancellationToken).ConfigureAwait(false);
-            await _obs.RequestAsync("SetSceneItemEnabled", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false);
+            await _obs.SendAsync(new SetSceneItemEnabled(sceneName, itemId, true), cancellationToken).ConfigureAwait(false);
         }
 
         await CatchUpAsync(cancellationToken).ConfigureAwait(false);
@@ -246,12 +247,7 @@ internal sealed partial class ObsStudioService
     {
         ArgumentNullException.ThrowIfNull(transform);
         RequireConnected();
-        await _obs.RequestAsync("SetSceneItemTransform", new JsonObject
-        {
-            ["sceneName"] = sceneName,
-            ["sceneItemId"] = itemId,
-            ["sceneItemTransform"] = transform.ToRequestJson(),
-        }, cancellationToken).ConfigureAwait(false);
+        await _obs.SendAsync(new SetSceneItemTransform(sceneName, itemId, transform.ToRequestJson()), cancellationToken).ConfigureAwait(false);
         Confirm(s => ReplaceItem(s, sceneName, itemId, i => i with { Transform = transform }));
     }
 
@@ -277,12 +273,7 @@ internal sealed partial class ObsStudioService
             return;
         }
 
-        var requests = wanted.Select(t => new ObsBatchRequest("SetSceneItemTransform", new JsonObject
-        {
-            ["sceneName"] = sceneName,
-            ["sceneItemId"] = t.Id,
-            ["sceneItemTransform"] = t.Transform.ToRequestJson(),
-        })).ToArray();
+        var requests = wanted.Select(t => new ObsBatchRequest(new SetSceneItemTransform(sceneName, t.Id, t.Transform.ToRequestJson()))).ToArray();
         var results = await _obs.RequestBatchAsync(requests, false, cancellationToken).ConfigureAwait(false);
         var done = new List<ObsItemTransform>(wanted.Length);
         ObsBatchResult? failure = null;
@@ -322,12 +313,7 @@ internal sealed partial class ObsStudioService
         }
 
         // Each move builds on the one before, so the first failure stops the rest (they'd land in the wrong places).
-        var requests = moves.Select(m => new ObsBatchRequest("SetSceneItemIndex", new JsonObject
-        {
-            ["sceneName"] = sceneName,
-            ["sceneItemId"] = m.Id,
-            ["sceneItemIndex"] = m.Index,
-        })).ToArray();
+        var requests = moves.Select(m => new ObsBatchRequest(new SetSceneItemIndex(sceneName, m.Id, m.Index))).ToArray();
         var results = await _obs.RequestBatchAsync(requests, true, cancellationToken).ConfigureAwait(false);
         var done = new List<(int Id, int Index)>(moves.Count);
         ObsBatchResult? failure = null;
@@ -380,7 +366,7 @@ internal sealed partial class ObsStudioService
     public async Task<IReadOnlyList<ObsListItem>> GetListItemsAsync(string inputName, string propertyName, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        var response = await _obs.RequestAsync("GetInputPropertiesListPropertyItems", new JsonObject { ["inputName"] = inputName, ["propertyName"] = propertyName }, cancellationToken).ConfigureAwait(false);
+        var response = await _obs.SendAsync(new GetInputPropertiesListPropertyItems(inputName, propertyName), cancellationToken).ConfigureAwait(false);
         return ParseListItems(response);
     }
 
@@ -391,8 +377,8 @@ internal sealed partial class ObsStudioService
         foreach (var item in items.EnumerateArray())
         {
             var value = item.TryGetProperty("itemValue", out var v) ? ObsSources.ListValue(v) : string.Empty;
-            var name = ObsSources.ReadString(item, "itemName");
-            result.Add(new ObsListItem(string.IsNullOrWhiteSpace(name) ? value : name, value, ObsSources.ReadBool(item, "itemEnabled") ?? true));
+            var name = JsonRead.Text(item, "itemName");
+            result.Add(new ObsListItem(string.IsNullOrWhiteSpace(name) ? value : name, value, JsonRead.Bool(item, "itemEnabled") ?? true));
         }
 
         return result;
@@ -401,13 +387,13 @@ internal sealed partial class ObsStudioService
     public async Task<JsonElement> GetInputSettingsAsync(string inputName, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        var current = await _obs.RequestAsync("GetInputSettings", new JsonObject { ["inputName"] = inputName }, cancellationToken).ConfigureAwait(false);
+        var current = await _obs.SendAsync(new GetInputSettings(inputName), cancellationToken).ConfigureAwait(false);
         var settings = current.TryGetProperty("inputSettings", out var s) ? s : default;
-        var kind = ObsSources.ReadString(current, "inputKind") ?? State.FindInput(inputName)?.Kind;
+        var kind = JsonRead.Text(current, "inputKind") ?? State.FindInput(inputName)?.Kind;
         if (string.IsNullOrEmpty(kind)) return settings.ValueKind == JsonValueKind.Object ? settings.Clone() : JsonSerializer.SerializeToElement(new JsonObject());
         try
         {
-            var defaults = await _obs.RequestAsync("GetInputDefaultSettings", new JsonObject { ["inputKind"] = kind }, cancellationToken).ConfigureAwait(false);
+            var defaults = await _obs.SendAsync(new GetInputDefaultSettings(kind), cancellationToken).ConfigureAwait(false);
             return ObsSources.MergeDefaults(defaults.TryGetProperty("defaultInputSettings", out var d) ? d : default, settings);
         }
         catch (ObsRequestException)
@@ -420,7 +406,7 @@ internal sealed partial class ObsStudioService
     {
         ArgumentNullException.ThrowIfNull(settings);
         RequireConnected();
-        await _obs.RequestAsync("SetInputSettings", new JsonObject { ["inputName"] = inputName, ["inputSettings"] = settings.DeepClone(), ["overlay"] = true }, cancellationToken).ConfigureAwait(false);
+        await _obs.SendAsync(new SetInputSettings(inputName, settings, true), cancellationToken).ConfigureAwait(false);
         if (State.FindInput(inputName)?.SourceKind == ObsSourceKind.Camera)
         {
             lock (_gate) _checkedCameras.Remove(inputName);
@@ -433,12 +419,7 @@ internal sealed partial class ObsStudioService
     {
         ArgumentException.ThrowIfNullOrEmpty(inputName);
         RequireConnected();
-        await _obs.RequestAsync("SetInputSettings", new JsonObject
-        {
-            ["inputName"] = inputName,
-            ["inputSettings"] = new JsonObject { ["synchronous_activate"] = true },
-            ["overlay"] = true,
-        }, cancellationToken).ConfigureAwait(false);
+        await _obs.SendAsync(new SetInputSettings(inputName, new JsonObject { ["synchronous_activate"] = true }, true), cancellationToken).ConfigureAwait(false);
         Update(s => s with { SourceIssues = s.SourceIssues.Where(i => !string.Equals(i.SourceName, inputName, StringComparison.Ordinal)).ToArray() });
     }
 
@@ -464,17 +445,10 @@ internal sealed partial class ObsStudioService
             // Marked before OBS makes it, so the camera check, the lists and the mixer never take it for one of hers.
             lock (_gate) _drafts.Add(name);
             PublishDrafts();
-            JsonElement created;
+            int? created;
             try
             {
-                created = await _obs.RequestAsync("CreateInput", new JsonObject
-                {
-                    ["sceneName"] = sceneName,
-                    ["inputName"] = name,
-                    ["inputKind"] = kind,
-                    ["inputSettings"] = initial,
-                    ["sceneItemEnabled"] = false,
-                }, cancellationToken).ConfigureAwait(false);
+                created = await _obs.SendAsync(new CreateInput(sceneName, name, kind, initial, false), cancellationToken).ConfigureAwait(false);
             }
             catch
             {
@@ -483,7 +457,7 @@ internal sealed partial class ObsStudioService
                 throw;
             }
 
-            draft = new ObsSourceDraft(type, name, kind, sceneName, ObsSources.ReadInt(created, "sceneItemId") ?? 0);
+            draft = new ObsSourceDraft(type, name, kind, sceneName, created ?? 0);
             listFrom = name;
             ScheduleRefresh();
         }
@@ -536,7 +510,7 @@ internal sealed partial class ObsStudioService
             if (!_obs.IsConnected) return;
             try
             {
-                await _obs.RequestAsync("RemoveInput", new JsonObject { ["inputName"] = draft.InputName }, cancellationToken).ConfigureAwait(false);
+                await _obs.SendAsync(new RemoveInput(draft.InputName), cancellationToken).ConfigureAwait(false);
             }
             catch (ObsRequestException ex) when (ex.Code == ObsRequestException.ResourceNotFound)
             {
@@ -580,7 +554,7 @@ internal sealed partial class ObsStudioService
             name = ValidateNewName(source.Name, draft.InputName);
             if (settings.Count > 0)
             {
-                await _obs.RequestAsync("SetInputSettings", new JsonObject { ["inputName"] = draft.InputName, ["inputSettings"] = settings, ["overlay"] = true }, cancellationToken).ConfigureAwait(false);
+                await _obs.SendAsync(new SetInputSettings(draft.InputName, settings, true), cancellationToken).ConfigureAwait(false);
             }
 
             if (!string.Equals(name, draft.InputName, StringComparison.Ordinal)) renameDraftFrom = draft.InputName;
@@ -591,15 +565,7 @@ internal sealed partial class ObsStudioService
             name = ValidateNewName(source.Name);
             var kind = ObsSources.ResolveKind(ObsSources.UnversionedKindFor(source.Type), await GetInputKindsAsync(cancellationToken).ConfigureAwait(false))
                 ?? throw new InvalidOperationException("Your OBS can't add this kind of source.");
-            var created = await _obs.RequestAsync("CreateInput", new JsonObject
-            {
-                ["sceneName"] = sceneName,
-                ["inputName"] = name,
-                ["inputKind"] = kind,
-                ["inputSettings"] = settings,
-                ["sceneItemEnabled"] = false,
-            }, cancellationToken).ConfigureAwait(false);
-            itemId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
+            itemId = await _obs.SendAsync(new CreateInput(sceneName, name, kind, settings, false), cancellationToken).ConfigureAwait(false) ?? throw new ObsException("OBS didn't say where it put the source.");
         }
 
         if (!ObsSources.IsAudioOnly(ObsSources.KindFor(source.Type)))
@@ -617,12 +583,12 @@ internal sealed partial class ObsStudioService
         }
 
         // Shown only once it's in place, so viewers never see it jump.
-        await _obs.RequestAsync("SetSceneItemEnabled", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false);
+        await _obs.SendAsync(new SetSceneItemEnabled(sceneName, itemId, true), cancellationToken).ConfigureAwait(false);
 
         // A draft keeps its own name until the rest worked, so a failed add can still be cancelled by that name.
         if (renameDraftFrom is not null)
         {
-            await _obs.RequestAsync("SetInputName", new JsonObject { ["inputName"] = renameDraftFrom, ["newInputName"] = name }, cancellationToken).ConfigureAwait(false);
+            await _obs.SendAsync(new SetInputName(renameDraftFrom, name), cancellationToken).ConfigureAwait(false);
         }
 
         // From here it's hers: listed, heard and checked like any other source, and never removed as a helper.
@@ -670,7 +636,7 @@ internal sealed partial class ObsStudioService
         }
 
         var created = await _obs.RequestBatchAsync(
-            others.Select(other => new ObsBatchRequest("CreateSceneItem", new JsonObject { ["sceneName"] = other, ["sourceName"] = sourceName, ["sceneItemEnabled"] = audioOnly })).ToArray(),
+            others.Select(other => new ObsBatchRequest(new CreateSceneItem(other, sourceName, audioOnly))).ToArray(),
             false,
             cancellationToken).ConfigureAwait(false);
         if (audioOnly) return;
@@ -678,17 +644,17 @@ internal sealed partial class ObsStudioService
         var added = new List<(string Scene, int ItemId)>();
         for (var i = 0; i < others.Length && i < created.Count; i++)
         {
-            if (created[i].Success && ObsSources.ReadInt(created[i].ResponseData, "sceneItemId") is { } otherId) added.Add((others[i], otherId));
+            if (created[i].Success && JsonRead.RoundedInt(created[i].ResponseData, "sceneItemId") is { } otherId) added.Add((others[i], otherId));
         }
 
         var follow = new List<ObsBatchRequest>();
         if (placed is not null)
         {
-            follow.AddRange(added.Select(a => new ObsBatchRequest("SetSceneItemTransform", new JsonObject { ["sceneName"] = a.Scene, ["sceneItemId"] = a.ItemId, ["sceneItemTransform"] = placed.ToRequestJson() })));
+            follow.AddRange(added.Select(a => new ObsBatchRequest(new SetSceneItemTransform(a.Scene, a.ItemId, placed.ToRequestJson()))));
         }
 
         follow.AddRange(await UnderOverlayMovesAsync(added, cancellationToken).ConfigureAwait(false));
-        follow.AddRange(added.Select(a => new ObsBatchRequest("SetSceneItemEnabled", new JsonObject { ["sceneName"] = a.Scene, ["sceneItemId"] = a.ItemId, ["sceneItemEnabled"] = true })));
+        follow.AddRange(added.Select(a => new ObsBatchRequest(new SetSceneItemEnabled(a.Scene, a.ItemId, true))));
         if (follow.Count > 0) await _obs.RequestBatchAsync(follow, false, cancellationToken).ConfigureAwait(false);
     }
 
@@ -713,7 +679,7 @@ internal sealed partial class ObsStudioService
 
         // Read fresh: the new items aren't in the state yet, and OBS's order is what counts.
         var lists = await _obs.RequestBatchAsync(
-            withOverlay.Select(a => new ObsBatchRequest("GetSceneItemList", new JsonObject { ["sceneName"] = a.Scene })).ToArray(),
+            withOverlay.Select(a => new ObsBatchRequest(new GetSceneItemList(a.Scene))).ToArray(),
             false,
             cancellationToken).ConfigureAwait(false);
         for (var i = 0; i < withOverlay.Length && i < lists.Count; i++)
@@ -723,7 +689,7 @@ internal sealed partial class ObsStudioService
             var overlay = items.FirstOrDefault(x => string.Equals(x.SourceName, overlayName, StringComparison.Ordinal));
             var item = items.FirstOrDefault(x => x.Id == withOverlay[i].ItemId);
             if (overlay is null || item is null || item.Index < overlay.Index) continue;
-            moves.Add(new ObsBatchRequest("SetSceneItemIndex", new JsonObject { ["sceneName"] = withOverlay[i].Scene, ["sceneItemId"] = item.Id, ["sceneItemIndex"] = overlay.Index }));
+            moves.Add(new ObsBatchRequest(new SetSceneItemIndex(withOverlay[i].Scene, item.Id, overlay.Index)));
         }
 
         return moves;
@@ -752,7 +718,7 @@ internal sealed partial class ObsStudioService
 
     private async Task<ObsTransform> GetItemTransformAsync(string sceneName, int itemId, CancellationToken cancellationToken)
     {
-        var response = await _obs.RequestAsync("GetSceneItemTransform", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId }, cancellationToken).ConfigureAwait(false);
+        var response = await _obs.SendAsync(new GetSceneItemTransform(sceneName, itemId), cancellationToken).ConfigureAwait(false);
         return response.TryGetProperty("sceneItemTransform", out var t) && t.ValueKind == JsonValueKind.Object ? ObsTransform.FromJson(t) : ObsTransform.Identity;
     }
 
@@ -791,26 +757,17 @@ internal sealed partial class ObsStudioService
         int itemId;
         if (overlayExists)
         {
-            var created = await _obs.RequestAsync("CreateSceneItem", new JsonObject { ["sceneName"] = sceneName, ["sourceName"] = name, ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false);
-            itemId = ObsSources.ReadInt(created, "sceneItemId") ?? 0;
+            itemId = await _obs.SendAsync(new CreateSceneItem(sceneName, name, true), cancellationToken).ConfigureAwait(false) ?? 0;
         }
         else
         {
             var (width, height) = CanvasSize(State);
             var settings = ObsSources.InitialSettings(new ObsNewSource(ObsNewSourceType.Overlay, name), (int)width, (int)height, _overlay.OverlayUrl);
-            var created = await _obs.RequestAsync("CreateInput", new JsonObject
-            {
-                ["sceneName"] = sceneName,
-                ["inputName"] = name,
-                ["inputKind"] = "browser_source",
-                ["inputSettings"] = settings,
-                ["sceneItemEnabled"] = true,
-            }, cancellationToken).ConfigureAwait(false);
-            itemId = ObsSources.ReadInt(created, "sceneItemId") ?? 0;
+            itemId = await _obs.SendAsync(new CreateInput(sceneName, name, "browser_source", settings, true), cancellationToken).ConfigureAwait(false) ?? 0;
             try
             {
                 // Like "Set up OBS for me": so she hears the soundboard in her headphones too.
-                await _obs.RequestAsync("SetInputAudioMonitorType", new JsonObject { ["inputName"] = name, ["monitorType"] = "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT" }, cancellationToken).ConfigureAwait(false);
+                await _obs.SendAsync(new SetInputAudioMonitorType(name, "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"), cancellationToken).ConfigureAwait(false);
             }
             catch (ObsRequestException)
             {
@@ -819,7 +776,7 @@ internal sealed partial class ObsStudioService
 
         if (itemId > 0)
         {
-            await _obs.RequestAsync("SetSceneItemLocked", new JsonObject { ["sceneName"] = sceneName, ["sceneItemId"] = itemId, ["sceneItemLocked"] = true }, cancellationToken).ConfigureAwait(false);
+            await _obs.SendAsync(new SetSceneItemLocked(sceneName, itemId, true), cancellationToken).ConfigureAwait(false);
         }
 
         return itemId;
@@ -829,7 +786,7 @@ internal sealed partial class ObsStudioService
     {
         RequireConnected();
         if (!_obs.Capabilities.Supports("OpenInputPropertiesDialog")) return false;
-        await _obs.RequestAsync("OpenInputPropertiesDialog", new JsonObject { ["inputName"] = inputName }, cancellationToken).ConfigureAwait(false);
+        await _obs.SendAsync(new OpenInputPropertiesDialog(inputName), cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -894,8 +851,8 @@ internal sealed partial class ObsStudioService
         var requests = new List<ObsBatchRequest>(toCheck.Length * 2);
         foreach (var camera in toCheck)
         {
-            requests.Add(new("GetInputSettings", new JsonObject { ["inputName"] = camera }));
-            requests.Add(new("GetInputPropertiesListPropertyItems", new JsonObject { ["inputName"] = camera, ["propertyName"] = "video_device_id" }));
+            requests.Add(new GetInputSettings(camera));
+            requests.Add(new GetInputPropertiesListPropertyItems(camera, "video_device_id"));
         }
 
         IReadOnlyList<ObsBatchResult> results;
@@ -917,7 +874,7 @@ internal sealed partial class ObsStudioService
             var settings = results[i * 2];
             var list = results[i * 2 + 1];
             if (!settings.Success || !list.Success) continue;
-            var device = settings.ResponseData.TryGetProperty("inputSettings", out var s) ? ObsSources.ReadString(s, "video_device_id") : null;
+            var device = settings.ResponseData.TryGetProperty("inputSettings", out var s) ? JsonRead.Text(s, "video_device_id") : null;
             if (ObsSources.IsCameraMissing(device, ParseListItems(list.ResponseData))) missing.Add(toCheck[i]);
             else found.Add(toCheck[i]);
         }

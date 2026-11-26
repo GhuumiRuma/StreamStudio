@@ -4,6 +4,7 @@ using StreamStudio.Core.Engine;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Camera;
 
@@ -299,8 +300,8 @@ public sealed class CameraWindowController : PopOutWindowController<bool>, ICame
 
         try
         {
-            if (ObsSources.ReadString(e.EventData, "oldInputName") is not { Length: > 0 } oldName
-                || ObsSources.ReadString(e.EventData, "inputName") is not { Length: > 0 } newName
+            if (JsonRead.Text(e.EventData, "oldInputName") is not { Length: > 0 } oldName
+                || JsonRead.Text(e.EventData, "inputName") is not { Length: > 0 } newName
                 || string.Equals(oldName, newName, StringComparison.Ordinal))
             {
                 return;

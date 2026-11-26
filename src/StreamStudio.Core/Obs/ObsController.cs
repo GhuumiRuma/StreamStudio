@@ -6,10 +6,12 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
 using StreamStudio.Core.Engine;
+using StreamStudio.Core.Obs.Requests;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -147,8 +149,8 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         try
         {
             await client.ConnectAsync(host, port, password, cancellationToken).ConfigureAwait(false);
-            var version = await client.RequestAsync("GetVersion", cancellationToken: cancellationToken).ConfigureAwait(false);
-            return new ObsStatus(ObsConnectionState.Connected, null, ReadString(version, "obsVersion"), ReadString(version, "obsWebSocketVersion"), false, null, null, null, null, null);
+            var version = await client.SendAsync(new GetVersion(), cancellationToken).ConfigureAwait(false);
+            return new ObsStatus(ObsConnectionState.Connected, null, JsonRead.AsString(version, "obsVersion"), JsonRead.AsString(version, "obsWebSocketVersion"), false, null, null, null, null, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -181,10 +183,10 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
                 if (_relay.Status is { Phase: RelayPhase.Error } broken) throw new ObsException(broken.Problem ?? "Stream Studio's relay didn't start. Try again.");
 
                 // The relay's key can change while the engine runs (a new publish key), so hand it the current one first.
-                await client.RequestAsync("SetStreamServiceSettings", RelayStreamService(), cancellationToken).ConfigureAwait(false);
+                await client.SendAsync(RelayStreamService(), cancellationToken).ConfigureAwait(false);
             }
 
-            await client.RequestAsync("StartStream", cancellationToken: cancellationToken).ConfigureAwait(false);
+            await client.SendAsync(new StartStream(), cancellationToken).ConfigureAwait(false);
             await RefreshAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (ObsRequestException ex) { throw new ObsException($"{who} couldn't start streaming: {FriendlyComment(ex.Comment, client.IsBuiltInEngine)}", ex); }
@@ -197,7 +199,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         var who = client.IsBuiltInEngine ? "The video engine" : "OBS";
         try
         {
-            await client.RequestAsync("StopStream", cancellationToken: cancellationToken).ConfigureAwait(false);
+            await client.SendAsync(new StopStream(), cancellationToken).ConfigureAwait(false);
             await RefreshAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (ObsRequestException ex) { throw new ObsException($"{who} couldn't stop streaming: {FriendlyComment(ex.Comment, client.IsBuiltInEngine)}", ex); }
@@ -207,42 +209,42 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         var client = CurrentClientOrThrow();
-        var version = await client.RequestAsync("GetVersion", cancellationToken: cancellationToken).ConfigureAwait(false);
+        var version = await client.SendAsync(new GetVersion(), cancellationToken).ConfigureAwait(false);
         var capabilities = ObsCapabilities.FromGetVersion(version);
         lock (_sync) { if (ReferenceEquals(_client, client)) _capabilities = capabilities; }
         long streamEventsBefore;
         lock (_sync) streamEventsBefore = _streamStateEvents;
-        var streamStatus = await client.RequestAsync("GetStreamStatus", cancellationToken: cancellationToken).ConfigureAwait(false);
+        var streaming = await client.SendAsync(new GetStreamStatus(), cancellationToken).ConfigureAwait(false);
         // OBS's stream settings include her real stream key, so they're never read from OBS on another computer (the
         // connection there isn't secure). Whether that OBS sends to Stream Studio stays unknown.
         bool? streamSettingsMatch = null;
         if (!client.IsOnAnotherComputer)
         {
-            var streamSettings = await client.RequestAsync("GetStreamServiceSettings", cancellationToken: cancellationToken).ConfigureAwait(false);
+            var streamSettings = await client.SendAsync(new GetStreamServiceSettings(), cancellationToken).ConfigureAwait(false);
             var match = StreamSettingsMatch(streamSettings);
             // The built-in engine always streams to the relay; keep it pointed at the current address and key.
-            if (!match && client.IsBuiltInEngine && !ReadBool(streamStatus, "outputActive")) match = await TryPointEngineAtRelayAsync(client, cancellationToken).ConfigureAwait(false);
+            if (!match && client.IsBuiltInEngine && !streaming) match = await TryPointEngineAtRelayAsync(client, cancellationToken).ConfigureAwait(false);
             streamSettingsMatch = match;
         }
 
-        var video = await client.RequestAsync("GetVideoSettings", cancellationToken: cancellationToken).ConfigureAwait(false);
-        var profile = await client.RequestAsync("GetProfileParameter", new JsonObject { ["parameterCategory"] = "Output", ["parameterName"] = "Mode" }, cancellationToken).ConfigureAwait(false);
+        var video = await client.SendAsync(new GetVideoSettings(), cancellationToken).ConfigureAwait(false);
+        var outputMode = await client.SendAsync(new GetProfileParameter("Output", "Mode"), cancellationToken).ConfigureAwait(false);
         var overlayInstalled = await IsOverlayInstalledAsync(client, cancellationToken).ConfigureAwait(false);
         // If OBS dropped the connection during these requests, the disconnect handler has already reported it; don't resurrect "Connected".
         UpdateStatusIfCurrent(client, current => current with
         {
             State = ObsConnectionState.Connected,
             Error = null,
-            ObsVersion = ReadString(version, "obsVersion"),
-            WebSocketVersion = ReadString(version, "obsWebSocketVersion"),
+            ObsVersion = JsonRead.AsString(version, "obsVersion"),
+            WebSocketVersion = JsonRead.AsString(version, "obsWebSocketVersion"),
             // A StreamStateChanged event that arrived after GetStreamStatus was sent is newer than its answer (e.g. the output
             // becoming active just after StartStream), so keep the event's value.
-            Streaming = _streamStateEvents == streamEventsBefore ? ReadBool(streamStatus, "outputActive") : current.Streaming,
-            CanvasWidth = ReadInt(video, "baseWidth"),
-            CanvasHeight = ReadInt(video, "baseHeight"),
+            Streaming = _streamStateEvents == streamEventsBefore ? streaming : current.Streaming,
+            CanvasWidth = JsonRead.Int(video, "baseWidth"),
+            CanvasHeight = JsonRead.Int(video, "baseHeight"),
             StreamSettingsMatch = streamSettingsMatch,
             OverlayInstalled = overlayInstalled,
-            SimpleOutputMode = string.Equals(ProfileValue(profile), "Simple", StringComparison.OrdinalIgnoreCase),
+            SimpleOutputMode = string.Equals(outputMode, "Simple", StringComparison.OrdinalIgnoreCase),
         });
     }
 
@@ -250,7 +252,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     {
         try
         {
-            await client.RequestAsync("SetStreamServiceSettings", RelayStreamService(), cancellationToken).ConfigureAwait(false);
+            await client.SendAsync(RelayStreamService(), cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch (ObsRequestException ex)
@@ -261,11 +263,8 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     }
 
     /// <summary>A SetStreamServiceSettings request that points the picture at Stream Studio's relay (on this PC, or at <paramref name="server"/>).</summary>
-    private JsonObject RelayStreamService(string? server = null) => new()
-    {
-        ["streamServiceType"] = "rtmp_custom",
-        ["streamServiceSettings"] = new JsonObject { ["server"] = server ?? _relay.ObsServerUrl, ["key"] = _relay.ObsStreamKey, ["use_auth"] = false },
-    };
+    private SetStreamServiceSettings RelayStreamService(string? server = null) =>
+        new("rtmp_custom", new JsonObject { ["server"] = server ?? _relay.ObsServerUrl, ["key"] = _relay.ObsStreamKey, ["use_auth"] = false });
 
     /// <summary>Why the backup step is skipped for OBS on another computer.</summary>
     internal const string RemoteBackupSkipped = "OBS is on another PC. Its stream settings include your stream key, so Stream Studio doesn't copy them across your network. To go back later, choose your service again in OBS on that PC: Settings → Stream.";
@@ -324,7 +323,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         // OBS on another computer: its stream settings (with her stream key) are never read across the network.
         var remote = client.IsOnAnotherComputer;
         if (remote) Skip(1, RemoteBackupSkipped);
-        else if (!await Run(1, async () => { if (!HasBackup) { var current = await client.RequestAsync("GetStreamServiceSettings", cancellationToken: cancellationToken).ConfigureAwait(false); _secrets.Set(SecretNames.ObsBackup, JsonSerializer.Serialize(current, StudioJson.Wire)); } return true; }).ConfigureAwait(false)) return Result();
+        else if (!await Run(1, async () => { if (!HasBackup) { var current = await client.SendAsync(new GetStreamServiceSettings(), cancellationToken).ConfigureAwait(false); _secrets.Set(SecretNames.ObsBackup, JsonSerializer.Serialize(current, StudioJson.Wire)); } return true; }).ConfigureAwait(false)) return Result();
 
         if (options.SetStreamSettings)
         {
@@ -332,14 +331,14 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
             {
                 if (!remote)
                 {
-                    await client.RequestAsync("SetStreamServiceSettings", RelayStreamService(), cancellationToken).ConfigureAwait(false);
+                    await client.SendAsync(RelayStreamService(), cancellationToken).ConfigureAwait(false);
                     return true;
                 }
 
                 var lan = _relay.LanStatus;
                 if (!lan.Listening) { steps[2] = steps[2] with { Detail = TurnOnLanFirst }; return false; }
                 if (lan.ServerUrl is not { } server) { steps[2] = steps[2] with { Detail = lan.Message ?? LanIngest.NoAddressMessage }; return false; }
-                await client.RequestAsync("SetStreamServiceSettings", RelayStreamService(server), cancellationToken).ConfigureAwait(false);
+                await client.SendAsync(RelayStreamService(server), cancellationToken).ConfigureAwait(false);
                 return true;
             }).ConfigureAwait(false)) return Result();
         }
@@ -353,7 +352,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
 
         if (options.EnableSoundMonitoring)
         {
-            if (!await Run(4, async () => { await client.RequestAsync("SetInputAudioMonitorType", new JsonObject { ["inputName"] = _settings.Current.Obs.OverlaySourceName, ["monitorType"] = "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT" }, cancellationToken).ConfigureAwait(false); return true; }).ConfigureAwait(false)) return Result();
+            if (!await Run(4, async () => { await client.SendAsync(new SetInputAudioMonitorType(_settings.Current.Obs.OverlaySourceName, "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"), cancellationToken).ConfigureAwait(false); return true; }).ConfigureAwait(false)) return Result();
         }
         else Skip(4);
 
@@ -361,8 +360,8 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         {
             if (!await Run(5, async () =>
             {
-                var profile = await client.RequestAsync("GetProfileParameter", new JsonObject { ["parameterCategory"] = "Output", ["parameterName"] = "Mode" }, cancellationToken).ConfigureAwait(false);
-                if (!string.Equals(ProfileValue(profile), "Simple", StringComparison.OrdinalIgnoreCase))
+                var outputMode = await client.SendAsync(new GetProfileParameter("Output", "Mode"), cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(outputMode, "Simple", StringComparison.OrdinalIgnoreCase))
                 {
                     manual.Add("In OBS: Settings → Output → Streaming: set Rate Control to CBR, Bitrate to 6000 Kbps or less, and Keyframe Interval to 2 s.");
                     manual.Add("Keep Twitch's quality the best of all platforms: don't send a lower quality to Twitch than to the others.");
@@ -370,10 +369,10 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
                     progress?.Report(steps[5]);
                     return true;
                 }
-                var current = await client.RequestAsync("GetProfileParameter", new JsonObject { ["parameterCategory"] = "SimpleOutput", ["parameterName"] = "VBitrate" }, cancellationToken).ConfigureAwait(false);
-                var value = int.TryParse(ProfileValue(current), out var parsed) && parsed > 0 ? Math.Min(parsed, 6000) : 6000;
-                await client.RequestAsync("SetProfileParameter", new JsonObject { ["parameterCategory"] = "SimpleOutput", ["parameterName"] = "VBitrate", ["parameterValue"] = value.ToString(System.Globalization.CultureInfo.InvariantCulture) }, cancellationToken).ConfigureAwait(false);
-                await client.RequestAsync("SetProfileParameter", new JsonObject { ["parameterCategory"] = "SimpleOutput", ["parameterName"] = "ABitrate", ["parameterValue"] = "160" }, cancellationToken).ConfigureAwait(false);
+                var current = await client.SendAsync(new GetProfileParameter("SimpleOutput", "VBitrate"), cancellationToken).ConfigureAwait(false);
+                var value = int.TryParse(current, out var parsed) && parsed > 0 ? Math.Min(parsed, 6000) : 6000;
+                await client.SendAsync(new SetProfileParameter("SimpleOutput", "VBitrate", value.ToString(System.Globalization.CultureInfo.InvariantCulture)), cancellationToken).ConfigureAwait(false);
+                await client.SendAsync(new SetProfileParameter("SimpleOutput", "ABitrate", "160"), cancellationToken).ConfigureAwait(false);
                 return true;
             }).ConfigureAwait(false)) return Result();
         }
@@ -398,7 +397,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
             using var doc = JsonDocument.Parse(backup);
             var root = doc.RootElement;
             if (!root.TryGetProperty("streamServiceSettings", out var settings)) return false;
-            await client.RequestAsync("SetStreamServiceSettings", new JsonObject { ["streamServiceType"] = ReadString(root, "streamServiceType") ?? "rtmp_custom", ["streamServiceSettings"] = JsonNode.Parse(settings.GetRawText()) }, cancellationToken).ConfigureAwait(false);
+            await client.SendAsync(new SetStreamServiceSettings(JsonRead.AsString(root, "streamServiceType") ?? "rtmp_custom", JsonNode.Parse(settings.GetRawText())), cancellationToken).ConfigureAwait(false);
             await RefreshAsync(cancellationToken).ConfigureAwait(false);
             return true;
         }
@@ -542,7 +541,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         try
         {
             await EnsureOverlayAsync(client, allScenes: true, cancellationToken).ConfigureAwait(false);
-            await client.RequestAsync("SetInputAudioMonitorType", new JsonObject { ["inputName"] = _settings.Current.Obs.OverlaySourceName, ["monitorType"] = "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT" }, cancellationToken).ConfigureAwait(false);
+            await client.SendAsync(new SetInputAudioMonitorType(_settings.Current.Obs.OverlaySourceName, "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"), cancellationToken).ConfigureAwait(false);
             await RefreshAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -598,7 +597,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         lock (_sync) { if (!ReferenceEquals(sender, _client)) return; }
         if (e.EventType == "StreamStateChanged")
         {
-            var streaming = ReadBool(e.EventData, "outputActive");
+            var streaming = JsonRead.IsTrue(e.EventData, "outputActive");
             UpdateStatus(s => { _streamStateEvents++; return s with { Streaming = streaming }; });
         }
         else if (e.EventType == "ExitStarted") _ = Task.Run(async () => { await ReplaceClientAsync(null).ConfigureAwait(false); SetStatus(ObsStatus.Disconnected); });
@@ -694,15 +693,15 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
 
     private async Task<bool> IsOverlayInstalledAsync(IObsTransport client, CancellationToken cancellationToken)
     {
-        var inputs = await client.RequestAsync("GetInputList", cancellationToken: cancellationToken).ConfigureAwait(false);
+        var inputs = await client.SendAsync(new GetInputList(), cancellationToken).ConfigureAwait(false);
         if (!inputs.TryGetProperty("inputs", out var inputArray) || inputArray.ValueKind != JsonValueKind.Array) return false;
         var name = _settings.Current.Obs.OverlaySourceName;
         foreach (var input in inputArray.EnumerateArray())
         {
-            if (string.Equals(ReadString(input, "inputName"), name, StringComparison.Ordinal) && string.Equals(ReadString(input, "inputKind"), "browser_source", StringComparison.Ordinal))
+            if (string.Equals(JsonRead.AsString(input, "inputName"), name, StringComparison.Ordinal) && string.Equals(JsonRead.AsString(input, "inputKind"), "browser_source", StringComparison.Ordinal))
             {
-                var settings = await client.RequestAsync("GetInputSettings", new JsonObject { ["inputName"] = name }, cancellationToken).ConfigureAwait(false);
-                return settings.TryGetProperty("inputSettings", out var inputSettings) && string.Equals(NormalizeUrl(ReadString(inputSettings, "url")), NormalizeUrl(_overlay.OverlayUrl), StringComparison.Ordinal);
+                var settings = await client.SendAsync(new GetInputSettings(name), cancellationToken).ConfigureAwait(false);
+                return settings.TryGetProperty("inputSettings", out var inputSettings) && string.Equals(NormalizeUrl(JsonRead.AsString(inputSettings, "url")), NormalizeUrl(_overlay.OverlayUrl), StringComparison.Ordinal);
             }
         }
         return false;
@@ -711,38 +710,38 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     private async Task EnsureOverlayAsync(IObsTransport client, bool allScenes, CancellationToken cancellationToken)
     {
         var name = _settings.Current.Obs.OverlaySourceName;
-        var video = await client.RequestAsync("GetVideoSettings", cancellationToken: cancellationToken).ConfigureAwait(false);
-        var sceneList = await client.RequestAsync("GetSceneList", cancellationToken: cancellationToken).ConfigureAwait(false);
+        var video = await client.SendAsync(new GetVideoSettings(), cancellationToken).ConfigureAwait(false);
+        var sceneList = await client.SendAsync(new GetSceneList(), cancellationToken).ConfigureAwait(false);
         if (!sceneList.TryGetProperty("scenes", out var sceneArray) || sceneArray.ValueKind != JsonValueKind.Array || sceneArray.GetArrayLength() == 0) throw new InvalidOperationException("OBS did not return any scenes.");
-        var currentScene = ReadString(sceneList, "currentProgramSceneName") ?? ReadString(sceneArray[0], "sceneName") ?? throw new InvalidOperationException("OBS did not return a scene name.");
-        var scenes = allScenes ? sceneArray.EnumerateArray().Select(s => ReadString(s, "sceneName")).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToArray() : [currentScene];
-        var inputSettings = new JsonObject { ["url"] = _overlay.OverlayUrl, ["width"] = ReadInt(video, "baseWidth") ?? 1920, ["height"] = ReadInt(video, "baseHeight") ?? 1080, ["reroute_audio"] = true, ["shutdown"] = false, ["restart_when_active"] = false };
-        var inputs = await client.RequestAsync("GetInputList", cancellationToken: cancellationToken).ConfigureAwait(false);
-        var exists = inputs.TryGetProperty("inputs", out var inputsArray) && inputsArray.ValueKind == JsonValueKind.Array && inputsArray.EnumerateArray().Any(i => string.Equals(ReadString(i, "inputName"), name, StringComparison.Ordinal));
-        if (!exists) await client.RequestAsync("CreateInput", new JsonObject { ["sceneName"] = currentScene, ["inputName"] = name, ["inputKind"] = "browser_source", ["inputSettings"] = inputSettings.DeepClone(), ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false);
-        else await client.RequestAsync("SetInputSettings", new JsonObject { ["inputName"] = name, ["inputSettings"] = inputSettings, ["overlay"] = true }, cancellationToken).ConfigureAwait(false);
+        var currentScene = JsonRead.AsString(sceneList, "currentProgramSceneName") ?? JsonRead.AsString(sceneArray[0], "sceneName") ?? throw new InvalidOperationException("OBS did not return a scene name.");
+        var scenes = allScenes ? sceneArray.EnumerateArray().Select(s => JsonRead.AsString(s, "sceneName")).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToArray() : [currentScene];
+        var inputSettings = new JsonObject { ["url"] = _overlay.OverlayUrl, ["width"] = JsonRead.Int(video, "baseWidth") ?? 1920, ["height"] = JsonRead.Int(video, "baseHeight") ?? 1080, ["reroute_audio"] = true, ["shutdown"] = false, ["restart_when_active"] = false };
+        var inputs = await client.SendAsync(new GetInputList(), cancellationToken).ConfigureAwait(false);
+        var exists = inputs.TryGetProperty("inputs", out var inputsArray) && inputsArray.ValueKind == JsonValueKind.Array && inputsArray.EnumerateArray().Any(i => string.Equals(JsonRead.AsString(i, "inputName"), name, StringComparison.Ordinal));
+        if (!exists) await client.SendAsync(new CreateInput(currentScene, name, "browser_source", inputSettings, true), cancellationToken).ConfigureAwait(false);
+        else await client.SendAsync(new SetInputSettings(name, inputSettings, true), cancellationToken).ConfigureAwait(false);
 
         foreach (var scene in scenes)
         {
             var itemId = await GetOrCreateSceneItemAsync(client, scene, name, cancellationToken).ConfigureAwait(false);
-            var items = await client.RequestAsync("GetSceneItemList", new JsonObject { ["sceneName"] = scene }, cancellationToken).ConfigureAwait(false);
+            var items = await client.SendAsync(new GetSceneItemList(scene), cancellationToken).ConfigureAwait(false);
             var top = items.TryGetProperty("sceneItems", out var itemArray) && itemArray.ValueKind == JsonValueKind.Array ? Math.Max(0, itemArray.GetArrayLength() - 1) : 0;
-            await client.RequestAsync("SetSceneItemIndex", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = itemId, ["sceneItemIndex"] = top }, cancellationToken).ConfigureAwait(false);
-            await client.RequestAsync("SetSceneItemLocked", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = itemId, ["sceneItemLocked"] = true }, cancellationToken).ConfigureAwait(false);
+            await client.SendAsync(new SetSceneItemIndex(scene, itemId, top), cancellationToken).ConfigureAwait(false);
+            await client.SendAsync(new SetSceneItemLocked(scene, itemId, true), cancellationToken).ConfigureAwait(false);
         }
     }
 
     private static async Task<int> GetOrCreateSceneItemAsync(IObsTransport client, string scene, string source, CancellationToken cancellationToken)
     {
-        try { var response = await client.RequestAsync("GetSceneItemId", new JsonObject { ["sceneName"] = scene, ["sourceName"] = source }, cancellationToken).ConfigureAwait(false); return ReadInt(response, "sceneItemId") ?? 0; }
-        catch (ObsRequestException ex) when (ex.Code == 600) { var created = await client.RequestAsync("CreateSceneItem", new JsonObject { ["sceneName"] = scene, ["sourceName"] = source, ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false); return ReadInt(created, "sceneItemId") ?? 0; }
+        try { return await client.SendAsync(new GetSceneItemId(scene, source), cancellationToken).ConfigureAwait(false) ?? 0; }
+        catch (ObsRequestException ex) when (ex.Code == 600) { return await client.SendAsync(new CreateSceneItem(scene, source, true), cancellationToken).ConfigureAwait(false) ?? 0; }
     }
 
     private bool StreamSettingsMatch(JsonElement response)
     {
-        if (!string.Equals(ReadString(response, "streamServiceType"), "rtmp_custom", StringComparison.Ordinal)) return false;
+        if (!string.Equals(JsonRead.AsString(response, "streamServiceType"), "rtmp_custom", StringComparison.Ordinal)) return false;
         if (!response.TryGetProperty("streamServiceSettings", out var settings)) return false;
-        return ServersEqual(ReadString(settings, "server"), _relay.ObsServerUrl) && ConstantTimeEquals(ReadString(settings, "key"), _relay.ObsStreamKey);
+        return ServersEqual(JsonRead.AsString(settings, "server"), _relay.ObsServerUrl) && ConstantTimeEquals(JsonRead.AsString(settings, "key"), _relay.ObsStreamKey);
     }
 
     private static ObsSetupStep NewStep(string id, string title) => new(id, title, ObsSetupStepState.Pending, null);
@@ -753,16 +752,8 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     private static string MapConnectionError(Exception ex) => ex is ObsConnectException oce ? oce.Kind switch { ObsConnectFailureKind.PasswordRequired => "OBS needs a WebSocket password. Copy it from OBS: Tools → WebSocket Server Settings → Show Connect Info.", ObsConnectFailureKind.WrongPassword => "Wrong OBS WebSocket password. In OBS: Tools → WebSocket Server Settings → Show Connect Info, then copy the password.", ObsConnectFailureKind.RpcMismatch => "This OBS is too old for Stream Studio. Please update to OBS 28 or newer.", _ => "OBS isn't running, or its WebSocket server is off. In OBS: Tools → WebSocket Server Settings → Enable WebSocket server." } : "OBS isn't running, or its WebSocket server is off. In OBS: Tools → WebSocket Server Settings → Enable WebSocket server.";
     private static ObsStatus FailedStatus(string error) => ObsStatus.Disconnected with { State = ObsConnectionState.Failed, Error = error };
     private static string FriendlyComment(string? comment, bool builtInEngine) => string.IsNullOrWhiteSpace(comment) ? builtInEngine ? "try again." : "try again in OBS." : comment;
-    private static string? ReadString(JsonElement element, string property) => element.TryGetProperty(property, out var value) ? value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString() : null;
 
     /// <summary>A GetProfileParameter answer: her value, or OBS's default when she never changed it (parameterValue is null then).</summary>
-    private static string? ProfileValue(JsonElement answer) =>
-        answer.TryGetProperty("parameterValue", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()
-        : answer.TryGetProperty("defaultParameterValue", out var fallback) && fallback.ValueKind == JsonValueKind.String ? fallback.GetString()
-        : null;
-    private static bool ReadBool(JsonElement element, string property) => element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.True;
-    private static int? ReadInt(JsonElement element, string property) => element.TryGetProperty(property, out var value) && value.TryGetInt32(out var result) ? result : null;
-
     public async ValueTask DisposeAsync()
     {
         _overlay.Changed -= OnOverlayChanged;

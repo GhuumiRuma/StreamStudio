@@ -1,6 +1,7 @@
 using System.Text.Json;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Settings;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Hotkeys;
 
@@ -26,15 +27,12 @@ public static class HotkeyRenames
             _ => (HotkeyRenameKind.Scene, null, null),
         };
         if (oldKey is null || newKey is null || e.EventData.ValueKind != JsonValueKind.Object) return null;
-        var oldName = Name(e.EventData, oldKey);
-        var newName = Name(e.EventData, newKey);
+        var oldName = JsonRead.String(e.EventData, oldKey);
+        var newName = JsonRead.String(e.EventData, newKey);
         return string.IsNullOrEmpty(oldName) || string.IsNullOrEmpty(newName) || string.Equals(oldName, newName, StringComparison.Ordinal)
             ? null
             : new HotkeyRename(kind, oldName, newName);
     }
-
-    private static string? Name(JsonElement data, string key) =>
-        data.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     /// <summary>True when <see cref="Apply"/> would move a shortcut, so settings are only saved when something moves.</summary>
     public static bool Affects(HotkeySettings settings, HotkeyRename rename)

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using StreamStudio.Core.Obs;
 using StreamStudio.Engine.Contracts.Ipc;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Engine;
 
@@ -80,20 +81,20 @@ internal sealed class EngineHeadphones(IEngineSupervisor supervisor) : IEngineHe
         {
             foreach (var item in array.EnumerateArray())
             {
-                if (ReadString(item, "id") is { } id && seen.Add(id))
+                if (JsonRead.NonBlankString(item, "id") is { } id && seen.Add(id))
                 {
-                    devices.Add(new ObsListItem(ReadString(item, "name") ?? id, id, true));
+                    devices.Add(new ObsListItem(JsonRead.NonBlankString(item, "name") ?? id, id, true));
                 }
             }
         }
 
-        var currentId = ReadString(current, "deviceId") ?? HeadphonesChoice.DefaultId;
+        var currentId = JsonRead.NonBlankString(current, "deviceId") ?? HeadphonesChoice.DefaultId;
         if (devices.Find(d => string.Equals(d.Value, currentId, StringComparison.OrdinalIgnoreCase)) is { } listed)
         {
             return new HeadphonesChoice(devices, listed.Value, listed.Name);
         }
 
-        return new HeadphonesChoice(devices, currentId, ReadString(current, "deviceName") ?? currentId);
+        return new HeadphonesChoice(devices, currentId, JsonRead.NonBlankString(current, "deviceName") ?? currentId);
     }
 
     private async Task<EngineChannel> ChannelAsync(CancellationToken cancellationToken)
@@ -130,10 +131,4 @@ internal sealed class EngineHeadphones(IEngineSupervisor supervisor) : IEngineHe
             throw new ObsException("The video engine stopped for a moment. Try again when it's back.", ex);
         }
     }
-
-    private static string? ReadString(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            && value.GetString() is { Length: > 0 } text && !string.IsNullOrWhiteSpace(text)
-            ? text
-            : null;
 }

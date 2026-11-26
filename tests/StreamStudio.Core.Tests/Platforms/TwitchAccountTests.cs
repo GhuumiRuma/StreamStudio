@@ -119,6 +119,46 @@ public sealed class TwitchAccountTests
         rig.AssertClean();
     }
 
+    [Theory]
+    [InlineData("busy", TwitchConnectProblem.TwitchBusy)]
+    [InlineData("unreachable", TwitchConnectProblem.NoInternet)]
+    [InlineData("garbage", TwitchConnectProblem.TwitchSaidNo)]
+    public async Task A_new_sign_in_Twitch_still_cant_check_after_three_tries_isnt_kept(string answer, TwitchConnectProblem problem)
+    {
+        using var rig = new TwitchRig();
+        rig.Start();
+        rig.Fake.Script("token", FakeReply.Approved);
+        rig.Fake.Script("validate", Answer(answer), Answer(answer), Answer(answer));
+
+        rig.Account.StartConnect(FakeTwitchApi.ClientId);
+        await StepAsync(rig, 5, 10, 15);
+        await rig.UntilAsync(() => rig.Account.Status.Problem != TwitchConnectProblem.None, "connecting to stop");
+
+        Assert.Equal([5, 10, 15], rig.Fake.Times("validate"));
+        Assert.Equal(new TwitchAccountStatus(ChannelConnection.NotConnected, HasClientId: true, Problem: problem), rig.Account.Status);
+        Assert.Null(rig.Account.Session);
+        await rig.UntilAsync(() => rig.Time.Waiting == 0, "no more asking");
+        rig.AssertClean();
+    }
+
+    [Fact]
+    public async Task A_new_sign_in_Twitch_refuses_to_check_isnt_asked_about_again()
+    {
+        using var rig = new TwitchRig();
+        rig.Start();
+        rig.Fake.Script("token", FakeReply.Approved);
+        rig.Fake.Script("validate", FakeReply.Unauthorized);
+
+        rig.Account.StartConnect(FakeTwitchApi.ClientId);
+        await StepAsync(rig, 5);
+        await rig.UntilAsync(() => rig.Account.Status.Problem != TwitchConnectProblem.None, "connecting to stop");
+
+        Assert.Equal([5], rig.Fake.Times("validate"));
+        Assert.Equal(new TwitchAccountStatus(ChannelConnection.NotConnected, HasClientId: true, Problem: TwitchConnectProblem.TwitchSaidNo), rig.Account.Status);
+        await rig.UntilAsync(() => rig.Time.Waiting == 0, "no more asking");
+        rig.AssertClean();
+    }
+
     [Fact]
     public async Task The_code_running_out_stops_asking_and_says_so()
     {

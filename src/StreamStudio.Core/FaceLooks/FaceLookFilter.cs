@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using StreamStudio.Core.Obs;
 using StreamStudio.Engine.Contracts.FaceLooks;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.FaceLooks;
 
@@ -44,13 +45,13 @@ public static class FaceLookFilter
 
     /// <summary>The look a filter holds. A filter without one, or with one that can't be read, holds a look with every effect off.</summary>
     public static FaceLook LookFrom(JsonElement settings) =>
-        FaceLook.ParseOrDefault(ObsSources.ReadString(settings, MakeupFilterSettings.LookKey));
+        FaceLook.ParseOrDefault(JsonRead.Text(settings, MakeupFilterSettings.LookKey));
 
     public static double SteadinessFrom(JsonElement settings) =>
-        CleanSteadiness(ObsSources.ReadDouble(settings, MakeupFilterSettings.SteadinessKey) ?? DefaultSteadiness);
+        CleanSteadiness(JsonRead.Double(settings, MakeupFilterSettings.SteadinessKey) ?? DefaultSteadiness);
 
     public static double RateFrom(JsonElement settings) =>
-        CleanRate(ObsSources.ReadDouble(settings, MakeupFilterSettings.RateKey) ?? DefaultRate);
+        CleanRate(JsonRead.Double(settings, MakeupFilterSettings.RateKey) ?? DefaultRate);
 
     public static double CleanSteadiness(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : DefaultSteadiness;
 

@@ -1,8 +1,8 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Obs.Requests;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Storage;
 
@@ -107,8 +107,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
             _lastLength = TimeSpan.Zero;
             _lastGrowth = _time.GetTimestamp();
             Volatile.Write(ref _stalled, 0);
-            var voices = new JsonArray(OfflineRecordingVoices.Names(_audio?.State).Select(n => (JsonNode?)JsonValue.Create(n)).ToArray());
-            var answer = await _connection.RequestAsync("EngineStartRecording", new JsonObject { ["path"] = file, ["voiceSources"] = voices }, cancellationToken).ConfigureAwait(false);
+            var answer = await _connection.SendAsync(new EngineStartRecording(file, OfflineRecordingVoices.Names(_audio?.State)), cancellationToken).ConfigureAwait(false);
             var voiceTrack = answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("voiceTrack", out var voice) && voice.ValueKind == JsonValueKind.True;
             Update(s => s with { VoiceTrack = voiceTrack });
             SaveDetails();
@@ -130,7 +129,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
             if (Status.Phase is not (StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Failed))
                 throw new InvalidOperationException("There is no recording to stop.");
             Update(s => s with { Phase = StreamRecordingPhase.Finishing });
-            await _connection.RequestAsync("EngineStopRecording", cancellationToken: cancellationToken).ConfigureAwait(false);
+            await _connection.SendAsync(new EngineStopRecording(), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
         {
@@ -151,7 +150,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         try
         {
             if (Status.Phase != StreamRecordingPhase.Recording || Status.Paused == paused) return;
-            var answer = await _connection.RequestAsync("EnginePauseRecording", new JsonObject { ["paused"] = paused }, cancellationToken).ConfigureAwait(false);
+            var answer = await _connection.SendAsync(new EnginePauseRecording(paused), cancellationToken).ConfigureAwait(false);
             Apply(answer);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
@@ -168,7 +167,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         try
         {
             if (Status.Phase != StreamRecordingPhase.Recording) return null;
-            var answer = await _connection.RequestAsync("GetRecordStatus", cancellationToken: cancellationToken).ConfigureAwait(false);
+            var answer = await _connection.SendAsync(new GetRecordStatus(), cancellationToken).ConfigureAwait(false);
             Apply(answer);
             var at = Status.Elapsed;
             Update(s => s with { Marks = s.MarkList.Append(at).Order().ToArray() });
@@ -186,7 +185,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
     private async Task TickAsync()
     {
         if (Status.Phase != StreamRecordingPhase.Recording || !_connection.IsConnected || Interlocked.Exchange(ref _ticking, 1) != 0) return;
-        try { Apply(await _connection.RequestAsync("GetRecordStatus").ConfigureAwait(false)); }
+        try { Apply(await _connection.SendAsync(new GetRecordStatus()).ConfigureAwait(false)); }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ObsException or ObsRequestException or TimeoutException)
         {
             _logger.LogDebug(ex, "Could not read the recording's length");
@@ -306,7 +305,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         {
             if (_connection.IsConnected && _obs.Status.BuiltInEngine)
             {
-                var response = await _connection.RequestAsync("GetRecordStatus").ConfigureAwait(false);
+                var response = await _connection.SendAsync(new GetRecordStatus()).ConfigureAwait(false);
                 if (response.TryGetProperty("outputActive", out var active) && active.ValueKind == JsonValueKind.True
                     && response.TryGetProperty("outputPath", out var path) && path.ValueKind == JsonValueKind.String
                     && path.GetString() == Status.FilePath)

@@ -1,10 +1,12 @@
 using System.Net;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
+using StreamStudio.Core.Obs.Requests;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -524,7 +526,7 @@ internal sealed class ObsProcessManager : IObsProcess
         try
         {
             results = await _obs.RequestBatchAsync(
-                [new("GetStreamStatus", null), new("GetRecordStatus", null), new("GetReplayBufferStatus", null), new("GetVirtualCamStatus", null)],
+                [new GetStreamStatus(), new GetRecordStatus(), new GetReplayBufferStatus(), new GetVirtualCamStatus()],
                 false,
                 cancellationToken).ConfigureAwait(false);
         }
@@ -541,7 +543,7 @@ internal sealed class ObsProcessManager : IObsProcess
         if (Active(3)) return ObsOutputs.VirtualCamera;
         return ObsOutputs.Idle;
 
-        bool Active(int index) => index < results.Count && results[index].Success && ObsSources.ReadBool(results[index].ResponseData, "outputActive") == true;
+        bool Active(int index) => index < results.Count && results[index].Success && JsonRead.Bool(results[index].ResponseData, "outputActive") == true;
     }
 
     public async Task<ObsActionResult> RestartAsync(CancellationToken cancellationToken = default)

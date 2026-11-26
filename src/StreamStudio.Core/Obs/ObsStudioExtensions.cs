@@ -1,3 +1,4 @@
+using StreamStudio.Engine.Contracts.Json;
 namespace StreamStudio.Core.Obs;
 
 /// <summary>Questions about OBS's sources that need a few requests to answer.</summary>
@@ -16,7 +17,7 @@ public static class ObsStudioExtensions
             try
             {
                 var settings = await studio.GetInputSettingsAsync(input.Name, cancellationToken).ConfigureAwait(false);
-                if (ObsSources.ReadString(settings, "video_device_id") is { Length: > 0 } device) users.TryAdd(device, input.Name);
+                if (JsonRead.Text(settings, "video_device_id") is { Length: > 0 } device) users.TryAdd(device, input.Name);
             }
             catch (ObsRequestException)
             {
