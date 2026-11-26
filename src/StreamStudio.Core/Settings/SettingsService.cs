@@ -54,7 +54,7 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
     internal static bool IsRecorded(IReadOnlyList<string> path) =>
         path.Count > 0 && (Recorded.Contains(path[0]) || (path.Count > 1 && path[0] == "obs" && path[1] == "micInputName")) && !path.Any(s => s.StartsWith("dismissed", StringComparison.OrdinalIgnoreCase) || s.StartsWith("placement", StringComparison.OrdinalIgnoreCase));
 
-    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone)
+    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone, out IReadOnlyList<PropertyChange> refreshed)
     {
         var busy = _busy?.Invoke() ?? StudioBusy.Nothing;
         if (busy != StudioBusy.Nothing && changes.Any(c => Restarting.Any(r => c.Path.Count >= r.Length && r.Zip(c.Path).All(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase)))))
@@ -63,8 +63,10 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
         }
 
         var skipped = 0;
-        Commit(settings => PropertyChanges.Apply(settings, changes, undo, out skipped), null, null);
+        IReadOnlyList<PropertyChange> swapped = changes;
+        Commit(settings => PropertyChanges.Apply(settings, changes, undo, out skipped, out swapped), null, null);
         leftAlone = skipped;
+        refreshed = swapped;
     }
 
     private AppSettings Commit(Func<AppSettings, AppSettings> transform, string? description, string? mergeKey)
@@ -91,7 +93,7 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
             if (_history is { } history && history.WouldRecord(description is not null))
             {
                 var changes = PropertyChanges.Diff(previous, next, IsRecorded);
-                if (changes.Count > 0) history.Record(new PropertyEntry(this, "settings", description ?? "", changes) { MergeKey = mergeKey });
+                if (changes.Count > 0) history.Record(new PropertyEntry(this, HistoryAreas.Settings, description ?? "", changes) { MergeKey = mergeKey });
             }
         }
         finally

@@ -7,7 +7,7 @@ namespace StreamStudio.Core.History;
 /// <summary>Saving, renaming, deleting and opening saved looks ("My looks"), each as one undoable change. Deleting keeps the look's data for undo.</summary>
 public sealed class FaceLookLibraryChanges(IFaceLookLibrary library, IUndoHistory history)
 {
-    public const string Area = "looks";
+    public const string Area = HistoryAreas.Looks;
 
     /// <summary>Saves a look (replacing the one with the same name). Returns what was saved, or null when the library is full.</summary>
     public SavedFaceLook? Save(FaceLook look)

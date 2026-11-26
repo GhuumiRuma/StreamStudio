@@ -230,7 +230,7 @@ public sealed class GoLiveModel : IDisposable
         var key = parts.Key ?? value;
         var before = _secrets.Get(SecretNames.DestinationKey(id));
         Update(s => s with { Keys = WithKey(s.Keys, id, key) });
-        using var group = _history.BeginGroup("destinations", HistoryWords.ChangedStreamKey);
+        using var group = _history.BeginGroup(HistoryAreas.Destinations, HistoryWords.ChangedStreamKey);
         _secrets.Set(SecretNames.DestinationKey(id), key);
         _settings.Update(s =>
         {

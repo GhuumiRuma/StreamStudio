@@ -52,16 +52,39 @@ internal static class PropertyChanges
     /// still holds the value the change left it with; anything else changed since is left alone and counted in
     /// <paramref name="leftAlone"/>.
     /// </summary>
-    public static T Apply<T>(T current, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone)
+    public static T Apply<T>(T current, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone) =>
+        Apply(current, changes, undo, out leftAlone, out _);
+
+    /// <summary>
+    /// As above, and <paramref name="refreshed"/> is the same list with every item this replay takes out of a list swapped
+    /// for the copy it has right now, so putting it back later brings back what she made since (a take recorded, a field
+    /// changed that history doesn't track), not the copy from when it was first added or removed.
+    /// </summary>
+    public static T Apply<T>(T current, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone, out IReadOnlyList<PropertyChange> refreshed)
     {
         var root = JsonSerializer.SerializeToNode(current, StudioJson.Wire) ?? new JsonObject();
         leftAlone = 0;
+        var swaps = new Dictionary<PropertyChange, PropertyChange>(ReferenceEqualityComparer.Instance);
         foreach (var change in undo ? UndoSequence(changes) : changes)
         {
+            var copy = CopyBeingTakenOut(root, change, undo);
             if (!ApplyOne(root, change, undo)) leftAlone++;
+            else if (copy is not null) swaps[change] = copy;
         }
 
+        refreshed = [.. changes.Select(c => swaps.GetValueOrDefault(c, c))];
         return root.Deserialize<T>(StudioJson.Wire)!;
+    }
+
+    private static PropertyChange? CopyBeingTakenOut(JsonNode root, PropertyChange change, bool undo)
+    {
+        var removing = (change.Kind == PropertyChangeKind.ItemRemoved && !undo) || (change.Kind == PropertyChangeKind.ItemAdded && undo);
+        if (!removing || Navigate(root, change.Path) is not JsonArray list) return null;
+        var item = list.FirstOrDefault(n => n is JsonObject o && IdOf(o) == change.Id);
+        if (item is null) return null;
+        return change.Kind == PropertyChangeKind.ItemRemoved
+            ? change with { Before = Clone(item) }
+            : change with { After = Clone(item) };
     }
 
     // Newest first, except that items taken out of a list go back oldest position first, so each lands where it was.

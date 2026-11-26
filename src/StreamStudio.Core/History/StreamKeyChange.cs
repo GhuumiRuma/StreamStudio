@@ -13,7 +13,7 @@ public static class StreamKeyChange
             return null;
         }
 
-        return new DelegateEntry(HistoryWords.ChangedStreamKey, "destinations",
+        return new DelegateEntry(HistoryWords.ChangedStreamKey, HistoryAreas.Destinations,
             _ => { apply(destinationId, before); return Task.CompletedTask; },
             _ => { apply(destinationId, after); return Task.CompletedTask; });
     }

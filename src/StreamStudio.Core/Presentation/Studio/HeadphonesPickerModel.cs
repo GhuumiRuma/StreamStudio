@@ -103,7 +103,7 @@ public sealed class HeadphonesPickerModel : IDisposable
         try
         {
             await _headphones.SetAsync(id, name).ConfigureAwait(false);
-            _history.Record(new DelegateEntry(HistoryWords.ChoseHeadphones(name), "audio",
+            _history.Record(new DelegateEntry(HistoryWords.ChoseHeadphones(name), HistoryAreas.Audio,
                 _ => _headphones.SetAsync(previous, previousName), _ => _headphones.SetAsync(id, name)));
             var note = string.Equals(id, HeadphonesChoice.DefaultId, StringComparison.Ordinal)
                 ? HeadphonesWords.PlaysThroughWindowsDefault

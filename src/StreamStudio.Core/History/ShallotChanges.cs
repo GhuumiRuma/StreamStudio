@@ -1,46 +1,143 @@
+using System.Text.Json.Nodes;
 using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Shallot;
-using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.History;
 
 /// <summary>
-/// Undo for removing a story from the ShallotStudio rundown. The story, script and take path stay in the entry's memory
-/// and in shallot.json; only the story's short name goes into the entry's words.
+/// What ShallotStudio records for undo. Edits are found by comparing the rundown before and after, so every field is covered
+/// by one mechanism. The words only ever hold a story's short name and plain field names: scripts and take paths stay in the
+/// entry's memory and in shallot.json.
 /// </summary>
-public sealed class ShallotChanges(IUndoHistory history, IShallotService shallot)
+internal static class ShallotChanges
 {
-    public const string Area = "shallot";
+    public const string Area = HistoryAreas.Shallot;
 
-    /// <param name="removed">The story as it was (a copy it keeps).</param>
-    /// <param name="index">Where it sat in the rundown.</param>
-    public void RecordRundownItemRemoved(ShallotRundownItem removed, int index)
+    /// <summary>
+    /// Only what she edits is recorded. What's on air, which story is picked, the recording in progress, the ids of the text
+    /// items ShallotStudio manages and a finished take's path are bookkeeping that follows live controls, so they stay out.
+    /// </summary>
+    public static bool IsRecorded(IReadOnlyList<string> path)
     {
-        var kept = StudioJson.DeepClone(removed);
-        history.Record(new DelegateEntry(HistoryWords.RemovedFromRundown(kept.Slug), Area,
-            _ =>
-            {
-                shallot.Update(state =>
-                {
-                    state.Rundown.Insert(Math.Clamp(index, 0, state.Rundown.Count), StudioJson.DeepClone(kept));
-                    state.SelectedRundownId = kept.Id;
-                });
-                return Task.CompletedTask;
-            },
-            _ =>
-            {
-                shallot.Update(state => RemoveFrom(state, kept.Id, index));
-                return Task.CompletedTask;
-            }));
+        if (path.Count == 0) return false;
+        switch (path[0])
+        {
+            case "broadcastName":
+            case "mode":
+            case "transitionName":
+            case "transitionDurationMs":
+            case "prompter":
+                return true;
+            case "graphics":
+                return path.Count < 2 || !path[1].EndsWith("TextId", StringComparison.Ordinal);
+            case "rundown":
+                return path.Count < 3 || !string.Equals(path[2], "recordingPath", StringComparison.Ordinal);
+            default:
+                return false;
+        }
     }
 
-    /// <summary>Takes a story out and picks the one that took its place, as removing it by hand does.</summary>
-    public static void RemoveFrom(ShallotState state, string id, int index)
+    /// <summary>One step per field: typing in a box or dragging a slider keeps replacing the same step.</summary>
+    public static string? MergeKeyFor(IReadOnlyList<PropertyChange> changes) =>
+        changes is [{ Kind: PropertyChangeKind.Value } only] ? "shallot:" + string.Join('/', only.Path) : null;
+
+    public static string Describe(ShallotState after, IReadOnlyList<PropertyChange> changes)
     {
-        state.Rundown.RemoveAll(item => item.Id == id);
-        state.SelectedRundownId = state.Rundown.Count == 0
-            ? null
-            : state.Rundown[Math.Clamp(index, 0, state.Rundown.Count - 1)].Id;
-        if (state.OnAirRundownId == id) state.OnAirRundownId = null;
+        if (changes.FirstOrDefault(c => c.Kind == PropertyChangeKind.ItemAdded) is { } added) return HistoryWords.AddedStory(Slug(added.After));
+        if (changes.FirstOrDefault(c => c.Kind == PropertyChangeKind.ItemRemoved) is { } removed) return HistoryWords.RemovedFromRundown(Slug(removed.Before));
+        if (changes.FirstOrDefault(c => c.Kind == PropertyChangeKind.Order) is { } order) return DescribeMove(after, order);
+        if (changes.Count == 1) return DescribeField(after, changes[0]);
+
+        var stories = changes.Select(c => c.Path is ["rundown", { } step, ..] && step.StartsWith('#') ? step : null).Distinct().ToList();
+        if (stories is [{ } one] && after.Rundown.FirstOrDefault(i => i.Id == one[1..]) is { } item) return HistoryWords.ChangedStory(CleanSlug(item.Slug));
+        return HistoryWords.ChangedShallot;
+    }
+
+    private static string DescribeMove(ShallotState after, PropertyChange order)
+    {
+        var id = after.SelectedRundownId;
+        if (id is not null)
+        {
+            var was = order.OrderBefore.ToList().IndexOf(id);
+            var now = order.OrderAfter.ToList().IndexOf(id);
+            if (was >= 0 && now >= 0 && was != now && after.Rundown.FirstOrDefault(i => i.Id == id) is { } item)
+            {
+                return HistoryWords.MovedStory(CleanSlug(item.Slug), up: now < was);
+            }
+        }
+
+        return HistoryWords.ReorderedRundown;
+    }
+
+    private static string DescribeField(ShallotState after, PropertyChange change)
+    {
+        switch (change.Path)
+        {
+            case ["broadcastName"]: return HistoryWords.RenamedBroadcast;
+            case ["mode"]: return HistoryWords.SwitchedDesk(after.Mode == ShallotMode.Live);
+            case ["transitionName"]: return HistoryWords.ChangedTransition;
+            case ["transitionDurationMs"]: return HistoryWords.ChangedTransitionLength;
+            case ["graphics", "useNetworkBug"]: return HistoryWords.NetworkBugSwitch(after.Graphics.UseNetworkBug);
+            case ["graphics", "useLowerThird"]: return HistoryWords.LowerThirdSwitch(after.Graphics.UseLowerThird);
+            case ["graphics", "useTicker"]: return HistoryWords.TickerSwitch(after.Graphics.UseTicker);
+            case ["graphics", "networkBug"]: return HistoryWords.ChangedNetworkBugText;
+            case ["graphics", "tickerLabel"]: return HistoryWords.ChangedTickerLabel;
+            case ["graphics", "tickerSpeed"]: return HistoryWords.ChangedTickerSpeed;
+            case ["graphics", "tickerLines"]: return HistoryWords.ChangedTickerHeadlines;
+            case ["prompter", "scrollSpeed"]: return HistoryWords.ChangedPrompterSpeed;
+            case ["prompter", "fontSize"]: return HistoryWords.ChangedPrompterSize;
+            case ["prompter", "mirrored"]: return HistoryWords.PrompterMirrorSwitch(after.Prompter.Mirrored);
+            case ["prompter", "highContrast"]: return HistoryWords.PrompterContrastSwitch(after.Prompter.HighContrast);
+            case ["rundown", { } step, { } field] when step.StartsWith('#'):
+            {
+                var item = after.Rundown.FirstOrDefault(i => i.Id == step[1..]);
+                var slug = CleanSlug(item?.Slug);
+                return field switch
+                {
+                    "slug" => HistoryWords.RenamedStory(CleanSlug(change.Before is JsonValue v && v.TryGetValue<string>(out var old) ? old : null), slug),
+                    "script" => HistoryWords.EditedScript(slug),
+                    "refined" => HistoryWords.MarkedRefined(slug, item?.Refined ?? true),
+                    _ => HistoryWords.ChangedStoryField(StoryFieldName(field), slug),
+                };
+            }
+            default: return HistoryWords.ChangedShallot;
+        }
+    }
+
+    private static string StoryFieldName(string field) => field switch
+    {
+        "kind" => "kind",
+        "headline" => "headline",
+        "presenter" => "presenter",
+        "role" => "role",
+        "location" => "location",
+        "durationSeconds" => "length",
+        "sceneName" => "scene",
+        _ => "details",
+    };
+
+    private static string Slug(JsonNode? story) =>
+        CleanSlug((story as JsonObject)?["slug"] is JsonValue v && v.TryGetValue<string>(out var text) ? text : null);
+
+    private static string CleanSlug(string? slug) => string.IsNullOrWhiteSpace(slug) ? "New story" : slug.Trim();
+
+    /// <summary>
+    /// After undo or redo, picks the story that came back, or the one that took the place of one that went, so the page
+    /// never sits on a story that isn't there.
+    /// </summary>
+    public static void SelectAfterReplay(ShallotState state, IReadOnlyList<PropertyChange> changes, bool undo)
+    {
+        var back = changes.LastOrDefault(c => c.Id is not null && (c.Kind == PropertyChangeKind.ItemAdded) != undo);
+        if (back?.Id is { } id && state.Rundown.Any(i => i.Id == id))
+        {
+            state.SelectedRundownId = id;
+            return;
+        }
+
+        if (state.Rundown.Count > 0 && state.Rundown.All(i => i.Id != state.SelectedRundownId))
+        {
+            var gone = changes.FirstOrDefault(c => c.Id is not null);
+            state.SelectedRundownId = state.Rundown[Math.Clamp(gone?.Index ?? 0, 0, state.Rundown.Count - 1)].Id;
+        }
     }
 }

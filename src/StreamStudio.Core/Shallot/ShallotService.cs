@@ -1,11 +1,14 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.History;
+using StreamStudio.Core.Presentation.Changes;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Shallot;
 
-internal sealed class ShallotService : IShallotService, IDisposable
+internal sealed class ShallotService : IShallotService, IPropertyStore, IDisposable
 {
     private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(500);
     private readonly object _gate = new();
@@ -13,19 +16,73 @@ internal sealed class ShallotService : IShallotService, IDisposable
     private readonly AppPaths _paths;
     private readonly TimeProvider _time;
     private readonly ILogger<ShallotService> _logger;
+    private readonly IUndoHistory? _history;
+    private readonly IOfflineRecording? _recorder;
     private ITimer? _timer;
     private ShallotState _current;
     private bool _dirty;
     private bool _disposed;
 
-    public ShallotService(AppPaths paths, TimeProvider time, ILogger<ShallotService> logger)
+    public ShallotService(AppPaths paths, TimeProvider time, ILogger<ShallotService> logger, IUndoHistory? history = null, IOfflineRecording? recorder = null)
     {
+        _history = history;
+        _recorder = recorder;
         _paths = paths;
         _time = time;
         _logger = logger;
         var result = JsonFile.Load(paths.ShallotFile, ShallotState.CreateDefault, ShallotState.CurrentSchemaVersion, "ShallotStudio", logger);
         _current = Normalize(result.Value);
         LoadWarning = result.Warning;
+        if (_recorder is not null)
+        {
+            _recorder.Changed += OnRecorderChanged;
+            AttachFinishedTake();
+        }
+    }
+
+    private void OnRecorderChanged(object? sender, EventArgs e)
+    {
+        try
+        {
+            AttachFinishedTake();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not attach a finished take to its story.");
+        }
+    }
+
+    // A take belongs to its story whether or not ShallotStudio is open: once nothing is recording, a saved link
+    // either gets its finished file attached, or is cleared when the file never appeared.
+    private void AttachFinishedTake()
+    {
+        if (_recorder is not { } recorder) return;
+        var status = recorder.Status;
+        var state = Current;
+        if (status.Active || state.RecordingRundownId is not { } id || state.RecordingFilePath is not { } path) return;
+
+        var fileExists = File.Exists(path);
+        var length = string.Equals(status.FilePath, path, StringComparison.Ordinal) ? status.Elapsed : TimeSpan.Zero;
+        var slug = state.Rundown.FirstOrDefault(item => item.Id == id)?.Slug;
+        var attached = false;
+        Update(next =>
+        {
+            if (next.RecordingRundownId != id || next.RecordingFilePath != path) return;
+            attached = fileExists && ShallotRecordingAssociation.TryReconcile(next, new OfflineRecordingStatus(StreamRecordingPhase.Idle, path), fileExists: true);
+            if (!attached)
+            {
+                next.RecordingRundownId = null;
+                next.RecordingFilePath = null;
+            }
+        });
+
+        if (attached && slug is not null)
+        {
+            TakeSaved?.Invoke(this, new ShallotTakeSavedEventArgs(slug, length));
+        }
     }
 
     public ShallotState Current
@@ -35,24 +92,93 @@ internal sealed class ShallotService : IShallotService, IDisposable
 
     public string? LoadWarning { get; }
     public event EventHandler? Changed;
+    public event EventHandler<ShallotTakeSavedEventArgs>? TakeSaved;
 
-    public ShallotState Update(Action<ShallotState> mutate)
+    public ShallotState Update(Action<ShallotState> mutate) => Commit(mutate, record: false);
+
+    public ShallotState Edit(Action<ShallotState> mutate) => Commit(mutate, record: true);
+
+    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone, out IReadOnlyList<PropertyChange> refreshed)
     {
-        ArgumentNullException.ThrowIfNull(mutate);
-        ShallotState next;
-        lock (_gate)
+        // While the recorder is busy, the rundown can't change under the take, and the story being recorded can't be edited.
+        // The recorder decides, not the saved link: a link left behind by a take that ended elsewhere must never block undo.
+        if (_recorder is { Status.Active: true })
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            next = StudioJson.DeepClone(_current);
-            mutate(next);
-            next = Normalize(next);
-            _current = next;
-            _dirty = true;
-            ScheduleSaveLocked();
+            var current = Current;
+            var recording = current.RecordingRundownId ?? current.SelectedRundownId;
+            if (changes.Any(c => c.Kind != PropertyChangeKind.Value || (recording is not null && c.Path.Contains("#" + recording))))
+            {
+                throw new HistoryBlockedException(HistoryWords.StopTheRecordingFirst);
+            }
         }
 
-        Changed?.Invoke(this, EventArgs.Empty);
+        var skipped = 0;
+        IReadOnlyList<PropertyChange> swapped = changes;
+        Commit(state =>
+        {
+            var result = PropertyChanges.Apply(state, changes, undo, out skipped, out swapped);
+            ShallotChanges.SelectAfterReplay(result, changes, undo);
+            CopyInto(state, result);
+        }, record: false);
+        leftAlone = skipped;
+        refreshed = swapped;
+    }
+
+    private ShallotState Commit(Action<ShallotState> mutate, bool record)
+    {
+        ArgumentNullException.ThrowIfNull(mutate);
+        ShallotState previous, next;
+        var hold = _history?.HoldFiles();
+        try
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                previous = _current;
+                next = StudioJson.DeepClone(_current);
+                mutate(next);
+                next = Normalize(next);
+                _current = next;
+                _dirty = true;
+                ScheduleSaveLocked();
+            }
+
+            if (record && _history is { } history && history.WouldRecord(true))
+            {
+                var changes = PropertyChanges.Diff(previous, next, ShallotChanges.IsRecorded);
+                if (changes.Count > 0)
+                {
+                    history.Record(new PropertyEntry(this, ShallotChanges.Area, ShallotChanges.Describe(next, changes), changes) { MergeKey = ShallotChanges.MergeKeyFor(changes) });
+                }
+            }
+        }
+        finally
+        {
+            hold?.Dispose();
+        }
+
+        using (_history?.SuppressGroup())
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
         return next;
+    }
+
+    private static void CopyInto(ShallotState target, ShallotState source)
+    {
+        target.SchemaVersion = source.SchemaVersion;
+        target.BroadcastName = source.BroadcastName;
+        target.Mode = source.Mode;
+        target.Rundown = source.Rundown;
+        target.SelectedRundownId = source.SelectedRundownId;
+        target.OnAirRundownId = source.OnAirRundownId;
+        target.RecordingRundownId = source.RecordingRundownId;
+        target.RecordingFilePath = source.RecordingFilePath;
+        target.TransitionName = source.TransitionName;
+        target.TransitionDurationMs = source.TransitionDurationMs;
+        target.Graphics = source.Graphics;
+        target.Prompter = source.Prompter;
     }
 
     public async Task FlushAsync()
@@ -83,6 +209,7 @@ internal sealed class ShallotService : IShallotService, IDisposable
             _timer?.Dispose();
         }
 
+        if (_recorder is not null) _recorder.Changed -= OnRecorderChanged;
         try
         {
             FlushAsync().GetAwaiter().GetResult();

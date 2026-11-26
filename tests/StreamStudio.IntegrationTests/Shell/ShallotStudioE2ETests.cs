@@ -52,6 +52,19 @@ public sealed class ShallotStudioE2ETests : StudioAppTestBase
             Assert.True(await SavedHasStory("Open", expected: true), "Undo didn't bring the story back.");
             await ShootAsync("shallot-03-undone", ct);
 
+            // A typed edit is one step; a live control (taking graphics off) never joins the list.
+            var headline = Page.GetByLabel("Headline", new() { Exact = true });
+            await headline.FillAsync("Made-up headline");
+            await headline.PressAsync("Tab");
+            await ExpectTitle(UndoTitle, "Undo: Changed the headline of", "the typed edit in the Undo button");
+            await Page.GetByRole(Microsoft.Playwright.AriaRole.Button, new() { Name = "Take graphics off", Exact = true }).ClickAsync();
+            await Task.Delay(1000, ct);
+            await ExpectTitle(UndoTitle, "Undo: Changed the headline of", "the live control to stay out of the list");
+            await Page.Locator("[data-testid=undo-button]").ClickAsync();
+            await ExpectTitle(RedoTitle, "Redo: Changed the headline of", "the typed edit in the Redo button");
+            await Page.Locator("[data-testid=redo-button]").ClickAsync();
+            await ExpectTitle(UndoTitle, "Undo: Changed the headline of", "the redo to bring the edit back");
+
             var problems = AppLogText().Split('\n')
                 .Where(line => line.Contains(" ERR ", StringComparison.Ordinal) || line.Contains("A page script problem", StringComparison.Ordinal))
                 .ToArray();

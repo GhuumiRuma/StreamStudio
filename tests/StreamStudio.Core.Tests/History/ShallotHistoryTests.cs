@@ -1,26 +1,62 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
+using StreamStudio.Core.Recording;
+using StreamStudio.Core.Relay;
 using StreamStudio.Core.Shallot;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Tests.History;
 
-/// <summary>Removing a story from the ShallotStudio rundown is one undoable change; the private script never reaches the history words.</summary>
+/// <summary>Edits in ShallotStudio are undoable steps; live controls aren't; private scripts never reach the history words.</summary>
 public sealed class ShallotHistoryTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ss-shallot-history-" + Guid.NewGuid().ToString("N"));
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly UndoHistory _history;
     private readonly ShallotService _shallot;
-    private readonly ShallotChanges _changes;
+    private readonly FakeRecorder _recorder = new();
+    private readonly AppPaths _paths;
 
     public ShallotHistoryTests()
     {
-        var paths = AppPaths.ForRoot(_root);
-        paths.EnsureCreated();
-        _history = new UndoHistory(new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero)), NullLogger<UndoHistory>.Instance, null);
-        _shallot = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
-        _changes = new ShallotChanges(_history, _shallot);
+        _paths = AppPaths.ForRoot(_root);
+        _paths.EnsureCreated();
+        _history = new UndoHistory(_time, NullLogger<UndoHistory>.Instance, null);
+        _shallot = new ShallotService(_paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance, _history, _recorder);
+        _shallot.Update(state => state.Rundown.Clear());
+    }
+
+    [Fact]
+    public void CopyInto_copies_every_public_settable_property_so_a_new_one_cannot_be_dropped_on_undo()
+    {
+        var copyInto = typeof(ShallotService).GetMethod("CopyInto", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var properties = typeof(ShallotState).GetProperties().Where(p => p.CanRead && p.SetMethod is { IsPublic: true }).ToList();
+        Assert.NotEmpty(properties);
+
+        foreach (var property in properties)
+        {
+            var source = new ShallotState();
+            var target = new ShallotState();
+            var other = Different(property.PropertyType, property.GetValue(source));
+            property.SetValue(source, other);
+
+            copyInto.Invoke(null, [target, source]);
+
+            Assert.True(Equals(other, property.GetValue(target)), $"CopyInto leaves out {property.Name}, so Undo would lose it.");
+        }
+    }
+
+    private static object? Different(Type type, object? current)
+    {
+        if (type == typeof(string)) return "different";
+        if (type == typeof(bool)) return !(bool)current!;
+        if (type.IsEnum) return Enum.GetValues(type).Cast<object>().First(v => !Equals(v, current));
+        if (type == typeof(int)) return (int)current! + 7;
+        if (type == typeof(long)) return (long)current! + 7;
+        if (type == typeof(double)) return (double)current! + 7;
+        if (Nullable.GetUnderlyingType(type) is { } inner) return Different(inner, Activator.CreateInstance(inner));
+        return Activator.CreateInstance(type);
     }
 
     public void Dispose()
@@ -30,7 +66,7 @@ public sealed class ShallotHistoryTests : IDisposable
         try { Directory.Delete(_root, true); } catch { }
     }
 
-    private ShallotRundownItem Remove(string slug)
+    private ShallotRundownItem Seed(string slug)
     {
         _shallot.Update(state =>
         {
@@ -38,38 +74,246 @@ public sealed class ShallotHistoryTests : IDisposable
             state.Rundown.Add(new ShallotRundownItem { Slug = slug, Script = "PRIVATE SCRIPT", RecordingPath = @"C:\takes\lead.mp4" });
             state.Rundown.Add(new ShallotRundownItem { Slug = "Last" });
         });
-        var item = _shallot.Current.Rundown.Single(x => x.Slug == slug);
-        var index = _shallot.Current.Rundown.IndexOf(item);
-        _shallot.Update(state => ShallotChanges.RemoveFrom(state, item.Id, index));
-        _changes.RecordRundownItemRemoved(item, index);
-        return item;
+        return _shallot.Current.Rundown.Single(x => x.Slug == slug);
     }
 
     [Fact]
-    public async Task Undo_puts_the_story_back_where_it_was_with_its_script_and_Redo_removes_it_again()
+    public async Task Removing_a_story_undoes_with_its_script_and_take_path_and_redoes()
     {
-        var item = Remove("Lead story");
-        Assert.DoesNotContain(_shallot.Current.Rundown, x => x.Id == item.Id);
+        var item = Seed("Lead story");
+        var index = _shallot.Current.Rundown.IndexOf(item);
+        _shallot.Edit(state => ShallotRundownEdits.RemoveFrom(state, item.Id, index));
         Assert.Equal("Removed “Lead story” from the rundown", _history.NextUndo!.Description);
 
         Assert.True((await _history.UndoAsync()).Done);
         var back = _shallot.Current.Rundown.Single(x => x.Id == item.Id);
         Assert.Equal("PRIVATE SCRIPT", back.Script);
         Assert.Equal(@"C:\takes\lead.mp4", back.RecordingPath);
+        Assert.Equal(index, _shallot.Current.Rundown.IndexOf(back));
         Assert.Equal(item.Id, _shallot.Current.SelectedRundownId);
-        Assert.Equal("Lead story", _shallot.Current.Rundown[_shallot.Current.Rundown.ToList().FindIndex(x => x.Id == item.Id)].Slug);
 
         Assert.True((await _history.RedoAsync()).Done);
         Assert.DoesNotContain(_shallot.Current.Rundown, x => x.Id == item.Id);
     }
 
     [Fact]
+    public async Task A_take_recorded_after_undoing_a_removal_survives_redo_then_undo()
+    {
+        var item = Seed("Lead story");
+        var index = _shallot.Current.Rundown.IndexOf(item);
+        _shallot.Edit(state => ShallotRundownEdits.RemoveFrom(state, item.Id, index));
+        await _history.UndoAsync();
+
+        // A live control saved a finished take, and a field history doesn't track, while the story was back.
+        _shallot.Update(state =>
+        {
+            var story = state.Rundown.Single(x => x.Id == item.Id);
+            story.RecordingPath = @"C:\takes\new-take.mp4";
+            story.Refined = true;
+        });
+
+        await _history.RedoAsync();
+        Assert.DoesNotContain(_shallot.Current.Rundown, x => x.Id == item.Id);
+        await _history.UndoAsync();
+
+        var back = _shallot.Current.Rundown.Single(x => x.Id == item.Id);
+        Assert.Equal(@"C:\takes\new-take.mp4", back.RecordingPath);
+        Assert.True(back.Refined);
+        Assert.Equal("PRIVATE SCRIPT", back.Script);
+    }
+
+    [Fact]
+    public async Task Adding_a_story_undoes_and_redoes()
+    {
+        _shallot.Edit(state => state.Rundown.Add(new ShallotRundownItem { Slug = "Fresh" }));
+        Assert.Equal("Added the story “Fresh”", _history.NextUndo!.Description);
+        await _history.UndoAsync();
+        Assert.Empty(_shallot.Current.Rundown);
+        await _history.RedoAsync();
+        Assert.Equal("Fresh", Assert.Single(_shallot.Current.Rundown).Slug);
+    }
+
+    [Fact]
+    public async Task Typing_in_one_field_is_one_step_and_two_fields_are_two()
+    {
+        Seed("Lead story");
+        var id = _shallot.Current.Rundown[1].Id;
+        foreach (var text in new[] { "a", "ab", "abc", "abcd", "abcde" })
+        {
+            _shallot.Edit(state => state.Rundown.Single(x => x.Id == id).Script = text);
+            _time.Advance(TimeSpan.FromMilliseconds(200));
+        }
+
+        Assert.Single(_history.UndoItems);
+        _shallot.Edit(state => state.Rundown.Single(x => x.Id == id).Slug = "Renamed");
+        Assert.Equal(2, _history.UndoItems.Count);
+
+        await _history.UndoAsync();
+        await _history.UndoAsync();
+        Assert.Equal("PRIVATE SCRIPT", _shallot.Current.Rundown.Single(x => x.Id == id).Script);
+        Assert.Equal("Lead story", _shallot.Current.Rundown.Single(x => x.Id == id).Slug);
+    }
+
+    [Fact]
+    public async Task A_setting_changed_again_since_is_left_alone_and_says_so()
+    {
+        _shallot.Edit(state => state.Graphics.TickerSpeed = 100);
+        _shallot.Update(state => state.Graphics.TickerSpeed = 200);
+        var result = await _history.UndoAsync();
+        Assert.True(result.Done);
+        Assert.Equal(200, _shallot.Current.Graphics.TickerSpeed);
+    }
+
+    [Fact]
+    public async Task Switches_and_moves_record_plain_steps()
+    {
+        Seed("Lead story");
+        _shallot.Edit(state => state.Graphics.UseTicker = true);
+        Assert.Equal("Turned the ticker on", _history.NextUndo!.Description);
+        var id = _shallot.Current.Rundown[1].Id;
+        _shallot.Edit(state =>
+        {
+            state.SelectedRundownId = id;
+            var item = state.Rundown[1];
+            state.Rundown.RemoveAt(1);
+            state.Rundown.Insert(0, item);
+        });
+        Assert.Equal("Moved “Lead story” up the rundown", _history.NextUndo!.Description);
+        await _history.UndoAsync();
+        Assert.Equal(id, _shallot.Current.Rundown[1].Id);
+    }
+
+    [Fact]
+    public void Live_controls_and_bookkeeping_record_nothing()
+    {
+        var item = Seed("Lead story");
+        _shallot.Update(state => { state.OnAirRundownId = item.Id; state.SelectedRundownId = item.Id; });
+        _shallot.Update(state => state.Graphics.TickerTextId = "abc");
+        _shallot.Update(state => state.Rundown[1].RecordingPath = @"C:\takes\other.mp4");
+        _shallot.Edit(state => state.RecordingRundownId = item.Id);
+        Assert.Empty(_history.UndoItems);
+    }
+
+    [Fact]
+    public async Task Undoing_an_add_or_remove_while_recording_is_blocked()
+    {
+        var item = Seed("Lead story");
+        _shallot.Edit(state => state.Rundown.Add(new ShallotRundownItem { Slug = "Extra" }));
+        _shallot.Update(state => { state.RecordingRundownId = item.Id; state.RecordingFilePath = @"C:\takes\now.mp4"; state.SelectedRundownId = item.Id; });
+        _recorder.Set(new OfflineRecordingStatus(StreamRecordingPhase.Recording, @"C:\takes\now.mp4"));
+        var result = await _history.UndoAsync();
+        Assert.False(result.Done);
+        Assert.Contains(_shallot.Current.Rundown, x => x.Slug == "Extra");
+    }
+
+    [Theory]
+    [InlineData(StreamRecordingPhase.Starting)]
+    [InlineData(StreamRecordingPhase.Recording)]
+    [InlineData(StreamRecordingPhase.Finishing)]
+    public async Task Undo_and_redo_of_adding_removing_or_moving_stories_wait_while_the_recorder_is_busy_even_before_a_story_is_bound(StreamRecordingPhase phase)
+    {
+        var item = Seed("Lead story");
+        _shallot.Edit(state => state.Rundown.Add(new ShallotRundownItem { Slug = "Extra" }));
+        _shallot.Edit(state => ShallotRundownEdits.RemoveFrom(state, item.Id, 1));
+        _recorder.Set(new OfflineRecordingStatus(phase, @"C:\takes\now.mp4"));
+
+        var undo = await _history.UndoAsync();
+        Assert.False(undo.Done);
+        Assert.DoesNotContain(_shallot.Current.Rundown, x => x.Id == item.Id);
+
+        _recorder.Set(new OfflineRecordingStatus());
+        Assert.True((await _history.UndoAsync()).Done);
+        _recorder.Set(new OfflineRecordingStatus(phase, @"C:\takes\now.mp4"));
+        Assert.False((await _history.RedoAsync()).Done);
+        Assert.Contains(_shallot.Current.Rundown, x => x.Id == item.Id);
+    }
+
+    [Fact]
+    public async Task A_leftover_recording_link_with_the_recorder_idle_never_blocks_undo_or_redo()
+    {
+        var item = Seed("Lead story");
+        _shallot.Edit(state => state.Rundown.Add(new ShallotRundownItem { Slug = "Extra" }));
+        _shallot.Update(state => { state.RecordingRundownId = item.Id; state.RecordingFilePath = @"C:\takes\gone.mp4"; });
+
+        Assert.True((await _history.UndoAsync()).Done);
+        Assert.DoesNotContain(_shallot.Current.Rundown, x => x.Slug == "Extra");
+        Assert.True((await _history.RedoAsync()).Done);
+        Assert.Contains(_shallot.Current.Rundown, x => x.Slug == "Extra");
+    }
+
+    [Fact]
+    public void A_take_that_finishes_with_no_page_open_is_attached_to_its_story_even_after_another_recording()
+    {
+        var item = Seed("Lead story");
+        var take = Path.Combine(_root, "take.mp4");
+        File.WriteAllText(take, "made-up video");
+        var saved = new List<ShallotTakeSavedEventArgs>();
+        _shallot.TakeSaved += (_, e) => saved.Add(e);
+        _shallot.Update(state => { state.RecordingRundownId = item.Id; state.RecordingFilePath = take; });
+        _recorder.Set(new OfflineRecordingStatus(StreamRecordingPhase.Recording, take));
+        Assert.Equal(item.Id, _shallot.Current.RecordingRundownId);
+
+        // She left the page and later recorded something else; the recorder no longer remembers this take.
+        _recorder.Set(new OfflineRecordingStatus(StreamRecordingPhase.Idle, Path.Combine(_root, "other.mp4"), Elapsed: TimeSpan.FromSeconds(3)));
+
+        var story = _shallot.Current.Rundown.Single(x => x.Id == item.Id);
+        Assert.Equal(take, story.RecordingPath);
+        Assert.Null(_shallot.Current.RecordingRundownId);
+        Assert.Null(_shallot.Current.RecordingFilePath);
+        var one = Assert.Single(saved);
+        Assert.Equal("Lead story", one.Slug);
+    }
+
+    [Fact]
+    public async Task A_leftover_link_is_attached_on_load_when_its_file_exists_and_cleared_when_it_does_not()
+    {
+        var item = Seed("Lead story");
+        var take = Path.Combine(_root, "kept.mp4");
+        File.WriteAllText(take, "made-up video");
+        _shallot.Update(state => { state.RecordingRundownId = item.Id; state.RecordingFilePath = take; });
+        await _shallot.FlushAsync();
+
+        using (var again = new ShallotService(_paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance, null, new FakeRecorder()))
+        {
+            Assert.Equal(take, again.Current.Rundown.Single(x => x.Id == item.Id).RecordingPath);
+            Assert.Null(again.Current.RecordingRundownId);
+            again.Update(state => { state.RecordingRundownId = item.Id; state.RecordingFilePath = Path.Combine(_root, "missing.mp4"); });
+            await again.FlushAsync();
+        }
+
+        using var last = new ShallotService(_paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance, null, new FakeRecorder());
+        Assert.Null(last.Current.RecordingRundownId);
+        Assert.Null(last.Current.RecordingFilePath);
+        Assert.Equal(take, last.Current.Rundown.Single(x => x.Id == item.Id).RecordingPath);
+    }
+
+    private sealed class FakeRecorder : IOfflineRecording
+    {
+        public OfflineRecordingStatus Status { get; private set; } = new();
+        public event EventHandler? Changed;
+
+        public void Set(OfflineRecordingStatus status)
+        {
+            Status = status;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ToggleAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<TimeSpan?> MarkAsync(CancellationToken cancellationToken = default) => Task.FromResult<TimeSpan?>(null);
+    }
+
+    [Fact]
     public void The_history_words_never_hold_the_script_or_the_take_path()
     {
-        Remove("Lead story");
-        Assert.Single(_history.UndoItems);
+        var item = Seed("Lead story");
+        _shallot.Edit(state => state.Rundown.Single(x => x.Id == item.Id).Script = "PRIVATE SCRIPT 2");
+        _shallot.Edit(state => ShallotRundownEdits.RemoveFrom(state, item.Id, 1));
         var text = string.Join(" ", _history.UndoItems.Select(x => x.Description + " " + x.Area));
         Assert.DoesNotContain("PRIVATE SCRIPT", text);
         Assert.DoesNotContain("lead.mp4", text);
+        Assert.DoesNotContain("takes", text);
     }
 }

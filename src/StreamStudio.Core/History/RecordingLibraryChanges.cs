@@ -11,7 +11,7 @@ namespace StreamStudio.Core.History;
 /// </summary>
 public sealed class RecordingLibraryChanges(IRecordingLibrary library, IUndoHistory history)
 {
-    public const string Area = "recordings";
+    public const string Area = HistoryAreas.Recordings;
 
     /// <summary>Marks a recording id in an entry's <see cref="HistoryEntry.Files"/>: the trash file stays while any entry names it.</summary>
     public const string FilePrefix = "recording:";
