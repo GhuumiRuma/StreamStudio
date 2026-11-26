@@ -78,7 +78,7 @@ A new feature builds on the same types as the ones already there, so they all be
 | talks to a page script | `JsModule`: its Try calls while the component is on the page, `ReleaseAsync` when it goes |
 | reads form fields | `FormValues` |
 | keeps a list of studio things | `StudioItemList<T>`, or `StageItemList<T>` for things on the stage (`IStageItem`) |
-| opens a window of its own | `PopOutWindowController<TState>`, shown by a `ReconcilingWindowHost<TWindow, TState>`; a window over a game derives from `OverlayGameWindow`, and Windows calls for it go through `User32` |
+| opens a window of its own | `PopOutWindowController<TState>`, listed with `AddRestorableWindow` and shown by a `ReconcilingWindowHost<TWindow, TState>`; a window over a game derives from `OverlayGameWindow`, and Windows calls for it go through `User32` |
 | asks OBS for something | a record in `Obs\Requests\` (an `IObsRequest<TResponse>`), sent with `SendAsync`; filters go through `ObsFilterCommands` |
 | reads a JSON field | `JsonRead` |
 | asks Twitch until an answer settles it | `TwitchRetry.UntilSettledAsync` |
