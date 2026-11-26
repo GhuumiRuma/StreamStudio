@@ -298,6 +298,40 @@ public sealed class EngineFrontendTests : IDisposable
         Assert.Null(ObsJson.ReadBool(obj, "s"));
     }
 
+    [Theory]
+    [InlineData("7", 7L)]
+    [InlineData("7.0", 7L)]
+    [InlineData("-0.0", 0L)]
+    [InlineData("1e3", 1000L)]
+    [InlineData("4294967296", 4294967296L)]
+    [InlineData("4294967296.0", 4294967296L)]
+    [InlineData("9223372036854775807", long.MaxValue)]
+    [InlineData("7.5", null)]
+    [InlineData("1e19", null)]
+    [InlineData("\"7\"", null)]
+    [InlineData("true", null)]
+    [InlineData("null", null)]
+    public void Scene_collection_numbers_count_when_whole_even_written_with_a_point(string value, long? expected) =>
+        Assert.Equal(expected, ObsJson.ReadLong(ObsJson.Parse($$"""{"f":{{value}}}"""), "f"));
+
+    [Theory]
+    [InlineData("60", 60u)]
+    [InlineData("60.0", 60u)]
+    [InlineData("1e3", 1000u)]
+    [InlineData("2147483647", 2147483647u)]
+    [InlineData("2147483647.0", 2147483647u)]
+    [InlineData("2147483648", null)]
+    [InlineData("2147483648.0", null)]
+    [InlineData("59.94", null)]
+    [InlineData("\"60\"", null)]
+    public void EngineSettings_video_numbers_count_when_whole_and_they_fit_an_int(string fps, uint? expected)
+    {
+        var video = EngineSettings.VideoFromJson(JsonNode.Parse(
+            $$"""{"baseWidth":1920,"baseHeight":1080,"outputWidth":1280,"outputHeight":720.0,"fpsNumerator":{{fps}},"fpsDenominator":1}"""));
+
+        Assert.Equal(expected, video?.FpsNumerator);
+    }
+
     private CollectionStore CreateStore(Func<string?> build, string? path = null, string? backups = null, CollectionStoreOptions? options = null) =>
         CreateStore(build, action => action(), path, backups, options);
 
