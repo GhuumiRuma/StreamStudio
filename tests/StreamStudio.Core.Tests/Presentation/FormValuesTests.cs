@@ -48,12 +48,21 @@ public sealed class FormValuesTests
     public void ANumberCanBeKeptBetweenTwoLimits(string sent, double expected) =>
         InCulture(CultureInfo.InvariantCulture, () => Assert.Equal(expected, FormValues.Number(sent, 26, 10, 100)));
 
-    [Fact]
-    public void NumbersAreReadTheWayThisPcWritesThem() =>
-        InCulture(CultureInfo.GetCultureInfo("de-DE"), () =>
+    [Theory]
+    [InlineData("de-DE")]
+    [InlineData("fr-FR")]
+    [InlineData("en-US")]
+    public void NumbersAreReadAsTheBrowserSendsThemWhateverThePcsLanguage(string language) =>
+        InCulture(CultureInfo.GetCultureInfo(language), () =>
         {
-            Assert.Equal(1.5, FormValues.Number("1,5", 0));
-            Assert.Equal(15, FormValues.Number("1.5", 0));
+            // Number and range fields always send "." before the decimals.
+            Assert.Equal(0.35, FormValues.Number("0.35", 1));
+            Assert.Equal(0.35, FormValues.Number("0.35", 1, 0));
+            Assert.Equal(0.35, FormValues.Number("0.35", 1, 0, 1));
+            Assert.Equal(-12.5, FormValues.Number("-12.5", 1));
+            Assert.Equal(-3, FormValues.Int("-3", 1));
+            Assert.Equal(1500, FormValues.IntOrNull("1500"));
+            Assert.Equal(250, FormValues.PositiveOrNull("250"));
         });
 
     [Fact]
