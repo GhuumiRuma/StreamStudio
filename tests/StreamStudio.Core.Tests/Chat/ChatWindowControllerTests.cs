@@ -418,6 +418,23 @@ public sealed class ChatWindowControllerTests : IDisposable
     }
 
     [Fact]
+    public void After_quitting_it_is_on_no_screen_passes_on_no_moves_and_keeps_its_lock()
+    {
+        using var window = NewWindow();
+        window.Open();
+        _host.MovedTo(new ChatWindowScreen(false, [@"\\.\DISPLAY1"]));
+        var changes = 0;
+        window.Changed += (_, _) => changes++;
+
+        window.CloseForQuit();
+        _host.MovedTo(new ChatWindowScreen(false, [@"\\.\DISPLAY2"]));
+
+        Assert.Null(window.Screen);
+        Assert.False(window.IsLocked);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
     public void Screens_match_by_their_names_whatever_the_case()
     {
         var screen = new ChatWindowScreen(false, [@"\\?\DISPLAY#AAA0001#1", @"\\.\DISPLAY1"]);
