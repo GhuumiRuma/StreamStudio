@@ -12,6 +12,7 @@ using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -100,7 +101,7 @@ public sealed class ObsAdditionalProtocolTests
     {
         await using var server = await FlexibleObsServer.StartAsync(s => s.CloseFirstConnectionAfterRequests = 6);
         var options = new ObsWebSocketOptions { AutoConnectRetryDelay = TimeSpan.FromMilliseconds(20), ConnectedRefreshInterval = TimeSpan.FromSeconds(10) };
-        var settings = new FakeSettings(server.Port);
+        var settings = ObsOnThisPc(server.Port);
         var secrets = new FakeSecrets();
         var controller = CreateController(server.Port, secrets, options, settings);
         await controller.ConnectAsync(TestContext.Current.CancellationToken);
@@ -178,8 +179,10 @@ public sealed class ObsAdditionalProtocolTests
         Assert.DoesNotContain("old-publish-secret", logs, StringComparison.Ordinal);
     }
 
-    private static ObsController CreateController(int port, FakeSecrets? secrets = null, ObsWebSocketOptions? options = null, FakeSettings? settings = null, ILogger<ObsController>? logger = null) =>
-        new(settings ?? new FakeSettings(port), secrets ?? new FakeSecrets(), new FakeRelay(), new FakeOverlay(), logger ?? NullLogger<ObsController>.Instance, options);
+    private static ObsController CreateController(int port, FakeSecrets? secrets = null, ObsWebSocketOptions? options = null, InMemorySettings? settings = null, ILogger<ObsController>? logger = null) =>
+        new(settings ?? ObsOnThisPc(port), secrets ?? new FakeSecrets(), new FakeRelay(), new FakeOverlay(), logger ?? NullLogger<ObsController>.Instance, options);
+
+    private static InMemorySettings ObsOnThisPc(int port) => new(new AppSettings { Obs = new ObsSettings { Host = "127.0.0.1", Port = port } });
 
     private static async Task EventuallyAsync(Func<bool> condition)
     {
@@ -343,7 +346,6 @@ public sealed class ObsAdditionalProtocolTests
         public async ValueTask DisposeAsync() => await _app.DisposeAsync();
     }
 
-    private sealed class FakeSettings(int port) : ISettingsService { public AppSettings Current { get; } = new() { Obs = new ObsSettings { Host = "127.0.0.1", Port = port } }; public string? LoadWarning => null; public event EventHandler? Changed; public AppSettings Update(Action<AppSettings> mutate) { mutate(Current); Changed?.Invoke(this, EventArgs.Empty); return Current; } }
     private sealed class FakeSecrets : ISecretStore { private readonly Dictionary<string, string> _values = []; public string? LoadWarning => null; public event EventHandler<string>? Changed; public string? Get(string name) => _values.GetValueOrDefault(name); public bool Has(string name) => _values.ContainsKey(name); public void Set(string name, string? value) { if (string.IsNullOrEmpty(value)) _values.Remove(name); else _values[name] = value; Changed?.Invoke(this, name); } }
     private sealed class FakeRelay : IRelayEngine { public const string StreamKey = "stream-123?expire=1700000000&sign=fakefakefake"; public RelayStatus Status => RelayStatus.Initial; public DateTimeOffset? LiveSince => null; public event EventHandler? StatusChanged; public event EventHandler? Changed; public string ObsServerUrl => "rtmp://127.0.0.1:1935"; public string ObsStreamKey => StreamKey; public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask; public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask; public Task ApplyNowAsync(string destinationId, CancellationToken cancellationToken = default) => Task.CompletedTask; public Task RegeneratePublishKeyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask; public BandwidthEstimate EstimateBandwidth(AppSettings settings) => new(0, 0, 0, ""); public Task<EncoderInfo> DetectVerticalEncoderAsync(CancellationToken cancellationToken = default) => Task.FromResult(new EncoderInfo("libx264", "CPU (x264)", false, null)); }
     private sealed class FakeOverlay : IOverlayInfo { public string OverlayUrl => "http://127.0.0.1:17645/overlay?token=fake"; public int Port => 17645; public bool PortChanged => false; public int ObsClientCount => 0; public int BrowserClientCount => 0; public event EventHandler? Changed; public void ResetOverlayLink() { } }

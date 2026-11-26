@@ -15,6 +15,7 @@ using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Obs;
+using StreamStudio.Core.Tests.Storage;
 using StreamStudio.Core.Tools;
 
 namespace StreamStudio.Core.Tests.Presentation.Settings;
@@ -230,7 +231,7 @@ public sealed class SettingsPageModelTests
 
         public Rig()
         {
-            Settings = new RecordingSettings();
+            Settings = new InMemorySettings(new AppSettings { FirstRunCompleted = true });
             Secrets = new TestSecrets();
             var tools = StubInterface.Create<IToolsManager>();
             ToolsStub = StubInterface.Of(tools).Set("Status", new ToolsStatus(ToolsState.Ready, null, null, false, null)).On("SetCustomFfmpegAsync", a => Task.FromResult(new CustomFfmpegCheck(true, "1.0", [])));
@@ -264,7 +265,7 @@ public sealed class SettingsPageModelTests
         }
 
         public bool WatchDisposed { get; private set; }
-        public RecordingSettings Settings { get; }
+        public InMemorySettings Settings { get; }
         public TestSecrets Secrets { get; }
         public StubInterface ToolsStub { get; }
         public AppPaths Paths { get; }

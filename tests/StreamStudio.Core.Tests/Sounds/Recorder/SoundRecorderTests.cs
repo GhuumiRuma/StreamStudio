@@ -5,6 +5,7 @@ using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Recording;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Sounds.Recorder;
 
@@ -18,7 +19,7 @@ public sealed class SoundRecorderTests : IDisposable
     private readonly FakeAudioInputFactory _factory = new();
     private readonly FakeAudioCatalog _catalog = new();
     private readonly FakeRecorderHost _host = new();
-    private readonly RecorderTestSettings _settings = new();
+    private readonly InMemorySettings _settings = new();
     private readonly AppPaths _paths;
     private readonly RecordingLibrary _library;
     private readonly SoundRecorder _recorder;

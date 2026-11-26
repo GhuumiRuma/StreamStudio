@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Platforms.Twitch.Chat;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Platforms.Twitch.Chat;
 
@@ -124,16 +125,18 @@ public sealed class TwitchChatWebSocketTests
         Assert.True(condition());
     }
 
-    private sealed class FakeStudio : IStudioStateProvider
+    /// <summary>The studio in memory with chat on for <paramref name="channel"/>.</summary>
+    private sealed class FakeStudio(string channel) : InMemoryStudio(ChatOn(channel))
     {
-        public FakeStudio(string channel)
+        public void SetChannel(string channel) => Update(StudioAreas.Chat, state => state.Chat.Channel = channel);
+
+        private static StudioState ChatOn(string channel)
         {
-            Current.Chat.Enabled = true;
-            Current.Chat.Channel = channel;
+            var state = StudioState.CreateDefault();
+            state.Chat.Enabled = true;
+            state.Chat.Channel = channel;
+            return state;
         }
-        public StudioState Current { get; } = StudioState.CreateDefault();
-        public event EventHandler<StudioChangedEventArgs>? Changed;
-        public void SetChannel(string channel) { Current.Chat.Channel = channel; Changed?.Invoke(this, new StudioChangedEventArgs(StudioAreas.Chat)); }
     }
 
     private sealed class FakeIrcServer : IAsyncDisposable

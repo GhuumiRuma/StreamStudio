@@ -8,6 +8,7 @@ using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Tests.Storage;
 using StreamStudio.Core.Tools;
 
 namespace StreamStudio.Core.Tests.Relay;
@@ -471,7 +472,7 @@ internal sealed class RelayTestFixture
     private RelayTestFixture(AppSettings settings, bool toolsReady, bool attachPicture, ISecureConnectionCheck? secureCheck, ITrustedRootsFile? trustedRoots, FakeLan? lan, string? root)
     {
         Time = new FakeTimeProvider(DateTimeOffset.Parse("2026-01-01T00:00:00Z"));
-        Settings = new FakeSettings(settings);
+        Settings = new InMemorySettings(settings);
         Secrets = new FakeSecrets();
         Tools = new FakeTools(toolsReady);
         Masker = new SecretMasker();
@@ -504,7 +505,7 @@ internal sealed class RelayTestFixture
     /// <summary>The fake home network, when the test passed one.</summary>
     public FakeLan? Lan { get; }
     public FakeTimeProvider Time { get; }
-    public FakeSettings Settings { get; }
+    public InMemorySettings Settings { get; }
     public FakeSecrets Secrets { get; }
     public FakeTools Tools { get; }
     public SecretMasker Masker { get; }
@@ -608,19 +609,6 @@ internal sealed class RelayTestFixture
             Time.Advance(step ?? TimeSpan.FromMilliseconds(50));
             await Task.Delay(1, cts.Token);
         }
-    }
-}
-
-internal sealed class FakeSettings(AppSettings current) : ISettingsService
-{
-    public AppSettings Current { get; private set; } = current;
-    public string? LoadWarning => null;
-    public event EventHandler? Changed;
-    public AppSettings Update(Action<AppSettings> mutate)
-    {
-        mutate(Current);
-        Changed?.Invoke(this, EventArgs.Empty);
-        return Current;
     }
 }
 
