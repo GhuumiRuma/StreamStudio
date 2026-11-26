@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using StreamStudio.Engine.Contracts.Preview;
 using StreamStudio.Engine.Interop;
 
@@ -11,7 +10,7 @@ namespace StreamStudio.Engine.Runtime;
 /// in shared memory about 30 times a second and signals the app. It only reads what libobs draws, so it can't change
 /// the stream. Unlike the preview, it keeps working across a video reset: only how often it publishes changes.
 /// </summary>
-internal sealed unsafe class FrameFeedRenderer : IDisposable
+internal sealed class FrameFeedRenderer : MainRenderedHook, IDisposable
 {
     private const string Category = "camera-window";
     private const int SurfaceCount = 2;
@@ -19,30 +18,19 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
 
     private readonly PreviewBufferWriter _writer;
     private readonly nint _signal;
-    private readonly nint[] _surfaces = new nint[SurfaceCount];
-    private readonly bool[] _staged = new bool[SurfaceCount];
-    private readonly float* _clearColor;
+    private readonly StagingRing _ring;
     private readonly Lock _sourceLock = new();
     private nint _weakSource;
     private bool _program;
     private int _maxWidth;
     private int _maxHeight;
-    private GCHandle _self;
-    private nint _texrender;
-    private int _width;
-    private int _height;
-    private bool _attached;
     private bool _failed;
-    private bool _published;
-    private int _next;
-    private long _frame;
     private volatile int _divisor;
-    private long _framesWritten;
-    private long _mapFailures;
 
     /// <param name="writer">Where frames go; the caller keeps its memory mapped until this is disposed.</param>
     /// <param name="signal">An event set after each frame. The caller owns it.</param>
     public FrameFeedRenderer(PreviewBufferWriter writer, nint signal, ObsVideoInfo video)
+        : base(Category, "A camera window frame failed.")
     {
         ArgumentNullException.ThrowIfNull(writer);
         _writer = writer;
@@ -50,18 +38,13 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
         _maxWidth = writer.CapacityWidth;
         _maxHeight = writer.CapacityHeight;
         _divisor = PreviewRenderer.FrameDivisor(video.FpsNum, video.FpsDen, TargetFps);
-
-        _clearColor = (float*)NativeMemory.AlignedAlloc(16, 16);
-        _clearColor[0] = 0f;
-        _clearColor[1] = 0f;
-        _clearColor[2] = 0f;
-        _clearColor[3] = 1f;
+        _ring = new StagingRing(GsColorFormat.Bgra, SurfaceCount);
     }
 
     /// <summary>Publish every Nth frame of the canvas (1 at 30 fps, 2 at 60 fps).</summary>
     public int Divisor => _divisor;
 
-    public long FramesWritten => Interlocked.Read(ref _framesWritten);
+    public long FramesWritten => _ring.FramesWritten;
 
     /// <summary>
     /// Raised once, on libobs's graphics thread, when it can't make its graphics resources and stops drawing for good
@@ -96,15 +79,10 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
 
     public void Start()
     {
-        if (_attached)
+        if (Attach())
         {
-            return;
+            EngineLog.Current.Info(Category, $"Camera window feed started, every {Divisor} canvas frame(s).");
         }
-
-        _self = GCHandle.Alloc(this);
-        Obs.obs_add_main_rendered_callback(&OnRendered, GCHandle.ToIntPtr(_self));
-        _attached = true;
-        EngineLog.Current.Info(Category, $"Camera window feed started, every {Divisor} canvas frame(s).");
     }
 
     /// <summary>After a video reset: the canvas's frame rate may have changed.</summary>
@@ -151,40 +129,19 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
         }
 
         // Gone already when it was deleted: there's nothing left to stop showing.
-        var source = Obs.obs_weak_source_get_source(weak);
-        if (source != 0)
-        {
-            Obs.obs_source_dec_showing(source);
-            Obs.obs_source_release(source);
-        }
-
+        StopShowing(Obs.obs_weak_source_get_source(weak));
         Obs.obs_weak_source_release(weak);
     }
 
     /// <summary>Must run before libobs shuts down.</summary>
     public void Dispose()
     {
-        if (_attached)
+        if (Detach())
         {
-            // Waits for a callback that is running right now (libobs holds the same lock while calling it).
-            Obs.obs_remove_main_rendered_callback(&OnRendered, GCHandle.ToIntPtr(_self));
-            _attached = false;
-            EngineLog.Current.Info(Category, $"Camera window feed stopped after {FramesWritten} frames ({Interlocked.Read(ref _mapFailures)} copies missed).");
+            EngineLog.Current.Info(Category, $"Camera window feed stopped after {FramesWritten} frames ({_ring.MapFailures} copies missed).");
         }
 
-        if (_texrender != 0 || Array.Exists(_surfaces, s => s != 0))
-        {
-            Obs.obs_enter_graphics();
-            try
-            {
-                DestroyResources();
-            }
-            finally
-            {
-                Obs.obs_leave_graphics();
-            }
-        }
-
+        _ring.Dispose();
         nint weak;
         lock (_sourceLock)
         {
@@ -196,49 +153,17 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
         ReleaseSource(weak);
         _writer.SetActive(false);
         Signal();
-        if (_self.IsAllocated)
-        {
-            _self.Free();
-        }
-
-        if (_clearColor != null)
-        {
-            NativeMemory.AlignedFree(_clearColor);
-        }
     }
 
-    [UnmanagedCallersOnly]
-    private static void OnRendered(nint param)
-    {
-        try
-        {
-            if (GCHandle.FromIntPtr(param).Target is FrameFeedRenderer renderer)
-            {
-                renderer.Render();
-            }
-        }
-        catch (Exception ex)
-        {
-            EngineLog.Current.Error(Category, "A camera window frame failed.", ex);
-        }
-    }
-
-    /// <summary>Runs on libobs's graphics thread, inside the graphics context, once per mix per frame.</summary>
-    private void Render()
+    protected override void Render()
     {
         if (_failed)
         {
             return;
         }
 
-        // Only react to the main canvas (other mixes exist when an encoder scales the picture).
-        var main = Obs.obs_get_main_texture();
-        if (main == 0 || Obs.gs_get_render_target() != main)
-        {
-            return;
-        }
-
-        if (_frame++ % _divisor != 0)
+        var main = MainFrame(_divisor);
+        if (main == 0)
         {
             return;
         }
@@ -263,39 +188,10 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
             }
         }
 
-        // The surface staged one frame ago: the GPU has finished with it, so mapping doesn't stall.
-        var ready = _next;
-        if (!_staged[ready])
+        if (_ring.Publish(_writer))
         {
-            return;
+            Signal();
         }
-
-        _staged[ready] = false;
-        byte* data;
-        uint linesize;
-        if (!Obs.gs_stagesurface_map(_surfaces[ready], &data, &linesize))
-        {
-            Interlocked.Increment(ref _mapFailures);
-            return;
-        }
-
-        try
-        {
-            _writer.WriteFrame(data, (int)linesize, _width, _height, PreviewClock.NowMs());
-        }
-        finally
-        {
-            Obs.gs_stagesurface_unmap(_surfaces[ready]);
-        }
-
-        Interlocked.Increment(ref _framesWritten);
-        if (!_published)
-        {
-            _published = true;
-            _writer.SetActive(true);
-        }
-
-        Signal();
     }
 
     /// <summary>
@@ -329,31 +225,17 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
             return false;
         }
 
-        if (width != _width || height != _height)
-        {
-            DestroyResources();
-            _width = width;
-            _height = height;
-        }
-
-        if (_texrender == 0 && !CreateResources())
+        if (!_ring.Prepare(width, height))
         {
             _failed = true;
             EngineLog.Current.Error(Category, "The camera window couldn't create its graphics resources; it stays black.");
-            DestroyResources();
             Unpublish();
             Failed?.Invoke(this);
             return false;
         }
 
-        var current = _next;
-        _next = (current + 1) % SurfaceCount;
-
-        Obs.gs_texrender_reset(_texrender);
-        if (Obs.gs_texrender_begin_with_color_space(_texrender, (uint)width, (uint)height, GsColorSpace.Srgb))
+        if (_ring.Begin(sourceWidth, sourceHeight))
         {
-            Obs.gs_clear(ObsConst.GsClearColor, _clearColor, 0f, 0);
-            Obs.gs_ortho(0f, sourceWidth, 0f, sourceHeight, -100f, 100f);
             if (source != 0)
             {
                 // See-through parts (a keyed camera) show black, as they would over an empty scene.
@@ -367,9 +249,7 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
                 Obs.obs_render_main_texture_src_color_only();
             }
 
-            Obs.gs_texrender_end(_texrender);
-            Obs.gs_stage_texture(_surfaces[current], Obs.gs_texrender_get_texture(_texrender));
-            _staged[current] = true;
+            _ring.End();
         }
 
         return true;
@@ -378,11 +258,8 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
     /// <summary>Tells the app there's nothing to show, once, so the window goes black instead of freezing.</summary>
     private void Unpublish()
     {
-        Array.Clear(_staged);
-        if (_published)
+        if (_ring.Unpublish(_writer))
         {
-            _published = false;
-            _writer.SetActive(false);
             Signal();
         }
     }
@@ -392,37 +269,6 @@ internal sealed unsafe class FrameFeedRenderer : IDisposable
         if (_signal != 0)
         {
             Win32.SetEvent(_signal);
-        }
-    }
-
-    private bool CreateResources()
-    {
-        _texrender = Obs.gs_texrender_create(GsColorFormat.Bgra, GsZStencilFormat.None);
-        for (var i = 0; i < SurfaceCount; i++)
-        {
-            _surfaces[i] = Obs.gs_stagesurface_create((uint)_width, (uint)_height, GsColorFormat.Bgra);
-        }
-
-        return _texrender != 0 && Array.TrueForAll(_surfaces, s => s != 0);
-    }
-
-    private void DestroyResources()
-    {
-        if (_texrender != 0)
-        {
-            Obs.gs_texrender_destroy(_texrender);
-            _texrender = 0;
-        }
-
-        for (var i = 0; i < SurfaceCount; i++)
-        {
-            if (_surfaces[i] != 0)
-            {
-                Obs.gs_stagesurface_destroy(_surfaces[i]);
-                _surfaces[i] = 0;
-            }
-
-            _staged[i] = false;
         }
     }
 }
