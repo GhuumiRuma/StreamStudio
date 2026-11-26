@@ -33,6 +33,8 @@ public interface IStudioItem
 public interface IStageItem : IStudioItem
 {
     LayoutBox Box { get; set; }
+
+    bool Visible { get; set; }
 }
 
 /// <summary>Where an item sits on the 1920x1080 stage. X/Y are the top-left corner before rotation (degrees, clockwise).</summary>

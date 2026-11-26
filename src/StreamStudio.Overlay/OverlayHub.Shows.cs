@@ -118,14 +118,8 @@ internal sealed partial class OverlayHub
     }
 
     // Only hides a sticker if it is still the showing this timer was scheduled for (nothing re-showed it since).
-    private void HideStickerShownByTrigger(string id, DateTimeOffset generation) => _studioService.Update(StudioAreas.Stickers, s =>
-    {
-        var item = s.Stickers.FirstOrDefault(x => x.Id == id);
-        if (item is not null && item.ShownAt == generation)
-        {
-            item.Visible = false;
-        }
-    });
+    private void HideStickerShownByTrigger(string id, DateTimeOffset generation) =>
+        Hide(StudioAreas.Stickers, static s => s.Stickers, id, sticker => sticker.ShownAt == generation);
 
     private void BroadcastCelebration(Goal goal, bool routeSound)
     {
