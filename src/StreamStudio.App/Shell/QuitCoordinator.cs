@@ -152,6 +152,8 @@ internal sealed class QuitCoordinator(Func<Window?> mainWindow)
         }
     }
 
+    // Reading the list doesn't make the windows (AddRestorableWindow lists each one by its name): each is made inside its
+    // own try above, so one that can't be made is logged by its name and the others still open again or close.
     private IEnumerable<IRestorableWindow> PopOutWindows()
     {
         try

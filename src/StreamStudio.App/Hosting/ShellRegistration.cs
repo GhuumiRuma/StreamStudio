@@ -35,7 +35,8 @@ public static class ShellRegistration
         services.AddSingleton<WpfChatWindowHost>();
         services.AddSingletonAs<WpfChatWindowHost, IChatWindowHost>();
         services.AddSingleton<ChatWindowController>();
-        services.AddSingletonAs<ChatWindowController, IChatWindow, IRestorableWindow>();
+        services.AddSingletonAs<ChatWindowController, IChatWindow>();
+        services.AddRestorableWindow<ChatWindowController>("chat window");
         services.AddSingleton<ChatWindowOnStream>();
         services.AddSingletonAs<ChatWindowOnStream, IChatWindowOnStream>();
         services.AddSingleton<SoundKeys>();
@@ -43,11 +44,13 @@ public static class ShellRegistration
         services.AddSingleton<WpfSoundboardWindowHost>();
         services.AddSingletonAs<WpfSoundboardWindowHost, ISoundboardWindowHost>();
         services.AddSingleton<SoundboardWindowController>();
-        services.AddSingletonAs<SoundboardWindowController, ISoundboardWindow, IRestorableWindow>();
+        services.AddSingletonAs<SoundboardWindowController, ISoundboardWindow>();
+        services.AddRestorableWindow<SoundboardWindowController>("soundboard window");
         services.AddSingleton<CameraWindowHost>();
         services.AddSingletonAs<CameraWindowHost, ICameraWindowHost>();
         services.AddSingleton<CameraWindowController>();
-        services.AddSingletonAs<CameraWindowController, ICameraWindow, IRestorableWindow>();
+        services.AddSingletonAs<CameraWindowController, ICameraWindow>();
+        services.AddRestorableWindow<CameraWindowController>("camera window");
         if (FakeAudioDevices.Enabled(Environment.GetEnvironmentVariable))
         {
             // Only for the checks that run the real app: pretend devices that play known tones, so nothing real is listened to.
