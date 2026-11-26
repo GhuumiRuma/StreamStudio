@@ -5,9 +5,9 @@ namespace StreamStudio.Core.Shallot;
 /// <summary>Copies only public graphics fields into the normal overlay model. Teleprompter scripts never enter this path.</summary>
 public static class ShallotBroadcast
 {
-    public const string NetworkBugName = "ShallotStudio network bug";
-    public const string LowerThirdName = "ShallotStudio lower third";
-    public const string TickerName = "ShallotStudio ticker";
+    public const string NetworkBugName = "News network bug";
+    public const string LowerThirdName = "News lower third";
+    public const string TickerName = "News ticker";
 
     public static void Take(StudioState studio, ShallotState shallot, ShallotRundownItem item, DateTimeOffset now) =>
         Take(studio, shallot, item, now, includeBug: true, includeLowerThird: true, includeTicker: true, hideDisabled: true);

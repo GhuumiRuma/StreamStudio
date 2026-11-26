@@ -27,7 +27,7 @@ public sealed class AppPaths
     public string SettingsFile => Path.Combine(RoamingRoot, "settings.json");
     public string StudioFile => Path.Combine(RoamingRoot, "studio.json");
 
-    /// <summary>Private ShallotStudio rundown, scripts and segment editing state; never part of the overlay payload.</summary>
+    /// <summary>Private News rundown, scripts and segment editing state; never part of the overlay payload.</summary>
     public string ShallotFile => Path.Combine(RoamingRoot, "shallot.json");
 
     /// <summary>"My layouts": arrangements saved in the layout editor, reusable in any scene.</summary>
