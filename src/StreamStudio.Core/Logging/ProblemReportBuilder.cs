@@ -14,10 +14,12 @@ public sealed record ProblemReportResult(int FilesIncluded, int FilesLeftOut);
 /// </summary>
 public static class ProblemReportBuilder
 {
-    /// <summary>The most text that goes into one report: 20 MB before zipping, newest files first.</summary>
+    /// <summary>The most text that goes into one report: 20 MB before zipping, newest files first. Every byte written counts, including newlines, the cut-off notes and left-out.txt.</summary>
     public const long MaxTextBytes = 20L * 1024 * 1024;
 
     private const long SmallestTail = 64 * 1024;
+    private const long LeftOutReserve = 256;
+    private const string CutNote = "(older lines in this file were left out)";
 
     public static ProblemReportResult Write(
         string logsDirectory,
@@ -39,12 +41,16 @@ public static class ProblemReportBuilder
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
             {
-                AddText(zip, "help-info.txt", mask(helpInfo));
-                var remaining = maxTextBytes - Encoding.UTF8.GetByteCount(helpInfo);
+                // One budget for what is really written: room is kept for left-out.txt, and the help info comes first.
+                var reserve = Math.Min(LeftOutReserve, maxTextBytes / 2);
+                var remaining = maxTextBytes - reserve;
+                var help = FitFromStart(Lines(mask(helpInfo)), remaining);
+                AddText(zip, "help-info.txt", help);
+                remaining -= Bytes(help);
 
                 foreach (var file in Candidates(logsDirectory, oldest))
                 {
-                    if (remaining < SmallestTail && file.Length > remaining)
+                    if (remaining <= 0 || (remaining < SmallestTail && file.Length > remaining))
                     {
                         leftOut++;
                         continue;
@@ -58,13 +64,14 @@ public static class ProblemReportBuilder
                     }
 
                     AddText(zip, file.EntryName, text);
-                    remaining -= Encoding.UTF8.GetByteCount(text);
+                    remaining -= Bytes(text);
                     included++;
                 }
 
                 if (leftOut > 0)
                 {
-                    AddText(zip, "left-out.txt", $"{leftOut} older or oversized file(s) were left out to keep this report small.");
+                    var note = $"{leftOut} older or oversized file(s) were left out to keep this report small.";
+                    AddText(zip, "left-out.txt", FitFromStart([note], reserve));
                 }
             }
 
@@ -105,24 +112,53 @@ public static class ProblemReportBuilder
         return [.. found.OrderByDescending(f => f.Written)];
     }
 
-    // Files still being written are read without locking them; a long one keeps its newest end.
-    private static string? ReadMasked(string path, long maxBytes, Func<string?, string> mask)
+    // Files still being written are read without locking them, only up to the length they had when opened.
+    // A long one keeps its newest end, and whole lines only, so what is written never goes over the budget.
+    private static string? ReadMasked(string path, long budget, Func<string?, string> mask)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var tail = stream.Length > maxBytes;
-            if (tail) stream.Seek(-maxBytes, SeekOrigin.End);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            var text = new StringBuilder();
-            if (tail)
+            string raw;
+            var cut = false;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
-                reader.ReadLine();
-                text.AppendLine("(older lines in this file were left out)");
+                var length = stream.Length;
+                var start = length > budget ? length - budget : 0;
+                stream.Seek(start, SeekOrigin.Begin);
+                var buffer = new byte[length - start];
+                var read = 0;
+                while (read < buffer.Length)
+                {
+                    var n = stream.Read(buffer, read, buffer.Length - read);
+                    if (n == 0) break;
+                    read += n;
+                }
+
+                raw = Encoding.UTF8.GetString(buffer, 0, read);
+                if (start > 0)
+                {
+                    cut = true;
+                    var firstBreak = raw.IndexOf('\n');
+                    raw = firstBreak < 0 ? "" : raw[(firstBreak + 1)..];
+                }
             }
 
-            while (reader.ReadLine() is { } line) text.AppendLine(mask(line));
-            return text.ToString();
+            var lines = Lines(raw).Select(line => mask(line)).ToList();
+            var sizes = lines.Select(line => (long)Encoding.UTF8.GetByteCount(line) + 1).ToList();
+            var total = sizes.Sum();
+            var noteSize = (long)Encoding.UTF8.GetByteCount(CutNote) + 1;
+            var first = 0;
+            while (first < lines.Count && total + (cut ? noteSize : 0) > budget)
+            {
+                total -= sizes[first++];
+                cut = true;
+            }
+
+            if (first >= lines.Count && lines.Count > 0) return null;
+            var text = new StringBuilder();
+            if (cut) text.Append(CutNote).Append('\n');
+            for (var i = first; i < lines.Count; i++) text.Append(lines[i]).Append('\n');
+            return text.Length > budget ? null : text.ToString();
         }
         catch (IOException)
         {
@@ -133,6 +169,30 @@ public static class ProblemReportBuilder
             return null;
         }
     }
+
+    private static IEnumerable<string> Lines(string text)
+    {
+        var parts = text.Split('\n');
+        var count = parts.Length > 0 && parts[^1].Length == 0 ? parts.Length - 1 : parts.Length;
+        for (var i = 0; i < count; i++) yield return parts[i].TrimEnd('\r');
+    }
+
+    private static string FitFromStart(IEnumerable<string> lines, long budget)
+    {
+        var text = new StringBuilder();
+        long used = 0;
+        foreach (var line in lines)
+        {
+            var size = (long)Encoding.UTF8.GetByteCount(line) + 1;
+            if (used + size > budget) break;
+            text.Append(line).Append('\n');
+            used += size;
+        }
+
+        return text.ToString();
+    }
+
+    private static long Bytes(string text) => Encoding.UTF8.GetByteCount(text);
 
     private static void AddText(ZipArchive zip, string name, string text)
     {

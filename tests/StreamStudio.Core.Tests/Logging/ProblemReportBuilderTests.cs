@@ -127,6 +127,73 @@ public sealed class ProblemReportBuilderTests : IDisposable
         Assert.DoesNotContain("logs/streamstudio-oldest.log", Names());
     }
 
+    private long UncompressedTotal()
+    {
+        using var zip = ZipFile.OpenRead(_zip);
+        return zip.Entries.Sum(e => e.Length);
+    }
+
+    [Fact]
+    public void LF_only_lines_stay_within_the_budget()
+    {
+        var line = new string('a', 99) + "\n";
+        Put("streamstudio-a.log", string.Concat(Enumerable.Repeat(line, 4000)));
+
+        ProblemReportBuilder.Write(_logs, 14, Now, "h", Mask, _zip, maxTextBytes: 200_000);
+
+        Assert.InRange(UncompressedTotal(), 1, 200_000);
+    }
+
+    [Fact]
+    public void A_mask_that_lengthens_lines_stays_within_the_budget()
+    {
+        Put("streamstudio-a.log", string.Concat(Enumerable.Repeat("key " + FakeKey + "\n", 3000)));
+        static string Longer(string? t) => (t ?? "").Replace(FakeKey, new string('z', 200));
+
+        ProblemReportBuilder.Write(_logs, 14, Now, "help " + FakeKey, Longer, _zip, maxTextBytes: 200_000);
+
+        Assert.InRange(UncompressedTotal(), 1, 200_000);
+    }
+
+    [Fact]
+    public void A_file_that_grows_during_the_read_stays_within_the_budget()
+    {
+        var path = Put("streamstudio-a.log", string.Concat(Enumerable.Repeat(new string('g', 99) + "\n", 1500)));
+        var grown = false;
+        string Grow(string? t)
+        {
+            if (!grown && t!.StartsWith('g'))
+            {
+                grown = true;
+                using var more = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                var bytes = System.Text.Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(new string('h', 99) + "\n", 5000)));
+                more.Write(bytes);
+            }
+
+            return t ?? "";
+        }
+
+        ProblemReportBuilder.Write(_logs, 14, Now, "h", Grow, _zip, maxTextBytes: 200_000);
+
+        Assert.InRange(UncompressedTotal(), 1, 200_000);
+        Assert.DoesNotContain("hhhh", Read("logs/streamstudio-a.log"));
+    }
+
+    [Fact]
+    public void A_cut_file_adds_whole_lines_only_and_counts_its_note_and_left_out()
+    {
+        var text = string.Concat(Enumerable.Range(0, 3000).Select(i => $"line {i:D4} " + new string('q', 80) + "\n"));
+        Put("streamstudio-a.log", text);
+        Put("streamstudio-b.log", text, daysOld: 1);
+
+        ProblemReportBuilder.Write(_logs, 14, Now, "h", Mask, _zip, maxTextBytes: 200_000);
+
+        var body = Read("logs/streamstudio-a.log");
+        Assert.StartsWith("(older lines", body);
+        Assert.All(body.Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1), l => Assert.Matches(@"^line \d{4} q{80}$", l));
+        Assert.InRange(UncompressedTotal(), 1, 200_000);
+    }
+
     [Fact]
     public void A_failure_leaves_no_partial_file()
     {
