@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Logging;
@@ -14,9 +15,7 @@ public static class LoggingRegistration
         logging.Services.AddSingleton(paths);
         logging.Services.AddSingleton<ILogHistory>(new LogHistory(paths.LogsDir));
         logging.Services.AddSingleton<MaskedFileLoggerProvider>();
-        logging.Services.AddSingleton<ILogFlushService>(sp => sp.GetRequiredService<MaskedFileLoggerProvider>());
-        logging.Services.AddSingleton<ILogRetention>(sp => sp.GetRequiredService<MaskedFileLoggerProvider>());
-        logging.Services.AddSingleton<ILoggerProvider>(sp => sp.GetRequiredService<MaskedFileLoggerProvider>());
+        logging.Services.AddSingletonAs<MaskedFileLoggerProvider, ILogFlushService, ILogRetention, ILoggerProvider>();
         logging.Services.AddSingleton<PreviousRunNotice>();
         return logging;
     }

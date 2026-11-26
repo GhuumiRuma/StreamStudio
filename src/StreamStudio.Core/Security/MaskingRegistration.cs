@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Security;
 
@@ -8,8 +9,7 @@ public static class MaskingRegistration
     public static IServiceCollection AddStreamStudioMasking(this IServiceCollection services)
     {
         services.AddSingleton<SecretMasker>();
-        services.AddSingleton<ISecretMasker>(static sp => sp.GetRequiredService<SecretMasker>());
-        services.AddSingleton<ISecretRegistry>(static sp => sp.GetRequiredService<SecretMasker>());
+        services.AddSingletonAs<SecretMasker, ISecretMasker, ISecretRegistry>();
         return services;
     }
 }

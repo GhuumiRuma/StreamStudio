@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 
 namespace StreamStudio.Core.History;
@@ -19,7 +20,7 @@ public static class UndoRegistration
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<UndoHistory>>(),
             () => sp.GetService<IObsStudio>()?.SessionGeneration ?? 0));
-        services.AddSingleton<IUndoHistory>(sp => sp.GetRequiredService<UndoHistory>());
+        services.AddSingletonAs<UndoHistory, IUndoHistory>();
         services.AddSingleton(sp => new EngineMap(() => sp.GetService<IObsStudio>()?.SessionGeneration ?? 0));
         services.AddSingleton<EngineChanges>();
         services.AddSingleton<LayoutLibraryChanges>();
@@ -28,7 +29,7 @@ public static class UndoRegistration
         services.AddSingleton<RewardChanges>();
         services.AddSingleton(sp => new ClipChanges(sp.GetRequiredService<IUndoHistory>(), sp.GetRequiredService<ILogger<ClipChanges>>(), sp.GetRequiredService<StreamStudio.Core.Storage.AppPaths>().StreamClipsDir));
         services.AddSingleton<HistoryFileJanitor>();
-        services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<HistoryFileJanitor>());
+        services.AddSingletonAs<HistoryFileJanitor, IHostedService>();
         services.AddSingleton<IHostedService, EngineSessionWatcher>();
         services.AddSingleton<ChangeFeedback>();
         return services;

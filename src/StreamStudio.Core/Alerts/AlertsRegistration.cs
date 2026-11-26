@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Platforms.Twitch;
 
@@ -19,15 +20,14 @@ public static class AlertsRegistration
     {
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<AlertQueue>();
-        services.TryAddSingleton<IAlertQueue>(static sp => sp.GetRequiredService<AlertQueue>());
+        services.TryAddSingletonAs<AlertQueue, IAlertQueue>();
         services.TryAddSingleton<ITwitchScopeNeeds, AlertScopeNeeds>();
         services.TryAddSingleton<TwitchSoundRewards>();
-        services.TryAddSingleton<ITwitchSoundRewards>(static sp => sp.GetRequiredService<TwitchSoundRewards>());
-        services.TryAddSingleton<ITwitchSoundRewardLifecycle>(static sp => sp.GetRequiredService<TwitchSoundRewards>());
+        services.TryAddSingletonAs<TwitchSoundRewards, ITwitchSoundRewards, ITwitchSoundRewardLifecycle>();
         services.TryAddSingleton(static _ => TwitchEventSubOptions.ForEnvironment(Environment.GetEnvironmentVariable));
         services.TryAddSingleton<TwitchEventSub>();
         services.TryAddSingleton<TwitchAlerts>();
-        services.TryAddSingleton<ITwitchAlerts>(static sp => sp.GetRequiredService<TwitchAlerts>());
+        services.TryAddSingletonAs<TwitchAlerts, ITwitchAlerts>();
         services.AddHostedService<AlertsHostedService>();
         services.AddHostedService<SoundRewardLifecycle>();
         return services;
