@@ -39,7 +39,7 @@ internal sealed unsafe class StagingRing : IDisposable
 
     public int Height { get; private set; }
 
-    /// <summary>Whether the buffer shows a picture from here.</summary>
+    /// <summary>Whether the buffer is marked active, showing this ring's pictures.</summary>
     public bool Published { get; private set; }
 
     public long FramesWritten => Interlocked.Read(ref _framesWritten);
