@@ -59,7 +59,7 @@ Inside `src\StreamStudio.Core`, a folder and its namespace match (`History\` is 
 | `Recording\` | The recordings library: `RecordingLibrary` (the face), `RecordingIndexStore` and `RecordingImporter`, plus clips and the recorders. |
 | `Tools\` | Downloading and installing the helper programs: `ToolsManager` (the face), `ToolDownloader`, `ToolInstaller`, `ToolVerifier` and `ToolStatusTracker`. |
 | `Relay\` | Sending the stream on to other places (MediaMTX, FFmpeg, LAN ingest). |
-| `Settings\`, `Security\`, `Storage\` | Saved settings, secrets and masking, and file helpers (`AtomicFile`, `PathGuard`, `JsonFile`, `AppPaths`). |
+| `Settings\`, `Security\`, `Storage\` | Saved settings, secrets and masking, and file helpers (`AtomicFile`, `PathGuard`, `JsonFile`, `AppPaths`). `Storage\` also holds what every saved file is built on: `JsonStateStore<TState>` for a whole state in one file (settings, the studio, ShallotStudio) and `NamedItemLibrary<TItem>` for things saved by name ("My layouts", "My looks"). |
 | `Logging\`, `Processes\`, `Shell\` | Logs and crash reports, helper-process tracking, and quit, window-placement and page-safety logic that doesn't need Windows. |
 
 Each folder with services has a `*Registration.cs` that adds them to the app's service list (for example `src\StreamStudio.Core\History\UndoRegistration.cs`). `src\StreamStudio.App\Hosting\ShellRegistration.cs` adds the Windows parts, and `src\StreamStudio.Overlay\OverlayRegistration.cs` adds the overlay server. `OverlayHub` is split into partial files by concern (`OverlayHub.Sounds.cs`, `OverlayHub.Shows.cs`, `OverlayHub.GoalsAndTimers.cs`, `OverlayHub.Broadcast.cs`).
@@ -74,7 +74,7 @@ There is no `.editorconfig` and no extra analyzer package, so the simple rule is
 - Add a short `///` comment only where something isn't obvious. Try not to add compiler warnings.
 - Words on screen are plain, friendly and in the second person ("you"): say what happened and what to do next (see [PRODUCT.md](PRODUCT.md)). Text shown with the built-in video engine must not say "OBS"; `BuiltInObsWordingGuardTests` checks that.
 - Tests use **xUnit v3** (`[Fact]`, and `[Theory]` with `[InlineData]`). A test class is named `SomethingTests` and sits in a folder that matches the code it tests. A test name reads like a sentence about what should happen, for example `RoundTripsEncryptedSecretsAndRaisesChanged`.
-- Tests stay on your own PC: use a temp folder (`AppPaths.ForRoot(...)`, cleaned up afterwards), `FakeTimeProvider` instead of the real clock, and the fakes that already exist (such as `FakeObsServer`) instead of the internet or a real Twitch account.
+- Tests stay on your own PC: use a temp folder (`AppPaths.ForRoot(...)`, cleaned up afterwards), `FakeTimeProvider` instead of the real clock, and the fakes that already exist (such as `FakeObsServer`, or `InMemorySettings` and `InMemoryStudio` for settings and the studio) instead of the internet or a real Twitch account.
 - The app's page is served with a browser sandbox (`PageSandbox`) that doesn't allow new windows, popups, `alert`, `confirm`, `prompt`, printing or downloads, so none of those work on a page. A link that leaves the app has to go through `IShellService.OpenExternal`, which checks it first. If a change really needs one of them, say so in your pull request instead of just adding it to the sandbox.
 
 ## Making a change
