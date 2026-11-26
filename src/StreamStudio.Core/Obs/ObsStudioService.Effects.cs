@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Obs.Requests;
 
 namespace StreamStudio.Core.Obs;
 
@@ -9,24 +10,23 @@ internal sealed partial class ObsStudioService
     public async Task<ObsPropertyForm> GetSourcePropertiesFormAsync(string inputName, string? filterName = null, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        var request = new JsonObject { ["sourceName"] = inputName };
-        if (!string.IsNullOrEmpty(filterName)) request["filterName"] = filterName;
-        var response = await _obs.RequestAsync("GetSourcePropertiesForm", request, cancellationToken).ConfigureAwait(false);
+        var response = await _obs.SendAsync(new GetSourcePropertiesForm(inputName, string.IsNullOrEmpty(filterName) ? null : filterName), cancellationToken).ConfigureAwait(false);
         return ObsPropertyForm.FromJson(response);
     }
 
     public async Task PressSourcePropertiesButtonAsync(string inputName, string propertyName, string? filterName = null, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        var request = new JsonObject { ["sourceName"] = inputName, ["propertyName"] = propertyName };
-        if (!string.IsNullOrEmpty(filterName)) request["filterName"] = filterName;
-        await _obs.RequestAsync(filterName is null ? "PressInputPropertiesButton" : "PressSourceFilterPropertiesButton", request, cancellationToken).ConfigureAwait(false);
+        ObsRequest press = filterName is null
+            ? new PressInputPropertiesButton(inputName, propertyName)
+            : new PressSourceFilterPropertiesButton(inputName, propertyName, filterName.Length > 0 ? filterName : null);
+        await _obs.SendAsync(press, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<string>> GetSourceFilterKindsAsync(CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        var response = await _obs.RequestAsync("GetSourceFilterKindList", null, cancellationToken).ConfigureAwait(false);
+        var response = await _obs.SendAsync(new GetSourceFilterKindList(), cancellationToken).ConfigureAwait(false);
         return response.TryGetProperty("sourceFilterKinds", out var kinds) && kinds.ValueKind == JsonValueKind.Array
             ? kinds.EnumerateArray().Select(k => k.ValueKind == JsonValueKind.String ? k.GetString() ?? string.Empty : string.Empty).Where(k => k.Length > 0).ToArray()
             : [];
@@ -35,29 +35,20 @@ internal sealed partial class ObsStudioService
     public async Task<IReadOnlyList<ObsSourceFilterInfo>> GetSourceFiltersAsync(string sourceName, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        var response = await _obs.RequestAsync("GetSourceFilterList", new JsonObject { ["sourceName"] = sourceName }, cancellationToken).ConfigureAwait(false);
-        return response.TryGetProperty("filters", out var filters) && filters.ValueKind == JsonValueKind.Array
-            ? filters.EnumerateArray().Select(ObsSourceFilterInfo.FromJson).OrderBy(f => f.Index).ToArray()
-            : [];
+        return await _obs.ListFiltersAsync(sourceName, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<JsonElement> GetSourceFilterDefaultSettingsAsync(string filterKind, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        var response = await _obs.RequestAsync("GetSourceFilterDefaultSettings", new JsonObject { ["filterKind"] = filterKind }, cancellationToken).ConfigureAwait(false);
+        var response = await _obs.SendAsync(new GetSourceFilterDefaultSettings(filterKind), cancellationToken).ConfigureAwait(false);
         return response.TryGetProperty("defaultFilterSettings", out var settings) ? settings.Clone() : JsonSerializer.SerializeToElement(new JsonObject());
     }
 
     public async Task CreateSourceFilterAsync(string sourceName, string filterName, string filterKind, JsonObject? settings = null, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        await _obs.RequestAsync("CreateSourceFilter", new JsonObject
-        {
-            ["sourceName"] = sourceName,
-            ["filterName"] = filterName,
-            ["filterKind"] = filterKind,
-            ["filterSettings"] = settings?.DeepClone() ?? new JsonObject(),
-        }, cancellationToken).ConfigureAwait(false);
+        await _obs.CreateFilterAsync(sourceName, filterName, filterKind, settings, cancellationToken).ConfigureAwait(false);
         ScheduleRefresh();
     }
 
@@ -75,25 +66,17 @@ internal sealed partial class ObsStudioService
     {
         RequireConnected();
         var wantedIndex = Math.Max(0, index);
-        var create = new JsonObject
-        {
-            ["sourceName"] = sourceName,
-            ["filterName"] = filterName,
-            ["filterKind"] = filterKind,
-            ["filterSettings"] = settings?.DeepClone() ?? new JsonObject(),
-            ["filterIndex"] = wantedIndex,
-            ["filterEnabled"] = enabled,
-        };
+        var create = new CreateSourceFilter(sourceName, filterName, filterKind, settings ?? new JsonObject(), wantedIndex, enabled);
         List<ObsBatchRequest> place =
         [
-            .. enabled ? [] : (ObsBatchRequest[])[new("SetSourceFilterEnabled", new JsonObject { ["sourceName"] = sourceName, ["filterName"] = filterName, ["filterEnabled"] = false })],
-            new("SetSourceFilterIndex", new JsonObject { ["sourceName"] = sourceName, ["filterName"] = filterName, ["filterIndex"] = wantedIndex }),
+            .. enabled ? [] : (ObsBatchRequest[])[new SetSourceFilterEnabled(sourceName, filterName, false)],
+            new SetSourceFilterIndex(sourceName, filterName, wantedIndex),
         ];
 
         // The built-in engine attaches the effect off, places it, then switches it on, all inside the one request.
         if (_obs.Capabilities.HasEngineSceneItemExtras)
         {
-            await _obs.RequestAsync("CreateSourceFilter", create, cancellationToken).ConfigureAwait(false);
+            await _obs.SendAsync(create, cancellationToken).ConfigureAwait(false);
             ScheduleRefresh();
             return;
         }
@@ -101,7 +84,7 @@ internal sealed partial class ObsStudioService
         // Her OBS ignores the place and on/off in the create, so they follow as steps of one batch.
         // A light effect runs it in one frame, so no frame draws it halfway. One that loads a model when it is made (NVIDIA effects,
         // background removal, unknown plugins) runs as a normal batch instead: a one-frame batch would freeze the live picture while it loads.
-        IReadOnlyList<ObsBatchRequest> requests = [new("CreateSourceFilter", create), .. place];
+        IReadOnlyList<ObsBatchRequest> requests = [create, .. place];
         IReadOnlyList<ObsBatchResult> results;
         try
         {
@@ -127,7 +110,7 @@ internal sealed partial class ObsStudioService
     {
         try
         {
-            await _obs.RequestAsync("RemoveSourceFilter", new JsonObject { ["sourceName"] = sourceName, ["filterName"] = filterName }, CancellationToken.None).ConfigureAwait(false);
+            await _obs.RemoveFilterAsync(sourceName, filterName, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is ObsException or ObsRequestException or TimeoutException)
         {
@@ -138,31 +121,25 @@ internal sealed partial class ObsStudioService
     public async Task SetSourceFilterSettingsAsync(string sourceName, string filterName, JsonObject settings, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        await _obs.RequestAsync("SetSourceFilterSettings", new JsonObject
-        {
-            ["sourceName"] = sourceName,
-            ["filterName"] = filterName,
-            ["filterSettings"] = settings.DeepClone(),
-            ["overlay"] = true,
-        }, cancellationToken).ConfigureAwait(false);
+        await _obs.SendAsync(new SetSourceFilterSettings(sourceName, filterName, settings, true), cancellationToken).ConfigureAwait(false);
     }
 
     public async Task SetSourceFilterEnabledAsync(string sourceName, string filterName, bool enabled, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        await _obs.RequestAsync("SetSourceFilterEnabled", new JsonObject { ["sourceName"] = sourceName, ["filterName"] = filterName, ["filterEnabled"] = enabled }, cancellationToken).ConfigureAwait(false);
+        await _obs.SetFilterEnabledAsync(sourceName, filterName, enabled, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task SetSourceFilterIndexAsync(string sourceName, string filterName, int index, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        await _obs.RequestAsync("SetSourceFilterIndex", new JsonObject { ["sourceName"] = sourceName, ["filterName"] = filterName, ["filterIndex"] = index }, cancellationToken).ConfigureAwait(false);
+        await _obs.MoveFilterAsync(sourceName, filterName, index, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task RemoveSourceFilterAsync(string sourceName, string filterName, CancellationToken cancellationToken = default)
     {
         RequireConnected();
-        await _obs.RequestAsync("RemoveSourceFilter", new JsonObject { ["sourceName"] = sourceName, ["filterName"] = filterName }, cancellationToken).ConfigureAwait(false);
+        await _obs.RemoveFilterAsync(sourceName, filterName, cancellationToken).ConfigureAwait(false);
         ScheduleRefresh();
     }
 }

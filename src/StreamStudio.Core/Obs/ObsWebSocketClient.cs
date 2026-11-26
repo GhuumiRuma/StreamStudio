@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Obs.Requests;
 
 namespace StreamStudio.Core.Obs;
 
@@ -453,6 +454,9 @@ public sealed class ObsRequestException(string requestType, int code, string? co
     public const int NotSentToAnotherComputer = -1;
 }
 
-public sealed record ObsBatchRequest(string RequestType, JsonObject? RequestData = null);
+public sealed record ObsBatchRequest(string RequestType, JsonObject? RequestData = null)
+{
+    internal ObsBatchRequest(IObsRequest request) : this(request.RequestType, request.RequestData()) { }
+}
 
 public sealed record ObsBatchResult(string RequestType, bool Success, int Code, string? Comment, JsonElement ResponseData);

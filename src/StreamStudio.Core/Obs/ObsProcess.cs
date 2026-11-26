@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
+using StreamStudio.Core.Obs.Requests;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
@@ -525,7 +526,7 @@ internal sealed class ObsProcessManager : IObsProcess
         try
         {
             results = await _obs.RequestBatchAsync(
-                [new("GetStreamStatus", null), new("GetRecordStatus", null), new("GetReplayBufferStatus", null), new("GetVirtualCamStatus", null)],
+                [new GetStreamStatus(), new GetRecordStatus(), new GetReplayBufferStatus(), new GetVirtualCamStatus()],
                 false,
                 cancellationToken).ConfigureAwait(false);
         }
