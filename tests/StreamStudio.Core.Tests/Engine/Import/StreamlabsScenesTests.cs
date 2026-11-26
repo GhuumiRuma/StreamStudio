@@ -852,6 +852,27 @@ public sealed class StreamlabsScenesTests : IDisposable
         Assert.Contains("GAMEPLAY (2)", names);
     }
 
+    [Fact]
+    public void A_number_given_to_a_name_is_never_handed_out_twice()
+    {
+        var slobs = CreateRoot();
+        WriteManifest(slobs, activeId: "main");
+        var collection = Collection("Main", 1920, 1080);
+        var sources = collection["sources"]!["items"]!.AsArray();
+        sources.Add(new JsonObject { ["id"] = "src-cam-1", ["name"] = "Cam", ["type"] = "image_source", ["settings"] = new JsonObject() });
+        sources.Add(new JsonObject { ["id"] = "src-cam-2", ["name"] = "Cam", ["type"] = "image_source", ["settings"] = new JsonObject() });
+        sources.Add(new JsonObject { ["id"] = "src-cam-3", ["name"] = "Cam (2)", ["type"] = "image_source", ["settings"] = new JsonObject() });
+        WriteCollection(slobs, "main", collection);
+
+        var conversion = Reader(slobs).Convert("main", 1920, 1080)!;
+
+        var names = conversion.ObsCollection["sources"]!.AsArray().OfType<JsonObject>().Select(s => s["name"]!.GetValue<string>()).ToList();
+        Assert.Equal(names.Count, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Contains("Cam", names);
+        Assert.Contains("Cam (2)", names);
+        Assert.Contains("Cam (2) (2)", names);
+    }
+
     private StreamlabsScenes Reader(string slobs) => new(null, new StreamlabsScenesOptions { Environment = key => key == "STREAMSTUDIO_SLOBS_CONFIG_DIR" ? slobs : null, AppDataFolder = Path.Combine(_root, "no-real-appdata"), Sleep = _ => { } });
 
     private string CreateRoot()

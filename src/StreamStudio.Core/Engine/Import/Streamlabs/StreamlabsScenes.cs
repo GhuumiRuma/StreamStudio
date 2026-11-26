@@ -943,19 +943,16 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
         }
     }
 
+    /// <summary>Hands out each name once, whatever its case: a name that's taken gets the first free number, "Cam (2)".</summary>
     private sealed class NameDeduper
     {
-        private readonly Dictionary<string, int> _seen = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _taken = new(StringComparer.OrdinalIgnoreCase);
+
         public string Unique(string name)
         {
-            if (!_seen.TryGetValue(name, out var count))
-            {
-                _seen[name] = 1;
-                return name;
-            }
-            count++;
-            _seen[name] = count;
-            return $"{name} ({count.ToString(CultureInfo.InvariantCulture)})";
+            var unique = UniqueNames.Find(name, _taken.Contains, number => UniqueNames.Bracketed(name, number));
+            _taken.Add(unique);
+            return unique;
         }
     }
 
