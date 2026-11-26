@@ -220,7 +220,7 @@ public sealed class ObsControllerTests
         await using var server = await FakeObsServer.StartAsync();
         var settings = new InMemorySettings(new AppSettings { Obs = new ObsSettings { Host = "127.0.0.1", Port = server.Port } });
         var log = new CaptureLogger<ObsController>();
-        var controller = new ObsController(settings, new FakeSecrets(), new FakeRelay(), new FakeOverlay(), log);
+        var controller = new ObsController(settings, new FakeSecrets(), new FakeRelay(), new FakeOverlay(), log, new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout });
         await controller.ConnectAsync(TestContext.Current.CancellationToken);
         var order = new System.Collections.Concurrent.ConcurrentQueue<string>();
         controller.StatusChanged += (_, _) => order.Enqueue("status " + controller.Status.State);
@@ -242,7 +242,7 @@ public sealed class ObsControllerTests
     private static ObsController CreateController(int port, FakeSecrets? secrets = null, ObsWebSocketOptions? options = null)
     {
         var settings = new InMemorySettings(new AppSettings { Obs = new ObsSettings { Host = "127.0.0.1", Port = port } });
-        return new ObsController(settings, secrets ?? new FakeSecrets(), new FakeRelay(), new FakeOverlay(), NullLogger<ObsController>.Instance, options);
+        return new ObsController(settings, secrets ?? new FakeSecrets(), new FakeRelay(), new FakeOverlay(), NullLogger<ObsController>.Instance, options ?? new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout });
     }
 
     private sealed class FakeSecrets : ISecretStore { private readonly Dictionary<string, string> _values = []; public string? LoadWarning => null; public event EventHandler<string>? Changed; public string? Get(string name) => _values.GetValueOrDefault(name); public bool Has(string name) => _values.ContainsKey(name); public void Set(string name, string? value) { if (string.IsNullOrEmpty(value)) _values.Remove(name); else _values[name] = value; Changed?.Invoke(this, name); } }
