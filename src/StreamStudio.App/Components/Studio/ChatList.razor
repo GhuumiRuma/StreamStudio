@@ -127,7 +127,7 @@
 
     protected override async ValueTask DisposeAsyncCore()
     {
-        await _script.ReleaseAsync(_attached ? "detach" : null, _list);
+        await _script.ReleaseAsync("detach", _list);
         _self?.Dispose();
     }
 }
