@@ -219,8 +219,7 @@ internal sealed partial class ObsStudioService
                 .SelectMany(s => s.Items.Where(i => string.Equals(i.SourceName, sourceName, StringComparison.Ordinal)).Select(i => (Scene: s.Name, Item: i)))
                 .Select(p => ((string Scene, ObsSceneItem Item)?)p)
                 .FirstOrDefault();
-        var created = await _obs.SendAsync(new CreateSceneItem(sceneName, sourceName, audioOnly), cancellationToken).ConfigureAwait(false);
-        var itemId = created ?? 0;
+        var itemId = await _obs.SendAsync(new CreateSceneItem(sceneName, sourceName, audioOnly), cancellationToken).ConfigureAwait(false) ?? 0;
         if (!audioOnly && itemId > 0)
         {
             if (model is { } from)
@@ -566,8 +565,7 @@ internal sealed partial class ObsStudioService
             name = ValidateNewName(source.Name);
             var kind = ObsSources.ResolveKind(ObsSources.UnversionedKindFor(source.Type), await GetInputKindsAsync(cancellationToken).ConfigureAwait(false))
                 ?? throw new InvalidOperationException("Your OBS can't add this kind of source.");
-            var created = await _obs.SendAsync(new CreateInput(sceneName, name, kind, settings, false), cancellationToken).ConfigureAwait(false);
-            itemId = created ?? throw new ObsException("OBS didn't say where it put the source.");
+            itemId = await _obs.SendAsync(new CreateInput(sceneName, name, kind, settings, false), cancellationToken).ConfigureAwait(false) ?? throw new ObsException("OBS didn't say where it put the source.");
         }
 
         if (!ObsSources.IsAudioOnly(ObsSources.KindFor(source.Type)))
@@ -759,15 +757,13 @@ internal sealed partial class ObsStudioService
         int itemId;
         if (overlayExists)
         {
-            var created = await _obs.SendAsync(new CreateSceneItem(sceneName, name, true), cancellationToken).ConfigureAwait(false);
-            itemId = created ?? 0;
+            itemId = await _obs.SendAsync(new CreateSceneItem(sceneName, name, true), cancellationToken).ConfigureAwait(false) ?? 0;
         }
         else
         {
             var (width, height) = CanvasSize(State);
             var settings = ObsSources.InitialSettings(new ObsNewSource(ObsNewSourceType.Overlay, name), (int)width, (int)height, _overlay.OverlayUrl);
-            var created = await _obs.SendAsync(new CreateInput(sceneName, name, "browser_source", settings, true), cancellationToken).ConfigureAwait(false);
-            itemId = created ?? 0;
+            itemId = await _obs.SendAsync(new CreateInput(sceneName, name, "browser_source", settings, true), cancellationToken).ConfigureAwait(false) ?? 0;
             try
             {
                 // Like "Set up OBS for me": so she hears the soundboard in her headphones too.

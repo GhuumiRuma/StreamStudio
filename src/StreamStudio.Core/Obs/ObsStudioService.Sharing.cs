@@ -80,8 +80,7 @@ internal sealed partial class ObsStudioService
                     var recipe = await CaptureItemSettingsAsync(new ObsItemRecipe(scene, other, item.Index, item.Enabled, item.Locked, item.Transform, null), item.Id, cancellationToken).ConfigureAwait(false);
 
                     // The new item goes in hidden and in place first, so viewers never see a gap or a jump.
-                    var created = await _obs.SendAsync(new CreateSceneItem(scene, keep, false), cancellationToken).ConfigureAwait(false);
-                    var newId = created ?? throw new ObsException("OBS didn't say where it put the source.");
+                    var newId = await _obs.SendAsync(new CreateSceneItem(scene, keep, false), cancellationToken).ConfigureAwait(false) ?? throw new ObsException("OBS didn't say where it put the source.");
                     added.Add((scene, newId));
                     await ApplyItemSettingsAsync(recipe with { SourceName = keep }, newId, cancellationToken).ConfigureAwait(false);
                     await _obs.SendAsync(new SetSceneItemTransform(scene, newId, item.Transform.ToRequestJson()), cancellationToken).ConfigureAwait(false);

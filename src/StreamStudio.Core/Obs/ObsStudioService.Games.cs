@@ -55,8 +55,7 @@ internal sealed partial class ObsStudioService
         var name = ObsSources.UniqueName(baseName, AllNames(State));
 
         // Made hidden in the first scene that has the game; nothing shows until it's in the game's spot.
-        var created = await _obs.SendAsync(new CreateInput(games[0].Scene, name, kind, settings, false), cancellationToken).ConfigureAwait(false);
-        var firstId = created ?? 0;
+        var firstId = await _obs.SendAsync(new CreateInput(games[0].Scene, name, kind, settings, false), cancellationToken).ConfigureAwait(false) ?? 0;
         var places = new List<ObsGameFallbackPlace>();
         if (firstId > 0)
         {
