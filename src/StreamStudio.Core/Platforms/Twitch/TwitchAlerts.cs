@@ -509,7 +509,7 @@ internal sealed class TwitchAlerts : ITwitchAlerts, IAsyncDisposable
         var info = AlertCatalog.Of(kind);
         try
         {
-            for (var attempt = 1; ; attempt++)
+            return await TwitchRetry.UntilSettledAsync<Subscribing>(async attempt =>
             {
                 var reply = await _account.CallAsync(
                     (session, ct) => _api.SubscribeEventAsync(session, sessionId, info.EventType, info.EventVersion, Condition(kind, session.UserId), ct),
@@ -526,26 +526,17 @@ internal sealed class TwitchAlerts : ITwitchAlerts, IAsyncDisposable
                     return new Subscribing(Outcome.Subscribed, reply.Value?.Id);
                 }
 
-                switch (reply.Kind)
+                if (reply.Kind is TwitchReplyKind.NotConnected or TwitchReplyKind.SignInLost) return new Subscribing(Outcome.Stopped);
+                if (reply.Kind.IsRefusal() || reply.Kind == TwitchReplyKind.Unexpected)
                 {
-                    case TwitchReplyKind.NotConnected or TwitchReplyKind.SignInLost:
-                        return new Subscribing(Outcome.Stopped);
-                    case TwitchReplyKind.BadRequest or TwitchReplyKind.Unauthorized or TwitchReplyKind.Forbidden or TwitchReplyKind.NotFound or TwitchReplyKind.Unexpected:
-                        _logger.LogInformation("Twitch alerts: Twitch didn't allow {Kind} alerts (it answered {Status}).", kind, reply.Status);
-                        return new Subscribing(Outcome.Refused);
+                    _logger.LogInformation("Twitch alerts: Twitch didn't allow {Kind} alerts (it answered {Status}).", kind, reply.Status);
+                    return new Subscribing(Outcome.Refused);
                 }
 
-                if (attempt >= SubscribeTries)
-                {
-                    _logger.LogInformation("Twitch alerts: couldn't reach Twitch for {Kind} alerts ({Reply}); trying again soon.", kind, reply.Kind);
-                    return new Subscribing(Outcome.TryLater);
-                }
-
-                var wait = reply.Kind == TwitchReplyKind.RateLimited
-                    ? TwitchWaits.UntilReset(reply.RateLimit, _time.GetUtcNow(), SubscribeRetry, RetryLater)
-                    : TimeSpan.FromTicks(SubscribeRetry.Ticks * attempt);
-                await Task.Delay(wait, _time, cancellationToken).ConfigureAwait(false);
-            }
+                if (attempt < SubscribeTries) return TwitchRetry.After(RetryWait(reply, attempt));
+                _logger.LogInformation("Twitch alerts: couldn't reach Twitch for {Kind} alerts ({Reply}); trying again soon.", kind, reply.Kind);
+                return new Subscribing(Outcome.TryLater);
+            }, _time, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -582,38 +573,34 @@ internal sealed class TwitchAlerts : ITwitchAlerts, IAsyncDisposable
     {
         try
         {
-            for (var attempt = 1; ; attempt++)
+            return await TwitchRetry.UntilSettledAsync<Removal>(async attempt =>
             {
                 var reply = await _account.CallAsync((session, ct) => _api.DeleteEventSubscriptionAsync(session, id, ct), cancellationToken).ConfigureAwait(false);
 
                 // Twitch says it's not there: it's gone already.
                 if (reply.Ok || reply.Kind == TwitchReplyKind.NotFound) return Removal.Done;
-                switch (reply.Kind)
+                if (reply.Kind is TwitchReplyKind.NotConnected or TwitchReplyKind.SignInLost) return Removal.Stopped;
+                if (reply.Kind.IsRefusal() || reply.Kind == TwitchReplyKind.Unexpected)
                 {
-                    case TwitchReplyKind.NotConnected or TwitchReplyKind.SignInLost:
-                        return Removal.Stopped;
-                    case TwitchReplyKind.BadRequest or TwitchReplyKind.Unauthorized or TwitchReplyKind.Forbidden or TwitchReplyKind.Unexpected:
-                        _logger.LogInformation("Twitch alerts: Twitch didn't take {Kind} alerts back (it answered {Status}).", kind, reply.Status);
-                        return Removal.Failed;
-                }
-
-                if (attempt >= SubscribeTries)
-                {
-                    _logger.LogInformation("Twitch alerts: couldn't reach Twitch to take {Kind} alerts back ({Reply}).", kind, reply.Kind);
+                    _logger.LogInformation("Twitch alerts: Twitch didn't take {Kind} alerts back (it answered {Status}).", kind, reply.Status);
                     return Removal.Failed;
                 }
 
-                var wait = reply.Kind == TwitchReplyKind.RateLimited
-                    ? TwitchWaits.UntilReset(reply.RateLimit, _time.GetUtcNow(), SubscribeRetry, RetryLater)
-                    : TimeSpan.FromTicks(SubscribeRetry.Ticks * attempt);
-                await Task.Delay(wait, _time, cancellationToken).ConfigureAwait(false);
-            }
+                if (attempt < SubscribeTries) return TwitchRetry.After(RetryWait(reply, attempt));
+                _logger.LogInformation("Twitch alerts: couldn't reach Twitch to take {Kind} alerts back ({Reply}).", kind, reply.Kind);
+                return Removal.Failed;
+            }, _time, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return Removal.Stopped;
         }
     }
+
+    /// <summary>The wait before trying a subscription again: until Twitch's rate limit resets, or a little longer each try.</summary>
+    private TimeSpan RetryWait<T>(TwitchReply<T> reply, int attempt) where T : class => reply.Kind == TwitchReplyKind.RateLimited
+        ? TwitchWaits.UntilReset(reply.RateLimit, _time.GetUtcNow(), SubscribeRetry, RetryLater)
+        : TimeSpan.FromTicks(SubscribeRetry.Ticks * attempt);
 
     private void Moved(int run, string sessionId)
     {
