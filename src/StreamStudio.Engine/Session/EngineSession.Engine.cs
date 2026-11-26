@@ -189,32 +189,25 @@ internal sealed partial class EngineSession
                     result.Add((JsonNode)new JsonObject { ["source"] = name, ["kind"] = ObsObjects.UnversionedKind(source.Handle) });
                 }
 
-                var filters = ObsEnum.Filters(source.Handle);
-                try
+                using var filters = ObsEnum.Filters(source.Handle);
+                foreach (var filter in filters)
                 {
-                    foreach (var filter in filters)
+                    if (!IsUsableKind(filter.Handle))
                     {
-                        if (!IsUsableKind(filter.Handle))
+                        result.Add((JsonNode)new JsonObject
                         {
-                            result.Add((JsonNode)new JsonObject
-                            {
-                                ["source"] = name,
-                                ["kind"] = ObsObjects.UnversionedKind(filter.Handle),
-                                ["filter"] = ObsObjects.Name(filter.Handle),
-                            });
-                        }
+                            ["source"] = name,
+                            ["kind"] = ObsObjects.UnversionedKind(filter.Handle),
+                            ["filter"] = ObsObjects.Name(filter.Handle),
+                        });
                     }
-                }
-                finally
-                {
-                    ObsEnum.DisposeAll(filters);
                 }
             }
         }
         finally
         {
-            ObsEnum.DisposeAll(sources);
-            ObsEnum.DisposeAll(scenes);
+            sources.Dispose();
+            scenes.Dispose();
         }
 
         return result;
