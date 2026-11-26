@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using StreamStudio.Engine.Interop;
 
 namespace StreamStudio.Engine.Runtime;
@@ -59,41 +58,22 @@ internal readonly record struct StreamOutputStats(
 
 /// <summary>
 /// One live stream: a video encoder (NVENC or x264, constant bitrate, a keyframe every 2 seconds), an AAC audio
-/// encoder and an <c>rtmp_output</c> sending to Stream Studio's relay. Create, start and stop on the dispatcher
-/// thread. <see cref="Changed"/> is raised on libobs threads and must not block.
+/// encoder and an <c>rtmp_output</c> sending to Stream Studio's relay.
 /// </summary>
-internal sealed unsafe class StreamOutput : IDisposable
+internal sealed class StreamOutput() : ObsOutputBase("stream", reconnects: true)
 {
     public const string NvencEncoderId = "obs_nvenc_h264_tex";
     public const string X264EncoderId = "obs_x264";
     public const string AacEncoderId = "ffmpeg_aac";
-    private const string Category = "stream";
-
-    private static readonly (string Signal, nint Callback)[] s_signals =
-    [
-        ("start", (nint)(delegate* unmanaged<nint, nint, void>)&OnStart),
-        ("stop", (nint)(delegate* unmanaged<nint, nint, void>)&OnStop),
-        ("reconnect", (nint)(delegate* unmanaged<nint, nint, void>)&OnReconnect),
-        ("reconnect_success", (nint)(delegate* unmanaged<nint, nint, void>)&OnReconnectSuccess),
-    ];
 
     private readonly ConcurrentQueue<StreamOutputEvent> _history = new();
-    private GCHandle _self;
     private string _label = "Stream";
-    private nint _output;
     private nint _service;
-    private nint _videoEncoder;
-    private nint _audioEncoder;
-    private bool _connected;
-
-    public event Action<StreamOutputEvent>? Changed;
 
     public string? VideoEncoderId { get; private set; }
 
-    public bool IsActive => _output != 0 && Obs.obs_output_active(_output);
-
     /// <summary>The sound encoder, for a <see cref="StreamOutputSource"/> that goes with this stream; owned by this output.</summary>
-    public nint AudioEncoder => _audioEncoder;
+    public nint AudioEncoder => Encoders.Audio;
 
     /// <summary>Everything that happened to this output, oldest first.</summary>
     public IReadOnlyCollection<StreamOutputEvent> History => _history;
@@ -149,202 +129,67 @@ internal sealed unsafe class StreamOutput : IDisposable
     /// </summary>
     public bool Start(StreamOutputOptions options, IReadOnlySet<string> encoderTypes, out string? error, StreamOutputSource? source = null)
     {
-        if (_output != 0)
+        if (Output != 0)
         {
             throw new InvalidOperationException("This stream output was already started.");
         }
 
-        error = null;
         var name = source?.Name ?? "Stream Studio";
         _label = source?.Name ?? "Stream";
         VideoEncoderId = PickVideoEncoder(encoderTypes, options.Encoder);
         if (options.Encoder == VideoEncoderChoice.Nvenc && VideoEncoderId != NvencEncoderId)
         {
-            error = "This PC's graphics card encoder (NVENC) isn't available.";
-            return false;
+            return Fail("This PC's graphics card encoder (NVENC) isn't available.", out error);
         }
 
         EngineLog.Current.Info(Category, $"Starting {(source is null ? "stream" : name)} to {options} with {VideoEncoderId}.");
-        _videoEncoder = CreateEncoder(VideoEncoderId, VideoEncoderSettings(VideoEncoderId, options), $"{name} video", audio: false);
-        if (_videoEncoder == 0 && VideoEncoderId == NvencEncoderId && options.Encoder == VideoEncoderChoice.Auto)
-        {
-            EngineLog.Current.Warn(Category, "NVENC could not be created; falling back to x264.");
-            VideoEncoderId = X264EncoderId;
-            _videoEncoder = CreateEncoder(VideoEncoderId, VideoEncoderSettings(VideoEncoderId, options), $"{name} video", audio: false);
-        }
-
-        _audioEncoder = source is { SharedAudioEncoder: not 0 }
+        VideoEncoderId = Encoders.MakeVideo(VideoEncoderId, id => VideoEncoderSettings(id, options), $"{name} video",
+            options.Encoder == VideoEncoderChoice.Auto ? "NVENC could not be created; falling back to x264." : null);
+        Encoders.Audio = source is { SharedAudioEncoder: not 0 }
             ? Obs.obs_encoder_get_ref(source.SharedAudioEncoder)
-            : CreateEncoder(AacEncoderId, [("bitrate", (long)options.AudioBitrateKbps)], $"{name} audio", audio: true);
-        if (_videoEncoder == 0 || _audioEncoder == 0)
+            : EncoderSet.MakeAudio(options.AudioBitrateKbps, $"{name} audio");
+        if (Encoders.Missing is { } missing)
         {
-            error = _videoEncoder == 0 ? "The video encoder couldn't be created." : "The audio encoder couldn't be created.";
-            Release();
-            return false;
+            return Fail(missing, out error);
         }
 
         // The divisor only takes effect when it's set before the video.
-        if (source is { FrameRateDivisor: > 1 } && !Obs.obs_encoder_set_frame_rate_divisor(_videoEncoder, source.FrameRateDivisor))
+        if (source is { FrameRateDivisor: > 1 } && !Obs.obs_encoder_set_frame_rate_divisor(Encoders.Video, source.FrameRateDivisor))
         {
             EngineLog.Current.Warn(Category, $"{name} couldn't skip frames, so it sends every frame.");
         }
 
-        Obs.obs_encoder_set_video(_videoEncoder, source is null ? Obs.obs_get_video() : source.Video);
+        Obs.obs_encoder_set_video(Encoders.Video, source is null ? Obs.obs_get_video() : source.Video);
         if (source is not { SharedAudioEncoder: not 0 })
         {
-            Obs.obs_encoder_set_audio(_audioEncoder, Obs.obs_get_audio());
+            Obs.obs_encoder_set_audio(Encoders.Audio, Obs.obs_get_audio());
         }
 
         _service = RelayService.Create(options.Server, options.Key);
-        _output = Obs.obs_output_create("rtmp_output", $"{name} stream", 0, 0);
-        if (_service == 0 || _output == 0)
+        Output = Obs.obs_output_create("rtmp_output", $"{name} stream", 0, 0);
+        if (_service == 0 || Output == 0)
         {
-            error = "The stream output couldn't be created.";
-            Release();
-            return false;
+            return Fail("The stream output couldn't be created.", out error);
         }
 
-        Obs.obs_output_set_video_encoder(_output, _videoEncoder);
-        Obs.obs_output_set_audio_encoder(_output, _audioEncoder, 0);
-        Obs.obs_output_set_service(_output, _service);
-        Obs.obs_output_set_reconnect_settings(_output, 25, 2);
-
-        _self = GCHandle.Alloc(this);
-        var handler = Obs.obs_output_get_signal_handler(_output);
-        foreach (var (signal, callback) in s_signals)
-        {
-            Obs.signal_handler_connect(handler, signal, (delegate* unmanaged<nint, nint, void>)callback, GCHandle.ToIntPtr(_self));
-        }
-
-        _connected = true;
-        if (!Obs.obs_output_start(_output))
-        {
-            var lastError = Utf8.ReadOrNull(Obs.obs_output_get_last_error(_output));
-            error = string.IsNullOrWhiteSpace(lastError) ? "The stream couldn't start." : lastError;
-            EngineLog.Current.Warn(Category, $"The stream couldn't start: {error}");
-            Release();
-            return false;
-        }
-
-        return true;
+        Obs.obs_output_set_video_encoder(Output, Encoders.Video);
+        Obs.obs_output_set_audio_encoder(Output, Encoders.Audio, 0);
+        Obs.obs_output_set_service(Output, _service);
+        Obs.obs_output_set_reconnect_settings(Output, 25, 2);
+        ConnectSignals();
+        return StartOutput("stream", out error);
     }
 
-    /// <summary>Asks the output to stop; <see cref="StreamOutputEventKind.Stopped"/> follows once it has.</summary>
-    public void Stop(bool force = false)
-    {
-        if (_output == 0)
-        {
-            return;
-        }
-
-        if (force)
-        {
-            Obs.obs_output_force_stop(_output);
-        }
-        else
-        {
-            Obs.obs_output_stop(_output);
-        }
-    }
-
-    public StreamOutputStats GetStats() => _output == 0
+    public StreamOutputStats GetStats() => Output == 0
         ? default
         : new StreamOutputStats(
-            Obs.obs_output_active(_output),
-            Obs.obs_output_reconnecting(_output),
-            Obs.obs_output_get_total_frames(_output),
-            Obs.obs_output_get_frames_dropped(_output),
-            Obs.obs_output_get_total_bytes(_output),
-            Obs.obs_output_get_connect_time_ms(_output),
-            Obs.obs_output_get_congestion(_output));
-
-    public void Dispose() => Release();
-
-    internal static nint CreateEncoder(string id, IReadOnlyList<(string Name, object Value)> values, string encoderName, bool audio, int mixIndex = 0)
-    {
-        var settings = Obs.obs_data_create();
-        try
-        {
-            foreach (var (name, value) in values)
-            {
-                switch (value)
-                {
-                    case string text:
-                        Obs.obs_data_set_string(settings, name, text);
-                        break;
-                    case long number:
-                        Obs.obs_data_set_int(settings, name, number);
-                        break;
-                    case bool flag:
-                        Obs.obs_data_set_bool(settings, name, flag);
-                        break;
-                    default:
-                        throw new ArgumentException($"Unsupported setting type for {name}.", nameof(values));
-                }
-            }
-
-            return audio
-                ? Obs.obs_audio_encoder_create(id, encoderName, settings, (nuint)mixIndex, 0)
-                : Obs.obs_video_encoder_create(id, encoderName, settings, 0);
-        }
-        finally
-        {
-            Obs.obs_data_release(settings);
-        }
-    }
-
-    private void Release()
-    {
-        if (_output != 0)
-        {
-            if (_connected)
-            {
-                var handler = Obs.obs_output_get_signal_handler(_output);
-                foreach (var (signal, callback) in s_signals)
-                {
-                    Obs.signal_handler_disconnect(handler, signal, (delegate* unmanaged<nint, nint, void>)callback, GCHandle.ToIntPtr(_self));
-                }
-
-                _connected = false;
-            }
-
-            Obs.obs_output_release(_output);
-            _output = 0;
-        }
-
-        if (_self.IsAllocated)
-        {
-            _self.Free();
-        }
-
-        if (_service != 0)
-        {
-            Obs.obs_service_release(_service);
-            _service = 0;
-        }
-
-        if (_videoEncoder != 0)
-        {
-            Obs.obs_encoder_release(_videoEncoder);
-            _videoEncoder = 0;
-        }
-
-        if (_audioEncoder != 0)
-        {
-            Obs.obs_encoder_release(_audioEncoder);
-            _audioEncoder = 0;
-        }
-    }
-
-    private void Raise(StreamOutputEvent e)
-    {
-        _history.Enqueue(e);
-        EngineLog.Current.Write(
-            e.Kind == StreamOutputEventKind.Stopped && e.Code != ObsConst.OutputSuccess ? EngineLogLevel.Warning : EngineLogLevel.Info,
-            Category,
-            e.Kind == StreamOutputEventKind.Stopped ? $"{_label} stopped: {DescribeStopCode(e.Code)}{(string.IsNullOrWhiteSpace(e.Error) ? string.Empty : " (" + e.Error + ")")}" : $"{_label} {e.Kind}.");
-        Changed?.Invoke(e);
-    }
+            Obs.obs_output_active(Output),
+            Obs.obs_output_reconnecting(Output),
+            Obs.obs_output_get_total_frames(Output),
+            Obs.obs_output_get_frames_dropped(Output),
+            Obs.obs_output_get_total_bytes(Output),
+            Obs.obs_output_get_connect_time_ms(Output),
+            Obs.obs_output_get_congestion(Output));
 
     /// <summary>A plain explanation of an <c>OBS_OUTPUT_*</c> stop code.</summary>
     internal static string DescribeStopCode(int code) => code switch
@@ -360,59 +205,18 @@ internal sealed unsafe class StreamOutput : IDisposable
         _ => string.Create(CultureInfo.InvariantCulture, $"error {code}"),
     };
 
-    private static StreamOutput? From(nint data) => data == 0 ? null : GCHandle.FromIntPtr(data).Target as StreamOutput;
-
-    [UnmanagedCallersOnly]
-    private static void OnStart(nint data, nint calldata)
+    protected override void ReleaseService()
     {
-        try
+        if (_service != 0)
         {
-            From(data)?.Raise(new StreamOutputEvent(StreamOutputEventKind.Started));
-        }
-        catch (Exception ex)
-        {
-            EngineLog.Current.Error(Category, "Start signal failed.", ex);
+            Obs.obs_service_release(_service);
+            _service = 0;
         }
     }
 
-    [UnmanagedCallersOnly]
-    private static void OnStop(nint data, nint calldata)
-    {
-        try
-        {
-            nint error = 0;
-            Obs.calldata_get_string(calldata, "last_error", &error);
-            From(data)?.Raise(new StreamOutputEvent(StreamOutputEventKind.Stopped, (int)Obs.CalldataInt(calldata, "code"), Utf8.ReadOrNull(error)));
-        }
-        catch (Exception ex)
-        {
-            EngineLog.Current.Error(Category, "Stop signal failed.", ex);
-        }
-    }
+    protected override void Track(StreamOutputEvent e) => _history.Enqueue(e);
 
-    [UnmanagedCallersOnly]
-    private static void OnReconnect(nint data, nint calldata)
-    {
-        try
-        {
-            From(data)?.Raise(new StreamOutputEvent(StreamOutputEventKind.Reconnecting));
-        }
-        catch (Exception ex)
-        {
-            EngineLog.Current.Error(Category, "Reconnect signal failed.", ex);
-        }
-    }
-
-    [UnmanagedCallersOnly]
-    private static void OnReconnectSuccess(nint data, nint calldata)
-    {
-        try
-        {
-            From(data)?.Raise(new StreamOutputEvent(StreamOutputEventKind.Reconnected));
-        }
-        catch (Exception ex)
-        {
-            EngineLog.Current.Error(Category, "Reconnected signal failed.", ex);
-        }
-    }
+    protected override string Describe(StreamOutputEvent e) => e.Kind == StreamOutputEventKind.Stopped
+        ? $"{_label} stopped: {DescribeStopCode(e.Code)}{(string.IsNullOrWhiteSpace(e.Error) ? string.Empty : " (" + e.Error + ")")}"
+        : $"{_label} {e.Kind}.";
 }
