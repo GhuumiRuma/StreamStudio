@@ -147,7 +147,7 @@ public sealed class PopOutWindowControllerTests
 
         public event EventHandler? ScreenChanged;
 
-        public void Apply(bool open, bool locked) => Apply(open);
+        public void Apply(ChatWindowState state) => Apply(state.Open);
 
         public void Apply(bool open)
         {

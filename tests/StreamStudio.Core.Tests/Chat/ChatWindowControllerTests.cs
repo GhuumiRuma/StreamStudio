@@ -468,7 +468,7 @@ public sealed class ChatWindowControllerTests : IDisposable
 
         public event EventHandler? ScreenChanged;
 
-        public void Apply(bool open, bool locked) => Applied.Add((open, locked));
+        public void Apply(ChatWindowState state) => Applied.Add((state.Open, state.Locked));
 
         public void PressClose() => CloseRequested?.Invoke(this, EventArgs.Empty);
 

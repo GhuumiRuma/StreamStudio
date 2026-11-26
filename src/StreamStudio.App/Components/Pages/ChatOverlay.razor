@@ -80,7 +80,7 @@
         <div class="ss-card ss-stack">
             <h2 class="ss-card-title">Live chat in the app</h2>
             <div class="ss-row">
-                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.WindowNew())" OnClick="ToggleChatWindow">@(ChatWindow.IsOpen ? ChatWindowPresenter.CloseLabel : ChatWindowPresenter.OpenLabel)</FluentButton>
+                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size20.WindowNew())" OnClick="ChatWindow.Toggle">@(ChatWindow.IsOpen ? ChatWindowPresenter.CloseLabel : ChatWindowPresenter.OpenLabel)</FluentButton>
                 @if (ChatWindow.IsOpen)
                 {
                     @* Another way to lock and unlock it, for when the shortcut can't be used. *@
@@ -170,7 +170,6 @@
     private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
     private void OnGuardChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
     private void OnChatWindowChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-    private void ToggleChatWindow() { if (ChatWindow.IsOpen) ChatWindow.Close(); else ChatWindow.Open(); }
     private void ToggleChatWindowLock() => ChatWindow.SetLocked(!ChatWindow.IsLocked);
 
     private void DismissNote(string id) => Settings.Update(s =>

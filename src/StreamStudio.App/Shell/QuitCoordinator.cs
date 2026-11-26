@@ -3,8 +3,6 @@ using System.Windows;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using StreamStudio.Core.Camera;
-using StreamStudio.Core.Chat;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Obs;
@@ -12,7 +10,6 @@ using StreamStudio.Core.Processes;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Shell;
-using StreamStudio.Core.Sounds;
 using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Studio;
 
@@ -98,9 +95,7 @@ internal sealed class QuitCoordinator(Func<Window?> mainWindow)
 
     public void HideWindowForQuit()
     {
-        CloseChatWindowForQuit();
-        CloseSoundboardWindowForQuit();
-        CloseCameraWindowForQuit();
+        ClosePopOutWindowsForQuit();
         CloseMagicMirrorForQuit();
         CloseRecorderForQuit();
         StopRecordingPlaybackForQuit();
@@ -122,81 +117,51 @@ internal sealed class QuitCoordinator(Func<Window?> mainWindow)
         }
     }
 
-    /// <summary>The chat window over a game opens again, where she left it, if it was open when Stream Studio last closed.</summary>
-    public void RestoreChatWindow()
+    /// <summary>
+    /// The pop-out windows (the chat window over a game, the soundboard and the camera window, in that order) open again
+    /// where she left them, if they were open when Stream Studio last closed.
+    /// </summary>
+    public void RestorePopOutWindows()
     {
-        try
+        foreach (var window in PopOutWindows())
         {
-            Host?.Services.GetService<ChatWindowController>()?.RestoreAtStart();
-        }
-        catch (Exception ex)
-        {
-            Logger?.LogWarning(ex, "Couldn't open the chat window again");
+            try
+            {
+                window.RestoreAtStart();
+            }
+            catch (Exception ex)
+            {
+                Logger?.LogWarning(ex, "Couldn't open the {Window} again", window.Name);
+            }
         }
     }
 
-    /// <summary>The chat window goes with the main window, and is remembered as open for next time.</summary>
-    public void CloseChatWindowForQuit()
+    /// <summary>The pop-out windows go with the main window, and the open ones are remembered as open for next time.</summary>
+    private void ClosePopOutWindowsForQuit()
     {
-        try
+        foreach (var window in PopOutWindows())
         {
-            Host?.Services.GetService<ChatWindowController>()?.CloseForQuit();
-        }
-        catch (Exception ex)
-        {
-            Logger?.LogWarning(ex, "Couldn't close the chat window");
+            try
+            {
+                window.CloseForQuit();
+            }
+            catch (Exception ex)
+            {
+                Logger?.LogWarning(ex, "Couldn't close the {Window}", window.Name);
+            }
         }
     }
 
-    /// <summary>The pop-out soundboard opens again, where she left it, if it was open when Stream Studio last closed.</summary>
-    public void RestoreSoundboardWindow()
+    private IEnumerable<IRestorableWindow> PopOutWindows()
     {
         try
         {
-            Host?.Services.GetService<SoundboardWindowController>()?.RestoreAtStart();
+            return Host?.Services.GetServices<IRestorableWindow>() ?? [];
         }
         catch (Exception ex)
         {
-            Logger?.LogWarning(ex, "Couldn't open the soundboard window again");
-        }
-    }
-
-    /// <summary>The pop-out soundboard goes with the main window, and is remembered as open for next time.</summary>
-    public void CloseSoundboardWindowForQuit()
-    {
-        try
-        {
-            Host?.Services.GetService<SoundboardWindowController>()?.CloseForQuit();
-        }
-        catch (Exception ex)
-        {
-            Logger?.LogWarning(ex, "Couldn't close the soundboard window");
-        }
-    }
-
-    /// <summary>The camera window opens again, where she left it, if it was open when Stream Studio last closed.</summary>
-    public void RestoreCameraWindow()
-    {
-        try
-        {
-            Host?.Services.GetService<CameraWindowController>()?.RestoreAtStart();
-        }
-        catch (Exception ex)
-        {
-            Logger?.LogWarning(ex, "Couldn't open the camera window again");
-        }
-    }
-
-    /// <summary>The camera window goes with the main window, and is remembered as open for next time.</summary>
-    public void CloseCameraWindowForQuit()
-    {
-        try
-        {
-            Host?.Services.GetService<CameraWindowController>()?.CloseForQuit();
-        }
-        catch (Exception ex)
-        {
-            Logger?.LogWarning(ex, "Couldn't close the camera window");
+            Logger?.LogWarning(ex, "Couldn't find the pop-out windows");
+            return [];
         }
     }
 
