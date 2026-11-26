@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Studio;
 
@@ -39,7 +40,7 @@ public sealed class ShallotRundownItem
     public bool Refined { get; set; }
 }
 
-public sealed class ShallotGraphics
+public sealed class ShallotGraphics : IJsonOnDeserializing
 {
     public const string DefaultNetworkBug = "THE GLOMERULUS";
     public const string DefaultSlogan = "Your filter to the TRUTH";
@@ -67,9 +68,10 @@ public sealed class ShallotGraphics
     /// <summary>
     /// A save from before The Glomerulus was brought over: the old sample name (and the old sample ticker, if she never
     /// changed it) became The Glomerulus's, while a network she had named herself kept its name and its classic look, with
-    /// no slogan. It happens once, so what she types or picks afterwards is never changed.
+    /// no slogan. It happens once, so what she types or picks afterwards is never changed. A show made since starts with it
+    /// set: only a save from before has no such field.
     /// </summary>
-    public bool GlomerulusApplied { get; set; }
+    public bool GlomerulusApplied { get; set; } = true;
 
     /// <summary>Ids of the Stream Studio text items News manages.</summary>
     public string? NetworkBugTextId { get; set; }
@@ -93,9 +95,13 @@ public sealed class ShallotGraphics
         "Liver claims it filters too. The Glomerulus demands proof.",
     ];
 
+    // A save from before The Glomerulus has no glomerulusApplied: read without one, a show is still to be brought over.
+    void IJsonOnDeserializing.OnDeserializing() => GlomerulusApplied = false;
+
     /// <summary>
-    /// Once: the old sample name becomes The Glomerulus, with its ticker if she never changed the sample one. A network she
-    /// named herself keeps the classic look and no slogan, so nothing viewers see changes until she picks a theme.
+    /// Once: the old sample name becomes The Glomerulus, with its ticker if she never changed the sample one. Any other name
+    /// is one she typed, even THE GLOMERULUS, so it keeps the classic look and no slogan: nothing viewers see changes until
+    /// she picks a theme.
     /// </summary>
     internal void ApplyGlomerulusOnce()
     {
@@ -110,7 +116,7 @@ public sealed class ShallotGraphics
                 TickerLines = DefaultTickerLines();
             }
         }
-        else if (!string.Equals(NetworkBug, DefaultNetworkBug, StringComparison.Ordinal))
+        else
         {
             Theme = ShallotThemes.ClassicId;
             Slogan = "";

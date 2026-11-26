@@ -213,6 +213,47 @@ public sealed class ShallotServiceTests : IDisposable
         Assert.Equal(("Made-up edition", "PRIVATE SCRIPT"), (service.Current.BroadcastName, service.Current.Rundown.Single().Script));
     }
 
+    [Fact]
+    public void An_old_rundown_she_had_named_THE_GLOMERULUS_herself_keeps_its_classic_look_and_no_slogan()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        File.WriteAllText(paths.ShallotFile, """
+            {
+              "schemaVersion": 1,
+              "rundown": [ { "id": "a", "slug": "Lead" } ],
+              "graphics": {
+                "networkBug": "THE GLOMERULUS",
+                "tickerLabel": "LATEST",
+                "tickerLines": [ "Made-up update" ]
+              }
+            }
+            """);
+
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+
+        var graphics = service.Current.Graphics;
+        Assert.Equal(("THE GLOMERULUS", ShallotThemes.ClassicId, ""), (graphics.NetworkBug, graphics.Theme, graphics.Slogan));
+        Assert.Equal(("LATEST", "Made-up update"), (graphics.TickerLabel, Assert.Single(graphics.TickerLines)));
+    }
+
+    [Fact]
+    public async Task A_new_show_is_still_The_Glomerulus_when_it_is_opened_again()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        using (var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance))
+        {
+            service.Update(state => state.BroadcastName = "Made-up edition");
+            await service.FlushAsync();
+        }
+
+        using var reloaded = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+
+        var graphics = reloaded.Current.Graphics;
+        Assert.Equal(("THE GLOMERULUS", ShallotThemes.GlomerulusId, "Your filter to the TRUTH"), (graphics.NetworkBug, graphics.Theme, graphics.Slogan));
+    }
+
     [Theory]
     [InlineData("SHALLOT", "THE GLOMERULUS", ShallotThemes.GlomerulusId, ShallotGraphics.DefaultSlogan)]
     [InlineData("SHALLOT 24", "SHALLOT 24", ShallotThemes.ClassicId, "")]
@@ -220,7 +261,7 @@ public sealed class ShallotServiceTests : IDisposable
     [InlineData("MY NEWS", "MY NEWS", ShallotThemes.ClassicId, "")]
     public void Only_the_old_sample_name_becomes_The_Glomerulus_and_a_network_she_named_keeps_its_look(string saved, string name, string theme, string slogan)
     {
-        var state = new ShallotState { Graphics = new ShallotGraphics { NetworkBug = saved } };
+        var state = new ShallotState { Graphics = new ShallotGraphics { NetworkBug = saved, GlomerulusApplied = false } };
 
         var graphics = ShallotService.Normalize(state).Graphics;
 
@@ -251,6 +292,7 @@ public sealed class ShallotServiceTests : IDisposable
 
         static (string, string) Ticker(ShallotGraphics graphics)
         {
+            graphics.GlomerulusApplied = false;
             var normalized = ShallotService.Normalize(new ShallotState { Graphics = graphics }).Graphics;
             return (normalized.TickerLabel, Lines(normalized.TickerLines));
         }

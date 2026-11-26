@@ -252,7 +252,7 @@ public sealed class ShallotBroadcastTests
         bug.Style.FontFamily = "Georgia";
         bug.Style.Color = "#00FF00";
 
-        // As saved before themes: her own name, no theme, no slogan and no record of how each graphic was styled.
+        // As saved before themes: her own name, and no theme, slogan, glomerulusApplied or record of how each graphic was styled.
         var saved = new ShallotState
         {
             Rundown = shallot.Rundown,
@@ -265,6 +265,7 @@ public sealed class ShallotBroadcastTests
                 NetworkBugTextId = shallot.Graphics.NetworkBugTextId,
                 LowerThirdTextId = shallot.Graphics.LowerThirdTextId,
                 TickerTextId = shallot.Graphics.TickerTextId,
+                GlomerulusApplied = false,
             },
         };
         var upgraded = ShallotService.Normalize(saved);
