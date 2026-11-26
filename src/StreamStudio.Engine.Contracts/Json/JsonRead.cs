@@ -84,6 +84,39 @@ public static class JsonRead
     /// <summary>A number; null for anything else.</summary>
     public static double? Double(JsonObject? obj, string name) => obj?[name] is JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
 
+    /// <summary>A whole number that fits a long, even one written with a point (7.0 counts); null for anything else.</summary>
+    public static long? WholeLong(JsonObject? obj, string name)
+    {
+        if (obj?[name] is not JsonValue value || value.GetValueKind() != JsonValueKind.Number)
+        {
+            return null;
+        }
+
+        if (value.TryGetValue(out int small))
+        {
+            return small;
+        }
+
+        if (value.TryGetValue(out uint unsigned))
+        {
+            return unsigned;
+        }
+
+        if (value.TryGetValue(out long whole))
+        {
+            return whole;
+        }
+
+        return value.TryGetValue(out double number) && double.IsFinite(number) && Math.Floor(number) == number &&
+            number is >= long.MinValue and <= long.MaxValue
+            ? (long)number
+            : null;
+    }
+
+    /// <summary>Like <see cref="WholeLong"/>, but only a number that fits an int.</summary>
+    public static int? WholeInt(JsonObject? obj, string name) =>
+        WholeLong(obj, name) is { } number && number is >= int.MinValue and <= int.MaxValue ? (int)number : null;
+
     private static JsonElement? Field(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value : null;
 }
