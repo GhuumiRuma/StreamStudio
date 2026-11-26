@@ -15,7 +15,8 @@ internal static class ShallotChanges
 
     /// <summary>
     /// Only what she edits is recorded. What's on air, which story is picked, the recording in progress, the ids of the text
-    /// items ShallotStudio manages and a finished take's path are bookkeeping that follows live controls, so they stay out.
+    /// items News manages and the theme each last took on, the one-time move to The Glomerulus and a finished take's path
+    /// are bookkeeping that follows live controls, so they stay out.
     /// </summary>
     public static bool IsRecorded(IReadOnlyList<string> path)
     {
@@ -29,13 +30,18 @@ internal static class ShallotChanges
             case "prompter":
                 return true;
             case "graphics":
-                return path.Count < 2 || !path[1].EndsWith("TextId", StringComparison.Ordinal);
+                return path.Count < 2 || !IsGraphicsBookkeeping(path[1]);
             case "rundown":
                 return path.Count < 3 || !string.Equals(path[2], "recordingPath", StringComparison.Ordinal);
             default:
                 return false;
         }
     }
+
+    private static bool IsGraphicsBookkeeping(string field) =>
+        field.EndsWith("TextId", StringComparison.Ordinal)
+        || field.EndsWith("StyledWith", StringComparison.Ordinal)
+        || string.Equals(field, "glomerulusApplied", StringComparison.Ordinal);
 
     /// <summary>One step per field: typing in a box or dragging a slider keeps replacing the same step.</summary>
     public static string? MergeKeyFor(IReadOnlyList<PropertyChange> changes) =>
@@ -81,6 +87,8 @@ internal static class ShallotChanges
             case ["graphics", "useLowerThird"]: return HistoryWords.LowerThirdSwitch(after.Graphics.UseLowerThird);
             case ["graphics", "useTicker"]: return HistoryWords.TickerSwitch(after.Graphics.UseTicker);
             case ["graphics", "networkBug"]: return HistoryWords.ChangedNetworkBugText;
+            case ["graphics", "slogan"]: return HistoryWords.ChangedSlogan;
+            case ["graphics", "theme"]: return HistoryWords.ChangedNewsTheme;
             case ["graphics", "tickerLabel"]: return HistoryWords.ChangedTickerLabel;
             case ["graphics", "tickerSpeed"]: return HistoryWords.ChangedTickerSpeed;
             case ["graphics", "tickerLines"]: return HistoryWords.ChangedTickerHeadlines;
