@@ -94,7 +94,7 @@ internal sealed class FakeAudioDevices(TimeProvider time, ILogger<FakeAudioDevic
 
         public event AudioPacketHandler? Packet;
 
-        public event Action<AudioInputProblem?>? Stopped
+        public event EventHandler<AudioInputProblem?>? Stopped
         {
             add { }
             remove { }

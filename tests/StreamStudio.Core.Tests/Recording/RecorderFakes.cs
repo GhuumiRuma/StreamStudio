@@ -24,7 +24,7 @@ internal sealed class FakeAudioInput(RecorderSource source, string? deviceId, Ca
 
     public event AudioPacketHandler? Packet;
 
-    public event Action<AudioInputProblem?>? Stopped;
+    public event EventHandler<AudioInputProblem?>? Stopped;
 
     public void Start()
     {
@@ -46,7 +46,7 @@ internal sealed class FakeAudioInput(RecorderSource source, string? deviceId, Ca
         Packet?.Invoke(Tone.Bytes(samples), timestamp, silent, discontinuity);
 
     /// <summary>The device goes away by itself.</summary>
-    public void Lose(AudioInputProblem? why = null) => Stopped?.Invoke(why);
+    public void Lose(AudioInputProblem? why = null) => Stopped?.Invoke(this, why);
 }
 
 /// <summary>Opens fake devices, and remembers every one it opened.</summary>

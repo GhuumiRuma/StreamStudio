@@ -76,14 +76,14 @@ internal sealed partial class RecorderWindow : Window
         SpeakersRow.Identify("Speakers");
         ShowPlayState();
 
-        MicrophoneRow.EnabledChanged += on => Fire(() => _session.SetEnabledAsync(RecorderSource.Microphone, on));
-        MicrophoneRow.DeviceChosen += id => Fire(() => _session.SelectDeviceAsync(RecorderSource.Microphone, id));
-        MicrophoneRow.RetryRequested += () => Fire(() => _session.RetryAsync(RecorderSource.Microphone));
-        MicrophoneRow.PrivacyRequested += OpenPrivacySettings;
-        SpeakersRow.EnabledChanged += on => Fire(() => _session.SetEnabledAsync(RecorderSource.Speakers, on));
-        SpeakersRow.DeviceChosen += id => Fire(() => _session.SelectDeviceAsync(RecorderSource.Speakers, id));
-        SpeakersRow.RetryRequested += () => Fire(() => _session.RetryAsync(RecorderSource.Speakers));
-        SpeakersRow.PrivacyRequested += OpenPrivacySettings;
+        MicrophoneRow.EnabledChanged += (_, on) => Fire(() => _session.SetEnabledAsync(RecorderSource.Microphone, on));
+        MicrophoneRow.DeviceChosen += (_, id) => Fire(() => _session.SelectDeviceAsync(RecorderSource.Microphone, id));
+        MicrophoneRow.RetryRequested += (_, _) => Fire(() => _session.RetryAsync(RecorderSource.Microphone));
+        MicrophoneRow.PrivacyRequested += (_, _) => OpenPrivacySettings();
+        SpeakersRow.EnabledChanged += (_, on) => Fire(() => _session.SetEnabledAsync(RecorderSource.Speakers, on));
+        SpeakersRow.DeviceChosen += (_, id) => Fire(() => _session.SelectDeviceAsync(RecorderSource.Speakers, id));
+        SpeakersRow.RetryRequested += (_, _) => Fire(() => _session.RetryAsync(RecorderSource.Speakers));
+        SpeakersRow.PrivacyRequested += (_, _) => OpenPrivacySettings();
 
         _tick = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TickEvery };
         _tick.Tick += (_, _) => _session.Tick();
