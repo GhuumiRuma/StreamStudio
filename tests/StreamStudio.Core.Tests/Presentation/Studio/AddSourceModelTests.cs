@@ -145,6 +145,29 @@ public sealed class AddSourceModelTests
     }
 
     [Fact]
+    public async Task Every_change_redraws_even_one_that_leaves_the_window_the_same_and_nothing_redraws_after_dispose()
+    {
+        using var rig = new Rig();
+        await rig.Model.OpenedAsync("Main");
+        var seen = new List<AddSourceState>();
+        rig.Model.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Model, sender);
+            seen.Add(rig.Model.State);
+        };
+
+        rig.Model.ClearError();
+        rig.Model.ClearError();
+
+        Assert.Equal(2, seen.Count);
+        Assert.Equal(seen[0], seen[1]);
+
+        rig.Model.Dispose();
+        rig.Model.ClearError();
+        Assert.Equal(2, seen.Count);
+    }
+
+    [Fact]
     public async Task Closing_removes_the_hidden_helper_and_stops_listening()
     {
         using var rig = new Rig();

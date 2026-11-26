@@ -73,6 +73,37 @@ public sealed class ToolsManagerTests : IDisposable
         Assert.Contains(fail.Problems, p => p.Contains("RTMPS", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task SaysItChangedAfterEveryCheckEvenWhenNothingDid()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        var manager = Manager(paths, new ToolManifest([]), new BytesHandler([]), new FakeRunner());
+        var seen = new List<ToolsStatus>();
+        manager.Changed += (sender, _) =>
+        {
+            Assert.Same(manager, sender);
+            seen.Add(manager.Status);
+        };
+
+        await manager.RefreshFromDisk(checkHashes: false);
+        await manager.RefreshFromDisk(checkHashes: false);
+
+        Assert.Equal(2, seen.Count);
+        Assert.Equal(seen[0], seen[1]);
+    }
+
+    [Fact]
+    public async Task AListenerThatThrowsReachesTheCodeThatCheckedTheTools()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        var manager = Manager(paths, new ToolManifest([]), new BytesHandler([]), new FakeRunner());
+        manager.Changed += (_, _) => throw new InvalidOperationException("The page broke.");
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.RefreshFromDisk(checkHashes: false));
+
+        Assert.Equal("The page broke.", thrown.Message);
+    }
+
     private ToolsManager Manager(AppPaths paths, ToolManifest manifest, HttpMessageHandler handler, IToolProcessRunner runner)
     {
         var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);

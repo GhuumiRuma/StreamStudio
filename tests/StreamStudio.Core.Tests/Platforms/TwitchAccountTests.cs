@@ -228,6 +228,27 @@ public sealed class TwitchAccountTests
     }
 
     [Fact]
+    public async Task A_listener_that_throws_is_logged_and_skips_the_listeners_after_it()
+    {
+        using var rig = new TwitchRig();
+        rig.Start();
+        var later = 0;
+        rig.Account.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Account, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        rig.Account.Changed += (_, _) => Interlocked.Increment(ref later);
+
+        rig.Account.StartConnect(FakeTwitchApi.ClientId);
+        rig.Account.CancelConnect();
+
+        await rig.UntilAsync(() => rig.Time.Waiting == 0, "the wait to be cancelled");
+        Assert.Equal(0, Volatile.Read(ref later));
+        Assert.Contains(rig.Log.Lines, line => line.StartsWith("Debug: Something that shows the Twitch connection couldn't update.", StringComparison.Ordinal) && line.Contains("The page broke.", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Cancel_stops_asking_right_away()
     {
         using var rig = new TwitchRig();

@@ -29,6 +29,22 @@ public sealed class ObsSourcesTests
     }
 
     [Fact]
+    public void Names_are_numbered_up_to_9999_and_then_made_unique_at_random()
+    {
+        var taken = new List<string> { "Camera" };
+        for (var number = 2; number < 9_999; number++) taken.Add("Camera " + number.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal("Camera 9999", ObsSources.UniqueName("Camera", taken));
+        Assert.Equal("Source", ObsSources.UniqueName("  ", ["camera"]));
+        Assert.Equal("camera", ObsSources.UniqueName("camera", ["Camera"]));
+
+        taken.Add("Camera 9999");
+        var name = ObsSources.UniqueName("Camera", taken);
+
+        Assert.StartsWith("Camera ", name, StringComparison.Ordinal);
+        Assert.True(Guid.TryParseExact(name["Camera ".Length..], "N", out _), name);
+    }
+
+    [Fact]
     public void InitialSettingsAndTextColorsRoundTrip()
     {
         var overlay = ObsSources.InitialSettings(new ObsNewSource(ObsNewSourceType.Overlay, "Overlay"), 1920, 1080, "http://overlay");

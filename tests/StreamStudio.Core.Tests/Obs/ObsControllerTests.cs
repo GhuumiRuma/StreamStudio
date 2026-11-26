@@ -6,6 +6,7 @@ using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Obs;
@@ -191,6 +192,31 @@ public sealed class ObsControllerTests
         Assert.Equal(ObsSetupStepState.Skipped, output.State);
         Assert.Equal("OBS is using Advanced output mode, so change this by hand.", output.Detail);
         Assert.NotEmpty(result.ManualSteps);
+    }
+
+    [Fact]
+    public async Task EveryDisconnectedListenerRunsEvenWhenOneThrowsAndTheStatusIsAnnouncedFirst()
+    {
+        await using var server = await FakeObsServer.StartAsync();
+        var settings = new InMemorySettings(new AppSettings { Obs = new ObsSettings { Host = "127.0.0.1", Port = server.Port } });
+        var log = new CaptureLogger<ObsController>();
+        var controller = new ObsController(settings, new FakeSecrets(), new FakeRelay(), new FakeOverlay(), log);
+        await controller.ConnectAsync(TestContext.Current.CancellationToken);
+        var order = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        controller.StatusChanged += (_, _) => order.Enqueue("status " + controller.Status.State);
+        controller.Disconnected += (sender, _) =>
+        {
+            Assert.Same(controller, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        controller.Disconnected += (_, _) => order.Enqueue("disconnected");
+
+        await controller.DisconnectAsync();
+
+        var seen = order.ToArray();
+        Assert.Single(seen, entry => entry == "disconnected");
+        Assert.True(Array.IndexOf(seen, "status Disconnected") < Array.IndexOf(seen, "disconnected"), string.Join(", ", seen));
+        Assert.Contains(log.Messages, m => m.StartsWith("Warning: An OBS Disconnected listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal));
     }
 
     private static ObsController CreateController(int port, FakeSecrets? secrets = null, ObsWebSocketOptions? options = null)

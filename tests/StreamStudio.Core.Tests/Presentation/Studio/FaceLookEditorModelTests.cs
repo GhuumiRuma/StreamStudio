@@ -264,6 +264,19 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Every_change_redraws_even_one_that_changes_nothing()
+    {
+        await using var model = Open();
+        var raised = 0;
+        model.Changed += () => Interlocked.Increment(ref raised);
+
+        model.DismissFeedback();
+        model.DismissFeedback();
+
+        Assert.Equal(2, raised);
+    }
+
+    [Fact]
     public async Task Once_disposed_the_editor_ignores_looks_put_back_and_changes_in_the_library()
     {
         var model = Open();

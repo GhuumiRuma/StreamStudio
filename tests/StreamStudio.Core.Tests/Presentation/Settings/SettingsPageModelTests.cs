@@ -50,6 +50,24 @@ public sealed class SettingsPageModelTests
     }
 
     [Fact]
+    public void Noting_the_same_thing_twice_redraws_once()
+    {
+        using var rig = new Rig();
+        var raised = 0;
+        rig.Model.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Model, sender);
+            raised++;
+        };
+
+        rig.Model.NoteDiagnosticsCopied();
+        rig.Model.NoteDiagnosticsCopied();
+
+        Assert.Equal(1, raised);
+        Assert.NotNull(rig.Model.State.Problems);
+    }
+
+    [Fact]
     public async Task Choosing_the_other_engine_waits_for_a_yes_and_never_while_live()
     {
         using var rig = new Rig();

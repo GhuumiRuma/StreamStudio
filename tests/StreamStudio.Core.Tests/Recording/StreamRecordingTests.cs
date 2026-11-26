@@ -59,6 +59,36 @@ public sealed class StreamRecordingTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    [Fact]
+    public async Task The_status_is_announced_once_per_real_change_and_a_listener_that_throws_reaches_the_caller()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-stream-record-raise-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = AppPaths.ForRoot(root);
+            var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+            var recorder = new StreamRecording(settings, new MissingTools(), paths, new SecretMasker(), NullLogger<StreamRecording>.Instance, launcher: new NoProcesses());
+            var seen = new List<StreamRecordingStatus>();
+            recorder.Changed += (sender, _) =>
+            {
+                Assert.Same(recorder, sender);
+                seen.Add(recorder.Status);
+            };
+
+            await recorder.StartAsync("rtmp://127.0.0.1/live?pass=not-real", CancellationToken.None);
+
+            Assert.Equal(StreamRecordingPhase.Failed, seen[^1].Phase);
+            Assert.All(seen.Zip(seen.Skip(1)), pair => Assert.NotEqual(pair.First, pair.Second));
+
+            var failing = new StreamRecording(settings, new MissingTools(), paths, new SecretMasker(), NullLogger<StreamRecording>.Instance, launcher: new NoProcesses());
+            failing.Changed += (_, _) => throw new InvalidOperationException("The page broke.");
+            var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => failing.StartAsync("rtmp://127.0.0.1/live?pass=not-real", CancellationToken.None));
+            Assert.Equal("The page broke.", thrown.Message);
+            Assert.Equal(StreamRecordingPhase.Failed, failing.Status.Phase);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Theory]
     [InlineData("tkhd")]
     [InlineData("mdhd")]

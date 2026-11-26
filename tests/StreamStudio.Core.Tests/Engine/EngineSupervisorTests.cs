@@ -43,6 +43,50 @@ public sealed class EngineSupervisorTests
     }
 
     [Fact]
+    public async Task HandlersThatThrowAreLoggedAsWarningsAndSkipTheHandlersAfterThem()
+    {
+        await using var harness = new EngineTestHarness();
+        var later = 0;
+        harness.Supervisor.StatusChanged += (sender, _) =>
+        {
+            Assert.Same(harness.Supervisor, sender);
+            throw new InvalidOperationException("The status page broke.");
+        };
+        harness.Supervisor.StatusChanged += (_, _) => Interlocked.Increment(ref later);
+        harness.Supervisor.Connected += (_, _) => throw new InvalidOperationException("The connection page broke.");
+        harness.Supervisor.Connected += (_, _) => Interlocked.Increment(ref later);
+
+        await harness.StartRunningAsync();
+
+        Assert.Equal([Status(BuiltInEngineState.Starting, Starting), Running()], History(harness));
+        Assert.Equal(0, Volatile.Read(ref later));
+        Assert.Contains(harness.Logger.Messages, m => m.StartsWith("Warning: A video engine status handler failed.", StringComparison.Ordinal) && m.Contains("The status page broke.", StringComparison.Ordinal));
+        Assert.Contains(harness.Logger.Messages, m => m.StartsWith("Warning: A video engine connection handler failed.", StringComparison.Ordinal) && m.Contains("The connection page broke.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void WaitsHalfASecondThenTwoFiveTenAndThirtySecondsBeforeRestartsInARow() =>
+        Assert.Equal(
+            [TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)],
+            new EngineSupervisorOptions().RestartDelays);
+
+    [Fact]
+    public async Task EachRestartInARowWaitsTheNextStepAndTheLastStepRepeats()
+    {
+        await using var harness = new EngineTestHarness(EngineTestHarness.DefaultOptions with { RestartDelays = [TimeSpan.FromMilliseconds(10), Long] });
+        await harness.StartRunningAsync();
+
+        harness.Launcher.Latest!.Crash();
+        await harness.WaitForRunningEngineAsync(2);
+        harness.Launcher.Latest!.Crash();
+        await harness.WaitForStateAsync(BuiltInEngineState.Restarting);
+        await Task.Delay(300, Ct);
+
+        Assert.Equal(2, harness.Launcher.Started.Count);
+        Assert.Equal(BuiltInEngineState.Restarting, harness.Supervisor.Status.State);
+    }
+
+    [Fact]
     public async Task LaunchesTheEngineFromTheRuntimeFolderWithItsArguments()
     {
         await using var harness = new EngineTestHarness();

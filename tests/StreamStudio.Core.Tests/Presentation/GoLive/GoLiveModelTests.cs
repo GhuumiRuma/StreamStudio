@@ -71,6 +71,24 @@ public sealed class GoLiveModelTests
     }
 
     [Fact]
+    public async Task Every_change_to_its_own_state_redraws_even_when_nothing_on_the_page_changed()
+    {
+        var rig = new Rig();
+        var raised = 0;
+        rig.Model.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Model, sender);
+            raised++;
+        };
+
+        await rig.Model.ApplyNowAsync(DestinationSettings.TikTokId);
+        await rig.Model.ApplyNowAsync(DestinationSettings.TikTokId);
+
+        Assert.Equal(2, raised);
+        Assert.Null(rig.Model.Problem);
+    }
+
+    [Fact]
     public async Task A_pasted_key_is_split_stored_and_undone_in_one_step()
     {
         var rig = new Rig();

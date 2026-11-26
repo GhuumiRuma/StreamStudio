@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Tests.Engine;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -165,6 +166,38 @@ public sealed class ObsProfileServiceTests : IDisposable
         Assert.False(fix.Ok);
         Assert.Equal(info.Problem, fix.Message);
         Assert.Equal(0, process.ClosedRuns);
+    }
+
+    [Fact]
+    public async Task SaysTheProfileChangedOnlyWhenItDidAndOnlyLogsAListenerThatThrows()
+    {
+        var settings = new TestSettings();
+        settings.Current.VideoEngine = StreamStudio.Core.Settings.VideoEngineKind.BuiltIn;
+        await using var controller = ObsTestFactory.Controller(0, settings);
+        var log = new CaptureLogger<ObsProfileService>();
+        using var service = new ObsProfileService(new TestObsProcess(ConfigRoot), controller, settings, Paths, new FakeTimeProvider(), log);
+        var seen = new List<string?>();
+        service.Changed += (sender, _) =>
+        {
+            Assert.Same(service, sender);
+            seen.Add(service.Current.Problem);
+        };
+
+        await service.RefreshAsync(Ct);
+        await service.RefreshAsync(Ct);
+        Assert.Equal([ObsProcessManager.BuiltInEngineMessage], seen);
+
+        var later = 0;
+        service.Changed += (_, _) => throw new InvalidOperationException("The page broke.");
+        service.Changed += (_, _) => later++;
+        settings.Current.Obs.Host = "192.168.1.20";
+        settings.Current.VideoEngine = StreamStudio.Core.Settings.VideoEngineKind.OwnObs;
+        var info = await service.RefreshAsync(Ct);
+
+        Assert.Equal(info, service.Current);
+        Assert.Equal(2, seen.Count);
+        Assert.Equal(0, later);
+        Assert.Contains(log.Messages, m => m.StartsWith("Debug: An OBS profile listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal));
     }
 
     private ObsProfileService NewService(TestObsProcess process, IObsConnection obs, TestSettings settings) =>
