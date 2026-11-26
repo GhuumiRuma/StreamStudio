@@ -268,7 +268,7 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
     {
         await using var model = Open();
         var raised = 0;
-        model.Changed += () => Interlocked.Increment(ref raised);
+        model.Changed += (_, _) => Interlocked.Increment(ref raised);
 
         model.DismissFeedback();
         model.DismissFeedback();
@@ -281,7 +281,7 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
     {
         var model = Open();
         var raised = 0;
-        model.Changed += () => Interlocked.Increment(ref raised);
+        model.Changed += (_, _) => Interlocked.Increment(ref raised);
         await model.DisposeAsync();
         var seen = raised;
 

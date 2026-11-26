@@ -28,9 +28,9 @@ public sealed record GoLiveState(
 
 /// <summary>
 /// The Go Live page's logic: what each platform shows, the checklist, going live and stopping, and the stream keys.
-/// The page only draws it and asks for confirmations. <see cref="Changed"/> can arrive on any thread.
+/// The page only draws it and asks for confirmations. Every change to its own state redraws the page.
 /// </summary>
-public sealed class GoLiveModel : IDisposable
+public sealed class GoLiveModel : PageModel<GoLiveState>, IDisposable
 {
     private readonly ISettingsService _settings;
     private readonly ISecretStore _secrets;
@@ -48,11 +48,8 @@ public sealed class GoLiveModel : IDisposable
     private readonly IOfflineRecording _offlineRecording;
     private readonly TimeProvider _time;
     private readonly ILogger<GoLiveModel> _logger;
-    private readonly object _gate = new();
     private readonly ITimer _timer;
-    private GoLiveState _state;
     private bool _offlineBusySeen;
-    private bool _disposed;
 
     public GoLiveModel(
         ISettingsService settings,
@@ -71,6 +68,7 @@ public sealed class GoLiveModel : IDisposable
         IOfflineRecording offlineRecording,
         TimeProvider time,
         ILogger<GoLiveModel> logger)
+        : base(new GoLiveState(ReadKeys(settings, secrets), null, null, false, null, false, obsStudio.State.Connected), ReferenceEqualityComparer.Instance)
     {
         _settings = settings;
         _secrets = secrets;
@@ -88,7 +86,6 @@ public sealed class GoLiveModel : IDisposable
         _offlineRecording = offlineRecording;
         _time = time;
         _logger = logger;
-        _state = new GoLiveState(ReadKeys(), null, null, false, null, false, obsStudio.State.Connected);
 
         settings.Changed += OnAnyChanged;
         offlineRecording.Changed += OnOfflineChanged;
@@ -101,15 +98,7 @@ public sealed class GoLiveModel : IDisposable
         tools.Changed += OnAnyChanged;
         studio.Changed += OnStudioChanged;
         chatGuard.Changed += OnAnyChanged;
-        _timer = time.CreateTimer(_ => Raise(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-    }
-
-    /// <summary>Raised when the page should draw again. Can arrive on any thread.</summary>
-    public event EventHandler? Changed;
-
-    public GoLiveState State
-    {
-        get { lock (_gate) { return _state; } }
+        _timer = time.CreateTimer(_ => RaiseChanged(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
     }
 
     // What the page shows, read live from the services.
@@ -344,12 +333,7 @@ public sealed class GoLiveModel : IDisposable
 
     public void Dispose()
     {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            _disposed = true;
-        }
-
+        if (!Close()) return;
         _settings.Changed -= OnAnyChanged;
         _offlineRecording.Changed -= OnOfflineChanged;
         _secrets.Changed -= OnSecretChanged;
@@ -385,12 +369,12 @@ public sealed class GoLiveModel : IDisposable
         Update(s => s with { Keys = WithKey(s.Keys, id, value) });
     }
 
-    private Dictionary<string, string?> ReadKeys()
+    private static Dictionary<string, string?> ReadKeys(ISettingsService settings, ISecretStore secrets)
     {
         var keys = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var destination in Current.Destinations)
+        foreach (var destination in settings.Current.Destinations)
         {
-            keys[destination.Id] = _secrets.Get(SecretNames.DestinationKey(destination.Id));
+            keys[destination.Id] = secrets.Get(SecretNames.DestinationKey(destination.Id));
         }
 
         return keys;
@@ -402,39 +386,18 @@ public sealed class GoLiveModel : IDisposable
         return copy;
     }
 
-    // Every change to the page's own state goes through here, so answers and events arriving together can't undo each other.
-    private void Update(Func<GoLiveState, GoLiveState> change)
-    {
-        lock (_gate)
-        {
-            _state = change(_state);
-        }
-
-        Raise();
-    }
-
-    private void Raise()
-    {
-        lock (_gate)
-        {
-            if (_disposed) return;
-        }
-
-        Changed?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void OnAnyChanged(object? sender, EventArgs e) => Raise();
+    private void OnAnyChanged(object? sender, EventArgs e) => RaiseChanged();
 
     private void OnSecretChanged(object? sender, string name)
     {
         if (name.StartsWith("destination-key:", StringComparison.Ordinal))
         {
-            var keys = ReadKeys();
+            var keys = ReadKeys(_settings, _secrets);
             Update(s => s with { Keys = keys });
         }
         else
         {
-            Raise();
+            RaiseChanged();
         }
     }
 
@@ -442,30 +405,23 @@ public sealed class GoLiveModel : IDisposable
     private void OnOfflineChanged(object? sender, EventArgs e)
     {
         var busy = OfflineBusy;
-        lock (_gate)
+        lock (Gate)
         {
             if (busy == _offlineBusySeen) return;
             _offlineBusySeen = busy;
         }
 
-        Raise();
+        RaiseChanged();
     }
 
     private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
     {
-        if (e.Area is "chat" or "all") Raise();
+        if (e.Area is "chat" or "all") RaiseChanged();
     }
 
     private void OnObsStudioChanged(object? sender, EventArgs e)
     {
         var connected = _obsStudio.State.Connected;
-        bool changed;
-        lock (_gate)
-        {
-            changed = connected != _state.ObsConnected;
-            if (changed) _state = _state with { ObsConnected = connected };
-        }
-
-        if (changed) Raise();
+        Update(s => s.ObsConnected == connected ? s : s with { ObsConnected = connected });
     }
 }

@@ -214,7 +214,7 @@
         _model.FollowList(Enabled);
     }
 
-    private void OnModelChanged() => _ = InvokeAsync(() =>
+    private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {
         if (!_disposed)
         {

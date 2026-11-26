@@ -158,9 +158,9 @@ public sealed record AddSourceState(
 
 /// <summary>
 /// The "Add a source" window's logic: the two steps, the device lists (with the hidden helper source they need), the
-/// camera's extra choices and adding. The window only draws it. <see cref="Changed"/> can arrive on any thread.
+/// camera's extra choices and adding. The window only draws it, and draws again after every change that makes a new state.
 /// </summary>
-public sealed class AddSourceModel : IDisposable
+public sealed class AddSourceModel : PageModel<AddSourceState>, IDisposable
 {
     private readonly IObsStudio _obs;
     private readonly IObsAudio _audio;
@@ -173,11 +173,8 @@ public sealed class AddSourceModel : IDisposable
     private readonly IObsController _controller;
     private readonly ISettingsService _settings;
     private readonly ILogger<AddSourceModel> _logger;
-    private readonly object _lock = new();
-    private AddSourceState _state = AddSourceState.Initial;
     private bool _subscribed;
     private bool _focusStep;
-    private bool _disposed;
 
     public AddSourceModel(
         IObsStudio obs,
@@ -191,6 +188,7 @@ public sealed class AddSourceModel : IDisposable
         IObsController controller,
         ISettingsService settings,
         ILogger<AddSourceModel> logger)
+        : base(AddSourceState.Initial, ReferenceEqualityComparer.Instance)
     {
         _obs = obs;
         _audio = audio;
@@ -205,17 +203,6 @@ public sealed class AddSourceModel : IDisposable
         _logger = logger;
     }
 
-    /// <summary>Raised after the state changed, on any thread.</summary>
-    public event EventHandler? Changed;
-
-    public AddSourceState State
-    {
-        get
-        {
-            lock (_lock) return _state;
-        }
-    }
-
     /// <summary>How game capture is set up in the built-in engine; null in own-OBS mode or before the engine has started.</summary>
     public EngineGameCaptureInfo? GameCapture => BuiltIn ? _supervisor.Current?.Info.GameCapture : null;
 
@@ -226,7 +213,7 @@ public sealed class AddSourceModel : IDisposable
     /// <summary>The window asks once after it moved focus to the step: true when the step should take focus next.</summary>
     public bool TakeFocusRequest()
     {
-        lock (_lock)
+        lock (Gate)
         {
             var wanted = _focusStep;
             _focusStep = false;
@@ -326,12 +313,15 @@ public sealed class AddSourceModel : IDisposable
 
     public void Dispose()
     {
-        ObsSourceDraft? draft;
-        lock (_lock)
+        ObsSourceDraft? draft = null;
+        lock (Gate)
         {
-            _disposed = true;
-            draft = _state.Draft;
-            _state = _state with { Draft = null };
+            Close();
+            UpdateQuietly(s =>
+            {
+                draft = s.Draft;
+                return s with { Draft = null };
+            });
         }
 
         Unsubscribe();
@@ -399,7 +389,8 @@ public sealed class AddSourceModel : IDisposable
             return;
         }
 
-        var version = Update(s => s with { LoadVersion = s.LoadVersion + 1, DevicesLoading = true, DeviceError = null }).LoadVersion;
+        Update(s => s with { LoadVersion = s.LoadVersion + 1, DevicesLoading = true, DeviceError = null }, out var loading);
+        var version = loading.LoadVersion;
         IReadOnlyList<ObsListItem> items = [];
         ObsSourceDraft? created = null;
         string? error = null;
@@ -424,7 +415,7 @@ public sealed class AddSourceModel : IDisposable
         var stale = false;
         Update(s =>
         {
-            if (s.LoadVersion != version || s.Type != type || _disposed)
+            if (s.LoadVersion != version || s.Type != type || IsClosed)
             {
                 stale = true;
                 return s;
@@ -447,7 +438,7 @@ public sealed class AddSourceModel : IDisposable
     public async Task LoadDShowListsAsync()
     {
         var start = State;
-        if (start.Type != ObsNewSourceType.Camera || start.Draft is not { } draft || _disposed)
+        if (start.Type != ObsNewSourceType.Camera || start.Draft is not { } draft || IsClosed)
         {
             return;
         }
@@ -460,7 +451,7 @@ public sealed class AddSourceModel : IDisposable
             var rates = _obs.GetListItemsAsync(draft.InputName, "frame_interval");
             var formats = _obs.GetListItemsAsync(draft.InputName, "video_format");
             await Task.WhenAll(audio, sizes, rates, formats);
-            Update(s => s.Type != ObsNewSourceType.Camera || _disposed
+            Update(s => s.Type != ObsNewSourceType.Camera || IsClosed
                 ? s
                 : s with
                 {
@@ -530,7 +521,7 @@ public sealed class AddSourceModel : IDisposable
 
         Update(s =>
         {
-            if (s.Type != ObsNewSourceType.Camera || _disposed)
+            if (s.Type != ObsNewSourceType.Camera || IsClosed)
             {
                 return s;
             }
@@ -658,11 +649,14 @@ public sealed class AddSourceModel : IDisposable
         }
 
         ObsSourceDraft? draft = null;
-        var sceneName = Update(s =>
-        {
-            draft = s.Draft;
-            return s with { Saving = true, Error = null, Draft = null, LoadVersion = s.LoadVersion + 1 };
-        }).SceneName;
+        Update(
+            s =>
+            {
+                draft = s.Draft;
+                return s with { Saving = true, Error = null, Draft = null, LoadVersion = s.LoadVersion + 1 };
+            },
+            out var saving);
+        var sceneName = saving.SceneName;
         try
         {
             if (draft is not null)
@@ -746,7 +740,7 @@ public sealed class AddSourceModel : IDisposable
 
     private void SetFocusRequest()
     {
-        lock (_lock) _focusStep = true;
+        lock (Gate) _focusStep = true;
     }
 
     private void OnStudioChanged(object? sender, EventArgs e) => Update(s => s with { Studio = _obs.State });
@@ -831,24 +825,5 @@ public sealed class AddSourceModel : IDisposable
                 SettingsTouched = false,
             },
         };
-    }
-
-    private AddSourceState Update(Func<AddSourceState, AddSourceState> change)
-    {
-        AddSourceState next;
-        bool changed;
-        lock (_lock)
-        {
-            next = change(_state);
-            changed = !ReferenceEquals(next, _state);
-            _state = next;
-        }
-
-        if (changed && !_disposed)
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-
-        return next;
     }
 }

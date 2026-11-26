@@ -61,9 +61,8 @@ public sealed class FaceLookEditorModelFactory(
 /// change to the video engine (the newest wins) and recording it in the history. The editor draws <see cref="State"/>.
 /// Library events, undo and the engine's answers arrive on other threads, so every change happens under one lock.
 /// </summary>
-public sealed class FaceLookEditorModel : IAsyncDisposable
+public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsyncDisposable
 {
-    private readonly object _gate = new();
     private readonly IObsStudio _studio;
     private readonly IFaceLookLibrary _library;
     private readonly EngineChanges _changes;
@@ -83,7 +82,6 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
     private bool _disabledByCompare;
     private bool _comparing;
     private Task _comparison = Task.CompletedTask;
-    private bool _disposed;
     private List<FaceLookSavedEntry> _saved = [];
     private FaceLookPreset? _activePreset;
     private string? _activeSavedId;
@@ -100,7 +98,6 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
     private int _depth;
     private readonly List<Action> _outbox = [];
     private bool _libraryDirty;
-    private FaceLookEditorState _state = default!;
 
     internal FaceLookEditorModel(
         IObsStudio studio,
@@ -115,6 +112,7 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
         JsonElement settingsJson,
         bool enabled,
         string uid)
+        : base(default!, ReferenceEqualityComparer.Instance)
     {
         _studio = studio;
         _library = library;
@@ -138,11 +136,10 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
         _changes.LookReplayed += OnLookReplayed;
         RebuildSaved();
         RefreshActive();
-        _state = Snapshot();
-    }
 
-    /// <summary>Raised on any thread whenever <see cref="State"/> changes.</summary>
-    public event Action? Changed;
+        // The first snapshot needs every field above. Each later one is a new state too, so every change redraws.
+        UpdateQuietly(_ => Snapshot());
+    }
 
     /// <summary>Called with every new set of settings, so the list around the editor can keep up without redrawing.</summary>
     public Action<JsonObject>? SettingsChanged { get; set; }
@@ -152,14 +149,6 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
 
     /// <summary>Prefix of every element id in this editor, so two editors on one page don't clash.</summary>
     public string Uid { get; }
-
-    public FaceLookEditorState State
-    {
-        get
-        {
-            lock (_gate) return _state;
-        }
-    }
 
     private bool BuiltIn => _settings.Current.UsesBuiltInEngine();
 
@@ -189,7 +178,7 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
     {
         Action[] notices = [];
         bool outermost;
-        lock (_gate)
+        lock (Gate)
         {
             _depth++;
             try
@@ -209,7 +198,7 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
                 RefreshActive();
             }
 
-            _state = Snapshot();
+            UpdateQuietly(_ => Snapshot());
             if (outermost && _outbox.Count > 0)
             {
                 notices = [.. _outbox];
@@ -228,13 +217,13 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
             notice();
         }
 
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     /// <summary>What the page should focus after it has drawn. Asking clears it.</summary>
     public (FaceLookFocus Target, string? SavedId) TakeFocus()
     {
-        lock (_gate)
+        lock (Gate)
         {
             var taken = (_focus, _focusSavedId);
             _focus = FaceLookFocus.None;
@@ -245,7 +234,7 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
     /// <summary>The effects list switched this effect on or off while the editor is open; that choice wins over "Show without".</summary>
     public void FollowList(bool enabled)
     {
-        lock (_gate)
+        lock (Gate)
         {
             if (_comparing || enabled == _enabled)
             {
@@ -275,7 +264,8 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
         RefreshActive();
         if (_disabledByCompare && !_comparing)
         {
-            _ = SetEnabledAsync(true);
+            var start = ClaimComparisonLocked(true);
+            _outbox.Add(() => start.RunSynchronously(TaskScheduler.Default));
         }
     }
 
@@ -308,7 +298,7 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
 
         Run(() =>
         {
-            if (_disposed)
+            if (IsClosed)
             {
                 return;
             }
@@ -330,7 +320,7 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
     {
         await _studio.SetSourceFilterSettingsAsync(_sourceName, _filterName, settings).ConfigureAwait(false);
         bool had;
-        lock (_gate) had = _pushProblem is not null;
+        lock (Gate) had = _pushProblem is not null;
         if (had)
         {
             Run(() => _pushProblem = null);
@@ -342,7 +332,7 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
         _logger.LogInformation(exception, "A makeup change could not be sent to the video engine.");
         Run(() =>
         {
-            if (!_disposed)
+            if (!IsClosed)
             {
                 _pushProblem = FaceLookWords.CantChange + " " + Describe(exception);
             }
@@ -461,9 +451,9 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
 
     private void OnLibraryChanged(object? sender, EventArgs e)
     {
-        lock (_gate)
+        lock (Gate)
         {
-            if (_disposed)
+            if (IsClosed)
             {
                 return;
             }
@@ -678,7 +668,7 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
     public async Task ExportAsync(Func<string, string, string, Task<string?>> pickFile)
     {
         FaceLook look;
-        lock (_gate)
+        lock (Gate)
         {
             _problem = null;
             look = _look.Clone();
@@ -732,7 +722,9 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
 
     public Task ToggleCompareAsync()
     {
-        lock (_gate)
+        Task<Task> start;
+        Task comparison;
+        lock (Gate)
         {
             if (_comparing)
             {
@@ -740,22 +732,24 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
             }
 
             _problem = null;
-            return SetEnabledAsync(_disabledByCompare);
+            start = ClaimComparisonLocked(_disabledByCompare);
+            comparison = _comparison;
         }
+
+        start.RunSynchronously(TaskScheduler.Default);
+        return comparison;
     }
 
-    private Task SetEnabledAsync(bool next)
+    /// <summary>
+    /// Under <see cref="PageModel{TState}.Gate"/>: makes the one comparison, switching the effect to <paramref name="next"/>.
+    /// The caller starts it once the lock is let go, because it asks the engine and tells the page and the list.
+    /// </summary>
+    private Task<Task> ClaimComparisonLocked(bool next)
     {
-        lock (_gate)
-        {
-            if (_comparing)
-            {
-                return _comparison;
-            }
-
-            _comparing = true;
-            return _comparison = CompareAsync(next);
-        }
+        _comparing = true;
+        var start = new Task<Task>(() => CompareAsync(next));
+        _comparison = start.Unwrap();
+        return start;
     }
 
     private async Task CompareAsync(bool next)
@@ -798,12 +792,12 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
         try
         {
             Task comparison;
-            lock (_gate) comparison = _comparison;
+            lock (Gate) comparison = _comparison;
             await comparison.ConfigureAwait(false);
             await _sender.FlushAsync().ConfigureAwait(false);
 
             bool off;
-            lock (_gate) off = _disabledByCompare;
+            lock (Gate) off = _disabledByCompare;
             if (off)
             {
                 await _studio.SetSourceFilterEnabledAsync(_sourceName, _filterName, true).ConfigureAwait(false);
@@ -826,14 +820,9 @@ public sealed class FaceLookEditorModel : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        lock (_gate)
+        if (!Close())
         {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
+            return;
         }
 
         _library.Changed -= OnLibraryChanged;
