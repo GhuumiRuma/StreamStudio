@@ -584,6 +584,70 @@ public sealed class TwitchAlertsTests
     }
 
     [Fact]
+    public async Task When_Twitch_asks_it_to_wait_before_subscribing_it_waits_until_the_rate_limit_resets_then_tries_again_later()
+    {
+        await using var server = await FakeEventSubServer.StartAsync(static connection => connection.WelcomeAsync());
+        await using var rig = new AlertsRig(server, Everything, static state => OnlyKinds(state, AlertKind.Follow));
+        rig.Twitch.Fake.Script("eventsub", FakeReply.RateLimited(10), FakeReply.Busy, FakeReply.Busy);
+        rig.Start();
+
+        await rig.UntilAsync(() => rig.Twitch.Fake.Count("eventsub") == 1, "the first try");
+        await rig.Twitch.ExpectDueAsync(10, 3600);
+        rig.Twitch.Time.AdvanceTo(10);
+        await rig.UntilAsync(() => rig.Twitch.Fake.Count("eventsub") == 2, "the second try");
+        await rig.Twitch.ExpectDueAsync(14, 3600);
+        rig.Twitch.Time.AdvanceTo(14);
+        await rig.UntilAsync(() => rig.Twitch.Fake.Count("eventsub") == 3, "the third try");
+        await rig.Twitch.ExpectDueAsync(44, 3600);
+
+        Assert.Equal([0, 10, 14], rig.Twitch.Fake.Times("eventsub"));
+        Assert.True(rig.Twitch.Log.Has("Twitch alerts: couldn't reach Twitch for Follow alerts (ServerError); trying again soon."));
+        rig.Twitch.AssertClean();
+    }
+
+    [Fact]
+    public async Task When_Twitch_asks_it_to_wait_before_taking_a_kind_back_it_waits_until_the_rate_limit_resets()
+    {
+        await using var server = await FakeEventSubServer.StartAsync(static connection => connection.WelcomeAsync());
+        await using var rig = new AlertsRig(server, Everything, static state => OnlyKinds(state, AlertKind.Follow, AlertKind.Cheer));
+        var fake = rig.Twitch.Fake;
+        rig.Start();
+        await rig.UntilAsync(() => rig.Alerts.Status.Listening == AlertsListening.Listening && fake.ActiveSubscriptions.Count == 2, "follows and cheers");
+
+        fake.Script("unsubscribe", FakeReply.RateLimited(12), FakeReply.Busy, FakeReply.Busy);
+        rig.Studio.Change(static state => state.Alerts.Rule(AlertKind.Cheer)!.Enabled = false);
+        await rig.UntilAsync(() => fake.Count("unsubscribe") == 1, "the first try");
+        await rig.Twitch.ExpectDueAsync(12, 3600);
+        rig.Twitch.Time.AdvanceTo(12);
+        await rig.UntilAsync(() => fake.Count("unsubscribe") == 2, "the second try");
+        await rig.Twitch.ExpectDueAsync(16, 3600);
+        rig.Twitch.Time.AdvanceTo(16);
+
+        await rig.UntilAsync(() => server.Connections.Count == 2 && rig.Alerts.Status.Listening == AlertsListening.Listening, "listening again on a new connection");
+        Assert.Equal([0, 12, 16], fake.Times("unsubscribe"));
+        Assert.True(rig.Twitch.Log.Has("Twitch alerts: couldn't reach Twitch to take Cheer alerts back (ServerError)."));
+        rig.Twitch.AssertClean();
+    }
+
+    [Fact]
+    public async Task When_Twitch_refuses_to_take_a_kind_back_it_says_so_and_starts_the_connection_over()
+    {
+        await using var server = await FakeEventSubServer.StartAsync(static connection => connection.WelcomeAsync());
+        await using var rig = new AlertsRig(server, Everything, static state => OnlyKinds(state, AlertKind.Follow, AlertKind.Cheer));
+        var fake = rig.Twitch.Fake;
+        rig.Start();
+        await rig.UntilAsync(() => rig.Alerts.Status.Listening == AlertsListening.Listening && fake.ActiveSubscriptions.Count == 2, "follows and cheers");
+
+        fake.Script("unsubscribe", FakeReply.Message(403, Refusal));
+        rig.Studio.Change(static state => state.Alerts.Rule(AlertKind.Cheer)!.Enabled = false);
+
+        await rig.UntilAsync(() => server.Connections.Count == 2 && rig.Alerts.Status.Listening == AlertsListening.Listening, "listening again on a new connection");
+        Assert.Equal(1, fake.Count("unsubscribe"));
+        Assert.True(rig.Twitch.Log.Has("Twitch alerts: Twitch didn't take Cheer alerts back (it answered 403)."));
+        rig.Twitch.AssertClean();
+    }
+
+    [Fact]
     public async Task A_kind_Stream_Studio_has_no_subscription_id_for_is_taken_back_by_starting_the_connection_over()
     {
         await using var server = await FakeEventSubServer.StartAsync(static connection => connection.WelcomeAsync());
