@@ -62,6 +62,11 @@
     <Compile Include="..\StreamStudio.Core.Tests\Storage\InMemoryStateStore.cs" Link="Storage\InMemoryStateStore.cs" />
   </ItemGroup>
 
+  <!-- The app's pop-out window host, so how it catches its window up is checked without the app. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\StreamStudio.App\Shell\ReconcilingWindowHost.cs" Link="Shell\ReconcilingWindowHost.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
