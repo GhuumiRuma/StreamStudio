@@ -168,6 +168,27 @@ public sealed class AddSourceModelTests
     }
 
     [Fact]
+    public async Task Changing_a_camera_setting_sends_them_all_with_the_camera_until_another_camera_is_picked()
+    {
+        using var rig = new Rig();
+        await rig.Model.OpenedAsync("Main");
+        await rig.Model.PickAsync(ObsNewSourceType.Camera, null);
+
+        rig.Model.SetCameraResolution("1280x720");
+        rig.Model.SetCamera(CameraField.FrameRate, "fast");
+        Assert.False(rig.Model.State.Camera.SettingsTouched);
+
+        rig.Model.SetCamera(CameraField.Flip, true);
+        Assert.True(rig.Model.State.Camera.SettingsTouched);
+        Assert.Equal(ObsDShowSettings.Defaults(captureCard: false) with { FlipVertically = true }, rig.Model.State.Camera.Settings);
+        Assert.Equal("1280x720", rig.Model.State.Camera.Resolution);
+
+        rig.Model.SetDevice(Cam2.Value);
+        Assert.False(rig.Model.State.Camera.SettingsTouched);
+        Assert.Equal(ObsDShowSettings.Defaults(captureCard: false), rig.Model.State.Camera.Settings);
+    }
+
+    [Fact]
     public async Task Closing_removes_the_hidden_helper_and_stops_listening()
     {
         using var rig = new Rig();

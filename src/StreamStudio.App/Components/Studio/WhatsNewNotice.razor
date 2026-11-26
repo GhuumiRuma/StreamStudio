@@ -1,5 +1,5 @@
 @* The one-time note after upgrading from 0.1: Studio is new, and OBS now opens in the background. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject ISettingsService Settings
 @inject NavigationManager Navigation
 @inject IToastService Toasts
@@ -28,7 +28,7 @@
 
     protected override void OnInitialized()
     {
-        Settings.Changed += OnChanged;
+        Watch(Settings, () => { _view = StudioPresenter.WhatsNew(Settings.Current); return true; });
         _view = StudioPresenter.WhatsNew(Settings.Current);
     }
 
@@ -49,12 +49,4 @@
         });
         Toasts.ShowSuccess("OBS won't open by itself any more. You can turn this back on in OBS setup.");
     }
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        _view = StudioPresenter.WhatsNew(Settings.Current);
-        StateHasChanged();
-    });
-
-    public void Dispose() => Settings.Changed -= OnChanged;
 }

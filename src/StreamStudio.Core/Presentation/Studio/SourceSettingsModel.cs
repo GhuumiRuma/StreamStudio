@@ -498,40 +498,16 @@ public sealed class SourceSettingsModel : PageModel<SourceSettingsState>, IDispo
     private void EditForm(Func<ObsSourceForm, ObsSourceForm> change) =>
         Update(s => s.Form is { } form ? Edit(s, change(form)) : s);
 
-    private void EditDShow(Func<ObsDShowSettings, ObsDShowSettings> change) =>
-        Update(s => s.Form is { DShow: { } dshow } form ? Edit(s, form with { DShow = change(dshow) }) : s);
 
     public void SetDevice(string value) =>
         Update(s => s.Form is { } form ? Edit(s, form with { Device = value }) with { AutoPicked = null } : s);
 
     public void SetSize(string value) => EditForm(f => f with { Resolution = value });
 
-    public void SetDShowAudioMode(bool custom) => EditDShow(d => d with { UseCustomAudioDevice = custom });
-
-    public void SetDShowAudioDevice(string value) => EditDShow(d => d with { AudioDeviceId = value });
-
-    public void SetDShowFrameRate(string value)
+    public void SetDShow(CameraField field, object? value)
     {
-        if (long.TryParse(value, out var parsed)) EditDShow(d => d with { FrameInterval = parsed });
+        if (field.Change(value) is { } change) Update(s => s.Form is { DShow: { } dshow } form ? Edit(s, form with { DShow = change(dshow) }) : s);
     }
-
-    public void SetDShowVideoFormat(string value)
-    {
-        if (int.TryParse(value, out var parsed)) EditDShow(d => d with { VideoFormat = parsed });
-    }
-
-    public void SetDShowBuffering(string? value)
-    {
-        if (int.TryParse(value, out var parsed)) EditDShow(d => d with { Buffering = parsed });
-    }
-
-    public void SetDShowKeepRunning(bool on) => EditDShow(d => d with { KeepRunningWhenHidden = on });
-
-    public void SetDShowFlip(bool on) => EditDShow(d => d with { FlipVertically = on });
-
-    public void SetDShowColorSpace(string? value) => EditDShow(d => d with { ColorSpace = value ?? "default" });
-
-    public void SetDShowColorRange(string? value) => EditDShow(d => d with { ColorRange = value ?? "default" });
 
     public void PicturePicked(string? mediaId, string? filePath) =>
         Update(s => s.Form is { } form

@@ -68,6 +68,7 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
     private readonly IFaceLookLibrary _library;
     private readonly EngineChanges _changes;
     private readonly FaceLookLibraryChanges _libraryChanges;
+    private readonly SavedLibraryModel<SavedFaceLook> _names;
     private readonly IUndoHistory _history;
     private readonly ISettingsService _settings;
     private readonly ILogger<FaceLookEditorModel> _logger;
@@ -120,6 +121,8 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
         _library = library;
         _changes = changes;
         _libraryChanges = libraryChanges;
+        _names = new(library, FaceLook.CleanName, FaceLook.MaxNameLength,
+            new(FaceLookWords.NeedsName, FaceLookWords.NameTooLong, FaceLookWords.NameTaken, FaceLookWords.LibraryFull));
         _history = history;
         _settings = settings;
         _logger = logger;
@@ -485,33 +488,31 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
         });
     }
 
-    /// <summary>Runs one choice from a saved look's menu: "use:", "rename:" or "delete:" followed by the look's id.</summary>
+    /// <summary>Runs one choice from a saved look's menu (<see cref="SavedMenu"/>).</summary>
     public void PickMenu(string key) => Run(() =>
     {
-        var colon = key.IndexOf(':', StringComparison.Ordinal);
-        if (colon < 0)
+        if (SavedMenu.Read(key) is not (var pick, var id))
         {
             return;
         }
 
-        var id = key[(colon + 1)..];
         if (_saved.FirstOrDefault(s => s.Id == id) is not { } entry)
         {
             _problem = FaceLookWords.NotThere;
             return;
         }
 
-        switch (key[..colon])
+        switch (pick)
         {
-            case "use":
+            case SavedPick.Use:
                 _look.CopyFrom(entry.Look);
                 Commit(HistoryWords.UsedLook(entry.Name), null);
                 Say(FaceLookWords.Used(entry.Name));
                 break;
-            case "rename":
+            case SavedPick.Rename:
                 OpenRenameCore(entry);
                 break;
-            case "delete":
+            case SavedPick.Delete:
                 DeleteSaved(entry);
                 break;
         }
@@ -526,7 +527,7 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
         }
 
         _problem = null;
-        Say(FaceLookWords.Deleted(removed.Look.Name));
+        Say(FaceLookWords.Deleted(removed.Name));
     }
 
     // ---- Naming a look --------------------------------------------------------------------------------------------
@@ -571,20 +572,15 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
 
     public void SubmitName() => Run(() =>
     {
+        var renaming = _nameMode == FaceLookNameMode.Rename;
+        if (_names.Check(_nameText, renaming ? _renameId : null) is { } problem)
+        {
+            _nameProblem = problem;
+            return;
+        }
+
         var name = FaceLook.CleanName(_nameText);
-        if (name.Length == 0)
-        {
-            _nameProblem = FaceLookWords.NeedsName;
-            return;
-        }
-
-        if (_nameText.Trim().Length > FaceLook.MaxNameLength)
-        {
-            _nameProblem = FaceLookWords.NameTooLong;
-            return;
-        }
-
-        if (_nameMode == FaceLookNameMode.Rename)
+        if (renaming)
         {
             RenameSaved(name);
         }

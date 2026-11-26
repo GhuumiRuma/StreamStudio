@@ -1,5 +1,5 @@
 @page "/engine-setup"
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsImport Import
 @inject IUndoHistory History
 @inject IToolsManager Tools
@@ -166,7 +166,6 @@
     private string? _problem;
     private bool _obsOpen;
     private bool _focusHeading;
-    private bool _disposed;
     private int _check;
     private (string? From, string? View)? _query;
     private CancellationTokenSource? _cts;
@@ -191,11 +190,11 @@
 
     protected override void OnInitialized()
     {
-        Settings.Changed += OnChanged;
-        Relay.StatusChanged += OnChanged;
-        Obs.StatusChanged += OnChanged;
-        Tools.Changed += OnChanged;
-        ObsProcess.StatusChanged += OnChanged;
+        Watch(Settings, ReadStatus);
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h, ReadStatus);
+        Watch(h => Obs.StatusChanged += h, h => Obs.StatusChanged -= h, ReadStatus);
+        Watch(Tools, ReadStatus);
+        Watch(h => ObsProcess.StatusChanged += h, h => ObsProcess.StatusChanged -= h, ReadStatus);
         _obsOpen = ObsProcess.Refresh().IsRunning;
         _obsWatch = ObsProcess.Watch();
     }
@@ -233,7 +232,7 @@
             availability = ObsImportAvailability.NotFound("Stream Studio couldn't read OBS's scenes on this PC.");
         }
 
-        if (_disposed || check != _check || _state != SetupState.Checking) return;
+        if (IsDisposed || check != _check || _state != SetupState.Checking) return;
         _availability = availability;
         _intro = Intro();
         _state = SetupState.Intro;
@@ -266,7 +265,7 @@
             {
                 var report = await Import.ImportAsync(new Progress<ObsImportProgress>(p => ShowProgress(p.Step, p.Fraction)), cts.Token);
                 History.InvalidateEngineEntries();
-                if (_disposed)
+                if (IsDisposed)
                 {
                     Toasts.ShowSuccess(VideoEnginePresenter.FinishedElsewhere(action, _engineHadScenes));
                     return;
@@ -277,7 +276,7 @@
             else
             {
                 await SwitchOnlyAsync(cts.Token);
-                if (_disposed)
+                if (IsDisposed)
                 {
                     Toasts.ShowSuccess(VideoEnginePresenter.FinishedElsewhere(action, _engineHadScenes));
                     return;
@@ -289,7 +288,7 @@
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            if (_disposed) return;
+            if (IsDisposed) return;
             _info = VideoEnginePresenter.Cancelled;
             ShowIntro();
         }
@@ -310,7 +309,7 @@
 
         void Fail(string message)
         {
-            if (_disposed)
+            if (IsDisposed)
             {
                 Toasts.ShowError(message);
                 return;
@@ -345,7 +344,7 @@
 
     private void ShowProgress(string step, double? fraction) => _ = InvokeAsync(() =>
     {
-        if (_disposed || _state != SetupState.Working || _cancelling) return;
+        if (IsDisposed || _state != SetupState.Working || _cancelling) return;
         _step = step;
         _fraction = fraction;
         StateHasChanged();
@@ -429,23 +428,17 @@
         }
     }
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool ReadStatus()
     {
-        if (_disposed) return;
         _obsOpen = ObsProcess.Status.IsRunning;
         if (_state == SetupState.Intro) _intro = Intro() ?? _intro;
-        StateHasChanged();
-    });
+        return true;
+    }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
         // Don't cancel a running setup: it finishes by itself and a toast says how it went.
-        _disposed = true;
-        Settings.Changed -= OnChanged;
-        Relay.StatusChanged -= OnChanged;
-        Obs.StatusChanged -= OnChanged;
-        Tools.Changed -= OnChanged;
-        ObsProcess.StatusChanged -= OnChanged;
-        _obsWatch?.Dispose();
+        if (disposing) _obsWatch?.Dispose();
+        base.Dispose(disposing);
     }
 }

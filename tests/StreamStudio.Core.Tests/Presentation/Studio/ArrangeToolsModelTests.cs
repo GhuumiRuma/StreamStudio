@@ -168,6 +168,37 @@ public sealed class ArrangeToolsModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_saved_layout_is_renamed_and_deleted_from_its_menu_but_not_renamed_to_another_ones_name()
+    {
+        await using var server = await StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = await StudioAsync(controller);
+        using var rig = new Rig(studio, _time, _root);
+        rig.Model.SetParameters(rig.Pick(Find(studio, "Camera").Id));
+        rig.Model.OpenSave();
+        Assert.Null(await rig.Model.SubmitNameAsync("Chat spot"));
+        rig.Model.OpenSave();
+        Assert.Null(await rig.Model.SubmitNameAsync("Game spot"));
+        var game = rig.Library.Layouts.Single(l => l.Name == "Game spot");
+
+        rig.Model.OpenSave();
+        Assert.Equal(ArrangeToolsWords.Replaces("Chat spot"), rig.Model.NameNote("CHAT  spot"));
+        rig.Model.CloseNaming();
+
+        await rig.Model.PickSavedAsync("rename:" + game.Id);
+        Assert.Equal((true, "Game spot"), (rig.Model.State.Naming, rig.Model.State.NamingInitial));
+        Assert.Null(rig.Model.NameNote("Chat spot"));
+        Assert.Equal(ArrangeToolsWords.NameTaken, rig.Model.ValidateName("chat spot"));
+        Assert.Null(rig.Model.ValidateName("GAME SPOT"));
+        Assert.Null(await rig.Model.SubmitNameAsync("Game corner"));
+        rig.Model.CloseNaming();
+        Assert.Equal(["Chat spot", "Game corner"], rig.Library.Layouts.Select(l => l.Name));
+
+        await rig.Model.PickSavedAsync("delete:" + game.Id);
+        Assert.Equal("Chat spot", Assert.Single(rig.Library.Layouts).Name);
+    }
+
+    [Fact]
     public async Task A_read_that_started_before_the_page_changed_cannot_overwrite_the_newer_one()
     {
         await using var server = await StartAsync();
@@ -264,6 +295,8 @@ public sealed class ArrangeToolsModelTests : IDisposable
         }
 
         public ArrangeToolsModel Model { get; }
+
+        public LayoutLibrary Library => _library;
 
         public ArrangeParameters Pick(int id) =>
             new("Scene", LayoutPicture.Main, LayoutSelection.One(id), true, true, false, false);

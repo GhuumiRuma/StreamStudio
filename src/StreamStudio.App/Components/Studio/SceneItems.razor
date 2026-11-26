@@ -1,6 +1,6 @@
 @* "What's in this scene": everything in the scene being changed, front first. Each row can be shown or hidden
    and locked; the selected row can be moved, renamed, set up or removed (with Undo). New things are added here. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsStudio ObsStudio
 @inject IObsAudio Audio
 @inject IDialogService Dialogs
@@ -171,8 +171,8 @@
     {
         _state = ObsStudio.State;
         _sceneName = _state.Selected?.Name;
-        ObsStudio.StateChanged += OnStudioChanged;
-        Audio.StateChanged += OnAudioChanged;
+        Listen(h => ObsStudio.StateChanged += h, h => ObsStudio.StateChanged -= h, OnStudioChanged);
+        Watch(h => Audio.StateChanged += h, h => Audio.StateChanged -= h);
     }
 
     private static string ItemLabel(ObsSceneItem item, string description)
@@ -216,8 +216,6 @@
 
         StateHasChanged();
     });
-
-    private void OnAudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
     /// <summary>A click picks one thing; Ctrl+click adds or removes one; Shift+click picks everything from the main one to this one.</summary>
     private Task SelectAsync(IReadOnlyList<ObsSceneItem> items, int itemId, MouseEventArgs e)
@@ -378,11 +376,5 @@
         {
             await SelectionChanged.InvokeAsync(LayoutSelection.One(itemId));
         }
-    }
-
-    public void Dispose()
-    {
-        ObsStudio.StateChanged -= OnStudioChanged;
-        Audio.StateChanged -= OnAudioChanged;
     }
 }

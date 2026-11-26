@@ -1,6 +1,6 @@
 @* "Add a source": pick what to add, then set it up in plain words. Cameras, screens, windows and microphones come
    from OBS's own lists, and nothing shows to viewers until it's in place. *@
-@inherits OwningComponentBase<AddSourceModel>
+@inherits ModelComponent<AddSourceModel>
 @inject IFilePickerService FilePicker
 @inject IToastService Toasts
 
@@ -124,23 +124,24 @@
                         {
                             var cameraName = CaptureDevices.NameFromDeviceId(S.Device);
                             var captureCard = CaptureDevices.LooksLikeCaptureCard(cameraName);
+                            var camera = S.Camera.Settings;
                             <fieldset class="ss-fieldset add-source-device">
                                 <legend>Sound and picture</legend>
                                 <div>
                                     <span class="ss-field-label" id="@(_id + "-camera-sound")">Sound</span>
                                     <div class="ss-choices" role="radiogroup" aria-labelledby="@(_id + "-camera-sound")">
                                         <label class="ss-check">
-                                            <input type="radio" name="@(_id + "-camera-audio")" checked="@(!S.Camera.UseCustomAudio)" disabled="@S.Saving" @onchange="() => OnCameraAudioModeChanged(false)" />
+                                            <input type="radio" name="@(_id + "-camera-audio")" checked="@(!camera.UseCustomAudioDevice)" disabled="@S.Saving" @onchange="() => Model.SetCamera(CameraField.OtherSound, false)" />
                                             Use the device's own sound
                                         </label>
                                         <label class="ss-check">
-                                            <input type="radio" name="@(_id + "-camera-audio")" checked="@S.Camera.UseCustomAudio" disabled="@S.Saving" @onchange="() => OnCameraAudioModeChanged(true)" />
+                                            <input type="radio" name="@(_id + "-camera-audio")" checked="@camera.UseCustomAudioDevice" disabled="@S.Saving" @onchange="() => Model.SetCamera(CameraField.OtherSound, true)" />
                                             Use a different sound device
                                         </label>
                                     </div>
-                                    @if (S.Camera.UseCustomAudio)
+                                    @if (camera.UseCustomAudioDevice)
                                     {
-                                        <select class="ss-input add-source-follow" aria-label="Sound device" value="@S.Camera.AudioDevice" disabled="@(S.Saving || S.Camera.ListsLoading)" @onchange="OnCameraAudioChanged">
+                                        <select class="ss-input add-source-follow" aria-label="Sound device" value="@camera.AudioDeviceId" disabled="@(S.Saving || S.Camera.ListsLoading)" @onchange="e => Model.SetCamera(CameraField.SoundDevice, e.Value)">
                                             <option value="">Pick a sound device</option>
                                             @foreach (var audio in S.Camera.AudioDevices)
                                             {
@@ -163,7 +164,7 @@
                                     </div>
                                     <div>
                                         <label class="ss-field-label" for="@(_id + "-camera-rate")">Frame rate</label>
-                                        <select id="@(_id + "-camera-rate")" class="ss-input" value="@S.Camera.FrameInterval" disabled="@(S.Saving || S.Camera.ListsLoading)" @onchange="OnCameraFrameIntervalChanged">
+                                        <select id="@(_id + "-camera-rate")" class="ss-input" value="@camera.FrameInterval" disabled="@(S.Saving || S.Camera.ListsLoading)" @onchange="e => Model.SetCamera(CameraField.FrameRate, e.Value)">
                                             <option value="-1">Match the stream</option>
                                             @foreach (var rate in S.Camera.FrameRates)
                                             {
@@ -175,7 +176,7 @@
                                 <div class="ss-pair">
                                     <div>
                                         <label class="ss-field-label" for="@(_id + "-camera-format")">Video format</label>
-                                        <select id="@(_id + "-camera-format")" class="ss-input" value="@S.Camera.VideoFormat" disabled="@(S.Saving || S.Camera.ListsLoading)" @onchange="OnCameraVideoFormatChanged">
+                                        <select id="@(_id + "-camera-format")" class="ss-input" value="@camera.VideoFormat" disabled="@(S.Saving || S.Camera.ListsLoading)" @onchange="e => Model.SetCamera(CameraField.VideoFormat, e.Value)">
                                             <option value="0">Any</option>
                                             @foreach (var format in S.Camera.VideoFormats)
                                             {
@@ -183,44 +184,13 @@
                                             }
                                         </select>
                                     </div>
-                                    <div>
-                                        <label class="ss-field-label" for="@(_id + "-camera-buffering")">Buffering</label>
-                                        <select id="@(_id + "-camera-buffering")" class="ss-input" value="@S.Camera.Buffering" disabled="@S.Saving" @onchange="OnCameraBufferingChanged">
-                                            <option value="0">Auto</option>
-                                            <option value="1">On</option>
-                                            <option value="2">Off</option>
-                                        </select>
-                                        @if (captureCard)
-                                        {
-                                            <p class="ss-field-hint">Off keeps picture and sound in sync for capture cards.</p>
-                                        }
-                                    </div>
+                                    <CameraSettingsFields Value="@camera" OnChange="Model.SetCamera" Show="CameraSettingsFields.Parts.Buffering" Id="@(_id + "-camera")" CaptureCard="@captureCard" Disabled="@S.Saving" />
                                 </div>
                                 @if (captureCard && CaptureDevices.MayReceiveHdr(cameraName))
                                 {
                                     <p class="ss-note">If colours look washed out, turn HDR off on the console or PC feeding the card, or use the capture card's own HDR tone mapping.</p>
                                 }
-                                <div class="ss-choices">
-                                    <label class="ss-check"><input type="checkbox" checked="@S.Camera.KeepRunning" disabled="@S.Saving" @onchange="OnCameraKeepRunningChanged" /> Keep running when hidden</label>
-                                    <label class="ss-check"><input type="checkbox" checked="@S.Camera.Flip" disabled="@S.Saving" @onchange="OnCameraFlipChanged" /> Flip upside down</label>
-                                </div>
-                                <details class="ss-details">
-                                    <summary>Advanced colour</summary>
-                                    <div class="ss-pair">
-                                        <div>
-                                            <label class="ss-field-label" for="@(_id + "-camera-colorspace")">Colour space</label>
-                                            <select id="@(_id + "-camera-colorspace")" class="ss-input" value="@S.Camera.ColorSpace" disabled="@S.Saving" @onchange="OnCameraColorSpaceChanged">
-                                                <option value="default">Default</option><option value="709">Rec. 709</option><option value="601">Rec. 601</option><option value="2100PQ">Rec. 2100 PQ</option><option value="2100HLG">Rec. 2100 HLG</option>
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label class="ss-field-label" for="@(_id + "-camera-colorrange")">Colour range</label>
-                                            <select id="@(_id + "-camera-colorrange")" class="ss-input" value="@S.Camera.ColorRange" disabled="@S.Saving" @onchange="OnCameraColorRangeChanged">
-                                                <option value="default">Default</option><option value="partial">Partial</option><option value="full">Full</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                </details>
+                                <CameraSettingsFields Value="@camera" OnChange="Model.SetCamera" Show="@(CameraSettingsFields.Parts.Switches | CameraSettingsFields.Parts.Colour)" Id="@(_id + "-camera")" Disabled="@S.Saving" />
                             </fieldset>
                         }
                     }
@@ -362,9 +332,6 @@
     private ElementReference _stepElement;
     private AddSourceState _snapshot = AddSourceState.Initial;
     private bool _wasOpen;
-    private bool _disposed;
-
-    private AddSourceModel Model => Service;
 
     /// <summary>One consistent copy of the window's state for this whole render.</summary>
     private AddSourceState S => _snapshot;
@@ -383,17 +350,6 @@
 
     /// <summary>"Fix this camera instead": called with the name of a camera source that can't find its camera.</summary>
     [Parameter] public EventCallback<string> OnFixCamera { get; set; }
-
-    protected override void OnInitialized()
-    {
-        _snapshot = Model.State;
-        Model.Changed += OnModelChanged;
-    }
-
-    private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (!_disposed) StateHasChanged();
-    });
 
     protected override async Task OnParametersSetAsync()
     {
@@ -441,16 +397,7 @@
 
     private static string? DeviceHint(ObsNewSourceType type) => StudioUi.DeviceHint(type);
 
-    private void OnCameraAudioModeChanged(bool custom) => Model.SetCameraAudioMode(custom);
-    private void OnCameraAudioChanged(ChangeEventArgs e) => Model.SetCameraAudioDevice(e.Value?.ToString());
     private void OnCameraResolutionChanged(ChangeEventArgs e) => Model.SetCameraResolution(e.Value?.ToString());
-    private void OnCameraFrameIntervalChanged(ChangeEventArgs e) => Model.SetCameraFrameInterval(e.Value?.ToString());
-    private void OnCameraVideoFormatChanged(ChangeEventArgs e) => Model.SetCameraVideoFormat(e.Value?.ToString());
-    private void OnCameraBufferingChanged(ChangeEventArgs e) => Model.SetCameraBuffering(e.Value?.ToString());
-    private void OnCameraKeepRunningChanged(ChangeEventArgs e) => Model.SetCameraKeepRunning(e.Value is true);
-    private void OnCameraFlipChanged(ChangeEventArgs e) => Model.SetCameraFlip(e.Value is true);
-    private void OnCameraColorSpaceChanged(ChangeEventArgs e) => Model.SetCameraColorSpace(e.Value?.ToString());
-    private void OnCameraColorRangeChanged(ChangeEventArgs e) => Model.SetCameraColorRange(e.Value?.ToString());
     private void OnLoopChanged(ChangeEventArgs e) => Model.SetLoop(e.Value is true);
     private void OnWidthChanged(ChangeEventArgs e) => Model.SetWidth(e.Value?.ToString());
     private void OnHeightChanged(ChangeEventArgs e) => Model.SetHeight(e.Value?.ToString());
@@ -545,16 +492,5 @@
         {
             Toasts.ShowError("Game capture is downloaded, but the video engine didn't restart. Close Stream Studio and open it again to finish.");
         }
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            _disposed = true;
-            Model.Changed -= OnModelChanged;
-        }
-
-        base.Dispose(disposing);
     }
 }

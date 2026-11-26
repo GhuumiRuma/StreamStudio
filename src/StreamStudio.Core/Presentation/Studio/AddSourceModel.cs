@@ -16,23 +16,12 @@ public sealed record AddSourceCamera(
     IReadOnlyList<ObsListItem> FrameRates,
     IReadOnlyList<ObsListItem> VideoFormats,
     bool ListsLoading,
-    bool UseCustomAudio,
+    ObsDShowSettings Settings,
     bool SettingsTouched,
-    string AudioDevice,
     string Resolution,
-    long FrameInterval,
-    int VideoFormat,
-    int Buffering,
-    bool KeepRunning,
-    bool Flip,
-    string ColorSpace,
-    string ColorRange,
     IReadOnlyDictionary<string, string> Users)
 {
-    public static AddSourceCamera Initial { get; } = new(
-        [], [], [], [], false, false, false, "", "",
-        ObsDShowSettings.FpsMatchStream, ObsDShowSettings.VideoFormatAny, ObsDShowSettings.BufferingAuto,
-        false, false, "default", "default", new Dictionary<string, string>());
+    public static AddSourceCamera Initial { get; } = new([], [], [], [], false, ObsDShowSettings.Defaults(captureCard: false), false, "", new Dictionary<string, string>());
 }
 
 /// <summary>Everything the "Add a source" window shows: step one's choices, or step two's form for the chosen kind.</summary>
@@ -475,34 +464,13 @@ public sealed class AddSourceModel : PageModel<AddSourceState>, IDisposable
         }
     }
 
-    public void SetCameraAudioMode(bool custom) => Update(s => s with { Camera = s.Camera with { UseCustomAudio = custom, SettingsTouched = true } });
-
-    public void SetCameraAudioDevice(string? value) => Update(s => s with { Camera = s.Camera with { AudioDevice = value ?? "", SettingsTouched = true } });
-
     public void SetCameraResolution(string? value) => Update(s => s with { Camera = s.Camera with { Resolution = value ?? "" } });
 
-    public void SetCameraFrameInterval(string? value)
+    /// <summary>One of the camera's own settings she changed: from then on they all go with the camera, even ones left as they were.</summary>
+    public void SetCamera(CameraField field, object? value)
     {
-        if (long.TryParse(value, out var v)) Update(s => s with { Camera = s.Camera with { FrameInterval = v, SettingsTouched = true } });
+        if (field.Change(value) is { } change) Update(s => s with { Camera = s.Camera with { Settings = change(s.Camera.Settings), SettingsTouched = true } });
     }
-
-    public void SetCameraVideoFormat(string? value)
-    {
-        if (int.TryParse(value, out var v)) Update(s => s with { Camera = s.Camera with { VideoFormat = v, SettingsTouched = true } });
-    }
-
-    public void SetCameraBuffering(string? value)
-    {
-        if (int.TryParse(value, out var v)) Update(s => s with { Camera = s.Camera with { Buffering = v, SettingsTouched = true } });
-    }
-
-    public void SetCameraKeepRunning(bool value) => Update(s => s with { Camera = s.Camera with { KeepRunning = value, SettingsTouched = true } });
-
-    public void SetCameraFlip(bool value) => Update(s => s with { Camera = s.Camera with { Flip = value, SettingsTouched = true } });
-
-    public void SetCameraColorSpace(string? value) => Update(s => s with { Camera = s.Camera with { ColorSpace = value ?? "default", SettingsTouched = true } });
-
-    public void SetCameraColorRange(string? value) => Update(s => s with { Camera = s.Camera with { ColorRange = value ?? "default", SettingsTouched = true } });
 
     /// <summary>Which camera each existing camera source shows, so the same camera isn't opened twice.</summary>
     private async Task LoadCameraUsersAsync()
@@ -774,10 +742,7 @@ public sealed class AddSourceModel : PageModel<AddSourceState>, IDisposable
             return null;
         }
 
-        var c = s.Camera;
-        return c.SettingsTouched || CaptureDevices.LooksLikeCaptureCard(CaptureDevices.NameFromDeviceId(s.Device))
-            ? new ObsDShowSettings(c.UseCustomAudio, c.AudioDevice, c.FrameInterval, c.VideoFormat, c.Buffering, c.KeepRunning, c.Flip, c.ColorSpace, c.ColorRange)
-            : null;
+        return s.Camera.SettingsTouched || CaptureDevices.LooksLikeCaptureCard(CaptureDevices.NameFromDeviceId(s.Device)) ? s.Camera.Settings : null;
     }
 
     private static AddSourceState WithDefaultDevice(AddSourceState s, ObsNewSourceType type)
@@ -808,22 +773,7 @@ public sealed class AddSourceModel : PageModel<AddSourceState>, IDisposable
     {
         if (s.Type != ObsNewSourceType.Camera) return s;
         var isCaptureCard = CaptureDevices.LooksLikeCaptureCard(CaptureDevices.NameFromDeviceId(s.Device));
-        var defaults = ObsDShowSettings.Defaults(isCaptureCard);
-        return s with
-        {
-            Camera = s.Camera with
-            {
-                UseCustomAudio = defaults.UseCustomAudioDevice,
-                AudioDevice = defaults.AudioDeviceId,
-                FrameInterval = defaults.FrameInterval,
-                VideoFormat = defaults.VideoFormat,
-                Buffering = defaults.Buffering,
-                KeepRunning = isCaptureCard,
-                Flip = defaults.FlipVertically,
-                ColorSpace = defaults.ColorSpace,
-                ColorRange = defaults.ColorRange,
-                SettingsTouched = false,
-            },
-        };
+        var defaults = ObsDShowSettings.Defaults(isCaptureCard) with { KeepRunningWhenHidden = isCaptureCard };
+        return s with { Camera = s.Camera with { Settings = defaults, SettingsTouched = false } };
     }
 }

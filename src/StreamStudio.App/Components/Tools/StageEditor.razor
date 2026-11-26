@@ -1,5 +1,5 @@
 @namespace StreamStudio.App.Components.Tools
-@implements IAsyncDisposable
+@inherits SubscribingComponent
 @inject ISettingsService Settings
 @inject IStudioService Studio
 @inject IJSRuntime JS
@@ -105,14 +105,13 @@
 @code {
     private static readonly string[] Handles = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
     private ElementReference _root;
-    private IJSObjectReference? _module;
+    private JsModule? _script;
     private DotNetObjectReference<StageEditor>? _dotNet;
     private int _instance;
     private StageItemRef? _draggingRef;
     private LayoutBox? _dragStartBox;
     private string _liveText = "";
     private bool? _safeZoneOverride;
-    private bool _disposed;
 
     [Parameter] public IReadOnlyCollection<StageItemKind> EditableKinds { get; set; } = [];
     [Parameter] public StageItemRef? Selected { get; set; }
@@ -134,8 +133,8 @@
 
     protected override void OnInitialized()
     {
-        Settings.Changed += OnChanged;
-        Studio.Changed += OnChanged;
+        Listen(Settings, OnChanged);
+        Listen(Studio, OnChanged);
     }
 
     protected override async Task OnParametersSetAsync()
@@ -154,9 +153,9 @@
             return;
         }
 
-        if (_module is not null && _instance != 0)
+        if (_script is not null && _instance != 0)
         {
-            await _module.InvokeVoidAsync("setItems", _instance, Items.Select(ToJsItem).ToArray(), new
+            await _script.InvokeVoidAsync("setItems", _instance, Items.Select(ToJsItem).ToArray(), new
             {
                 showSafeZone = SafeZoneVisible,
                 safeLeft = Stage.VerticalSafeLeft,
@@ -173,23 +172,24 @@
     /// <summary>False when the page was left while the editor was starting; it then lets go of what it made, because DisposeAsync couldn't.</summary>
     private async Task<bool> StartAsync()
     {
-        var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/stage-editor.js");
+        var script = new JsModule(JS, "./js/stage-editor.js");
+        await script.GetAsync();
         DotNetObjectReference<StageEditor>? dotNet = null;
         var instance = 0;
-        if (!_disposed)
+        if (!IsDisposed)
         {
             dotNet = DotNetObjectReference.Create(this);
-            instance = await module.InvokeAsync<int>("attach", _root, dotNet);
+            instance = await script.InvokeAsync<int>("attach", _root, dotNet);
         }
 
-        if (_disposed || instance == 0)
+        if (IsDisposed || instance == 0)
         {
-            await ReleaseAsync(module, instance);
+            await script.ReleaseAsync(instance != 0 ? "detach" : null, instance);
             dotNet?.Dispose();
             return false;
         }
 
-        _module = module;
+        _script = script;
         _dotNet = dotNet;
         _instance = instance;
         return true;
@@ -339,31 +339,12 @@
     private static string KindToken(StageItemKind kind) => kind.ToString().ToLowerInvariant();
     private static StageItemKind ParseKind(string kind) => Enum.Parse<StageItemKind>(kind, ignoreCase: true);
 
-    public async ValueTask DisposeAsync()
+    protected override async ValueTask DisposeAsyncCore()
     {
-        _disposed = true;
-        Settings.Changed -= OnChanged;
-        Studio.Changed -= OnChanged;
-        var module = _module;
-        _module = null;
-        await ReleaseAsync(module, _instance);
+        var script = _script;
+        _script = null;
+        if (script is not null) await script.ReleaseAsync(_instance != 0 ? "detach" : null, _instance);
         _dotNet?.Dispose();
-    }
-
-    private static async Task ReleaseAsync(IJSObjectReference? module, int instance)
-    {
-        if (module is null)
-        {
-            return;
-        }
-
-        try
-        {
-            if (instance != 0) await module.InvokeVoidAsync("detach", instance);
-            await module.DisposeAsync();
-        }
-        catch (JSDisconnectedException) { }
-        catch (JSException) { }
     }
 
     public sealed class JsLayoutBox

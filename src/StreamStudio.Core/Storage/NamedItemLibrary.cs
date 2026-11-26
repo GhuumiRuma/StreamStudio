@@ -4,12 +4,37 @@ using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Storage;
 
-/// <summary>Something kept by name in a <see cref="NamedItemLibrary{TItem}"/>: its id stays, its name can change.</summary>
-internal interface INamedItem
+/// <summary>Something kept by name in an <see cref="INamedItemLibrary{TItem}"/>: its id stays, its name can change.</summary>
+public interface INamedItem
 {
     string Id { get; }
 
     string Name { get; }
+}
+
+/// <summary>Things kept by name ("My layouts", "My looks"): names are unique, ignoring case, and only so many can be saved.</summary>
+public interface INamedItemLibrary<TItem> : INotifyChanged
+    where TItem : class, INamedItem
+{
+    /// <summary>In the order they were first saved.</summary>
+    IReadOnlyList<TItem> Items { get; }
+
+    /// <summary>Plain-language problem found while loading (e.g. the file was damaged), or null.</summary>
+    string? LoadWarning { get; }
+
+    /// <summary>True when no more new names can be saved (replacing one with the same name still works).</summary>
+    bool IsFull { get; }
+
+    bool NameExists(string? name);
+
+    /// <summary>False when there's no such item or another item already has that name.</summary>
+    bool Rename(string id, string? name);
+
+    /// <summary>Removes an item and says where it was, so "Undo" can put it back with <see cref="Restore"/>.</summary>
+    (TItem Item, int Index)? Remove(string id);
+
+    /// <summary>Puts a removed item back where it was. If its name was used again meanwhile, it gets a number on the end.</summary>
+    void Restore(TItem item, int index);
 }
 
 /// <summary>
@@ -19,7 +44,7 @@ internal interface INamedItem
 /// memory and is written with the next change. What makes an item keepable, and how a name sits in it, is the
 /// library's own.
 /// </summary>
-internal abstract class NamedItemLibrary<TItem>
+internal abstract class NamedItemLibrary<TItem> : INamedItemLibrary<TItem>
     where TItem : class, INamedItem
 {
     private readonly object _gate = new();
@@ -41,20 +66,16 @@ internal abstract class NamedItemLibrary<TItem>
         _logger = logger;
     }
 
-    /// <summary>Plain-language problem found while loading (e.g. the file was damaged), or null.</summary>
     public string? LoadWarning { get; protected init; }
 
-    /// <summary>True when no more new names can be saved (replacing one with the same name still works).</summary>
     public bool IsFull => _items.Count >= _capacity;
 
     public event EventHandler? Changed;
 
-    /// <summary>In the order they were first saved.</summary>
-    protected IReadOnlyList<TItem> Items => _items;
+    public IReadOnlyList<TItem> Items => _items;
 
     public bool NameExists(string? name) => IndexOfName(_items, CleanName(name)) >= 0;
 
-    /// <summary>False when there's no such item or another item already has that name.</summary>
     public bool Rename(string id, string? name)
     {
         var clean = CleanName(name);
@@ -70,7 +91,6 @@ internal abstract class NamedItemLibrary<TItem>
         return renamed;
     }
 
-    /// <summary>Puts a removed item back where it was. If its name was used again meanwhile, it gets a number on the end.</summary>
     public void Restore(TItem item, int index)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -150,8 +170,7 @@ internal abstract class NamedItemLibrary<TItem>
         return added;
     }
 
-    /// <summary>Removes an item and says where it was, so "Undo" can put it back with <see cref="Restore"/>.</summary>
-    protected (TItem Item, int Index)? RemoveItem(string id)
+    public (TItem Item, int Index)? Remove(string id)
     {
         Mutate(list =>
         {

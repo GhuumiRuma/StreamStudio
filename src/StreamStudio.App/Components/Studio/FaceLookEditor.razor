@@ -1,4 +1,4 @@
-@implements IAsyncDisposable
+@inherits SubscribingComponent
 @using System.Globalization
 @using System.IO
 @using System.Text.Json
@@ -171,7 +171,6 @@
     private FaceLookEditorModel _model = default!;
     private FaceLookEditorState _snapshot = default!;
     private IObsPreviewFeed? _feed;
-    private bool _disposed;
     private PopoverMenu? _menu;
     private ElementReference _nameInput;
     private ElementReference _saveButton;
@@ -202,9 +201,9 @@
         _model = ModelFactory.Create(SourceName, FilterName, Settings, Enabled);
         _snapshot = _model.State;
         // The model can report from any thread; the parent's handlers only ever run on the UI thread.
-        _model.SettingsChanged = settings => { if (!_disposed) _ = InvokeAsync(() => SettingsChanged?.Invoke(settings)); };
-        _model.EnabledChanged = enabled => { if (!_disposed) _ = InvokeAsync(() => EnabledChanged?.Invoke(enabled)); };
-        _model.Changed += OnModelChanged;
+        _model.SettingsChanged = settings => { if (!IsDisposed) _ = InvokeAsync(() => SettingsChanged?.Invoke(settings)); };
+        _model.EnabledChanged = enabled => { if (!IsDisposed) _ = InvokeAsync(() => EnabledChanged?.Invoke(enabled)); };
+        Watch(_model);
         _feed = Preview.OpenFeed(new ObsPreviewOptions(SourceName, Width: PictureWidth, Fps: 4, Quality: 75));
     }
 
@@ -214,17 +213,9 @@
         _model.FollowList(Enabled);
     }
 
-    private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (!_disposed)
-        {
-            StateHasChanged();
-        }
-    });
-
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_disposed)
+        if (IsDisposed)
         {
             return;
         }
@@ -290,12 +281,7 @@
             return;
         }
 
-        IReadOnlyList<IReadOnlyList<MenuChoice>> groups =
-        [
-            [new MenuChoice("use:" + entry.Id, "Use it")],
-            [new MenuChoice("rename:" + entry.Id, "Rename…"), new MenuChoice("delete:" + entry.Id, "Delete")],
-        ];
-        _menu.OpenUnder(groups, anchor, keyboard: e.Detail == 0);
+        _menu.OpenUnder(SavedMenu.For(entry.Id), anchor, keyboard: e.Detail == 0);
     }
 
     private Task ImportAsync()
@@ -317,15 +303,8 @@
     /// </summary>
     public Task RestoreAfterCompareAsync() => _model.RestoreAfterCompareAsync();
 
-    public async ValueTask DisposeAsync()
+    protected override async ValueTask DisposeAsyncCore()
     {
-        if (_disposed)
-        {
-            return;
-        }
-
-        _disposed = true;
-        _model.Changed -= OnModelChanged;
         _feed?.Dispose();
         await _model.DisposeAsync();
     }

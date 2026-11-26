@@ -1,4 +1,4 @@
-@implements IDisposable
+@inherits SubscribingComponent
 @using System.IO
 @using StreamStudio.Core.Presentation.Recording
 @using StreamStudio.Core.Recording
@@ -172,12 +172,12 @@
     protected override void OnInitialized()
     {
         _wasActive = Status.Active;
-        Recorder.Changed += OnChanged;
-        Obs.StatusChanged += OnChanged;
-        Relay.StatusChanged += OnChanged;
-        Audio.StateChanged += OnChanged;
-        Settings.Changed += OnChanged;
-        Tools.Changed += OnChanged;
+        Listen(Recorder, OnChanged);
+        Listen(h => Obs.StatusChanged += h, h => Obs.StatusChanged -= h, OnChanged);
+        Listen(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h, OnChanged);
+        Listen(h => Audio.StateChanged += h, h => Audio.StateChanged -= h, OnChanged);
+        Listen(Settings, OnChanged);
+        Listen(Tools, OnChanged);
     }
 
     private async Task ToggleAsync()
@@ -238,14 +238,9 @@
 
     private Task EditingOpened() => EditOpened.InvokeAsync();
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        Recorder.Changed -= OnChanged;
-        Obs.StatusChanged -= OnChanged;
-        Relay.StatusChanged -= OnChanged;
-        Audio.StateChanged -= OnChanged;
-        Settings.Changed -= OnChanged;
-        Tools.Changed -= OnChanged;
-        _flash?.Dispose();
+        if (disposing) _flash?.Dispose();
+        base.Dispose(disposing);
     }
 }

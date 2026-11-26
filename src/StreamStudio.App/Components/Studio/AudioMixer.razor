@@ -1,6 +1,6 @@
 @* The sound mixer: a live level bar, volume, mute and "hear it in my headphones" for every sound source, plus
    one-click mic clean-up. On Go Live (Compact) it shows only what viewers hear, with mute and levels. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsAudio Audio
 @inject ISettingsService Settings
 @inject EngineChanges Changes
@@ -228,8 +228,8 @@
     protected override void OnInitialized()
     {
         _state = Audio.State;
-        Audio.StateChanged += OnStateChanged;
-        Settings.Changed += OnSettingsChanged;
+        Watch(h => Audio.StateChanged += h, h => Audio.StateChanged -= h, () => { _state = Audio.State; return true; });
+        Watch(Settings);
         _levels = Audio.WatchLevels();
     }
 
@@ -352,19 +352,14 @@
         StateHasChanged();
     });
 
-    private void OnStateChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    protected override void Dispose(bool disposing)
     {
-        _state = Audio.State;
-        StateHasChanged();
-    });
+        if (disposing)
+        {
+            _levels?.Dispose();
+            _levels = null;
+        }
 
-    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose()
-    {
-        Audio.StateChanged -= OnStateChanged;
-        Settings.Changed -= OnSettingsChanged;
-        _levels?.Dispose();
-        _levels = null;
+        base.Dispose(disposing);
     }
 }

@@ -3,7 +3,7 @@
 @using StreamStudio.Core.Presentation.Tools
 @using StreamStudio.Core.Sounds
 @using SoundboardModel = StreamStudio.Core.Studio.Soundboard
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IStudioService Studio
 @inject IStudioEvents Events
 @inject IOverlayInfo Overlay
@@ -105,7 +105,7 @@
         <section class="ss-card editor-card" id="group-editor" aria-label="Edit group">
             <div class="ss-row"><h2 class="ss-card-title">Edit group</h2><FluentButton Appearance="Appearance.Outline" OnClick="() => _editingGroupId = null">Close</FluentButton></div>
             <label>Group name <input class="ss-input" value="@editingGroup.Name" @onchange="e => RenameGroup(groupBoard.Id, editingGroup.Id, e.Value?.ToString())" /></label>
-            <label>Group colour <input type="color" value="@SoundboardWindowPresenter.Color(editingGroup.Color)" @onchange="e => UpdateGroup(groupBoard.Id, editingGroup.Id, g => g.Color = e.Value?.ToString() ?? g.Color)" /></label>
+            <label>Group colour <input type="color" value="@SoundboardWindowPresenter.Color(editingGroup.Color)" @onchange="e => UpdateGroup(groupBoard.Id, editingGroup.Id, g => g.Color = FormValues.Text(e.Value, g.Color))" /></label>
             <div><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteGroup(groupBoard.Id, editingGroup.Id)">Delete group</FluentButton> <span class="ss-muted">Sounds in this group will become unassigned.</span></div>
         </section>
     }
@@ -113,16 +113,16 @@
     @if (EditingSound is { } editing)
     {
         <section class="ss-card editor-card" id="sound-editor" aria-label="Edit sound">
-            <div class="ss-row"><h2 class="ss-card-title">Edit @(string.IsNullOrWhiteSpace(editing.Name) ? "sound" : editing.Name)</h2><FluentButton Appearance="Appearance.Outline" OnClick="() => _editingSoundId = null">Close</FluentButton></div>
-            <label>Name <input class="ss-input" value="@editing.Name" @onchange='e => UpdateSound(editing.Id, s => s.Name = e.Value?.ToString() ?? string.Empty, HistoryWords.RenamedSound, "name")' /></label>
-            <label>Emoji <select class="ss-input" value="@editing.Emoji" @onchange='e => UpdateSound(editing.Id, s => s.Emoji = e.Value?.ToString(), HistoryWords.ChangedSoundEmoji, "emoji")'>@foreach (var emoji in Emojis) { <option value="@emoji">@emoji</option> }</select></label>
-            <label>Group <select class="ss-input" value="@(editing.GroupId ?? "")" @onchange='e => UpdateSound(editing.Id, s => s.GroupId = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value.ToString(), HistoryWords.MovedSoundToAnotherGroup)'><option value="">Unassigned</option>@foreach (var group in State.Soundboards.First(b => b.Sounds.Any(s => s.Id == editing.Id)).Groups) { <option value="@group.Id">@group.Name</option> }</select></label>
-            @if (editing.GroupId is null) { <label>Colour <input type="color" value="@SoundboardWindowPresenter.Color(editing.Color)" @onchange='e => UpdateSound(editing.Id, s => s.Color = e.Value?.ToString() ?? s.Color, HistoryWords.ChangedSoundColour, "color")' /></label> }
+            <div class="ss-row"><h2 class="ss-card-title">Edit @(string.IsNullOrWhiteSpace(editing.Name) ? "sound" : editing.Name)</h2><FluentButton Appearance="Appearance.Outline" OnClick="() => _sounds.SelectedId = null">Close</FluentButton></div>
+            <label>Name <input class="ss-input" value="@editing.Name" @onchange='e => _sounds.Update(editing.Id, s => s.Name = FormValues.Text(e.Value), HistoryWords.RenamedSound, "name")' /></label>
+            <label>Emoji <select class="ss-input" value="@editing.Emoji" @onchange='e => _sounds.Update(editing.Id, s => s.Emoji = e.Value?.ToString(), HistoryWords.ChangedSoundEmoji, "emoji")'>@foreach (var emoji in Emojis) { <option value="@emoji">@emoji</option> }</select></label>
+            <label>Group <select class="ss-input" value="@(editing.GroupId ?? "")" @onchange='e => _sounds.Update(editing.Id, s => s.GroupId = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value.ToString(), HistoryWords.MovedSoundToAnotherGroup)'><option value="">Unassigned</option>@foreach (var group in State.Soundboards.First(b => b.Sounds.Any(s => s.Id == editing.Id)).Groups) { <option value="@group.Id">@group.Name</option> }</select></label>
+            @if (editing.GroupId is null) { <label>Colour <input type="color" value="@SoundboardWindowPresenter.Color(editing.Color)" @onchange='e => _sounds.Update(editing.Id, s => s.Color = FormValues.Text(e.Value, s.Color), HistoryWords.ChangedSoundColour, "color")' /></label> }
             else { <span class="ss-muted">This sound uses its group's colour.</span> }
-            <label>Volume <input type="range" min="0" max="1" step="0.05" value="@editing.Volume" @oninput='e => UpdateSound(editing.Id, s => s.Volume = ReadDouble(e.Value, s.Volume), HistoryWords.ChangedSoundVolume, "volume")' /> @Math.Round(editing.Volume * 100)%</label>
-            <HotkeyRecorder Label="Sound shortcut" BindingId="@HotkeyBindingMapper.SoundBindingId(editing.Id)" Value="@editing.Hotkey" ValueChanged='v => UpdateSound(editing.Id, s => s.Hotkey = v, HistoryWords.ChangedSoundShortcut)' SoundKey="true" />
-            <StickerTriggerPicker Label="Show stickers when this sound plays on stream" Value="@editing.Stickers" ValueChanged='v => UpdateSound(editing.Id, s => s.Stickers = v, HistoryWords.ChangedStickersSoundShows)' />
-            <div class="ss-row"><FluentButton OnClick="() => Preview(editing.Id)">Preview in my headphones</FluentButton><DropZone ZoneId="@($"replace:{editing.Id}")" Compact="true" Title="Replace file" BrowseText="Replace file" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Recordable="true" OnFiles="ReplaceSoundAsync" /><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteSound(editing.Id)">Delete</FluentButton></div>
+            <label>Volume <input type="range" min="0" max="1" step="0.05" value="@editing.Volume" @oninput='e => _sounds.Update(editing.Id, s => s.Volume = FormValues.Number(e.Value, s.Volume), HistoryWords.ChangedSoundVolume, "volume")' /> @Math.Round(editing.Volume * 100)%</label>
+            <HotkeyRecorder Label="Sound shortcut" BindingId="@HotkeyBindingMapper.SoundBindingId(editing.Id)" Value="@editing.Hotkey" ValueChanged='v => _sounds.Update(editing.Id, s => s.Hotkey = v, HistoryWords.ChangedSoundShortcut)' SoundKey="true" />
+            <StickerTriggerPicker Label="Show stickers when this sound plays on stream" Value="@editing.Stickers" ValueChanged='v => _sounds.Update(editing.Id, s => s.Stickers = v, HistoryWords.ChangedStickersSoundShows)' />
+            <div class="ss-row"><FluentButton OnClick="() => Preview(editing.Id)">Preview in my headphones</FluentButton><DropZone ZoneId="@($"replace:{editing.Id}")" Compact="true" Title="Replace file" BrowseText="Replace file" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Recordable="true" OnFiles="ReplaceSoundAsync" /><FluentButton Appearance="Appearance.Outline" OnClick="() => _sounds.Delete(editing.Id)">Delete</FluentButton></div>
             <label>Move to board <select class="ss-input" @onchange="e => MoveSoundToBoard(editing.Id, e.Value?.ToString())"><option value="">Choose…</option>@foreach (var b in State.Soundboards) { <option value="@b.Id">@b.Name</option> }</select></label>
         </section>
     }
@@ -133,7 +133,7 @@
     private static readonly string[] Palette = ["#7C3AED", "#DB2777", "#2563EB", "#059669", "#EA580C", "#DC2626", "#0891B2", "#9333EA"];
     private readonly List<string> _errors = [];
     private string? _selectedBoardId;
-    private string? _editingSoundId;
+    private StudioItemList<SoundItem> _sounds = default!;
     private string? _editingGroupId;
     private string? _playing;
     private bool _revealEditor;
@@ -143,7 +143,7 @@
     private string? SelectedBoardId => State.Soundboards.Any(b => b.Id == _selectedBoardId) ? _selectedBoardId : State.Soundboards.FirstOrDefault()?.Id;
     private string SelectedBoardTab { get => SelectedBoardId is { } id ? BoardTabId(id) : string.Empty; set => _selectedBoardId = BoardIdFromTab(value); }
     private SoundboardModel? SelectedBoard => State.Soundboards.FirstOrDefault(b => b.Id == SelectedBoardId);
-    private SoundItem? EditingSound => State.Soundboards.SelectMany(b => b.Sounds).FirstOrDefault(s => s.Id == _editingSoundId);
+    private SoundItem? EditingSound => _sounds.SelectedItem;
 
     private RenderFragment SoundTiles(IEnumerable<SoundItem> sounds, string? groupColor) => @<section class="sound-grid" aria-label="Sound buttons">
         @foreach (var sound in sounds)
@@ -154,31 +154,30 @@
                     <span class="sound-emoji">@(string.IsNullOrWhiteSpace(sound.Emoji) ? "🔊" : sound.Emoji)</span>
                     <strong>@sound.Name</strong><span class="ss-kbd">@HotkeyText(sound.Hotkey)</span>
                 </button>
-                <ItemMenu Name="@sound.Name" CanRename="false" CanMoveUp="@CanMoveSound(sound.Id, -1)" CanMoveDown="@CanMoveSound(sound.Id, 1)" OnCommand="@(c => SoundCommand(sound.Id, c))" />
-                <button type="button" class="sound-edit @(_editingSoundId == sound.Id ? "is-editing" : null)" aria-label="@($"Edit {sound.Name}")" title="Edit sound" @onclick="() => EditSound(sound.Id)">✏️ Edit</button>
+                <ItemMenu Name="@sound.Name" CanRename="false" CanMoveUp="@_sounds.CanMove(sound.Id, -1)" CanMoveDown="@_sounds.CanMove(sound.Id, 1)" OnCommand="@(c => _sounds.Command(sound.Id, c))" />
+                <button type="button" class="sound-edit @(_sounds.IsSelected(sound.Id) ? "is-editing" : null)" aria-label="@($"Edit {sound.Name}")" title="Edit sound" @onclick="() => EditSound(sound.Id)">✏️ Edit</button>
             </div>
         }
     </section>;
 
     protected override void OnInitialized()
     {
-        Studio.Changed += OnChanged;
-        Overlay.Changed += OnChanged;
-        PopOut.Changed += OnChanged;
-        SoundKeyService.Changed += OnSoundKeysChanged;
+        _sounds = new StudioItemList<SoundItem>(Studio, StudioItemKinds.Sounds);
+        Watch(Studio);
+        Watch(Overlay);
+        Watch(PopOut);
+        Watch(SoundKeyService, SyncCountdown);
         SyncCountdown();
         EnsureBoard();
     }
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-    private void OnSoundKeysChanged(object? sender, EventArgs e) => _ = InvokeAsync(() => { SyncCountdown(); StateHasChanged(); });
-
     // Ticks once a second only while she's testing her keys, for the time left; otherwise nothing redraws the page by itself.
-    private void SyncCountdown()
+    private bool SyncCountdown()
     {
         var testing = SoundKeyService.State.Testing;
-        if (testing && _countdown is null) _countdown = new System.Threading.Timer(_ => _ = InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        if (testing && _countdown is null) _countdown = new System.Threading.Timer(_ => Redraw(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
         else if (!testing && _countdown is not null) { _countdown.Dispose(); _countdown = null; }
+        return true;
     }
 
     private void TogglePopOut() => PopOut.Toggle();
@@ -199,11 +198,11 @@
         _editingGroupId = null;
     }
     private void SetSoundsOnStream(bool value) => Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = value, value ? HistoryWords.TurnedSoundsOnStreamOn : HistoryWords.TurnedSoundsOnStreamOff);
-    private void SetMasterVolume(object? value) => Studio.Update(StudioAreas.Soundboards, s => s.MasterVolume = Math.Clamp(ReadDouble(value, s.MasterVolume), 0, 1), HistoryWords.ChangedMainVolume, "master-volume");
+    private void SetMasterVolume(object? value) => Studio.Update(StudioAreas.Soundboards, s => s.MasterVolume = Math.Clamp(FormValues.Number(value, s.MasterVolume), 0, 1), HistoryWords.ChangedMainVolume, "master-volume");
     private void StopAll() => Events.StopAllSounds();
     private void Play(string id) { _playing = id; Events.PlaySound(id); _ = Task.Delay(350).ContinueWith(_ => InvokeAsync(() => { if (_playing == id) _playing = null; StateHasChanged(); })); }
     private void Preview(string id) => Events.PreviewSound(id);
-    private void EditSound(string id) { _editingSoundId = id; _revealEditor = true; }
+    private void EditSound(string id) { _sounds.SelectedId = id; _revealEditor = true; }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -226,7 +225,6 @@
     private Task OnTabChanged(string id) { _selectedBoardId = BoardIdFromTab(id); return Task.CompletedTask; }
     private static string BoardTabId(string id) => $"board-tab-{id}";
     private static string BoardIdFromTab(string id) => id.StartsWith("board-tab-", StringComparison.Ordinal) ? id[10..] : id;
-    private static double ReadDouble(object? value, double fallback) => double.TryParse(value?.ToString(), out var result) ? result : fallback;
 
     private async Task ImportSoundsAsync(IReadOnlyList<string> paths)
     {
@@ -257,11 +255,10 @@
         var oldMedia = EditingSound.MediaId;
         var result = await Media.ImportFileAsync(paths[0], MediaKind.Audio);
         if (!result.Success) { _errors.Add(result.Error ?? "That sound could not be added."); return; }
-        UpdateSound(EditingSound.Id, s => { s.MediaId = result.MediaId!; s.OriginalFileName = System.IO.Path.GetFileName(paths[0]); }, HistoryWords.ChangedSoundFile);
+        _sounds.Update(EditingSound.Id, s => { s.MediaId = result.MediaId!; s.OriginalFileName = System.IO.Path.GetFileName(paths[0]); }, HistoryWords.ChangedSoundFile);
         History.ReleaseFiles([oldMedia]);
     }
 
-    private void UpdateSound(string id, Action<SoundItem> mutate, string description, string? field = null) => Studio.Update(StudioAreas.Soundboards, s => { var sound = s.Soundboards.SelectMany(b => b.Sounds).FirstOrDefault(x => x.Id == id); if (sound is not null) mutate(sound); }, description, field is null ? null : $"sound:{id}:{field}");
     private void MoveBoard(string id, int delta) => Studio.Update(StudioAreas.Soundboards, s => { var i = s.Soundboards.FindIndex(b => b.Id == id); var j = Math.Clamp(i + delta, 0, s.Soundboards.Count - 1); if (i >= 0 && i != j) { var b = s.Soundboards[i]; s.Soundboards.RemoveAt(i); s.Soundboards.Insert(j, b); } }, HistoryWords.MovedSoundboard);
     private void MoveSoundToBoard(string soundId, string? boardId)
     {
@@ -292,70 +289,6 @@
         }
     }
 
-    // A sound moves among the sounds of its own group (or the unassigned ones), the way it is shown.
-    private static int NeighbourOf(SoundboardModel board, string id, int delta)
-    {
-        var index = board.Sounds.FindIndex(s => s.Id == id);
-        if (index < 0) return -1;
-        var group = board.Sounds[index].GroupId;
-        for (var i = index + delta; i >= 0 && i < board.Sounds.Count; i += delta)
-        {
-            if (board.Sounds[i].GroupId == group) return i;
-        }
-
-        return -1;
-    }
-
-    private bool CanMoveSound(string id, int delta) => State.Soundboards.FirstOrDefault(b => b.Sounds.Any(s => s.Id == id)) is { } board && NeighbourOf(board, id, delta) >= 0;
-
-    private void SoundCommand(string id, string command)
-    {
-        switch (command)
-        {
-            case "duplicate": DuplicateSound(id); break;
-            case "delete": DeleteSound(id); break;
-            case "moveUp": MoveSound(id, -1); break;
-            case "moveDown": MoveSound(id, 1); break;
-        }
-    }
-
-    private void MoveSound(string id, int delta)
-    {
-        var name = State.Soundboards.SelectMany(b => b.Sounds).FirstOrDefault(s => s.Id == id)?.Name ?? "sound";
-        Studio.Update(StudioAreas.Soundboards, s =>
-        {
-            var board = s.Soundboards.FirstOrDefault(b => b.Sounds.Any(x => x.Id == id));
-            if (board is null) return;
-            var from = board.Sounds.FindIndex(x => x.Id == id);
-            var to = NeighbourOf(board, id, delta);
-            if (to >= 0) (board.Sounds[from], board.Sounds[to]) = (board.Sounds[to], board.Sounds[from]);
-        }, HistoryWords.Moved(name, delta < 0));
-    }
-
-    private void DuplicateSound(string id)
-    {
-        SoundItem? copy = null;
-        Studio.Update(StudioAreas.Soundboards, s =>
-        {
-            var board = s.Soundboards.FirstOrDefault(b => b.Sounds.Any(x => x.Id == id));
-            var original = board?.Sounds.FirstOrDefault(x => x.Id == id);
-            if (board is null || original is null) return;
-            copy = StudioJson.DeepClone(original);
-            copy.Id = StudioIds.New();
-            copy.Name += " copy";
-            copy.Hotkey = null;
-            board.Sounds.Insert(board.Sounds.IndexOf(original) + 1, copy);
-        }, HistoryWords.CopiedSound);
-        if (copy is not null) _editingSoundId = copy.Id;
-    }
-
-    private void DeleteSound(string id)
-    {
-        var board = State.Soundboards.FirstOrDefault(b => b.Sounds.Any(s => s.Id == id)); var index = board?.Sounds.FindIndex(s => s.Id == id) ?? -1; if (board is null || index < 0) return;
-        var boardId = board.Id; var deleted = board.Sounds[index];
-        Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.First(b => b.Id == boardId).Sounds.RemoveAll(x => x.Id == id), HistoryWords.Deleted(deleted.Name)); _editingSoundId = null;
-    }
-
     private void DeleteBoard(string id)
     {
         if (State.Soundboards.Count <= 1) return;
@@ -363,13 +296,14 @@
         Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.RemoveAll(b => b.Id == id), HistoryWords.Deleted(deleted.Name)); _selectedBoardId = State.Soundboards.FirstOrDefault()?.Id;
     }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        Studio.Changed -= OnChanged;
-        Overlay.Changed -= OnChanged;
-        PopOut.Changed -= OnChanged;
-        SoundKeyService.Changed -= OnSoundKeysChanged;
-        _countdown?.Dispose();
-        _countdown = null;
+        if (disposing)
+        {
+            _countdown?.Dispose();
+            _countdown = null;
+        }
+
+        base.Dispose(disposing);
     }
 }

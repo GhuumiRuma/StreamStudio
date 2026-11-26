@@ -1,6 +1,5 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
-using StreamStudio.Core.Common;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Obs;
@@ -64,6 +63,7 @@ public sealed class ArrangeToolsModel : PageModel<ArrangeToolsState>, IDisposabl
     private readonly IUndoHistory _globalHistory;
     private readonly ILayoutLibrary _library;
     private readonly LayoutLibraryChanges _libraryChanges;
+    private readonly SavedLibraryModel<SavedLayout> _names;
     private readonly ITikTokLayout _tikTok;
     private readonly ISettingsService _settings;
     private readonly TimeProvider _time;
@@ -105,6 +105,8 @@ public sealed class ArrangeToolsModel : PageModel<ArrangeToolsState>, IDisposabl
         _globalHistory = globalHistory;
         _library = library;
         _libraryChanges = libraryChanges;
+        _names = new(library, SavedLayoutMath.CleanName, SavedLayoutMath.MaxNameLength,
+            new(ArrangeToolsWords.GiveItAName, ArrangeToolsWords.NameTooLong, ArrangeToolsWords.NameTaken, ArrangeToolsWords.LayoutsFull));
         _tikTok = tikTok;
         _settings = settings;
         _time = time;
@@ -657,25 +659,13 @@ public sealed class ArrangeToolsModel : PageModel<ArrangeToolsState>, IDisposabl
             ArrangeToolsWords.CouldntUseLayout,
             ArrangeToolsWords.LayoutNothingChanged);
 
-    /// <summary>What she picked in a saved layout's menu: "use:id", "rename:id" or "delete:id".</summary>
+    /// <summary>What she picked in a saved layout's menu (<see cref="SavedMenu"/>).</summary>
     public Task PickSavedAsync(string key)
     {
-        var colon = key.IndexOf(':', StringComparison.Ordinal);
-        if (colon < 0) return Task.CompletedTask;
-        var id = key[(colon + 1)..];
-        if (_library.Layouts.FirstOrDefault(l => l.Id == id) is not { } layout) return Task.CompletedTask;
-        switch (key[..colon])
-        {
-            case "use":
-                return UseLayoutAsync(layout);
-            case "rename":
-                OpenRename(layout);
-                break;
-            case "delete":
-                DeleteLayout(layout);
-                break;
-        }
-
+        if (SavedMenu.Read(key) is not (var pick, var id) || _library.Layouts.FirstOrDefault(l => l.Id == id) is not { } layout) return Task.CompletedTask;
+        if (pick == SavedPick.Use) return UseLayoutAsync(layout);
+        if (pick == SavedPick.Rename) OpenRename(layout);
+        else DeleteLayout(layout);
         return Task.CompletedTask;
     }
 
@@ -684,7 +674,7 @@ public sealed class ArrangeToolsModel : PageModel<ArrangeToolsState>, IDisposabl
         ClearFeedback();
         try
         {
-            if (!_libraryChanges.Delete(layout)) return;
+            if (_libraryChanges.Delete(layout.Id) is null) return;
         }
         catch (Exception ex)
         {
@@ -703,7 +693,7 @@ public sealed class ArrangeToolsModel : PageModel<ArrangeToolsState>, IDisposabl
         var picked = ArrangePresenter.Picked(scene, Current);
         _saveScene = scene.Name;
         _saveIds = picked.Select(i => i.Id).ToHashSet();
-        var initial = UniqueName(picked.Count == 1 ? ArrangeToolsWords.SpotName(picked[0].SourceName) : ArrangeToolsWords.LayoutName(scene.Name));
+        var initial = _names.UniqueName(picked.Count == 1 ? ArrangeToolsWords.SpotName(picked[0].SourceName) : ArrangeToolsWords.LayoutName(scene.Name));
         var intro = ArrangeToolsWords.NamingIntro(picked.Count, scene.Name, picked.Count > 0 ? picked[0].SourceName : null);
         Apply(s => s with { Renaming = null, NamingIntro = intro, NamingInitial = initial, Naming = true });
     }
@@ -716,38 +706,10 @@ public sealed class ArrangeToolsModel : PageModel<ArrangeToolsState>, IDisposabl
 
     public void CloseNaming() => Apply(s => s with { Naming = false, Renaming = null });
 
-    /// <summary>A name she doesn't have yet, so saving never replaces a layout by surprise.</summary>
-    private string UniqueName(string name)
-    {
-        var start = SavedLayoutMath.CleanName(name);
-        if (start.Length > SavedLayoutMath.MaxNameLength - 4) start = start[..(SavedLayoutMath.MaxNameLength - 4)].TrimEnd();
-        return UniqueNames.Find(start, _library.NameExists, number => UniqueNames.Spaced(start, number), below: 1000) ?? start;
-    }
+    public string? ValidateName(string name) => _names.Check(name, State.Renaming?.Id);
 
-    public string? ValidateName(string name)
-    {
-        var trimmed = (name ?? "").Trim();
-        if (trimmed.Length == 0) return ArrangeToolsWords.GiveItAName;
-        if (trimmed.Length > SavedLayoutMath.MaxNameLength) return ArrangeToolsWords.NameTooLong;
-        var clean = SavedLayoutMath.CleanName(trimmed);
-        if (State.Renaming is { } layout)
-        {
-            return _library.Layouts.Any(l => l.Id != layout.Id && string.Equals(l.Name, clean, StringComparison.OrdinalIgnoreCase))
-                ? ArrangeToolsWords.NameTaken
-                : null;
-        }
-
-        return _library.IsFull && !_library.NameExists(clean) ? ArrangeToolsWords.LayoutsFull(_library.Layouts.Count) : null;
-    }
-
-    public string? NameNote(string name)
-    {
-        if (State.Renaming is not null || name.Length == 0) return null;
-        var clean = SavedLayoutMath.CleanName(name);
-        return _library.Layouts.FirstOrDefault(l => string.Equals(l.Name, clean, StringComparison.OrdinalIgnoreCase)) is { } existing
-            ? ArrangeToolsWords.Replaces(existing.Name)
-            : null;
-    }
+    public string? NameNote(string name) =>
+        State.Renaming is null && name.Length > 0 && _names.Replaced(name) is { } existing ? ArrangeToolsWords.Replaces(existing.Name) : null;
 
     /// <summary>Saves or renames, by what the dialog was opened for. Returns what to tell her when it didn't work, else null.</summary>
     public Task<string?> SubmitNameAsync(string name) => Task.FromResult(State.Renaming is { } layout ? RenameLayout(layout, name) : SaveLayout(name));
@@ -784,7 +746,7 @@ public sealed class ArrangeToolsModel : PageModel<ArrangeToolsState>, IDisposabl
         if (_library.Layouts.All(l => l.Id != layout.Id)) return ArrangeToolsWords.LayoutGone;
         try
         {
-            if (!_libraryChanges.Rename(layout, name)) return ArrangeToolsWords.NameTaken;
+            if (!_libraryChanges.Rename(layout.Id, name)) return ArrangeToolsWords.NameTaken;
         }
         catch (Exception ex)
         {

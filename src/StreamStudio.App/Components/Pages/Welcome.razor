@@ -1,5 +1,5 @@
 @page "/welcome"
-@implements IDisposable
+@inherits SubscribingComponent
 @using StreamStudio.App.Components.GoLive
 @using StreamStudio.Core.Presentation.Obs
 @inject ISettingsService Settings
@@ -251,10 +251,10 @@
         }
 
         LoadKeys();
-        Tools.Changed += OnChanged;
-        Obs.StatusChanged += OnChanged;
-        Relay.StatusChanged += OnChanged;
-        Settings.Changed += OnChanged;
+        Watch(Tools);
+        Watch(h => Obs.StatusChanged += h, h => Obs.StatusChanged -= h);
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h);
+        Watch(Settings);
         _importSources = WelcomeImportDetector.Detect();
     }
 
@@ -367,7 +367,7 @@
     private async Task InstallToolsAsync()
     {
         _installing = true; _toolMessage = null; _installCts = new CancellationTokenSource();
-        try { await Tools.InstallAsync(new Progress<ToolInstallProgress>(p => { _progress = p; InvokeAsync(StateHasChanged); }), _installCts.Token); _toolMessage = null; }
+        try { await Tools.InstallAsync(new Progress<ToolInstallProgress>(p => { _progress = p; Redraw(); }), _installCts.Token); _toolMessage = null; }
         catch (OperationCanceledException) { _toolMessage = "Download cancelled."; }
         catch (Exception ex) { Logger.LogWarning(ex, "Tool installation failed from the welcome wizard."); _toolMessage = "Couldn't install the streaming tools. Check your internet connection and try again."; }
         finally { _installing = false; _progress = null; _installCts?.Dispose(); _installCts = null; }
@@ -379,7 +379,7 @@
     {
         foreach (var path in paths.Where(p => p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
         {
-            await Tools.ImportZipAsync(path, new Progress<ToolInstallProgress>(p => { _progress = p; InvokeAsync(StateHasChanged); }));
+            await Tools.ImportZipAsync(path, new Progress<ToolInstallProgress>(p => { _progress = p; Redraw(); }));
         }
         _progress = null; _toolMessage = "Imported and checked the tools.";
     }
@@ -415,18 +415,18 @@
         Navigation.NavigateTo("/");
         return Task.CompletedTask;
     }
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
     private void OpenTwitchDashboard() => Shell.OpenExternal("https://dashboard.twitch.tv/settings/stream");
     private void OpenTikTokProducer() => Shell.OpenExternal("https://livecenter.tiktok.com/producer");
     private void OpenObsFromWizard() => Navigation.NavigateTo("/obs?from=welcome");
     private void ShowManualObs() => _showManualObs = true;
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        Tools.Changed -= OnChanged;
-        Obs.StatusChanged -= OnChanged;
-        Relay.StatusChanged -= OnChanged;
-        Settings.Changed -= OnChanged;
-        _installCts?.Cancel(); _installCts?.Dispose();
+        if (disposing)
+        {
+            _installCts?.Cancel(); _installCts?.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 }

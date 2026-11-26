@@ -1,5 +1,5 @@
 @namespace StreamStudio.App.Components.Widgets
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IStudioService Studio
 @inject ITwitchAccount Account
 
@@ -25,14 +25,14 @@
                 var network = SocialNetworks.Get(link.Network);
                 var label = SocialLinks.Display(link);
                 <li class="social-row" @key="link.Id" data-item-id="@link.Id" tabindex="0">
-                    <label class="ss-check"><input type="checkbox" checked="@link.Enabled" @onchange="e => Update(link.Id, l => l.Enabled = Checked(e))" /> Show</label>
-                    <select class="ss-input social-network" aria-label="Network for @(label.Length == 0 ? network.Name : label)" value="@link.Network" @onchange="e => Update(link.Id, l => l.Network = Value(e, l.Network))">
+                    <label class="ss-check"><input type="checkbox" checked="@link.Enabled" @onchange="e => Update(link.Id, l => l.Enabled = FormValues.Checked(e.Value))" /> Show</label>
+                    <select class="ss-input social-network" aria-label="Network for @(label.Length == 0 ? network.Name : label)" value="@link.Network" @onchange="e => Update(link.Id, l => l.Network = FormValues.Text(e.Value, l.Network))">
                         @foreach (var option in SocialNetworks.All)
                         {
                             <option value="@option.Id">@option.Name</option>
                         }
                     </select>
-                    <input class="ss-input social-handle" aria-label="@network.Name name or address" placeholder="@network.Example" value="@link.Handle" @onchange="e => Update(link.Id, l => l.Handle = Value(e, l.Handle).Trim())" />
+                    <input class="ss-input social-handle" aria-label="@network.Name name or address" placeholder="@network.Example" value="@link.Handle" @onchange="e => Update(link.Id, l => l.Handle = FormValues.Text(e.Value, l.Handle).Trim())" />
                     <span class="social-shown @(link.Enabled ? null : "is-off")" title="What viewers see">
                         <span class="social-dot" style="background:@network.Color" aria-hidden="true"></span>
                         @(label.Length == 0 ? "Nothing to show yet" : label)
@@ -45,7 +45,7 @@
     }
 
     <div class="social-row social-add">
-        <select class="ss-input social-network" aria-label="Network to add" value="@NewNetwork" @onchange="e => _network = Value(e, NewNetwork)">
+        <select class="ss-input social-network" aria-label="Network to add" value="@NewNetwork" @onchange="e => _network = FormValues.Text(e.Value, NewNetwork)">
             @foreach (var option in SocialNetworks.All)
             {
                 <option value="@option.Id">@option.Name</option>
@@ -60,7 +60,6 @@
     private readonly string _titleId = "social-card-" + Guid.NewGuid().ToString("N")[..8];
     private string? _network;
     private string _handle = "";
-    private bool _disposed;
 
     private IReadOnlyList<SocialLink> Links => Studio.Current.Socials;
 
@@ -72,14 +71,9 @@
 
     protected override void OnInitialized()
     {
-        Studio.Changed += OnChanged;
-        Account.Changed += OnChanged;
+        Watch(Studio);
+        Watch(Account);
     }
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (!_disposed) StateHasChanged();
-    });
 
     private void Add(string network, string handle) =>
         Studio.Update(StudioAreas.Socials, state => state.Socials.Add(new SocialLink { Network = network, Handle = handle.Trim() }), HistoryWords.AddedSocialLink);
@@ -124,15 +118,5 @@
         if (link is null) return;
         var name = SocialLinks.Display(link) is { Length: > 0 } shown ? shown : SocialNetworks.Get(link.Network).Name;
         Studio.Update(StudioAreas.Socials, state => ListMoves.Move(state.Socials, l => l.Id == id, delta), StreamStudio.Core.Presentation.Changes.HistoryWords.Moved(name, delta < 0));
-    }
-
-    private static string Value(ChangeEventArgs e, string fallback) => e.Value?.ToString() ?? fallback;
-    private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
-
-    public void Dispose()
-    {
-        _disposed = true;
-        Studio.Changed -= OnChanged;
-        Account.Changed -= OnChanged;
     }
 }

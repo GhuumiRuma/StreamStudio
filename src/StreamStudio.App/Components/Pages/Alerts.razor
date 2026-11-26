@@ -4,7 +4,7 @@
 @using StreamStudio.Core.Alerts
 @using StreamStudio.Core.Presentation.Alerts
 @using StreamStudio.Core.Presentation.Tools
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IStudioService Studio
 @inject IAlertQueue Queue
 @inject ITwitchAlerts Listening
@@ -38,7 +38,7 @@
         <div class="ss-row">
             <h2 class="ss-card-title" id="alerts-main-title">Alerts on stream</h2>
             <span class="ss-spacer"></span>
-            <label class="ss-check alerts-master"><input type="checkbox" checked="@alerts.Enabled" @onchange="e => Update(a => a.Enabled = Checked(e))" /> Play alerts</label>
+            <label class="ss-check alerts-master"><input type="checkbox" checked="@alerts.Enabled" @onchange="e => Update(a => a.Enabled = FormValues.Checked(e.Value))" /> Play alerts</label>
         </div>
         <p class="alerts-line" role="status">@AlertsWords.StatusLine(status, alerts)</p>
         @if (AlertsWords.MissingText(status.Missing) is { } missing)
@@ -91,7 +91,7 @@
         </div>
         <div class="ss-stack alerts-where">
             <div class="ss-field-label">Where popups show</div>
-            <PositionButtons Current="@StagePlacement.CurrentPosition(alerts.Box)" OnPlace="Place" />
+            <PositionButtons Box="@alerts.Box" OnPlace="Place" />
             <div class="ss-field-hint">@AlertsWords.PopupWhereNote</div>
         </div>
     </section>
@@ -112,7 +112,7 @@
                 <div class="ss-row">
                     <h2 class="ss-card-title" id="@titleId"><span aria-hidden="true">@info.Emoji</span> @info.Name</h2>
                     <span class="ss-spacer"></span>
-                    <label class="ss-check"><input type="checkbox" checked="@rule.Enabled" @onchange="e => UpdateRule(kind, r => r.Enabled = Checked(e))" /> On</label>
+                    <label class="ss-check"><input type="checkbox" checked="@rule.Enabled" @onchange="e => UpdateRule(kind, r => r.Enabled = FormValues.Checked(e.Value))" /> On</label>
                 </div>
                 <p class="ss-muted alert-description">@info.Description</p>
 
@@ -143,7 +143,7 @@
                 }
                 <DropZone ZoneId="@($"alert-sound-{kind}")" Title="Drop a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose an alert sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportSound(kind, paths))" />
 
-                <label class="ss-check"><input type="checkbox" checked="@rule.ShowPopup" @onchange="e => UpdateRule(kind, r => r.ShowPopup = Checked(e))" /> Show a popup on stream</label>
+                <label class="ss-check"><input type="checkbox" checked="@rule.ShowPopup" @onchange="e => UpdateRule(kind, r => r.ShowPopup = FormValues.Checked(e.Value))" /> Show a popup on stream</label>
                 <StickerTriggerPicker Label="Show stickers with this alert" Value="@rule.Stickers" ValueChanged="v => UpdateRule(kind, r => r.Stickers = v)" />
                 @if (rule.ShowPopup)
                 {
@@ -153,7 +153,7 @@
                     </label>
                     @if (info.HasMessage)
                     {
-                        <label class="ss-check"><input type="checkbox" checked="@rule.ShowMessage" @onchange="e => UpdateRule(kind, r => r.ShowMessage = Checked(e))" /> Show their message under it</label>
+                        <label class="ss-check"><input type="checkbox" checked="@rule.ShowMessage" @onchange="e => UpdateRule(kind, r => r.ShowMessage = FormValues.Checked(e.Value))" /> Show their message under it</label>
                     }
                     <DropZone ZoneId="@($"alert-picture-{kind}")" Title="@(rule.ImageMediaId is null ? "Add a picture or GIF (optional)" : "Picture added. Drop another to change it.")" Hint="PNG, JPG, GIF, WebP or WebM." Emoji="🖼️" BrowseText="Choose picture" PickerTitle="Choose a picture for the popup" PickerFilter="Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.webm)|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.webm" Multiple="false" Compact="true" OnFiles="@(paths => ImportPicture(kind, paths))" />
                     @if (rule.ImageMediaId is not null)
@@ -215,7 +215,6 @@
 
 @code {
     private readonly Dictionary<AlertKind, string> _notes = [];
-    private bool _disposed;
 
     private AlertSettings Saved => Studio.Current.Alerts ?? new AlertSettings();
 
@@ -223,10 +222,10 @@
 
     protected override void OnInitialized()
     {
-        Studio.Changed += OnStudioChanged;
-        Queue.Changed += OnChanged;
-        Listening.Changed += OnChanged;
-        Account.Changed += OnChanged;
+        Watch(Studio);
+        Watch(Queue);
+        Watch(Listening);
+        Watch(Account);
     }
 
     private static ChipKind ChipOf(AlertsChip chip) => chip switch
@@ -322,9 +321,6 @@
         Navigation.NavigateTo("/twitch");
     }
 
-
-    private static bool Checked(ChangeEventArgs e) => e.Value is bool value && value;
-
     private static string Words(ChangeEventArgs e, string fallback) =>
         AlertText.Clean(e.Value?.ToString(), AlertText.MaxTemplateLength) is { Length: > 0 } words ? words : fallback;
 
@@ -333,20 +329,4 @@
 
     private static double Decimal(object? value, double fallback) =>
         double.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var result) ? result : fallback;
-
-    private void OnStudioChanged(object? sender, StudioChangedEventArgs e) => OnChanged(sender, e);
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (!_disposed) StateHasChanged();
-    });
-
-    public void Dispose()
-    {
-        _disposed = true;
-        Studio.Changed -= OnStudioChanged;
-        Queue.Changed -= OnChanged;
-        Listening.Changed -= OnChanged;
-        Account.Changed -= OnChanged;
-    }
 }

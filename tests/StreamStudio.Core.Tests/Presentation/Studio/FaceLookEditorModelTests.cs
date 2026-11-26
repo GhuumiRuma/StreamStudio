@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.FaceLooks;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Presentation.FaceLooks;
 using StreamStudio.Core.Presentation.Studio;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Obs;
@@ -72,6 +73,13 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
         var look = FaceLookPresets.Create(FaceLookFilter.StarterPreset)!;
         var settings = JsonSerializer.SerializeToElement(FaceLookFilter.Settings(look, FaceLookFilter.DefaultSteadiness, FaceLookFilter.DefaultRate));
         return _factory.Create("Cam", "Makeup", settings, enabled);
+    }
+
+    private static void Save(FaceLookEditorModel model, string name)
+    {
+        model.OpenSave();
+        model.ChangeName(name);
+        model.SubmitName();
     }
 
     private async Task SentAsync(int count)
@@ -181,6 +189,30 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
 
         Assert.Equal(FaceLookNameMode.Save, model.State.NameMode);
         Assert.NotNull(model.State.NameProblem);
+    }
+
+    [Fact]
+    public async Task A_saved_look_is_renamed_and_deleted_from_its_menu_but_not_renamed_to_another_ones_name()
+    {
+        await using var model = Open();
+        Save(model, "Glam");
+        Save(model, "Soft");
+        var soft = model.State.Saved.Single(s => s.Name == "Soft");
+
+        model.PickMenu("rename:" + soft.Id);
+        Assert.Equal((FaceLookNameMode.Rename, "Soft"), (model.State.NameMode, model.State.NameText));
+        model.ChangeName("GLAM");
+        model.SubmitName();
+        Assert.Equal(FaceLookWords.NameTaken, model.State.NameProblem);
+        model.ChangeName("Soft glow");
+        model.SubmitName();
+        Assert.Equal(FaceLookNameMode.None, model.State.NameMode);
+        Assert.Equal(["Glam", "Soft glow"], model.State.Saved.Select(s => s.Name));
+
+        model.PickMenu("delete:" + soft.Id);
+        Assert.Equal("Glam", Assert.Single(model.State.Saved).Name);
+        model.PickMenu("use:" + soft.Id);
+        Assert.Equal(FaceLookWords.NotThere, model.State.Problem);
     }
 
     [Fact]

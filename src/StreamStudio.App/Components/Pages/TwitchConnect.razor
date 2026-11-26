@@ -1,7 +1,7 @@
 @page "/twitch"
 @using System.Globalization
 @using StreamStudio.Core.Presentation.Alerts
-@implements IDisposable
+@inherits SubscribingComponent
 @inject ITwitchAccount Account
 @inject ITwitchAlerts Alerts
 @inject IStudioStateProvider Studio
@@ -166,13 +166,12 @@
     private bool _disconnecting;
     private bool _disconnectFailed;
     private bool? _disconnected;
-    private bool _disposed;
 
     protected override void OnInitialized()
     {
-        Account.Changed += OnAccountChanged;
-        Studio.Changed += OnStudioChanged;
-        Alerts.Changed += OnAccountChanged;
+        Watch(Account, ReadAccount);
+        Watch(Studio);
+        Watch(Alerts, ReadAccount);
     }
 
     // Approving a code on Twitch: the same steps whether she's connecting for the first time or approving more permissions.
@@ -366,7 +365,7 @@
             "Disconnect Twitch?",
             "Stream Studio stops showing your viewer count and can't change your title until you connect again. Connecting again only takes a code.",
             "Disconnect"));
-        if (!sure || _disposed) return;
+        if (!sure || IsDisposed) return;
 
         _disconnecting = true;
         ResetNotes();
@@ -386,24 +385,15 @@
         }
     }
 
-    private void OnAccountChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool ReadAccount()
     {
-        if (_disposed) return;
         if (Account.Status.Connection == ChannelConnection.Connected) _clientId = string.Empty;
-        StateHasChanged();
-    });
+        return true;
+    }
 
-    private void OnStudioChanged(object? sender, StudioChangedEventArgs e) => _ = InvokeAsync(() =>
+    protected override void Dispose(bool disposing)
     {
-        if (!_disposed) StateHasChanged();
-    });
-
-    public void Dispose()
-    {
-        _disposed = true;
-        Account.Changed -= OnAccountChanged;
-        Studio.Changed -= OnStudioChanged;
-        Alerts.Changed -= OnAccountChanged;
-        _copiedReset?.Cancel();
+        if (disposing) _copiedReset?.Cancel();
+        base.Dispose(disposing);
     }
 }

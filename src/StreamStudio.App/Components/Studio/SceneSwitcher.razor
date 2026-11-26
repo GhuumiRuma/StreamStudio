@@ -1,7 +1,7 @@
 @* Scenes as big tiles with small pictures. On Go Live and Record one click shows a scene to viewers. On the Studio
    page a click selects a scene to change, rename, copy or delete without viewers seeing it, and
    "Show to viewers" or a double-click shows it. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsStudio ObsStudio
 @inject IObsPreview Preview
 @inject IRelayEngine Relay
@@ -251,10 +251,10 @@
     {
         _state = ObsStudio.State;
         _live = StudioPresenter.LiveBadge(Relay.Status, StudioUi.BuiltInEngine()).IsLive;
-        ObsStudio.StateChanged += OnStudioChanged;
-        Preview.ThumbnailsChanged += OnThumbnailsChanged;
-        Relay.StatusChanged += OnRelayChanged;
-        Settings.Changed += OnSettingsChanged;
+        Watch(h => ObsStudio.StateChanged += h, h => ObsStudio.StateChanged -= h, () => { _state = ObsStudio.State; return true; });
+        Watch(h => Preview.ThumbnailsChanged += h, h => Preview.ThumbnailsChanged -= h);
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h, OnRelayChanged);
+        Watch(Settings);
         _thumbnails =  Preview.WatchThumbnails();
         _hasStreamlabs = BringOver.ListStreamlabsCollections().Count > 0;
     }
@@ -268,8 +268,6 @@
         (false, null) => $"Show {name} to viewers",
         (false, _) => $"Show {name} to viewers. {status}.",
     };
-
-    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
     private void OpenNewGroup() =>
         _groupDialog = new GroupRequest(null, "New group", "A group is a set of scenes for one purpose, like “YouTube videos” or “Shorts”. Add scenes to it afterwards.", "", "Make group");
@@ -330,23 +328,17 @@
             }
         }, included ? HistoryWords.PutInGroup(sceneName) : HistoryWords.TookOutOfGroup(sceneName), $"scene-group:{groupId}:{sceneName}");
 
-    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        _state = ObsStudio.State;
-        StateHasChanged();
-    });
-
-    private void OnThumbnailsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    private void OnRelayChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool OnRelayChanged()
     {
         var live = StudioPresenter.LiveBadge(Relay.Status, StudioUi.BuiltInEngine()).IsLive;
         if (live != _live)
         {
             _live = live;
-            StateHasChanged();
+            return true;
         }
-    });
+
+        return false;
+    }
 
     private async Task ShowAsync(string name)
     {
@@ -478,12 +470,9 @@
         }
     }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        ObsStudio.StateChanged -= OnStudioChanged;
-        Preview.ThumbnailsChanged -= OnThumbnailsChanged;
-        Relay.StatusChanged -= OnRelayChanged;
-        Settings.Changed -= OnSettingsChanged;
-        _thumbnails?.Dispose();
+        if (disposing) _thumbnails?.Dispose();
+        base.Dispose(disposing);
     }
 }

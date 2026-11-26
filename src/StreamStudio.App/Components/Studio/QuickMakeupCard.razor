@@ -1,7 +1,7 @@
 @* The makeup switch on Go Live and Record: one small row for each camera in the picture right now, so makeup and touch-up can
    be switched on or off without leaving the page. "Adjust…" opens every setting. It shows nothing while no camera is in the
    picture, or when OBS is the engine (OBS has no makeup of its own). *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsStudio ObsStudio
 
 @if (_cameras.Count > 0)
@@ -62,7 +62,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        ObsStudio.StateChanged += OnStateChanged;
+        Listen(h => ObsStudio.StateChanged += h, h => ObsStudio.StateChanged -= h, OnStateChanged);
         await RefreshAsync(reread: true);
     }
 
@@ -156,6 +156,4 @@
         _adjusting = null;
         await RefreshAsync(reread: true);
     }
-
-    public void Dispose() => ObsStudio.StateChanged -= OnStateChanged;
 }

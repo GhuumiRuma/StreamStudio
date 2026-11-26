@@ -1,6 +1,6 @@
 @* The picture itself, in its own component so a new frame (2 to 5 times a second) only redraws the image,
    never the editor or buttons drawn on top of it. *@
-@implements IDisposable
+@inherits SubscribingComponent
 
 @if (Feed?.Image is { } image && Show)
 {
@@ -20,6 +20,7 @@ else
 
 @code {
     private IObsPreviewFeed? _subscribed;
+    private IDisposable? _subscription;
 
     [Parameter] public IObsPreviewFeed? Feed { get; set; }
 
@@ -37,25 +38,8 @@ else
             return;
         }
 
-        if (_subscribed is not null)
-        {
-            _subscribed.Changed -= OnChanged;
-        }
-
+        _subscription?.Dispose();
         _subscribed = Feed;
-        if (_subscribed is not null)
-        {
-            _subscribed.Changed += OnChanged;
-        }
-    }
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose()
-    {
-        if (_subscribed is not null)
-        {
-            _subscribed.Changed -= OnChanged;
-        }
+        _subscription = _subscribed is null ? null : Watch(_subscribed);
     }
 }

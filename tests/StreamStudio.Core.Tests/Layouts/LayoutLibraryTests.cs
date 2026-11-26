@@ -88,7 +88,7 @@ public sealed class LayoutLibraryTests : IDisposable
         Assert.Null(library.Remove(b.Id));
         library.Save(Layout("B", "Game", 0, 0));
 
-        library.Restore(removed!.Value.Layout, removed.Value.Index);
+        library.Restore(removed!.Value.Item, removed.Value.Index);
 
         Assert.Equal(["A", "B (2)", "C", "B"], Open().Layouts.Select(l => l.Name));
         Assert.Equal(b.Id, library.Layouts[1].Id);

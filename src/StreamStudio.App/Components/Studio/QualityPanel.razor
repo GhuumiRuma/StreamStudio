@@ -1,7 +1,7 @@
 @* Stream quality: what OBS sends, in plain words, and one-click presets (always constant bitrate with a keyframe every
    2 seconds). OBS can't save its encoder settings while it's open, so a preset may close OBS for a moment: Stream Studio
    asks first, backs up OBS's settings, never does it while streaming or recording, and offers to put them back. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsQuality Quality
 @inject IObsController Obs
 @inject IRelayEngine Relay
@@ -191,24 +191,16 @@
     protected override void OnInitialized()
     {
         _state = Quality.Current;
-        Quality.Changed += OnQualityChanged;
-        Obs.StatusChanged += OnOtherChanged;
-        Relay.StatusChanged += OnOtherChanged;
-        Settings.Changed += OnOtherChanged;
+        Watch(Quality, () => { _state = Quality.Current; return true; });
+        Watch(h => Obs.StatusChanged += h, h => Obs.StatusChanged -= h);
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h);
+        Watch(Settings);
         Quality.Watch(); // So it is read as soon as the engine connects.
         if (Connected)
         {
             _ = RefreshAsync();
         }
     }
-
-    private void OnQualityChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        _state = Quality.Current;
-        StateHasChanged();
-    });
-
-    private void OnOtherChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
     private async Task RefreshAsync()
     {
@@ -307,13 +299,5 @@
     {
         _messageOk = ok;
         _message = message;
-    }
-
-    public void Dispose()
-    {
-        Quality.Changed -= OnQualityChanged;
-        Obs.StatusChanged -= OnOtherChanged;
-        Relay.StatusChanged -= OnOtherChanged;
-        Settings.Changed -= OnOtherChanged;
     }
 }

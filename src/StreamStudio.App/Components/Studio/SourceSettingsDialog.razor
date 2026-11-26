@@ -3,7 +3,7 @@
    of source, and the less common settings, are under More settings with the built-in engine, or open in OBS. *@
 @using System.Text.Json
 @using System.Text.Json.Nodes
-@inherits OwningComponentBase<SourceSettingsModel>
+@inherits ModelComponent<SourceSettingsModel>
 @inject IFilePickerService FilePicker
 
 @{ _snapshot = Model.State; }
@@ -126,12 +126,12 @@
                                 <fieldset class="ss-fieldset">
                                     <legend>Sound</legend>
                                     <div class="ss-choices" role="radiogroup" aria-label="Sound">
-                                        <label class="ss-check"><input type="radio" name="@(_id + "-sound")" checked="@(!dshow.UseCustomAudioDevice)" disabled="@S.Saving" @onchange="_ => OnDShowAudioModeChanged(false)" /> Use the device's own sound</label>
-                                        <label class="ss-check"><input type="radio" name="@(_id + "-sound")" checked="@dshow.UseCustomAudioDevice" disabled="@S.Saving" @onchange="_ => OnDShowAudioModeChanged(true)" /> Use a different sound device</label>
+                                        <label class="ss-check"><input type="radio" name="@(_id + "-sound")" checked="@(!dshow.UseCustomAudioDevice)" disabled="@S.Saving" @onchange="_ => Model.SetDShow(CameraField.OtherSound, false)" /> Use the device's own sound</label>
+                                        <label class="ss-check"><input type="radio" name="@(_id + "-sound")" checked="@dshow.UseCustomAudioDevice" disabled="@S.Saving" @onchange="_ => Model.SetDShow(CameraField.OtherSound, true)" /> Use a different sound device</label>
                                     </div>
                                     @if (dshow.UseCustomAudioDevice)
                                     {
-                                        <DeviceSelect Label="Sound device" Items="@S.AudioDevices" Value="@dshow.AudioDeviceId" ValueChanged="OnDShowAudioDeviceChanged" Placeholder="Pick a sound device…" MissingText="Sound device picked before" Loading="@S.DShowListsLoading" EmptyText="No sound devices found." Hint="The sound shows up in Stream Studio's mixer with mute, volume and headphones controls." Disabled="@S.Saving" />
+                                        <DeviceSelect Label="Sound device" Items="@S.AudioDevices" Value="@dshow.AudioDeviceId" ValueChanged="v => Model.SetDShow(CameraField.SoundDevice, v)" Placeholder="Pick a sound device…" MissingText="Sound device picked before" Loading="@S.DShowListsLoading" EmptyText="No sound devices found." Hint="The sound shows up in Stream Studio's mixer with mute, volume and headphones controls." Disabled="@S.Saving" />
                                     }
                                     else
                                     {
@@ -145,39 +145,18 @@
                                         <div class="ss-pair">
                                             @if (S.FrameRates.Count > 0)
                                             {
-                                                <DeviceSelect Label="Frame rate" Items="@S.FrameRates" Value="@dshow.FrameInterval.ToString(System.Globalization.CultureInfo.InvariantCulture)" ValueChanged="OnDShowFrameRateChanged" Placeholder="Match the stream" Loading="@S.DShowListsLoading" Disabled="@S.Saving" />
+                                                <DeviceSelect Label="Frame rate" Items="@S.FrameRates" Value="@dshow.FrameInterval.ToString(System.Globalization.CultureInfo.InvariantCulture)" ValueChanged="v => Model.SetDShow(CameraField.FrameRate, v)" Placeholder="Match the stream" Loading="@S.DShowListsLoading" Disabled="@S.Saving" />
                                             }
                                             @if (S.VideoFormats.Count > 0)
                                             {
-                                                <DeviceSelect Label="Video format" Items="@S.VideoFormats" Value="@dshow.VideoFormat.ToString(System.Globalization.CultureInfo.InvariantCulture)" ValueChanged="OnDShowVideoFormatChanged" Placeholder="Any" Loading="@S.DShowListsLoading" Disabled="@S.Saving" />
+                                                <DeviceSelect Label="Video format" Items="@S.VideoFormats" Value="@dshow.VideoFormat.ToString(System.Globalization.CultureInfo.InvariantCulture)" ValueChanged="v => Model.SetDShow(CameraField.VideoFormat, v)" Placeholder="Any" Loading="@S.DShowListsLoading" Disabled="@S.Saving" />
                                             }
                                         </div>
                                     }
-                                    <div>
-                                        <label class="ss-field-label" for="@(_id + "-buffering")">Buffering</label>
-                                        <select id="@(_id + "-buffering")" class="ss-input source-settings-short" value="@dshow.Buffering" disabled="@S.Saving" @onchange="OnDShowBufferingChanged"><option value="0">Auto</option><option value="1">On</option><option value="2">Off</option></select>
-                                        @if (captureCard) { <p class="ss-field-hint">Off keeps picture and sound in sync for capture cards.</p> }
-                                    </div>
-                                    <div class="ss-choices">
-                                        <div>
-                                            <label class="ss-check"><input type="checkbox" checked="@dshow.KeepRunningWhenHidden" disabled="@S.Saving" @onchange="OnDShowKeepRunningChanged" /> Keep running when hidden</label>
-                                            <p class="ss-field-hint">This switches scenes faster.</p>
-                                        </div>
-                                        <label class="ss-check"><input type="checkbox" checked="@dshow.FlipVertically" disabled="@S.Saving" @onchange="OnDShowFlipChanged" /> Flip upside down</label>
-                                    </div>
+                                    <CameraSettingsFields Value="@dshow" OnChange="Model.SetDShow" Show="@(CameraSettingsFields.Parts.Buffering | CameraSettingsFields.Parts.Switches)" Id="@_id"
+                                                          CaptureCard="@captureCard" ShortBuffering="true" KeepRunningHint="This switches scenes faster." Disabled="@S.Saving" />
                                     @if (CaptureDevices.MayReceiveHdr(deviceName)) { <p class="ss-note">If the picture looks washed out, turn HDR off on the console or PC feeding this capture card, or use the card's own HDR tone mapping.</p> }
-                                    <details class="ss-details"><summary>Advanced colour</summary>
-                                        <div class="ss-pair">
-                                            <div>
-                                                <label class="ss-field-label" for="@(_id + "-color-space")">Colour space</label>
-                                                <select id="@(_id + "-color-space")" class="ss-input" value="@dshow.ColorSpace" disabled="@S.Saving" @onchange="OnDShowColorSpaceChanged"><option value="default">Default</option><option value="709">Rec. 709</option><option value="601">Rec. 601</option><option value="2100PQ">Rec. 2100 PQ</option><option value="2100HLG">Rec. 2100 HLG</option></select>
-                                            </div>
-                                            <div>
-                                                <label class="ss-field-label" for="@(_id + "-color-range")">Colour range</label>
-                                                <select id="@(_id + "-color-range")" class="ss-input" value="@dshow.ColorRange" disabled="@S.Saving" @onchange="OnDShowColorRangeChanged"><option value="default">Default</option><option value="partial">Partial</option><option value="full">Full</option></select>
-                                            </div>
-                                        </div>
-                                    </details>
+                                    <CameraSettingsFields Value="@dshow" OnChange="Model.SetDShow" Show="CameraSettingsFields.Parts.Colour" Id="@_id" Disabled="@S.Saving" />
                                 </fieldset>
                             }
                         }
@@ -314,9 +293,6 @@
     private bool _wasOpen;
     private string? _openedFor;
     private bool _effectsOpen;
-    private bool _disposed;
-
-    private SourceSettingsModel Model => Service;
 
     /// <summary>One consistent copy of the window's state for this whole render.</summary>
     private SourceSettingsState S => _snapshot;
@@ -332,17 +308,6 @@
     [Parameter] public string? SceneName { get; set; }
 
     [Parameter] public EventCallback OnClose { get; set; }
-
-    protected override void OnInitialized()
-    {
-        _snapshot = Model.State;
-        Model.Changed += OnModelChanged;
-    }
-
-    private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (!_disposed) StateHasChanged();
-    });
 
     protected override async Task OnParametersSetAsync()
     {
@@ -376,16 +341,6 @@
     private void OnDeviceChanged(string value) => Model.SetDevice(value);
 
     private void OnSizeChanged(string value) => Model.SetSize(value);
-
-    private void OnDShowAudioModeChanged(bool custom) => Model.SetDShowAudioMode(custom);
-    private void OnDShowAudioDeviceChanged(string value) => Model.SetDShowAudioDevice(value);
-    private void OnDShowFrameRateChanged(string value) => Model.SetDShowFrameRate(value);
-    private void OnDShowVideoFormatChanged(string value) => Model.SetDShowVideoFormat(value);
-    private void OnDShowBufferingChanged(ChangeEventArgs e) => Model.SetDShowBuffering(e.Value?.ToString());
-    private void OnDShowKeepRunningChanged(ChangeEventArgs e) => Model.SetDShowKeepRunning(e.Value is true);
-    private void OnDShowFlipChanged(ChangeEventArgs e) => Model.SetDShowFlip(e.Value is true);
-    private void OnDShowColorSpaceChanged(ChangeEventArgs e) => Model.SetDShowColorSpace(e.Value?.ToString());
-    private void OnDShowColorRangeChanged(ChangeEventArgs e) => Model.SetDShowColorRange(e.Value?.ToString());
 
     private void OnPicturePicked(PicturePick pick) => Model.PicturePicked(pick.MediaId, pick.FilePath);
 
@@ -442,16 +397,5 @@
         }
 
         await OnClose.InvokeAsync();
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            _disposed = true;
-            Model.Changed -= OnModelChanged;
-        }
-
-        base.Dispose(disposing);
     }
 }
