@@ -237,6 +237,44 @@ public sealed class FaceLookLibraryTests : IDisposable
         Assert.Equal("Some of your saved looks couldn't be read, so they were left out.", library.LoadWarning);
     }
 
+    [Fact]
+    public void A_change_that_changes_nothing_writes_nothing_and_tells_no_one()
+    {
+        var library = Open();
+        var a = library.Save(Look("A", "Glam"))!;
+        File.Delete(AppPaths.ForRoot(_root).FaceLooksFile);
+        var changed = 0;
+        library.Changed += (_, _) => changed++;
+
+        Assert.Null(library.Remove("missing"));
+        library.Restore(a, 0);
+        Assert.True(library.Rename(a.Id, "A"));
+
+        Assert.Equal(0, changed);
+        Assert.False(File.Exists(AppPaths.ForRoot(_root).FaceLooksFile));
+        Assert.Equal(["A"], library.Looks.Select(l => l.Name));
+    }
+
+    [Fact]
+    public void A_look_that_cannot_be_written_stays_and_is_written_with_the_next_change()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        Directory.CreateDirectory(paths.FaceLooksFile);
+        var library = Open();
+        var changed = 0;
+        library.Changed += (_, _) => changed++;
+
+        Assert.NotNull(library.Save(Look("A", "Glam")));
+        Assert.Equal(1, changed);
+        Assert.Equal(["A"], library.Looks.Select(l => l.Name));
+
+        Directory.Delete(paths.FaceLooksFile);
+        library.Add(Look("B", "Studio"));
+
+        Assert.Equal(["A", "B"], Open().Looks.Select(l => l.Name));
+    }
+
     private FaceLookLibrary Open()
     {
         var paths = AppPaths.ForRoot(_root);

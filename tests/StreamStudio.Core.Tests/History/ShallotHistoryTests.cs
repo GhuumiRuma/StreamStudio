@@ -184,6 +184,41 @@ public sealed class ShallotHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Undo_and_redo_put_back_every_part_of_an_edit_and_keep_the_rest()
+    {
+        var item = Seed("Lead story");
+        _shallot.Update(state =>
+        {
+            state.OnAirRundownId = item.Id;
+            state.Graphics.TickerTextId = "ticker-text";
+        });
+        var before = Snapshot();
+
+        _shallot.Edit(state =>
+        {
+            state.BroadcastName = "Evening news";
+            state.Mode = ShallotMode.Live;
+            state.TransitionName = "Cut";
+            state.TransitionDurationMs = 900;
+            state.Graphics.UseTicker = true;
+            state.Graphics.TickerLines = ["Breaking"];
+            state.Prompter.Mirrored = true;
+            state.Prompter.FontSize = 60;
+            var story = state.Rundown.Single(x => x.Id == item.Id);
+            story.Headline = "A new headline";
+            story.Script = "PRIVATE SCRIPT 3";
+        });
+        var after = Snapshot();
+
+        Assert.True((await _history.UndoAsync()).Done);
+        Assert.Equal(before, Snapshot());
+        Assert.True((await _history.RedoAsync()).Done);
+        Assert.Equal(after, Snapshot());
+    }
+
+    private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(_shallot.Current, StudioJson.Wire);
+
+    [Fact]
     public void Live_controls_and_bookkeeping_record_nothing()
     {
         var item = Seed("Lead story");
