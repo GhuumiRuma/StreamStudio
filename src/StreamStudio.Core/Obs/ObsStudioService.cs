@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Logging;
@@ -666,17 +667,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
 
     private void PublishDrafts() => Update(s => s with { Drafts = DraftsSnapshot(s) });
 
-    private void RaiseStateChanged()
-    {
-        try
-        {
-            StateChanged?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "A Studio listener failed.");
-        }
-    }
+    private void RaiseStateChanged() => SafeEvents.Raise(StateChanged, this, _logger, LogLevel.Debug, "A Studio listener failed.");
 
     private void RequireConnected()
     {

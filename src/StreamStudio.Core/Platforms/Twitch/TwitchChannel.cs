@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
@@ -339,15 +340,5 @@ internal sealed class TwitchChannel : IChannelPlatform, IDisposable
         return true;
     }
 
-    private void RaiseChanged()
-    {
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Something that shows the Twitch viewer count couldn't update.");
-        }
-    }
+    private void RaiseChanged() => SafeEvents.Raise(Changed, this, _logger, LogLevel.Debug, "Something that shows the Twitch viewer count couldn't update.");
 }

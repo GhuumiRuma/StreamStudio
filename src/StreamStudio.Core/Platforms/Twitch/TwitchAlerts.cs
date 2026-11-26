@@ -749,17 +749,7 @@ internal sealed class TwitchAlerts : ITwitchAlerts, IAsyncDisposable
         });
     }
 
-    private void RaiseChanged()
-    {
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Something that shows the alerts' state couldn't update.");
-        }
-    }
+    private void RaiseChanged() => SafeEvents.Raise(Changed, this, _logger, LogLevel.Debug, "Something that shows the alerts' state couldn't update.");
 
     /// <summary>One run of the connection: what it says is ignored once a newer run has started.</summary>
     private sealed class Listener(TwitchAlerts owner, int run) : IEventSubListener

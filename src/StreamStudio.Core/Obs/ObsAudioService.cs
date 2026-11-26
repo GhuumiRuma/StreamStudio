@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 
 namespace StreamStudio.Core.Obs;
@@ -427,14 +428,7 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
             _lastLevelsRaised = now;
         }
 
-        try
-        {
-            LevelsChanged?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "A level meter listener failed.");
-        }
+        SafeEvents.Raise(LevelsChanged, this, _logger, LogLevel.Debug, "A level meter listener failed.");
     }
 
     private void QueueProbe()
@@ -724,14 +718,7 @@ internal sealed class ObsAudioService : IObsAudio, IDisposable
             _state = next;
         }
 
-        try
-        {
-            StateChanged?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "A mixer listener failed.");
-        }
+        SafeEvents.Raise(StateChanged, this, _logger, LogLevel.Debug, "A mixer listener failed.");
     }
 
     private static bool StateEquals(ObsAudioState a, ObsAudioState b) =>

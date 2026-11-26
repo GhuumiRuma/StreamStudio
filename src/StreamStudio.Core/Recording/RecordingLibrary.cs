@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Audio;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Recording;
@@ -652,24 +653,6 @@ public sealed class RecordingLibrary : IRecordingLibrary
         return RecordingFiles.ProblemFor(ex);
     }
 
-    private void RaiseChanged()
-    {
-        var handlers = Changed;
-        if (handlers is null)
-        {
-            return;
-        }
-
-        foreach (var handler in handlers.GetInvocationList())
-        {
-            try
-            {
-                ((EventHandler)handler)(this, EventArgs.Empty);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning("Something listening to My recordings failed ({Problem}).", RecordingFiles.Describe(ex));
-            }
-        }
-    }
+    private void RaiseChanged() =>
+        SafeEvents.RaiseEach(Changed, this, ex => _logger.LogWarning("Something listening to My recordings failed ({Problem}).", RecordingFiles.Describe(ex)));
 }

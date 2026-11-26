@@ -658,17 +658,7 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
         };
     }
 
-    private void RaiseChanged()
-    {
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "A layout history listener failed.");
-        }
-    }
+    private void RaiseChanged() => SafeEvents.Raise(Changed, this, _logger, LogLevel.Warning, "A layout history listener failed.");
 
     private void Forget(LayoutEntry entry)
     {

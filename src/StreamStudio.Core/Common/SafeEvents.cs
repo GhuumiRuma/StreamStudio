@@ -60,11 +60,11 @@ public static class SafeEvents
     {
         ArgumentNullException.ThrowIfNull(failed);
         if (handler is null) return;
-        foreach (var listener in handler.GetInvocationList())
+        foreach (var listener in Delegate.EnumerateInvocationList(handler))
         {
             try
             {
-                ((EventHandler)listener)(sender, EventArgs.Empty);
+                listener(sender, EventArgs.Empty);
             }
             catch (Exception ex)
             {
