@@ -36,7 +36,7 @@ internal sealed class ToolsManager : IToolsManager
         _downloader = new ToolDownloader(paths, http, logger, _verifier, _installer, () => GameCaptureFileSet);
         http.DefaultRequestHeaders.UserAgent.Clear();
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("StreamStudio", typeof(ToolsManager).Assembly.GetName().Version?.ToString() ?? "0.1.0"));
-        _status = new ToolStatusTracker(manifest, settings, _verifier, () => Changed?.Invoke(this, EventArgs.Empty));
+        _status = new ToolStatusTracker(manifest, settings, _verifier, this);
     }
 
     public string? MediaMtxPath => _status.Snapshot.MediaMtxPath;
@@ -57,7 +57,11 @@ internal sealed class ToolsManager : IToolsManager
         return new ToolLicense(p.DisplayName, p.Version, p.LicenseName, File.Exists(license) ? license : null, p.SourceUrl, p.HomepageUrl);
     }).ToList();
 
-    public event EventHandler? Changed;
+    public event EventHandler? Changed
+    {
+        add => _status.Changed += value;
+        remove => _status.Changed -= value;
+    }
 
     public async Task InstallAsync(IProgress<ToolInstallProgress>? progress = null, CancellationToken cancellationToken = default)
     {
@@ -66,7 +70,7 @@ internal sealed class ToolsManager : IToolsManager
         {
             var withEngine = _settings.Current.VideoEngine == VideoEngineKind.BuiltIn && EnginePackage is not null;
             _status.EngineInstalling = withEngine;
-            _status.SetSnapshot(_status.Snapshot with { Status = _status.Snapshot.Status with { State = ToolsState.Installing, Error = null, EngineState = withEngine ? ToolsState.Installing : _status.Snapshot.Status.EngineState } });
+            _status.Update(s => s with { Status = s.Status with { State = ToolsState.Installing, Error = null, EngineState = withEngine ? ToolsState.Installing : s.Status.EngineState } });
             try
             {
                 var custom = await _verifier.CheckCustomSavedAsync(cancellationToken).ConfigureAwait(false);
@@ -134,7 +138,7 @@ internal sealed class ToolsManager : IToolsManager
         }
 
         _status.EngineInstalling = true;
-        _status.SetSnapshot(_status.WithEngine(_status.Snapshot, installed: false, error: null));
+        _status.SetEngine(installed: false, error: null);
         string? error = null;
         try
         {
@@ -148,7 +152,7 @@ internal sealed class ToolsManager : IToolsManager
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             _status.EngineInstalling = false;
-            _status.SetSnapshot(_status.WithEngine(_status.Snapshot, _verifier.VerifyInstalledQuick(package), null));
+            _status.SetEngine(_verifier.VerifyInstalledQuick(package), null);
             throw;
         }
         catch (ToolFriendlyException ex)
@@ -163,7 +167,7 @@ internal sealed class ToolsManager : IToolsManager
 
         _status.EngineInstalling = false;
         var installed = await _verifier.VerifyInstalledAsync(package, quick: true, cancellationToken).ConfigureAwait(false);
-        _status.SetSnapshot(_status.WithEngine(_status.Snapshot, installed, error ?? (installed ? null : "The video engine couldn't be installed. Please try again.")));
+        _status.SetEngine(installed, error ?? (installed ? null : "The video engine couldn't be installed. Please try again."));
     }
 
     public async Task ImportZipAsync(string zipPath, IProgress<ToolInstallProgress>? progress = null, CancellationToken cancellationToken = default)
@@ -189,7 +193,7 @@ internal sealed class ToolsManager : IToolsManager
                 if (package.Id == ToolManifest.EngineId)
                 {
                     _status.EngineInstalling = true;
-                    _status.SetSnapshot(_status.WithEngine(_status.Snapshot, installed: false, error: null));
+                    _status.SetEngine(installed: false, error: null);
                     try
                     {
                         await _installer.InstallFromZipAsync(package, zipPath, progress, cancellationToken).ConfigureAwait(false);
@@ -198,7 +202,7 @@ internal sealed class ToolsManager : IToolsManager
                     catch (ToolFriendlyException ex)
                     {
                         _status.EngineInstalling = false;
-                        _status.SetSnapshot(_status.WithEngine(_status.Snapshot, _verifier.VerifyInstalledQuick(package), ex.FriendlyMessage));
+                        _status.SetEngine(_verifier.VerifyInstalledQuick(package), ex.FriendlyMessage);
                         return;
                     }
                     finally

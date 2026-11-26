@@ -185,8 +185,7 @@ internal sealed class ObsProfileService : IObsProfile, IDisposable
     private readonly AppPaths _paths;
     private readonly TimeProvider _time;
     private readonly ILogger<ObsProfileService> _logger;
-    private readonly object _lock = new();
-    private ObsProfileInfo _current = ObsProfileInfo.Unknown;
+    private readonly ObservableState<ObsProfileInfo> _current;
 
     public ObsProfileService(IObsProcess process, IObsConnection obs, ISettingsService settings, AppPaths paths, TimeProvider time, ILogger<ObsProfileService> logger)
     {
@@ -196,13 +195,18 @@ internal sealed class ObsProfileService : IObsProfile, IDisposable
         _paths = paths;
         _time = time;
         _logger = logger;
+        _current = new ObservableState<ObsProfileInfo>(ObsProfileInfo.Unknown, this, listenerFailed: ex => _logger.LogDebug(ex, "An OBS profile listener failed."));
         _obs.Connected += OnConnected;
         _obs.EventReceived += OnObsEvent;
     }
 
-    public ObsProfileInfo Current { get { lock (_lock) return _current; } }
+    public ObsProfileInfo Current => _current.Current;
 
-    public event EventHandler? Changed;
+    public event EventHandler? Changed
+    {
+        add => _current.Changed += value;
+        remove => _current.Changed -= value;
+    }
 
     public async Task<ObsProfileInfo> RefreshAsync(CancellationToken cancellationToken = default)
     {
@@ -217,25 +221,7 @@ internal sealed class ObsProfileService : IObsProfile, IDisposable
             next = new ObsProfileInfo(null, false, "Stream Studio couldn't read OBS's settings files.");
         }
 
-        bool changed;
-        lock (_lock)
-        {
-            changed = _current != next;
-            _current = next;
-        }
-
-        if (changed)
-        {
-            try
-            {
-                Changed?.Invoke(this, EventArgs.Empty);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "An OBS profile listener failed.");
-            }
-        }
-
+        _current.Update(_ => next);
         return next;
     }
 

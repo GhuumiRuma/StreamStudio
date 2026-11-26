@@ -103,8 +103,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger<ObsQualityService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly object _lock = new();
-    private ObsQualityState _current = ObsQualityState.NotConnected;
+    private readonly ObservableState<ObsQualityState> _current;
     private static readonly TimeSpan StartingRetryEvery = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan StartingRetryFor = TimeSpan.FromSeconds(10);
     private volatile bool _watched;
@@ -122,13 +121,18 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
         _paths = paths;
         _time = time;
         _logger = logger;
+        _current = new ObservableState<ObsQualityState>(ObsQualityState.NotConnected, this, SameQuality, ex => _logger.LogDebug(ex, "An OBS quality listener failed."));
         _obs.Connected += OnConnected;
         _obs.Disconnected += OnDisconnected;
     }
 
-    public ObsQualityState Current { get { lock (_lock) return _current; } }
+    public ObsQualityState Current => _current.Current;
 
-    public event EventHandler? Changed;
+    public event EventHandler? Changed
+    {
+        add => _current.Changed += value;
+        remove => _current.Changed -= value;
+    }
 
     private string RestorePointPath => Path.Combine(_paths.ObsBackupsDir, RestorePointFileName);
 
@@ -655,25 +659,10 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
     private static bool SamePath(string a, string b) =>
         string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
-    private void Publish(ObsQualityState next)
-    {
-        bool changed;
-        lock (_lock)
-        {
-            changed = !Equivalent(_current, next);
-            _current = next;
-        }
+    private void Publish(ObsQualityState next) => _current.Update(_ => next);
 
-        if (!changed) return;
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "An OBS quality listener failed.");
-        }
-    }
+    private static readonly IEqualityComparer<ObsQualityState> SameQuality =
+        EqualityComparer<ObsQualityState>.Create((a, b) => ReferenceEquals(a, b) || (a is not null && b is not null && Equivalent(a, b)));
 
     private static bool Equivalent(ObsQualityState a, ObsQualityState b) =>
         a.Info == b.Info && a.Problem == b.Problem && a.MatchingPreset == b.MatchingPreset && a.CanRestore == b.CanRestore && a.RestorePointCreatedAt == b.RestorePointCreatedAt

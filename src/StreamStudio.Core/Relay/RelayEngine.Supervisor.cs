@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Security;
 
 namespace StreamStudio.Core.Relay;
@@ -14,7 +15,7 @@ internal sealed partial class RelayEngine
         private readonly ILogger _logger;
         private readonly ISecretMasker _masker;
         private readonly CancellationTokenSource _cts = new();
-        private readonly object _statusGate = new();
+        private readonly ObservableState<DestinationStatus> _status;
         private Task? _task;
         private DateTimeOffset? _attemptLiveSince;
         private DateTimeOffset? _slowSince;
@@ -32,12 +33,21 @@ internal sealed partial class RelayEngine
             _time = time;
             _logger = logger;
             _masker = masker;
-            Status = new DestinationStatus(snapshot.Id, snapshot.DisplayName, snapshot.Kind, snapshot.Mode, DestinationPhase.Connecting, null, null, null, 0, null, null, null, false, plan.Encoder, FfmpegArgs.IsSecureTarget(plan.TargetUrl));
+            // Every change makes a new status, and each one is announced.
+            _status = new ObservableState<DestinationStatus>(
+                new DestinationStatus(snapshot.Id, snapshot.DisplayName, snapshot.Kind, snapshot.Mode, DestinationPhase.Connecting, null, null, null, 0, null, null, null, false, plan.Encoder, FfmpegArgs.IsSecureTarget(plan.TargetUrl)),
+                this,
+                ReferenceEqualityComparer.Instance);
         }
 
-        public event EventHandler? Changed;
+        public event EventHandler? Changed
+        {
+            add => _status.Changed += value;
+            remove => _status.Changed -= value;
+        }
+
         public DestinationSettingsSnapshot Snapshot { get; }
-        public DestinationStatus Status { get; private set; }
+        public DestinationStatus Status => _status.Current;
         public IReadOnlyList<string> Warnings => _warnings;
         public int? ProcessId { get; private set; }
 
@@ -64,7 +74,8 @@ internal sealed partial class RelayEngine
                 attempt++;
                 _attemptLiveSince = null;
                 var started = _time.GetUtcNow();
-                Set(Current() with { Phase = DestinationPhase.Connecting, Attempt = attempt, NextRetryAt = null, LastError = previousError, LastErrorDetail = previousDetail, Encoder = _plan.Encoder });
+                var encoder = _plan.Encoder;
+                _status.Update(s => s with { Phase = DestinationPhase.Connecting, Attempt = attempt, NextRetryAt = null, LastError = previousError, LastErrorDetail = previousDetail, Encoder = encoder });
                 if (UsesPicture)
                 {
                     try
@@ -175,7 +186,7 @@ internal sealed partial class RelayEngine
                 }
             }
             ProcessId = null;
-            Set(Current() with { Phase = DestinationPhase.Stopped, NextRetryAt = null });
+            _status.Update(s => s with { Phase = DestinationPhase.Stopped, NextRetryAt = null });
         }
 
         /// <summary>
@@ -239,7 +250,8 @@ internal sealed partial class RelayEngine
             var warning = $"{Snapshot.DisplayName} shows the middle of your picture for the rest of this stream, including any chat in it, because your TikTok layout couldn't start.";
             if (!_warnings.Contains(warning, StringComparer.Ordinal)) _warnings.Add(warning);
             _plan = await _owner.BuildVerticalReencodePlanAsync(Snapshot, _plan.TargetUrl, _cts.Token).ConfigureAwait(false);
-            Set(Current() with { Encoder = _plan.Encoder });
+            var encoder = _plan.Encoder;
+            _status.Update(s => s with { Encoder = encoder });
         }
 
         private async Task<int> RetryDelayAsync(int[] backoffs, int attempt, string error, string detail, bool liveLongEnough)
@@ -250,7 +262,7 @@ internal sealed partial class RelayEngine
             }
             var backoff = backoffs[Math.Min(attempt - 1, backoffs.Length - 1)];
             var nextRetry = _time.GetUtcNow().AddSeconds(backoff);
-            Set(Current() with { Phase = DestinationPhase.Retrying, Attempt = attempt, NextRetryAt = nextRetry, LastError = error, LastErrorDetail = detail });
+            _status.Update(s => s with { Phase = DestinationPhase.Retrying, Attempt = attempt, NextRetryAt = nextRetry, LastError = error, LastErrorDetail = detail });
             try { await Task.Delay(TimeSpan.FromSeconds(backoff), _time, _cts.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { }
             return attempt;
@@ -269,12 +281,12 @@ internal sealed partial class RelayEngine
 
         private void OnProgress(FfmpegProgress progress)
         {
-            if (progress.OutputTime > TimeSpan.Zero && Current().Phase != DestinationPhase.Live)
+            if (progress.OutputTime > TimeSpan.Zero && Status.Phase != DestinationPhase.Live)
             {
-                _attemptLiveSince = _time.GetUtcNow();
-                Set(Current() with { Phase = DestinationPhase.Live, LiveSince = _attemptLiveSince, LastError = null, LastErrorDetail = null });
+                var liveSince = _attemptLiveSince = _time.GetUtcNow();
+                _status.Update(s => s with { Phase = DestinationPhase.Live, LiveSince = liveSince, LastError = null, LastErrorDetail = null });
             }
-            if (Current().Phase == DestinationPhase.Live) Set(Current() with { BitrateKbps = progress.BitrateKbps ?? Current().BitrateKbps, Speed = progress.Speed ?? Current().Speed });
+            _status.Update(s => s.Phase == DestinationPhase.Live ? s with { BitrateKbps = progress.BitrateKbps ?? s.BitrateKbps, Speed = progress.Speed ?? s.Speed } : s);
             if (!string.Equals(_plan.Encoder, FfmpegArgs.CopyEncoder, StringComparison.Ordinal) && progress.Speed is < 0.95)
             {
                 _slowSince ??= _time.GetUtcNow();
@@ -285,17 +297,6 @@ internal sealed partial class RelayEngine
                 }
             }
             else _slowSince = null;
-        }
-
-        private DestinationStatus Current()
-        {
-            lock (_statusGate) return Status;
-        }
-
-        private void Set(DestinationStatus status)
-        {
-            lock (_statusGate) Status = status;
-            Changed?.Invoke(this, EventArgs.Empty);
         }
     }
 }

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
@@ -11,18 +12,20 @@ using StreamStudio.Core.Tools;
 
 namespace StreamStudio.Core.Recording;
 
-internal sealed class StreamRecording(
-    ISettingsService settings, IToolLocator tools, AppPaths paths, ISecretMasker masker,
-    ILogger<StreamRecording> logger, HelperProcesses? helpers = null, IProcessLauncher? launcher = null)
-    : IStreamRecording
+internal sealed class StreamRecording : IStreamRecording
 {
     internal static readonly TimeSpan ClipLength = TimeSpan.FromMinutes(5);
-    private readonly IProcessLauncher _launcher = launcher ?? new ProcessLauncher();
+    private readonly ISettingsService _settings;
+    private readonly IToolLocator _tools;
+    private readonly AppPaths _paths;
+    private readonly ISecretMasker _masker;
+    private readonly ILogger<StreamRecording> _logger;
+    private readonly HelperProcesses? _helpers;
+    private readonly IProcessLauncher _launcher;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly SemaphoreSlim _clip = new(1, 1);
-    private readonly object _gate = new();
-    private readonly RecordingStorage _storage = new(logger);
-    private StreamRecordingStatus _status = new();
+    private readonly RecordingStorage _storage;
+    private readonly ObservableState<StreamRecordingStatus> _status;
     private IChildProcess? _capture;
     private Task? _monitor;
     private volatile bool _stopping;
@@ -31,9 +34,29 @@ internal sealed class StreamRecording(
     // What earlier clips found in the current recording, so the next clip only reads what was recorded since.
     private FragmentIndex? _clipIndex;
 
-    public StreamRecordingStatus Status { get { lock (_gate) return _status; } }
-    public string Folder => paths.StreamRecordingsDir;
-    public event EventHandler? Changed;
+    public StreamRecording(
+        ISettingsService settings, IToolLocator tools, AppPaths paths, ISecretMasker masker,
+        ILogger<StreamRecording> logger, HelperProcesses? helpers = null, IProcessLauncher? launcher = null)
+    {
+        _settings = settings;
+        _tools = tools;
+        _paths = paths;
+        _masker = masker;
+        _logger = logger;
+        _helpers = helpers;
+        _launcher = launcher ?? new ProcessLauncher();
+        _storage = new(logger);
+        _status = new ObservableState<StreamRecordingStatus>(new StreamRecordingStatus(), this);
+    }
+
+    public StreamRecordingStatus Status => _status.Current;
+    public string Folder => _paths.StreamRecordingsDir;
+
+    public event EventHandler? Changed
+    {
+        add => _status.Changed += value;
+        remove => _status.Changed -= value;
+    }
 
     internal async Task StartAsync(string readerUrl, CancellationToken ct)
     {
@@ -51,27 +74,27 @@ internal sealed class StreamRecording(
                 StorageWarning = null,
                 StorageProblem = null,
             });
-            if (!settings.Current.StreamRecording.AutoRecord)
+            if (!_settings.Current.StreamRecording.AutoRecord)
             {
                 return;
             }
 
-            var cleanup = _storage.Cleanup(Folder, Status.FilePath, settings.Current.StreamRecording, DateTimeOffset.UtcNow);
+            var cleanup = _storage.Cleanup(Folder, Status.FilePath, _settings.Current.StreamRecording, DateTimeOffset.UtcNow);
             Update(s => s with { StorageProblem = cleanup.Problem });
             RefreshStorageWarning();
-            if (tools.FfmpegPath is not { } ffmpeg)
+            if (_tools.FfmpegPath is not { } ffmpeg)
                 throw new InvalidOperationException("Streaming tools are not ready.");
             Directory.CreateDirectory(Folder);
             var file = Path.Combine(Folder, $"Stream-{DateTime.Now:yyyy-MM-dd-HHmmss}-{Guid.NewGuid():N}.mp4");
             _stopping = false;
             Update(s => s with { Phase = StreamRecordingPhase.Starting, FilePath = file, Problem = null });
-            _capture = _launcher.Start(ffmpeg, CaptureArguments(readerUrl, file), paths.RuntimeDir);
-            if (_capture.InnerProcess is { } process) helpers?.Track(process, "Stream recording");
+            _capture = _launcher.Start(ffmpeg, CaptureArguments(readerUrl, file), _paths.RuntimeDir);
+            if (_capture.InnerProcess is { } process) _helpers?.Track(process, "Stream recording");
             _monitor = MonitorAsync(_capture);
         }
         catch (Exception ex) when (IsFileOrProcessProblem(ex))
         {
-            logger.LogWarning("Could not start recording: {Detail}", masker.Mask(ex.Message));
+            _logger.LogWarning("Could not start recording: {Detail}", _masker.Mask(ex.Message));
             Update(s => s with { Phase = StreamRecordingPhase.Failed, Problem = "Your stream could not be recorded. Check that your Videos folder has room and that streaming tools are installed." });
         }
         finally { _lifecycle.Release(); }
@@ -99,7 +122,7 @@ internal sealed class StreamRecording(
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException)
             {
-                logger.LogWarning("Recording did not finish normally: {Detail}", masker.Mask(ex.Message));
+                _logger.LogWarning("Recording did not finish normally: {Detail}", _masker.Mask(ex.Message));
                 if (!capture.HasExited) capture.Kill(entireProcessTree: true);
                 Update(s => s with { Problem = "Recording ended before its last few moments could be saved. Earlier footage is still in your Videos folder." });
             }
@@ -137,7 +160,7 @@ internal sealed class StreamRecording(
         }
         if (!_stopping && capture.ExitCode != 0)
         {
-            logger.LogWarning("Stream recording stopped with code {Code}", capture.ExitCode);
+            _logger.LogWarning("Stream recording stopped with code {Code}", capture.ExitCode);
             Update(s => s with { Phase = StreamRecordingPhase.Failed, Problem = "Recording stopped unexpectedly. Your stream is still running. Check free space in your Videos folder; the footage already saved is kept." });
         }
         else Update(s => s with { Phase = StreamRecordingPhase.Idle });
@@ -154,11 +177,11 @@ internal sealed class StreamRecording(
             var status = Status;
             if (status.Phase != StreamRecordingPhase.Recording || status.FilePath is null)
                 return new(null, "Start a stream with recording turned on before making a clip.");
-            if (tools.FfmpegPath is not { } ffmpeg || tools.FfprobePath is not { } ffprobe)
+            if (_tools.FfmpegPath is not { } ffmpeg || _tools.FfprobePath is not { } ffprobe)
                 throw new InvalidOperationException("Streaming tools are not ready.");
             Update(s => s with { MakingClip = true, Problem = null });
             var byteLimit = new FileInfo(status.FilePath).Length;
-            temporary = Path.Combine(paths.RuntimeDir, "clip-" + Guid.NewGuid().ToString("N"));
+            temporary = Path.Combine(_paths.RuntimeDir, "clip-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temporary);
             var snapshot = Path.Combine(temporary, "tail.mp4");
             var index = _clipIndex ??= new FragmentIndex();
@@ -177,7 +200,7 @@ internal sealed class StreamRecording(
                 throw new InvalidDataException("The clip has no valid video timing.");
             // Audio can start before the first displayed video frame (B-frame decoder delay). Trim the video timeline.
             var start = videoStart + Math.Max(0, duration - ClipLength.TotalSeconds);
-            var clips = paths.StreamClipsDir;
+            var clips = _paths.StreamClipsDir;
             Directory.CreateDirectory(clips);
             var finished = Path.Combine(clips, $"Clip-{DateTime.Now:yyyy-MM-dd-HHmmss}-{Guid.NewGuid():N}.mp4");
             output = finished + ".partial";
@@ -200,7 +223,7 @@ internal sealed class StreamRecording(
         catch (Exception ex) when (IsFileOrProcessProblem(ex) || ex is JsonException or FormatException or KeyNotFoundException)
         {
             if (output is not null) DeleteTemporaryFile(output);
-            logger.LogWarning("Could not save a stream clip: {Detail}", masker.Mask(ex.Message));
+            _logger.LogWarning("Could not save a stream clip: {Detail}", _masker.Mask(ex.Message));
             const string problem = "The clip could not be saved. Wait a few seconds and try again, and check free space in your Videos folder. Your full recording is kept.";
             Update(s => s with { Problem = problem });
             return new(null, problem);
@@ -213,7 +236,7 @@ internal sealed class StreamRecording(
                 DeleteTemporaryFile(Path.Combine(temporary, "timed.mp4"));
                 try { Directory.Delete(temporary); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                { logger.LogWarning("Could not remove clip working folder: {Detail}", masker.Mask(ex.Message)); }
+                { _logger.LogWarning("Could not remove clip working folder: {Detail}", _masker.Mask(ex.Message)); }
             }
             Update(s => s with { MakingClip = false });
             _clip.Release();
@@ -222,8 +245,8 @@ internal sealed class StreamRecording(
 
     private async Task<string> RunAsync(string program, IEnumerable<string> arguments, CancellationToken ct)
     {
-        using var process = _launcher.Start(program, arguments, paths.RuntimeDir);
-        if (process.InnerProcess is { } inner) helpers?.Track(inner, "Clip saving");
+        using var process = _launcher.Start(program, arguments, _paths.RuntimeDir);
+        if (process.InnerProcess is { } inner) _helpers?.Track(inner, "Clip saving");
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
         try { await process.WaitForExitAsync(ct).ConfigureAwait(false); }
@@ -237,13 +260,13 @@ internal sealed class StreamRecording(
         var result = await stdout.ConfigureAwait(false);
         var detail = await stderr.ConfigureAwait(false);
         if (process.ExitCode != 0)
-            throw new InvalidDataException($"Clip tool exited with {process.ExitCode}: {masker.Mask(detail)}");
+            throw new InvalidDataException($"Clip tool exited with {process.ExitCode}: {_masker.Mask(detail)}");
         return result;
     }
 
     public IReadOnlyList<StreamRecordingFile> Files()
     {
-        var folders = new[] { Folder, paths.StreamClipsDir };
+        var folders = new[] { Folder, _paths.StreamClipsDir };
         return folders.Where(Directory.Exists).SelectMany(p => Directory.EnumerateFiles(p, "*.mp4"))
             .Select(p => new FileInfo(p))
             .OrderByDescending(f => f.LastWriteTimeUtc)
@@ -258,14 +281,14 @@ internal sealed class StreamRecording(
     private async Task ReadErrorsAsync(StreamReader reader)
     {
         while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
-            logger.LogWarning("Recording: {Detail}", masker.Mask(line));
+            _logger.LogWarning("Recording: {Detail}", _masker.Mask(line));
     }
 
     private void DeleteTemporaryFile(string path)
     {
         try { File.Delete(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { logger.LogWarning("Could not remove unfinished clip file: {Detail}", masker.Mask(ex.Message)); }
+        { _logger.LogWarning("Could not remove unfinished clip file: {Detail}", _masker.Mask(ex.Message)); }
     }
 
     private void RefreshStorageWarning()
@@ -275,16 +298,7 @@ internal sealed class StreamRecording(
         Update(s => s.StorageWarning == warning ? s : s with { StorageWarning = warning });
     }
 
-    private void Update(Func<StreamRecordingStatus, StreamRecordingStatus> change)
-    {
-        lock (_gate)
-        {
-            var next = change(_status);
-            if (next == _status) return;
-            _status = next;
-        }
-        Changed?.Invoke(this, EventArgs.Empty);
-    }
+    private void Update(Func<StreamRecordingStatus, StreamRecordingStatus> change) => _status.Update(change);
 
     private static bool IsFileOrProcessProblem(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception;
