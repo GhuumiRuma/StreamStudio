@@ -21,7 +21,7 @@ public sealed class MediaCleanupTests : IDisposable
         File.WriteAllText(Path.Combine(paths.MediaDir, recent), "x");
         WriteOld(Path.Combine(paths.MediaDir, "old.tmp"));
         WriteOld(Path.Combine(paths.MediaDir, "keep.txt"));
-        var service = new FakeStudioService(new StudioState { Stickers = [new Sticker { MediaId = referenced }] }, null);
+        var service = new InMemoryStudio(new StudioState { Stickers = [new Sticker { MediaId = referenced }] });
         await new MediaCleanupHostedService(paths, service, NullLogger<MediaCleanupHostedService>.Instance).StartAsync(CancellationToken.None);
         await WaitUntilAsync(() => !File.Exists(Path.Combine(paths.MediaDir, "old.tmp")));
         Assert.True(File.Exists(Path.Combine(paths.MediaDir, referenced)));
@@ -38,7 +38,7 @@ public sealed class MediaCleanupTests : IDisposable
         var media = "33333333333333333333333333333333.png";
         WriteOld(Path.Combine(paths.MediaDir, media));
         WriteOld(Path.Combine(paths.MediaDir, "old.tmp"));
-        var service = new FakeStudioService(StudioState.CreateDefault(), "damaged");
+        var service = new InMemoryStudio(StudioState.CreateDefault()) { LoadWarning = "damaged" };
         await new MediaCleanupHostedService(paths, service, NullLogger<MediaCleanupHostedService>.Instance).StartAsync(CancellationToken.None);
         await WaitUntilAsync(() => !File.Exists(Path.Combine(paths.MediaDir, "old.tmp")));
         Assert.True(File.Exists(Path.Combine(paths.MediaDir, media)));
@@ -55,14 +55,5 @@ public sealed class MediaCleanupTests : IDisposable
     {
         File.WriteAllText(path, "x");
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-20));
-    }
-
-    private sealed class FakeStudioService(StudioState current, string? warning) : IStudioService
-    {
-        public Task<bool> FlushAndConfirmAsync() => Task.FromResult(false);
-        public StudioState Current { get; } = current;
-        public string? LoadWarning { get; } = warning;
-        public event EventHandler<StudioChangedEventArgs>? Changed { add { } remove { } }
-        public StudioState Update(string area, Action<StudioState> mutate) { mutate(Current); return Current; }
     }
 }

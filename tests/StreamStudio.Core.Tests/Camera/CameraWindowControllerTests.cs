@@ -7,7 +7,7 @@ using StreamStudio.Core.Camera;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Settings;
-using StreamStudio.Core.Tests.Sounds;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Camera;
 
@@ -19,7 +19,7 @@ namespace StreamStudio.Core.Tests.Camera;
 public sealed class CameraWindowControllerTests
 {
     private readonly FakeHost _host = new();
-    private readonly SoundboardWindowControllerTests.CountingSettings _settings = new();
+    private readonly InMemorySettings _settings = new();
     private readonly IObsStudio _studio = DispatchProxy.Create<IObsStudio, StudioProxy>();
     private readonly FakeConnection _obs = new();
     private readonly FakeFeed _feed = new();

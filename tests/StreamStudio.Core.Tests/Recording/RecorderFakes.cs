@@ -1,4 +1,3 @@
-using StreamStudio.Core.Settings;
 using StreamStudio.Core.Sounds.Recorder;
 
 namespace StreamStudio.Core.Tests.Recording;
@@ -145,26 +144,4 @@ internal sealed class FakeRecorderHost : IRecorderWindowHost
     public void Close() => Interlocked.Increment(ref _closed);
 
     public void BringToFront() => Interlocked.Increment(ref _broughtToFront);
-}
-
-/// <summary>Settings kept in memory; it counts how many times they were saved.</summary>
-internal sealed class RecorderTestSettings : ISettingsService
-{
-    private int _updates;
-
-    public AppSettings Current { get; } = new();
-
-    public string? LoadWarning => null;
-
-    public int Updates => Volatile.Read(ref _updates);
-
-    public event EventHandler? Changed;
-
-    public AppSettings Update(Action<AppSettings> mutate)
-    {
-        mutate(Current);
-        Interlocked.Increment(ref _updates);
-        Changed?.Invoke(this, EventArgs.Empty);
-        return Current;
-    }
 }

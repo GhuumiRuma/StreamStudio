@@ -1,16 +1,13 @@
+using StreamStudio.Core.Storage;
+
 namespace StreamStudio.Core.Shallot;
 
-public interface IShallotService
+public interface IShallotService : IStateStore<ShallotState>
 {
-    ShallotState Current { get; }
-    string? LoadWarning { get; }
-    event EventHandler? Changed;
-
     /// <summary>A finished take was attached to its story, whether or not ShallotStudio is open.</summary>
     event EventHandler<ShallotTakeSavedEventArgs>? TakeSaved;
-    ShallotState Update(Action<ShallotState> mutate);
 
-    /// <summary>Like <see cref="Update"/>, for something she edited: it becomes one step in the undo history.</summary>
+    /// <summary>Like <see cref="IStateStore{TState}.Update"/>, for something she edited: it becomes one step in the undo history.</summary>
     ShallotState Edit(Action<ShallotState> mutate);
     Task FlushAsync();
 }

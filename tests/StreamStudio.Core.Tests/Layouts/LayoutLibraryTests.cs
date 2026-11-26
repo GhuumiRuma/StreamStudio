@@ -172,6 +172,44 @@ public sealed class LayoutLibraryTests : IDisposable
         Assert.True(SavedLayoutMath.Apply(reloaded, scene, [], 1920, 1080, true).IsEmpty);
     }
 
+    [Fact]
+    public void A_change_that_changes_nothing_writes_nothing_and_tells_no_one()
+    {
+        var library = Open();
+        var a = library.Save(Layout("A", "Cam", 0, 0))!;
+        File.Delete(AppPaths.ForRoot(_root).LayoutsFile);
+        var changed = 0;
+        library.Changed += (_, _) => changed++;
+
+        Assert.True(library.Rename(a.Id, "A"));
+        Assert.Null(library.Remove("missing"));
+        library.Restore(a, 0);
+
+        Assert.Equal(0, changed);
+        Assert.False(File.Exists(AppPaths.ForRoot(_root).LayoutsFile));
+        Assert.Equal(["A"], library.Layouts.Select(l => l.Name));
+    }
+
+    [Fact]
+    public void A_layout_that_cannot_be_written_stays_and_is_written_with_the_next_change()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        Directory.CreateDirectory(paths.LayoutsFile);
+        var library = Open();
+        var changed = 0;
+        library.Changed += (_, _) => changed++;
+
+        Assert.NotNull(library.Save(Layout("A", "Cam", 0, 0)));
+        Assert.Equal(1, changed);
+        Assert.Equal(["A"], library.Layouts.Select(l => l.Name));
+
+        Directory.Delete(paths.LayoutsFile);
+        library.Save(Layout("B", "Cam", 0, 0));
+
+        Assert.Equal(["A", "B"], Open().Layouts.Select(l => l.Name));
+    }
+
     private LayoutLibrary Open()
     {
         var paths = AppPaths.ForRoot(_root);

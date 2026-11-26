@@ -14,6 +14,7 @@ using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Obs;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Presentation.GoLive;
 
@@ -180,7 +181,7 @@ public sealed class GoLiveModelTests
     {
         public Rig()
         {
-            Settings = new RecordingSettings();
+            Settings = new InMemorySettings(new AppSettings { FirstRunCompleted = true });
             Secrets = new TestSecrets();
             Time = new FakeTimeProvider(DateTimeOffset.Parse("2030-01-01T12:00:00Z"));
             History = new UndoHistory(Time, NullLogger<UndoHistory>.Instance);
@@ -207,7 +208,7 @@ public sealed class GoLiveModelTests
                 Time, NullLogger<GoLiveModel>.Instance);
         }
 
-        public RecordingSettings Settings { get; }
+        public InMemorySettings Settings { get; }
         public TestSecrets Secrets { get; }
         public FakeTimeProvider Time { get; }
         public UndoHistory History { get; }

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Chat;
 
@@ -187,17 +188,10 @@ public sealed class ChatFeedTests
         return new ChatFeed(studio, sources, time, new ChatFeedOptions());
     }
 
-    internal sealed class FakeStudio : IStudioStateProvider
+    /// <summary>The studio in memory; <see cref="Change"/> changes the chat overlay's settings the way the studio service does.</summary>
+    internal sealed class FakeStudio : InMemoryStudio
     {
-        public StudioState Current { get; } = StudioState.CreateDefault();
-
-        public event EventHandler<StudioChangedEventArgs>? Changed;
-
-        public void Change(Action<ChatOverlaySettings> change)
-        {
-            change(Current.Chat);
-            Changed?.Invoke(this, new StudioChangedEventArgs(StudioAreas.Chat));
-        }
+        public void Change(Action<ChatOverlaySettings> change) => Update(StudioAreas.Chat, state => change(state.Chat));
     }
 
     internal sealed class FakeChatSource(ChatPlatform platform) : IChatSource

@@ -6,6 +6,7 @@ using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -194,11 +195,10 @@ public sealed class ObsControllerTests
 
     private static ObsController CreateController(int port, FakeSecrets? secrets = null, ObsWebSocketOptions? options = null)
     {
-        var settings = new FakeSettings { Current = new AppSettings { Obs = new ObsSettings { Host = "127.0.0.1", Port = port } } };
+        var settings = new InMemorySettings(new AppSettings { Obs = new ObsSettings { Host = "127.0.0.1", Port = port } });
         return new ObsController(settings, secrets ?? new FakeSecrets(), new FakeRelay(), new FakeOverlay(), NullLogger<ObsController>.Instance, options);
     }
 
-    private sealed class FakeSettings : ISettingsService { public AppSettings Current { get; set; } = new(); public string? LoadWarning => null; public event EventHandler? Changed; public AppSettings Update(Action<AppSettings> mutate) { mutate(Current); Changed?.Invoke(this, EventArgs.Empty); return Current; } }
     private sealed class FakeSecrets : ISecretStore { private readonly Dictionary<string, string> _values = []; public string? LoadWarning => null; public event EventHandler<string>? Changed; public string? Get(string name) => _values.GetValueOrDefault(name); public bool Has(string name) => _values.ContainsKey(name); public void Set(string name, string? value) { if (string.IsNullOrEmpty(value)) _values.Remove(name); else _values[name] = value; Changed?.Invoke(this, name); } }
     private sealed class FakeRelay : IRelayEngine { public RelayStatus Status => RelayStatus.Initial; public DateTimeOffset? LiveSince => null; public event EventHandler? StatusChanged; public event EventHandler? Changed; public string ObsServerUrl => "rtmp://127.0.0.1:1935"; public string ObsStreamKey => "stream-123?expire=1700000000&sign=fakefakefake"; public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask; public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask; public Task ApplyNowAsync(string destinationId, CancellationToken cancellationToken = default) => Task.CompletedTask; public Task RegeneratePublishKeyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask; public BandwidthEstimate EstimateBandwidth(AppSettings settings) => new(0, 0, 0, ""); public Task<EncoderInfo> DetectVerticalEncoderAsync(CancellationToken cancellationToken = default) => Task.FromResult(new EncoderInfo("libx264", "CPU (x264)", false, null)); }
     private sealed class FakeOverlay : IOverlayInfo { public string OverlayUrl => "http://127.0.0.1:17645/overlay?token=fake"; public int Port => 17645; public bool PortChanged => false; public int ObsClientCount => 0; public int BrowserClientCount => 0; public event EventHandler? Changed; public void ResetOverlayLink() { } }

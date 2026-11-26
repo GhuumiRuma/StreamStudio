@@ -28,38 +28,6 @@ public sealed class ShallotHistoryTests : IDisposable
         _shallot.Update(state => state.Rundown.Clear());
     }
 
-    [Fact]
-    public void CopyInto_copies_every_public_settable_property_so_a_new_one_cannot_be_dropped_on_undo()
-    {
-        var copyInto = typeof(ShallotService).GetMethod("CopyInto", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-        var properties = typeof(ShallotState).GetProperties().Where(p => p.CanRead && p.SetMethod is { IsPublic: true }).ToList();
-        Assert.NotEmpty(properties);
-
-        foreach (var property in properties)
-        {
-            var source = new ShallotState();
-            var target = new ShallotState();
-            var other = Different(property.PropertyType, property.GetValue(source));
-            property.SetValue(source, other);
-
-            copyInto.Invoke(null, [target, source]);
-
-            Assert.True(Equals(other, property.GetValue(target)), $"CopyInto leaves out {property.Name}, so Undo would lose it.");
-        }
-    }
-
-    private static object? Different(Type type, object? current)
-    {
-        if (type == typeof(string)) return "different";
-        if (type == typeof(bool)) return !(bool)current!;
-        if (type.IsEnum) return Enum.GetValues(type).Cast<object>().First(v => !Equals(v, current));
-        if (type == typeof(int)) return (int)current! + 7;
-        if (type == typeof(long)) return (long)current! + 7;
-        if (type == typeof(double)) return (double)current! + 7;
-        if (Nullable.GetUnderlyingType(type) is { } inner) return Different(inner, Activator.CreateInstance(inner));
-        return Activator.CreateInstance(type);
-    }
-
     public void Dispose()
     {
         _shallot.Dispose();
@@ -183,6 +151,41 @@ public sealed class ShallotHistoryTests : IDisposable
         await _history.UndoAsync();
         Assert.Equal(id, _shallot.Current.Rundown[1].Id);
     }
+
+    [Fact]
+    public async Task Undo_and_redo_put_back_every_part_of_an_edit_and_keep_the_rest()
+    {
+        var item = Seed("Lead story");
+        _shallot.Update(state =>
+        {
+            state.OnAirRundownId = item.Id;
+            state.Graphics.TickerTextId = "ticker-text";
+        });
+        var before = Snapshot();
+
+        _shallot.Edit(state =>
+        {
+            state.BroadcastName = "Evening news";
+            state.Mode = ShallotMode.Live;
+            state.TransitionName = "Cut";
+            state.TransitionDurationMs = 900;
+            state.Graphics.UseTicker = true;
+            state.Graphics.TickerLines = ["Breaking"];
+            state.Prompter.Mirrored = true;
+            state.Prompter.FontSize = 60;
+            var story = state.Rundown.Single(x => x.Id == item.Id);
+            story.Headline = "A new headline";
+            story.Script = "PRIVATE SCRIPT 3";
+        });
+        var after = Snapshot();
+
+        Assert.True((await _history.UndoAsync()).Done);
+        Assert.Equal(before, Snapshot());
+        Assert.True((await _history.RedoAsync()).Done);
+        Assert.Equal(after, Snapshot());
+    }
+
+    private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(_shallot.Current, StudioJson.Wire);
 
     [Fact]
     public void Live_controls_and_bookkeeping_record_nothing()

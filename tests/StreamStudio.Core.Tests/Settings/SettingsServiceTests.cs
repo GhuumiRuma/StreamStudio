@@ -80,6 +80,35 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void A_damaged_settings_file_without_a_backup_starts_with_defaults_and_says_where_the_damaged_copy_is()
+    {
+        var paths = Paths; paths.EnsureCreated();
+        File.WriteAllText(paths.SettingsFile, "{not-json");
+
+        var service = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+
+        Assert.False(service.Current.FirstRunCompleted);
+        Assert.Matches(@"^Your settings file was damaged, so Stream Studio started with default settings\. The damaged file was kept as settings\.json\.corrupt-\d{8}-\d{6}\.$", service.LoadWarning);
+    }
+
+    [Fact]
+    public void Each_change_is_written_before_listeners_hear_about_it()
+    {
+        var paths = Paths; paths.EnsureCreated();
+        var service = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+        string? onDisk = null;
+        service.Changed += (sender, _) =>
+        {
+            Assert.Same(service, sender);
+            onDisk = File.ReadAllText(paths.SettingsFile);
+        };
+
+        service.Update(s => s.Overlay.Port = 27645);
+
+        Assert.Contains("\"port\": 27645", onDisk);
+    }
+
+    [Fact]
     public void SceneAndSourceShortcutsAreSavedTidyAndKeepTheExactNames()
     {
         var paths = Paths; paths.EnsureCreated();

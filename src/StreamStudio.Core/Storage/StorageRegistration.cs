@@ -43,11 +43,11 @@ public static class StorageRegistration
         services.AddSingleton<StudioService>();
         services.AddSingleton<IStudioService>(sp => sp.GetRequiredService<StudioService>());
         services.AddSingleton<IStudioStateProvider>(sp => sp.GetRequiredService<StudioService>());
-        services.AddSingleton<IHostedService>(sp => new StudioFlushHostedService(sp.GetRequiredService<StudioService>()));
+        services.AddSingleton<IHostedService, StoreFlushService<StudioService>>();
 
         services.AddSingleton<ShallotService>();
         services.AddSingleton<IShallotService>(sp => sp.GetRequiredService<ShallotService>());
-        services.AddSingleton<IHostedService>(sp => new ShallotFlushHostedService(sp.GetRequiredService<ShallotService>()));
+        services.AddSingleton<IHostedService, StoreFlushService<ShallotService>>();
 
         services.AddSingleton<LayoutLibrary>();
         services.AddSingleton<ILayoutLibrary>(sp => sp.GetRequiredService<LayoutLibrary>());
