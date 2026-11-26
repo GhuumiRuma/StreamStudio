@@ -311,7 +311,7 @@
     protected override async ValueTask DisposeAsyncCore()
     {
         CloseFeed();
-        _self?.Dispose();
         await _script.ReleaseAsync("dispose");
+        _self?.Dispose();
     }
 }
