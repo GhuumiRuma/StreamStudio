@@ -82,23 +82,16 @@ internal static unsafe class ObsObjects
     /// <summary>A scene's items, bottom first; <paramref name="basic"/> gives only ids and positions.</summary>
     public static JsonArray SceneItems(nint scene, bool basic = false)
     {
-        var items = ObsEnum.SceneItems(scene);
-        try
+        using var items = ObsEnum.SceneItems(scene);
+        var list = new JsonArray();
+        for (var i = 0; i < items.Count; i++)
         {
-            var list = new JsonArray();
-            for (var i = 0; i < items.Count; i++)
-            {
-                list.Add((JsonNode)(basic
-                    ? new JsonObject { ["sceneItemId"] = Obs.obs_sceneitem_get_id(items[i]), ["sceneItemIndex"] = i }
-                    : SceneItem(items[i], i)));
-            }
+            list.Add((JsonNode)(basic
+                ? new JsonObject { ["sceneItemId"] = Obs.obs_sceneitem_get_id(items[i]), ["sceneItemIndex"] = i }
+                : SceneItem(items[i], i)));
+        }
 
-            return list;
-        }
-        finally
-        {
-            ObsEnum.DisposeAll(items);
-        }
+        return list;
     }
 
     /// <summary>One entry of GetInputList.</summary>
@@ -133,21 +126,14 @@ internal static unsafe class ObsObjects
     /// <summary>A source's filters, in the order they're applied.</summary>
     public static JsonArray Filters(nint source)
     {
-        var filters = ObsEnum.Filters(source);
-        try
+        using var filters = ObsEnum.Filters(source);
+        var list = new JsonArray();
+        for (var i = 0; i < filters.Count; i++)
         {
-            var list = new JsonArray();
-            for (var i = 0; i < filters.Count; i++)
-            {
-                list.Add((JsonNode)Filter(filters[i], i));
-            }
+            list.Add((JsonNode)Filter(filters[i], i));
+        }
 
-            return list;
-        }
-        finally
-        {
-            ObsEnum.DisposeAll(filters);
-        }
+        return list;
     }
 
     /// <summary>The volume fields of GetInputVolume and InputVolumeChanged.</summary>

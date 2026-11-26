@@ -48,20 +48,13 @@ internal sealed partial class EngineSession
     {
         var kind = args.OptionalString("inputKind");
         var inputs = new JsonArray();
-        var sources = ObsEnum.Sources();
-        try
+        using var sources = ObsEnum.Sources();
+        foreach (var source in sources)
         {
-            foreach (var source in sources)
+            if (Obs.obs_source_get_type(source) == ObsSourceType.Input && (kind is null || ObsObjects.Kind(source) == kind))
             {
-                if (Obs.obs_source_get_type(source) == ObsSourceType.Input && (kind is null || ObsObjects.Kind(source) == kind))
-                {
-                    inputs.Add((JsonNode)ObsObjects.InputListEntry(source));
-                }
+                inputs.Add((JsonNode)ObsObjects.InputListEntry(source));
             }
-        }
-        finally
-        {
-            ObsEnum.DisposeAll(sources);
         }
 
         return new JsonObject { ["inputs"] = inputs };
