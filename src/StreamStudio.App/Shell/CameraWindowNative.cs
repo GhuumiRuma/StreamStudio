@@ -43,9 +43,6 @@ internal static unsafe partial class CameraWindowNative
     private const int ErrorClassAlreadyExists = 1410;
     private const int SwShowNoActivate = 4;
     private const int SwRestore = 9;
-    private const uint SwpNoSize = 0x0001;
-    private const uint SwpNoMove = 0x0002;
-    private const uint SwpNoActivate = 0x0010;
     private const int BlackBrush = 4;
     private const int ColorOnColor = 3;
     private const int Halftone = 4;
@@ -58,19 +55,17 @@ internal static unsafe partial class CameraWindowNative
     private const int SmCySmallIcon = 50;
     private const int IdcArrow = 32512;
 
-    private static readonly nint HwndTopmost = -1;
-    private static readonly nint HwndNoTopmost = -2;
     private static readonly object s_registerGate = new();
     private static bool s_registered;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MinMaxInfo
     {
-        public ChatWindowNative.NativePoint Reserved;
-        public ChatWindowNative.NativePoint MaxSize;
-        public ChatWindowNative.NativePoint MaxPosition;
-        public ChatWindowNative.NativePoint MinTrackSize;
-        public ChatWindowNative.NativePoint MaxTrackSize;
+        public User32.NativePoint Reserved;
+        public User32.NativePoint MaxSize;
+        public User32.NativePoint MaxPosition;
+        public User32.NativePoint MinTrackSize;
+        public User32.NativePoint MaxTrackSize;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -95,7 +90,7 @@ internal static unsafe partial class CameraWindowNative
     {
         public nint Hdc;
         public int Erase;
-        public ChatWindowNative.NativeRect Paint;
+        public User32.NativeRect Paint;
         public int Restore;
         public int IncUpdate;
         public fixed byte Reserved[32];
@@ -139,7 +134,7 @@ internal static unsafe partial class CameraWindowNative
                 fixed (char* path = iconPath)
                 {
                     icon = LoadImageW(0, path, ImageIcon, 0, 0, LrLoadFromFile | LrDefaultSize);
-                    smallIcon = LoadImageW(0, path, ImageIcon, GetSystemMetrics(SmCxSmallIcon), GetSystemMetrics(SmCySmallIcon), LrLoadFromFile);
+                    smallIcon = LoadImageW(0, path, ImageIcon, User32.GetSystemMetrics(SmCxSmallIcon), User32.GetSystemMetrics(SmCySmallIcon), LrLoadFromFile);
                 }
             }
 
@@ -219,13 +214,13 @@ internal static unsafe partial class CameraWindowNative
     /// </summary>
     private static void LiftToFront(nint hwnd)
     {
-        SetWindowPos(hwnd, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
-        SetWindowPos(hwnd, HwndNoTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
+        User32.SetTopmost(hwnd, true);
+        User32.SetTopmost(hwnd, false);
     }
 
     public static bool IsMinimized(nint hwnd) => IsIconic(hwnd);
 
-    public static ChatWindowNative.NativeRect ClientRect(nint hwnd) => GetClientRect(hwnd, out var rect) ? rect : default;
+    public static User32.NativeRect ClientRect(nint hwnd) => GetClientRect(hwnd, out var rect) ? rect : default;
 
     /// <summary>Asks Windows to paint the window again soon. Safe from any thread.</summary>
     public static void Invalidate(nint hwnd)
@@ -248,7 +243,7 @@ internal static unsafe partial class CameraWindowNative
             return;
         }
 
-        var rect = new ChatWindowNative.NativeRect { Left = left, Top = top, Right = right, Bottom = bottom };
+        var rect = new User32.NativeRect { Left = left, Top = top, Right = right, Bottom = bottom };
         FillRect(hdc, &rect, GetStockObject(BlackBrush));
     }
 
@@ -294,10 +289,6 @@ internal static unsafe partial class CameraWindowNative
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool ShowWindow(nint hwnd, int command);
 
-    [LibraryImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
-
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetForegroundWindow(nint hwnd);
@@ -308,11 +299,11 @@ internal static unsafe partial class CameraWindowNative
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetClientRect(nint hwnd, out ChatWindowNative.NativeRect rect);
+    private static partial bool GetClientRect(nint hwnd, out User32.NativeRect rect);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool InvalidateRect(nint hwnd, ChatWindowNative.NativeRect* rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
+    private static partial bool InvalidateRect(nint hwnd, User32.NativeRect* rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
 
     [LibraryImport("user32.dll", EntryPoint = "BeginPaint")]
     private static partial nint BeginPaintNative(nint hwnd, PaintStruct* paint);
@@ -322,10 +313,7 @@ internal static unsafe partial class CameraWindowNative
     private static partial bool EndPaintNative(nint hwnd, PaintStruct* paint);
 
     [LibraryImport("user32.dll")]
-    private static partial int FillRect(nint hdc, ChatWindowNative.NativeRect* rect, nint brush);
-
-    [LibraryImport("user32.dll")]
-    private static partial int GetSystemMetrics(int index);
+    private static partial int FillRect(nint hdc, User32.NativeRect* rect, nint brush);
 
     [LibraryImport("user32.dll", EntryPoint = "LoadCursorW")]
     private static partial nint LoadCursorW(nint instance, nint cursorName);
@@ -341,7 +329,7 @@ internal static unsafe partial class CameraWindowNative
 
     [LibraryImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetBrushOrgEx(nint hdc, int x, int y, ChatWindowNative.NativePoint* previous);
+    private static partial bool SetBrushOrgEx(nint hdc, int x, int y, User32.NativePoint* previous);
 
     [LibraryImport("gdi32.dll")]
     private static partial int StretchDIBits(nint hdc, int xDest, int yDest, int destWidth, int destHeight, int xSource, int ySource, int sourceWidth, int sourceHeight, void* bits, BitmapInfoHeader* info, uint usage, uint rop);

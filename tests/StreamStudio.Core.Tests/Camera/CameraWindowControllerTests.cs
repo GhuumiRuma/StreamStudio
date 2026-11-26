@@ -329,6 +329,35 @@ public sealed class CameraWindowControllerTests
     }
 
     [Fact]
+    public async Task Opening_closing_and_picking_from_many_threads_never_gets_stuck_and_ends_agreeing()
+    {
+        using var window = NewWindow();
+
+        // Each takes the window's locks its own way: saving her pick, her cameras changing, the window opening and closing.
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(thread => Task.Run(() =>
+        {
+            for (var n = 0; n < 100; n++)
+            {
+                switch ((thread + n) % 6)
+                {
+                    case 0: window.Toggle(); break;
+                    case 1: window.ShowCamera(n % 4 == 1 ? "Cam" : "Capture card"); break;
+                    case 2: window.ShowWholePicture(); break;
+                    case 3: Studio.Raise(); break;
+                    case 4: _settings.Update(s => s.CameraWindow.WholePicture = false); break;
+                    default: window.Close(); break;
+                }
+            }
+        }))).WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+
+        var saved = _settings.Current.CameraWindow;
+        Assert.Equal(window.IsOpen, saved.Open);
+        Assert.Equal(window.IsOpen, _host.Applied[^1]);
+        Assert.Equal(CameraWindowChoice.Pick(saved.Camera, saved.WholePicture, window.Cameras), window.Showing);
+        Assert.Equal(window.Showing, _feed.Choices[^1]);
+    }
+
+    [Fact]
     public void Picking_a_camera_shows_it_and_remembers_it_once()
     {
         using var window = NewWindow();
@@ -670,7 +699,7 @@ public sealed class CameraWindowControllerTests
         }
     }
 
-    private sealed class FakeConnection : IObsConnection
+    internal sealed class FakeConnection : IObsConnection
     {
         public bool IsConnected => true;
         public ObsCapabilities Capabilities => ObsCapabilities.None;
@@ -686,7 +715,7 @@ public sealed class CameraWindowControllerTests
         public void Rename(string oldInputName, string inputName) => Emit("InputNameChanged", new { oldInputName, inputName });
     }
 
-    private sealed class FakeFeed : IEngineFrameFeed
+    internal sealed class FakeFeed : IEngineFrameFeed
     {
         private readonly List<FrameFeedChoice> _choices = [];
 

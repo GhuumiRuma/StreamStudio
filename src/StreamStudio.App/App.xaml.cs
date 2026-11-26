@@ -129,9 +129,7 @@ public partial class App : Application
                 window.Show();
             }
 
-            _cleanup.RestoreChatWindow();
-            _cleanup.RestoreSoundboardWindow();
-            _cleanup.RestoreCameraWindow();
+            _cleanup.RestorePopOutWindows();
         }
         catch (Exception ex)
         {

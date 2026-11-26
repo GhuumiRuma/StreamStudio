@@ -6,7 +6,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -19,13 +18,12 @@ using StreamStudio.Core.Shell;
 namespace StreamStudio.App.Shell.Windows;
 
 /// <summary>
-/// The chat window she puts over her game: Twitch chat as plain words on a see-through background, always on top.
-/// Locked, clicks and the mouse wheel go straight through it. Unlocked, she can drag it, resize it from its edges,
-/// scroll back, and change how dark it is and how big the words are. It never becomes the active window, so the game
-/// keeps the keyboard; that's why it moves itself while she drags instead of using Windows' own window dragging.
-/// It only draws when chat changes (at most four times a second), never on a timer.
+/// The chat window she puts over her game (an <see cref="OverlayGameWindow"/>): Twitch chat as plain words on a
+/// see-through background, always on top. Locked, clicks and the mouse wheel go straight through it. Unlocked, she can
+/// drag it, resize it from its edges, scroll back, and change how dark it is and how big the words are. It only draws
+/// when chat changes (at most four times a second), never on a timer.
 /// </summary>
-internal sealed partial class GameChatWindow : Window
+internal sealed partial class GameChatWindow : OverlayGameWindow
 {
     private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(400);
 
@@ -42,38 +40,27 @@ internal sealed partial class GameChatWindow : Window
     };
 
     private readonly ChatWindowFeed _feed;
-    private readonly ISettingsService _settings;
-    private readonly ILogger _logger;
     private readonly EmoteImages<BitmapSource> _emotes;
     private readonly DispatcherTimer _saveTimer;
-    private readonly PopOutWindowBehavior _pop;
     private readonly Dictionary<string, TextBlock> _lines = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string[]> _waiting = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SolidColorBrush> _brushes = new(StringComparer.Ordinal);
     private readonly bool _ready;
-    private nint _hwnd;
     private bool _locked;
     private double _background;
     private double _textSize;
-    private int _renderQueued;
-    private volatile bool _closed;
     private bool _applyingSlider;
     private long _renders;
     private TimeSpan _renderTime;
-    private int _activations;
-    private ActivationRefusals? _refusals;
     private ChatWindowScreen? _where;
     private bool _whereQueued;
     private string? _viewerText;
 
     public GameChatWindow(ChatWindowFeed feed, ISettingsService settings, ILogger logger, bool locked, string lockHint)
+        : base(settings, logger, "chat window")
     {
         ArgumentNullException.ThrowIfNull(feed);
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(logger);
         _feed = feed;
-        _settings = settings;
-        _logger = logger;
         _locked = locked;
         var saved = settings.Current.ChatWindow;
         _background = Math.Round(Math.Clamp(double.IsFinite(saved.Background) ? saved.Background : ChatWindowSettings.DefaultBackground, ChatWindowSettings.MinBackground, ChatWindowSettings.MaxBackground), 2);
@@ -86,27 +73,8 @@ internal sealed partial class GameChatWindow : Window
         _feed.Changed += OnFeedChanged;
         _saveTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = SaveDelay };
         _saveTimer.Tick += OnSaveTick;
-        _pop = new PopOutWindowBehavior(
-            Root,
-            Dispatcher,
-            () => _hwnd,
-            () => _closed,
-            new PopOutWindowKind(
-                "chat window",
-                WindowPlacementMath.ChatWindowMinWidth,
-                WindowPlacementMath.ChatWindowMinHeight,
-                WindowPlacementMath.ChatWindow,
-                s => s.Current.ChatWindow.Placement,
-                (s, placement) => s.Update(x => x.ChatWindow.Placement = placement)),
-            settings,
-            logger,
-            QueueWhere);
-        SourceInitialized += OnSourceInitialized;
         _ready = true;
     }
-
-    /// <summary>She pressed the close button.</summary>
-    public event EventHandler? CloseClicked;
 
     /// <summary>She pressed the Clip button.</summary>
     public event EventHandler? ClipClicked;
@@ -120,77 +88,30 @@ internal sealed partial class GameChatWindow : Window
     /// <summary>The screen it's on and whether it's kept out of screen captures, once it's showing.</summary>
     internal ChatWindowScreen? Where => _where;
 
-    /// <summary>The window's handle, once it has one (for checks).</summary>
-    internal nint Handle => _hwnd;
-
-    /// <summary>What Windows said about leaving the window out of screen captures.</summary>
-    internal CaptureExclusion? CaptureExclusion { get; private set; }
-
     /// <summary>How many times the chat was drawn, and the time spent building it (for checks).</summary>
     internal long Renders => _renders;
 
     internal TimeSpan RenderTime => _renderTime;
 
-    /// <summary>How many times Windows made it the active window; it should stay 0 (for checks).</summary>
-    internal int Activations => _activations;
-
-    /// <summary>How many times Windows was kept from making it the active window or giving it the keyboard (for checks).</summary>
-    internal int ActivationsRefused => _refusals?.Count ?? 0;
-
     internal int LineCount => Lines.Children.Count;
 
     internal bool IsLockedNow => _locked;
 
-    /// <summary>Shows it where she left it, without taking the keyboard from the game.</summary>
-    public void Open()
-    {
-        _hwnd = new WindowInteropHelper(this).EnsureHandle();
-        CaptureExclusion = ChatWindowNative.KeepOutOfCaptures(_hwnd);
-        var spot = _pop.MoveToSavedSpot();
-        ApplyLook();
-        ApplyLocked();
-        Render();
-        Show();
+    protected override bool ClickThrough => _locked;
 
-        // Showing it can move it a little when its screen's scaling differs from the main screen's.
-        var rect = ChatWindowNative.WindowRect(_hwnd);
-        if (rect.Left != spot.Left || rect.Top != spot.Top || rect.Width != spot.Width || rect.Height != spot.Height)
-        {
-            ChatWindowNative.Place(_hwnd, spot.Left, spot.Top, spot.Width, spot.Height);
-        }
-
-        if (!CaptureExclusion.KeptOut)
-        {
-            CaptureExclusion = ChatWindowNative.KeepOutOfCaptures(_hwnd);
-        }
-
-        if (CaptureExclusion.KeptOut)
-        {
-            _logger.LogInformation("Chat window is left out of screen captures and screenshots.");
-        }
-        else
-        {
-            _logger.LogInformation(
-                "Windows didn't leave the chat window out of screen captures (error {Error}, display affinity {Affinity}).",
-                CaptureExclusion.Error,
-                CaptureExclusion.ReadBack);
-        }
-
-        ApplyViewers();
-        QueueWhere();
-    }
+    protected override Size SmallestSize => new(WindowPlacementMath.ChatWindowMinWidth, WindowPlacementMath.ChatWindowMinHeight);
 
     /// <summary>Locked: clicks go through and only the chat shows. Unlocked: the toolbar, frame and edges show.</summary>
     public void SetLocked(bool locked)
     {
-        if (_locked == locked || _closed) return;
+        if (_locked == locked || IsClosed) return;
         _locked = locked;
         ApplyLocked();
     }
 
     public void SetLockHint(string hint)
     {
-        if (!_closed) LockHint.Text = hint;
+        if (!IsClosed) LockHint.Text = hint;
     }
 
     /// <summary>
@@ -199,13 +120,51 @@ internal sealed partial class GameChatWindow : Window
     /// </summary>
     public void SetViewers(string? text)
     {
-        if (_closed) return;
+        if (IsClosed) return;
         _viewerText = string.IsNullOrEmpty(text) ? null : text;
         ApplyViewers();
     }
 
     /// <summary>The viewer count it shows, or null (for checks).</summary>
     internal string? ViewersShown => ViewersLine.Visibility == Visibility.Visible ? ViewersText.Text : null;
+
+    protected override WindowPlacement Fit(WindowPlacement? saved, IReadOnlyList<ScreenBounds> screens, double scale) =>
+        WindowPlacementMath.ChatWindow(saved, screens, scale);
+
+    protected override IPopOutWindowSettings Saved(AppSettings settings) => settings.ChatWindow;
+
+    protected override void BeforeShow()
+    {
+        ApplyLook();
+        ApplyLocked();
+    }
+
+    protected override void AfterShow()
+    {
+        ApplyViewers();
+        QueueWhere();
+    }
+
+    protected override void ScreenMayHaveChanged() => QueueWhere();
+
+    protected override void TidyUp()
+    {
+        if (_saveTimer.IsEnabled)
+        {
+            _saveTimer.Stop();
+            SaveLook();
+        }
+
+        _feed.Changed -= OnFeedChanged;
+        _emotes.Loaded -= OnEmoteLoaded;
+        _emotes.Dispose();
+    }
+
+    protected override void LogClosed() =>
+        Logger.LogInformation(
+            "Chat window closed. It drew chat {Renders} times, in {Milliseconds:F1} ms altogether.",
+            _renders,
+            _renderTime.TotalMilliseconds);
 
     private void ApplyViewers()
     {
@@ -215,90 +174,10 @@ internal sealed partial class GameChatWindow : Window
         ViewersLine.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    protected override void OnPreviewMouseMove(MouseEventArgs e)
-    {
-        base.OnPreviewMouseMove(e);
-
-        // A button let go over the game doesn't always reach this window (it's never the active one), so WPF can
-        // think a scroll bar or slider is still held. Let go of it once the mouse is back.
-        if (!_pop.IsDragging && Mouse.Captured is Visual captured && IsAncestorOf(captured) && !ChatWindowNative.IsPrimaryButtonDown())
-        {
-            Mouse.Capture(null);
-        }
-    }
-
-    protected override void OnClosed(EventArgs e)
-    {
-        _closed = true;
-        if (_saveTimer.IsEnabled)
-        {
-            _saveTimer.Stop();
-            SaveLook();
-        }
-
-        _pop.Stop();
-        _feed.Changed -= OnFeedChanged;
-        _emotes.Loaded -= OnEmoteLoaded;
-        _emotes.Dispose();
-        ChatWindowNative.EndRefusingActivation(_hwnd);
-        if (ActivationsRefused > 0)
-        {
-            _logger.LogInformation("Kept the chat window from becoming the active window or taking the keyboard {Count} times.", ActivationsRefused);
-        }
-
-        _logger.LogInformation(
-            "Chat window closed. It drew chat {Renders} times, in {Milliseconds:F1} ms altogether.",
-            _renders,
-            _renderTime.TotalMilliseconds);
-        base.OnClosed(e);
-    }
-
-    private void OnSourceInitialized(object? sender, EventArgs e)
-    {
-        _hwnd = new WindowInteropHelper(this).Handle;
-        HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
-        ChatWindowNative.SetExStyle(_hwnd, ChatWindowNative.WantedExStyle(ChatWindowNative.GetExStyle(_hwnd), _locked));
-
-        // WS_EX_NOACTIVATE doesn't cover everything: moving onto a screen with other scaling would still make it the
-        // active window within Stream Studio. This says no to that too.
-        _refusals = ChatWindowNative.RefuseActivation(_hwnd, out var error);
-        if (_refusals is null)
-        {
-            _logger.LogWarning("Couldn't keep Windows from making the chat window active (error {Error}).", error);
-        }
-    }
-
-    private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
-    {
-        switch (msg)
-        {
-            case ChatWindowNative.WmMouseActivate:
-                // A click works, but never makes this the active window: the game keeps the keyboard.
-                handled = true;
-                return ChatWindowNative.MaNoActivate;
-            case ChatWindowNative.WmWindowPosChanging:
-                ChatWindowNative.AddNoActivate(lParam);
-                break;
-            case ChatWindowNative.WmStyleChanging when unchecked((int)wParam.ToInt64()) == ChatWindowNative.GwlExStyle:
-                ChatWindowNative.KeepExStyle(lParam, _locked);
-                break;
-            case ChatWindowNative.WmActivate when (wParam.ToInt64() & 0xFFFF) != ChatWindowNative.WaInactive:
-                _activations++;
-                _logger.LogWarning("The chat window was made the active window ({Count} so far).", _activations);
-                break;
-            case ChatWindowNative.WmDisplayChange:
-                // A screen was plugged in, taken away or changed: Windows may have moved the window to another one.
-                QueueWhere();
-                break;
-        }
-
-        return 0;
-    }
-
     /// <summary>Works out which screen it's on a moment later, once whatever opened or moved it has finished.</summary>
     private void QueueWhere()
     {
-        if (_whereQueued || _closed) return;
+        if (_whereQueued || IsClosed) return;
         _whereQueued = true;
         _ = Dispatcher.InvokeAsync(UpdateWhere, DispatcherPriority.Background);
     }
@@ -306,16 +185,16 @@ internal sealed partial class GameChatWindow : Window
     private void UpdateWhere()
     {
         _whereQueued = false;
-        if (_closed || _hwnd == 0) return;
+        if (IsClosed || Handle == 0) return;
         var keptOut = CaptureExclusion?.KeptOut == true;
         ChatWindowScreen where;
         try
         {
-            where = new ChatWindowScreen(keptOut, ChatWindowNative.ScreenIds(_hwnd));
+            where = new ChatWindowScreen(keptOut, ChatWindowNative.ScreenIds(Handle));
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Couldn't tell which screen the chat window is on");
+            Logger.LogDebug(ex, "Couldn't tell which screen the chat window is on");
             where = new ChatWindowScreen(keptOut, []);
         }
 
@@ -326,11 +205,7 @@ internal sealed partial class GameChatWindow : Window
 
     private void ApplyLocked()
     {
-        if (_hwnd != 0)
-        {
-            ChatWindowNative.SetExStyle(_hwnd, ChatWindowNative.WantedExStyle(ChatWindowNative.GetExStyle(_hwnd), _locked));
-        }
-
+        ApplyExStyle();
         var unlocked = _locked ? Visibility.Collapsed : Visibility.Visible;
         Toolbar.Visibility = unlocked;
         Outline.Visibility = unlocked;
@@ -342,7 +217,7 @@ internal sealed partial class GameChatWindow : Window
         ApplyBackdrop();
         if (_locked)
         {
-            _pop.EndDrag(save: true);
+            EndDrag(save: true);
             if (Mouse.Captured is Visual captured && IsAncestorOf(captured))
             {
                 Mouse.Capture(null);
@@ -388,28 +263,13 @@ internal sealed partial class GameChatWindow : Window
 
     private void OnEmoteLoaded(object? sender, EventArgs e) => _feed.RequestRedraw();
 
-    /// <summary>Draws on the window's thread once, however many changes came in meanwhile.</summary>
-    private void QueueRender()
-    {
-        if (_closed || Interlocked.Exchange(ref _renderQueued, 1) == 1) return;
-        var dispatcher = Dispatcher;
-        if (dispatcher.HasShutdownStarted) return;
-        dispatcher.InvokeAsync(
-            () =>
-            {
-                Interlocked.Exchange(ref _renderQueued, 0);
-                Render();
-            },
-            DispatcherPriority.Background);
-    }
-
     /// <summary>
     /// Makes the window show the feed's messages, oldest at the top. A message already showing keeps its drawing; only
     /// new ones (or ones whose emote pictures just arrived) are built.
     /// </summary>
-    private void Render()
+    protected override void Render()
     {
-        if (_closed) return;
+        if (IsClosed) return;
         var started = Stopwatch.GetTimestamp();
         var messages = _feed.Messages;
         var wanted = new List<TextBlock>(messages.Shown.Count);
@@ -606,18 +466,11 @@ internal sealed partial class GameChatWindow : Window
 
     private static SolidColorBrush Frozen(byte r, byte g, byte b) => Frozen(Color.FromRgb(r, g, b));
 
-    private static SolidColorBrush Frozen(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
-
     /// <summary>Emote pictures are unpacked on the window's thread, so no other thread needs WPF.</summary>
     private Task<BitmapSource?> DecodeAsync(byte[] bytes)
     {
         var dispatcher = Dispatcher;
-        if (_closed || dispatcher.HasShutdownStarted) return Task.FromResult<BitmapSource?>(null);
+        if (IsClosed || dispatcher.HasShutdownStarted) return Task.FromResult<BitmapSource?>(null);
         return dispatcher.InvokeAsync<BitmapSource?>(() => Decode(bytes), DispatcherPriority.Background).Task;
     }
 
@@ -688,18 +541,16 @@ internal sealed partial class GameChatWindow : Window
     /// <summary>Shows how the last clip went on the Clip button (null puts it back to "Clip").</summary>
     public void SetClipState(bool busy, string? text)
     {
-        if (_closed) return;
+        if (IsClosed) return;
         ClipButton.IsEnabled = !busy;
         ClipText.Text = text ?? "Clip";
     }
 
     private void OnLockClick(object sender, RoutedEventArgs e) => LockClicked?.Invoke(this, EventArgs.Empty);
 
-    private void OnCloseClick(object sender, RoutedEventArgs e) => CloseClicked?.Invoke(this, EventArgs.Empty);
-
     private void OnBackgroundChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (!_ready || _applyingSlider || _closed) return;
+        if (!_ready || _applyingSlider || IsClosed) return;
         _background = Math.Round(Math.Clamp(e.NewValue, ChatWindowSettings.MinBackground, ChatWindowSettings.MaxBackground), 2);
         BackgroundValue.Text = ChatWindowPresenter.BackgroundPercent(_background).ToString(CultureInfo.CurrentCulture) + "%";
         ApplyBackdrop();
@@ -713,7 +564,7 @@ internal sealed partial class GameChatWindow : Window
     private void ChangeTextSize(int direction)
     {
         var next = ChatWindowPresenter.TextSizeStep(_textSize, direction);
-        if (next == _textSize || _closed) return;
+        if (next == _textSize || IsClosed) return;
         _textSize = next;
         _lines.Clear();
         _waiting.Clear();
@@ -738,11 +589,11 @@ internal sealed partial class GameChatWindow : Window
     {
         var background = _background;
         var size = _textSize;
-        var saved = _settings.Current.ChatWindow;
+        var saved = Settings.Current.ChatWindow;
         if (saved.Background == background && saved.TextSize == size) return;
         try
         {
-            _settings.Update(s =>
+            Settings.Update(s =>
             {
                 s.ChatWindow.Background = background;
                 s.ChatWindow.TextSize = size;
@@ -750,17 +601,7 @@ internal sealed partial class GameChatWindow : Window
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Couldn't save how the chat window looks");
+            Logger.LogWarning(ex, "Couldn't save how the chat window looks");
         }
     }
-
-    private void OnRootMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (_locked) return;
-        _pop.OnRootMouseDown(e);
-    }
-
-    private void OnRootMouseMove(object sender, MouseEventArgs e) => _pop.OnRootMouseMove();
-
-    private void OnRootMouseUp(object sender, MouseButtonEventArgs e) => _pop.OnRootMouseUp(e);
 }

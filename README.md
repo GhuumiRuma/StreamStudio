@@ -2490,7 +2490,7 @@ serves the overlay on `127.0.0.1` and shares one set of services with the UI.
 
 | Project | What it does |
 |---|---|
-| `src/StreamStudio.App` | The WPF shell, Blazor pages, tray icon, hotkeys and app host, plus the chat window over a game (`GameChatWindow`, a plain WPF window with no web view, and `Shell/ChatWindowNative`), the pop-out soundboard (`GameSoundboardWindow`, which shares `Shell/ChatWindowNative`) and the camera window (`Shell/CameraPopOutWindow`, a plain Win32 window with a fixed window class so TikTok LIVE Studio's window capture finds it again, painted with GDI from the engine's frames on its own thread by `Shell/CameraWindowHost`). `Components/Studio/FaceLookEditor` is the Makeup and touch-up editor and `QuickMakeupCard` the switch on Go Live and Record. |
+| `src/StreamStudio.App` | The WPF shell, Blazor pages, tray icon, hotkeys and app host, plus the chat window over a game (`GameChatWindow`, a plain WPF window with no web view) and the pop-out soundboard (`GameSoundboardWindow`), which share `Shell/Windows/OverlayGameWindow` and `Shell/ChatWindowNative`, and the camera window (`Shell/CameraPopOutWindow`, a plain Win32 window with a fixed window class so TikTok LIVE Studio's window capture finds it again, painted with GDI from the engine's frames on its own thread by `Shell/CameraWindowHost`). All three are shown and hidden through `Shell/ReconcilingWindowHost` and share the Windows calls in `Shell/User32`. `Components/Studio/FaceLookEditor` is the Makeup and touch-up editor and `QuickMakeupCard` the switch on Go Live and Record. |
 | `src/StreamStudio.Core` | Settings, secrets (DPAPI), media library, studio model, tools download, relay engine (MediaMTX + one FFmpeg per platform), read-only chat (`Chat/`: `IChatFeed` merges every platform's chat into one list, each message tagged with its platform, with one connection per platform shared by the chat panel, the chat window over a game (`ChatWindow`, with its emote pictures in `EmoteImages`), the Chat overlay page and the overlay; Twitch, read anonymously in `TwitchChat/`, is its only source for now) and OBS: the WebSocket client, the Studio service (scenes, sources, layout, audio and live picture through `IObsStudio`, `IObsAudio` and `IObsPreview`), stream quality (`IObsQuality`), OBS's profile files (`IObsProfile`) and starting/closing OBS (`IObsProcess`). `Engine/` starts and watches the built-in video engine (`IEngineSupervisor`), reads its preview, asks it for the camera window's frames (`IEngineFrameFeed`) and keeps chat from other sites off TikTok's picture (`TikTokChatGuard`). `FaceLooks/` keeps the saved makeup looks (`FaceLookLibrary`, `FaceLookFiles`) and adds, removes and switches the makeup effect on the cameras in the picture (`FaceLookFilter`, `QuickMakeup`); every word the editor shows is in `Presentation/FaceLooks/FaceLookWords`. `Camera/` decides what the camera window shows and remembers it (`ICameraWindow`). Pages only talk to these interfaces and the presenters in `Presentation/`. |
 | `src/StreamStudio.Engine` | The built-in video engine: a windowless x64 process that runs libobs 32.2.2 (the engine inside OBS Studio) through P/Invoke, answers the app over a named pipe the way obs-websocket 5 would, streams to the relay's ingest and writes the live preview into shared memory, and the camera window's frames into another piece of shared memory (`Runtime/FrameFeedRenderer`). `Makeup/` is the Makeup and touch-up video filter (`streamstudio_makeup`): a worker of its own finds the faces with two models (run through ONNX Runtime on the CPU), and the filter draws the look with its own shader. |
 | `src/StreamStudio.Engine.Contracts` | What the app and the engine share: the pipe protocol, the preview's shared-memory layout, the engine's exit codes and the makeup look (`FaceLooks/`, where `FaceLookSchema` lists every setting once). |
@@ -2886,7 +2886,7 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   tray balloon once each time the window opens (`ChatWindowPresenter.ShortcutProblem`, at most 255
   characters, cut in the problem part, never in the way out), and the toolbar's hint
   (`ChatWindowPresenter.LockHint`) says to unlock it from the tray or the chat in Studio, which both have a
-  Lock/Unlock button while it's open, as does the **Chat overlay** page. `ChatWindowNative.KeepOutOfCaptures` asks Windows for
+  Lock/Unlock button while it's open, as does the **Chat overlay** page. `User32.KeepOutOfCaptures` asks Windows for
   `WDA_EXCLUDEFROMCAPTURE` once the window has a handle, again after it's shown if that didn't take, and
   reads the answer back with `GetWindowDisplayAffinity`; only a read-back of `0x11` counts as left out.
   On Windows older than 10 version 2004 (which Stream Studio doesn't support) captures would show an
@@ -2917,14 +2917,14 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   again fully on that screen, locked, with clicks going through, and is still remembered as open after
   Stream Studio quits. They take about 4 minutes.
 - **The pop-out soundboard (0.10).** `GameSoundboardWindow` is a plain WPF window like `GameChatWindow`, and
-  uses the same `ChatWindowNative` code to stay out of the game's way: `WS_EX_TOOLWINDOW` and
+  shares its base, `OverlayGameWindow`, to stay out of the game's way: `WS_EX_TOOLWINDOW` and
   `WS_EX_NOACTIVATE` without `WS_EX_APPWINDOW`, `ShowActivated="False"`, `MA_NOACTIVATE`, `SWP_NOACTIVATE` on
   every `WM_WINDOWPOSCHANGING`, its extended style kept on `WM_STYLECHANGING`, and a `WM_ACTIVATE` logged as
   a warning. She clicks it, so it never gets `WS_EX_TRANSPARENT` and has no lock. Nothing on it can take
   focus (`Focusable="False"`, `IsTabStop="False"`). It moves and resizes itself while the mouse button is
   down after a press on it (following `GetCursorPos` every 15 ms, only then), and when a move takes it onto a
   screen with other scaling, it's resized for that screen straight away and put back under the mouse, as the
-  chat window is since 0.9. `ChatWindowNative.KeepOutOfCaptures` leaves it out of screen captures
+  chat window is since 0.9. `User32.KeepOutOfCaptures` leaves it out of screen captures
   (`WDA_EXCLUDEFROMCAPTURE`, read back). `WindowPlacementMath.SoundboardWindow` puts it back fully on the
   screen most of it was on, or at its default spot (360x320 at the main screen's scaling, near the left
   edge, halfway down, away from the chat window's) when it was never moved or that screen is gone.
