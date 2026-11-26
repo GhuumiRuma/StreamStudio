@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using StreamStudio.Core.Common;
 using StreamStudio.Engine.Contracts.Secrets;
 
 namespace StreamStudio.Core.Engine.Import.Reimport;
@@ -460,19 +461,7 @@ internal static partial class SceneImportComparer
     private static string UniqueName(string preferred, IEnumerable<string> taken)
     {
         var names = new HashSet<string>(taken, StringComparer.Ordinal);
-        if (!names.Contains(preferred))
-        {
-            return preferred;
-        }
-
-        for (var i = 2; ; i++)
-        {
-            var candidate = preferred + " " + i.ToString(CultureInfo.InvariantCulture);
-            if (!names.Contains(candidate))
-            {
-                return candidate;
-            }
-        }
+        return UniqueNames.Find(preferred, names.Contains, number => UniqueNames.Spaced(preferred, number));
     }
 
     private static ImportLedgerItem? LedgerItem(Dictionary<string, ImportLedgerItem>? map, string key) =>

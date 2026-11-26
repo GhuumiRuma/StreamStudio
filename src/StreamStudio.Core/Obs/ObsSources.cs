@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Obs;
 
@@ -209,14 +210,8 @@ public static partial class ObsSources
     {
         var trimmed = string.IsNullOrWhiteSpace(baseName) ? "Source" : baseName.Trim();
         var taken = new HashSet<string>(existingNames, StringComparer.Ordinal);
-        if (!taken.Contains(trimmed)) return trimmed;
-        for (var i = 2; i < 10_000; i++)
-        {
-            var candidate = $"{trimmed} {i.ToString(CultureInfo.InvariantCulture)}";
-            if (!taken.Contains(candidate)) return candidate;
-        }
-
-        return $"{trimmed} {Guid.NewGuid():N}";
+        return UniqueNames.Find(trimmed, taken.Contains, number => UniqueNames.Spaced(trimmed, number), below: 10_000)
+            ?? $"{trimmed} {Guid.NewGuid():N}";
     }
 
     /// <summary>Plain-language problem with a name, or null when it's fine to use.</summary>

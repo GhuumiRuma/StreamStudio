@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Obs;
@@ -720,14 +721,7 @@ public sealed class ArrangeToolsModel : PageModel<ArrangeToolsState>, IDisposabl
     {
         var start = SavedLayoutMath.CleanName(name);
         if (start.Length > SavedLayoutMath.MaxNameLength - 4) start = start[..(SavedLayoutMath.MaxNameLength - 4)].TrimEnd();
-        if (!_library.NameExists(start)) return start;
-        for (var n = 2; n < 1000; n++)
-        {
-            var candidate = $"{start} {n}";
-            if (!_library.NameExists(candidate)) return candidate;
-        }
-
-        return start;
+        return UniqueNames.Find(start, _library.NameExists, number => UniqueNames.Spaced(start, number), below: 1000) ?? start;
     }
 
     public string? ValidateName(string name)
