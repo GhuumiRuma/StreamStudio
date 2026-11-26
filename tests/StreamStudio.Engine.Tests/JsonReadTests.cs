@@ -75,6 +75,27 @@ public sealed class JsonReadTests
         Assert.Null(JsonRead.String((JsonObject?)null, "f"));
     }
 
+    [Theory]
+    [InlineData("7", 7L, 7)]
+    [InlineData("7.0", 7L, 7)]
+    [InlineData("-0.0", 0L, 0)]
+    [InlineData("1e3", 1000L, 1000)]
+    [InlineData("2147483648.0", 2147483648L, null)]
+    [InlineData("4294967296", 4294967296L, null)]
+    [InlineData("4294967296.0", 4294967296L, null)]
+    [InlineData("9223372036854775807", long.MaxValue, null)]
+    [InlineData("7.5", null, null)]
+    [InlineData("1e19", null, null)]
+    [InlineData("\"7\"", null, null)]
+    [InlineData("true", null, null)]
+    [InlineData("null", null, null)]
+    public void Whole_numbers_count_even_written_with_a_point(string value, long? wholeLong, int? wholeInt)
+    {
+        var obj = JsonNode.Parse($$"""{"f":{{value}}}""")!.AsObject();
+
+        Assert.Equal((wholeLong, wholeInt), (JsonRead.WholeLong(obj, "f"), JsonRead.WholeInt(obj, "f")));
+    }
+
     private static JsonElement Parse(string json)
     {
         using var document = JsonDocument.Parse(json);

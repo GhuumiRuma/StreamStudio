@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Engine.Contracts.Secrets;
 
@@ -58,12 +58,12 @@ public static partial class WebAddressSecrets
 
     public static JsonObject ProtectSettings(JsonObject settings)
     {
-        if (ReadBool(settings, "is_local_file") == true)
+        if (JsonRead.Bool(settings, "is_local_file") == true)
         {
             return settings;
         }
 
-        if (ReadString(settings, "ss_secret_url") is { Length: > 0 })
+        if (JsonRead.String(settings, "ss_secret_url") is { Length: > 0 })
         {
             settings["url"] = string.Empty;
             settings["ss_url_private"] = true;
@@ -71,7 +71,7 @@ public static partial class WebAddressSecrets
             return settings;
         }
 
-        var url = ReadString(settings, "url");
+        var url = JsonRead.String(settings, "url");
         var classification = Classify(url);
         if (!classification.Private || string.IsNullOrWhiteSpace(url))
         {
@@ -88,7 +88,7 @@ public static partial class WebAddressSecrets
 
     public static JsonObject RevealSettings(JsonObject settings)
     {
-        if (ReadString(settings, "ss_secret_url") is not { Length: > 0 } secret)
+        if (JsonRead.String(settings, "ss_secret_url") is not { Length: > 0 } secret)
         {
             return settings;
         }
@@ -119,13 +119,13 @@ public static partial class WebAddressSecrets
     public static JsonObject HidePrivateSettingsForApp(JsonObject settings)
     {
         var result = (JsonObject)settings.DeepClone();
-        if (ReadBool(result, "is_local_file") == true)
+        if (JsonRead.Bool(result, "is_local_file") == true)
         {
             return result;
         }
 
-        var protectedLabel = ReadString(result, "ss_url_label");
-        if (ReadString(result, "ss_secret_url") is { Length: > 0 } || ReadBool(result, "ss_url_private") == true)
+        var protectedLabel = JsonRead.String(result, "ss_url_label");
+        if (JsonRead.String(result, "ss_secret_url") is { Length: > 0 } || JsonRead.Bool(result, "ss_url_private") == true)
         {
             result["url"] = string.Empty;
             result["ss_url_private"] = true;
@@ -134,7 +134,7 @@ public static partial class WebAddressSecrets
             return result;
         }
 
-        var url = ReadString(result, "url");
+        var url = JsonRead.String(result, "url");
         var classification = Classify(url);
         if (classification.Private)
         {
@@ -151,7 +151,7 @@ public static partial class WebAddressSecrets
     {
         foreach (var settings in BrowserSettings(collection))
         {
-            var url = ReadString(settings, "url");
+            var url = JsonRead.String(settings, "url");
             if (Classify(url).Private && !string.IsNullOrWhiteSpace(url))
             {
                 register(url);
@@ -163,7 +163,7 @@ public static partial class WebAddressSecrets
     {
         foreach (var source in Sources(collection))
         {
-            var kind = ReadString(source, "id") ?? ReadString(source, "versioned_id");
+            var kind = JsonRead.String(source, "id") ?? JsonRead.String(source, "versioned_id");
             if (!string.Equals(Unversioned(kind), "browser_source", StringComparison.Ordinal))
             {
                 continue;
@@ -331,16 +331,6 @@ public static partial class WebAddressSecrets
             yield return Uri.UnescapeDataString(equals >= 0 ? part[..equals] : part);
         }
     }
-
-    private static string? ReadString(JsonObject? obj, string name) =>
-        obj?[name] is JsonValue value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
-
-    private static bool? ReadBool(JsonObject? obj, string name) => obj?[name] is JsonValue value ? value.GetValueKind() switch
-    {
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        _ => null,
-    } : null;
 
     private static string? Unversioned(string? kind)
     {

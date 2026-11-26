@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using StreamStudio.Engine.Contracts.Json;
 using StreamStudio.Engine.Frontend;
 using StreamStudio.Engine.Runtime;
 
@@ -290,29 +291,13 @@ public sealed class EngineFrontendTests : IDisposable
         var obj = ObsJson.Parse("{\"s\":\"text\",\"n\":12,\"d\":12.5,\"b\":true,\"f\":false}");
 
         Assert.Empty(ObsJson.Parse("not json"));
-        Assert.Equal("text", ObsJson.ReadString(obj, "s"));
-        Assert.Equal(12, ObsJson.ReadLong(obj, "n"));
-        Assert.Null(ObsJson.ReadLong(obj, "d"));
-        Assert.True(ObsJson.ReadBool(obj, "b"));
-        Assert.False(ObsJson.ReadBool(obj, "f"));
-        Assert.Null(ObsJson.ReadBool(obj, "s"));
+        Assert.Equal("text", JsonRead.String(obj, "s"));
+        Assert.Equal(12, JsonRead.WholeLong(obj, "n"));
+        Assert.Null(JsonRead.WholeLong(obj, "d"));
+        Assert.True(JsonRead.Bool(obj, "b"));
+        Assert.False(JsonRead.Bool(obj, "f"));
+        Assert.Null(JsonRead.Bool(obj, "s"));
     }
-
-    [Theory]
-    [InlineData("7", 7L)]
-    [InlineData("7.0", 7L)]
-    [InlineData("-0.0", 0L)]
-    [InlineData("1e3", 1000L)]
-    [InlineData("4294967296", 4294967296L)]
-    [InlineData("4294967296.0", 4294967296L)]
-    [InlineData("9223372036854775807", long.MaxValue)]
-    [InlineData("7.5", null)]
-    [InlineData("1e19", null)]
-    [InlineData("\"7\"", null)]
-    [InlineData("true", null)]
-    [InlineData("null", null)]
-    public void Scene_collection_numbers_count_when_whole_even_written_with_a_point(string value, long? expected) =>
-        Assert.Equal(expected, ObsJson.ReadLong(ObsJson.Parse($$"""{"f":{{value}}}"""), "f"));
 
     [Theory]
     [InlineData("60", 60u)]

@@ -65,46 +65,4 @@ internal static class ObsJson
     }
 
     public static string? GetString(nint data, string name) => data == 0 ? null : Utf8.ReadOrNull(Obs.obs_data_get_string(data, name));
-
-    /// <summary>A string value, or null when it's missing or not a string.</summary>
-    public static string? ReadString(JsonObject? obj, string name) =>
-        obj?[name] is JsonValue value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
-
-    /// <summary>A whole-number value, or null when it's missing, not a number or not whole.</summary>
-    public static long? ReadLong(JsonObject? obj, string name)
-    {
-        if (obj?[name] is not JsonValue value || value.GetValueKind() != JsonValueKind.Number)
-        {
-            return null;
-        }
-
-        if (value.TryGetValue(out int small))
-        {
-            return small;
-        }
-
-        if (value.TryGetValue(out uint unsigned))
-        {
-            return unsigned;
-        }
-
-        if (value.TryGetValue(out long whole))
-        {
-            return whole;
-        }
-
-        return value.TryGetValue(out double number) && double.IsFinite(number) && Math.Floor(number) == number &&
-            number is >= long.MinValue and <= long.MaxValue
-            ? (long)number
-            : null;
-    }
-
-    public static bool? ReadBool(JsonObject? obj, string name) => obj?[name] is JsonValue value
-        ? value.GetValueKind() switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            _ => null,
-        }
-        : null;
 }
