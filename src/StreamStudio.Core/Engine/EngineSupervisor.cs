@@ -80,6 +80,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
     private readonly bool _ownsLauncher;
     private readonly IEngineHostFiles _files;
     private readonly EngineSupervisorOptions _options;
+    private readonly BackoffSchedule? _restartBackoff;
     private readonly TimeProvider _time;
     private readonly CancellationTokenSource _stopping = new();
     private readonly List<EngineNotice> _recentNotices = [];
@@ -149,6 +150,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         _launcher = launcher ?? new Win32EngineProcessLauncher();
         _files = files ?? EngineHostFiles.ForApp();
         _options = options ?? new EngineSupervisorOptions();
+        _restartBackoff = _options.RestartDelays.Count == 0 ? null : new BackoffSchedule(_options.RestartDelays);
         _time = timeProvider ?? TimeProvider.System;
     }
 
@@ -895,8 +897,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
             return;
         }
 
-        var delays = _options.RestartDelays;
-        var delay = delays.Count == 0 ? TimeSpan.FromSeconds(1) : delays[Math.Min(_failuresInRow - 1, delays.Count - 1)];
+        var delay = _restartBackoff?.Delay(_failuresInRow) ?? TimeSpan.FromSeconds(1);
         _nextStartAt = now + delay;
         SetStatus(new BuiltInEngineStatus(BuiltInEngineState.Restarting, $"{EnsureSentence(message)} Starting it again…") { Restarts = _restarts });
     }

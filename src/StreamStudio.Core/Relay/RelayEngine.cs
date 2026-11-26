@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay.Native;
@@ -19,6 +20,7 @@ namespace StreamStudio.Core.Relay;
 internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDisposable
 {
     private static readonly TimeSpan ProcessShutdownTimeout = TimeSpan.FromMilliseconds(750);
+    private static readonly BackoffSchedule MediaMtxRestartBackoff = BackoffSchedule.FromSeconds(1, 2, 5, 10, 30);
     private readonly ISettingsService _settings;
     private readonly ISecretStore _secrets;
     private readonly IToolLocator _tools;
@@ -418,7 +420,6 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         await StopAllDestinationsAsync(CancellationToken.None).ConfigureAwait(false);
         _keepAwake.SetActive(false);
         await StopMediaMtxOnlyAsync(CancellationToken.None, cancelRun: false).ConfigureAwait(false);
-        var backoffs = new[] { 1, 2, 5, 10, 30 };
         _mediaRestartFailures++;
         if (_mediaRestartFailures > 3)
         {
@@ -426,7 +427,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
             return;
         }
 
-        var delay = TimeSpan.FromSeconds(backoffs[Math.Min(_mediaRestartFailures - 1, backoffs.Length - 1)]);
+        var delay = MediaMtxRestartBackoff.Delay(_mediaRestartFailures);
         SetStatus(BuildOfflineStatus(RelayPhase.Starting, problem + $" Restarting in {delay.TotalSeconds:0} seconds."), force: true);
         try { await Task.Delay(delay, _time, cancellationToken).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
         _ = Task.Run(async () =>

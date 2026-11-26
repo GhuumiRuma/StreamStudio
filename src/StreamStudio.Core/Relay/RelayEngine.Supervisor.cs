@@ -8,6 +8,7 @@ internal sealed partial class RelayEngine
 {
     private sealed class DestinationSupervisor
     {
+        private static readonly BackoffSchedule RetryBackoff = BackoffSchedule.FromSeconds(2, 5, 10, 20, 30);
         private readonly RelayEngine _owner;
         private FfmpegDestinationPlan _plan;
         private readonly string _ffmpegPath;
@@ -65,7 +66,6 @@ internal sealed partial class RelayEngine
 
         private async Task RunAsync()
         {
-            var backoffs = new[] { 2, 5, 10, 20, 30 };
             var attempt = 0;
             string? previousError = null;
             string? previousDetail = null;
@@ -100,7 +100,7 @@ internal sealed partial class RelayEngine
                     {
                         previousError = problem.Error;
                         previousDetail = problem.Detail;
-                        attempt = await RetryDelayAsync(backoffs, attempt, previousError, previousDetail, liveLongEnough: false).ConfigureAwait(false);
+                        attempt = await RetryDelayAsync(attempt, previousError, previousDetail, liveLongEnough: false).ConfigureAwait(false);
                         continue;
                     }
 
@@ -110,7 +110,7 @@ internal sealed partial class RelayEngine
                         previousError = RelayErrorMapper.TrustedListUnavailable(Snapshot);
                         previousDetail = "Stream Studio couldn't get its list of trusted certificates ready, so FFmpeg wasn't started and nothing was sent.";
                         _logger.LogWarning("{Destination}: {Detail}", Snapshot.DisplayName, previousDetail);
-                        attempt = await RetryDelayAsync(backoffs, attempt, previousError, previousDetail, liveLongEnough: false).ConfigureAwait(false);
+                        attempt = await RetryDelayAsync(attempt, previousError, previousDetail, liveLongEnough: false).ConfigureAwait(false);
                         continue;
                     }
 
@@ -129,7 +129,7 @@ internal sealed partial class RelayEngine
                 {
                     previousError = $"Couldn't start FFmpeg for {Snapshot.DisplayName}. Check the streaming tools in Settings.";
                     previousDetail = _masker.Mask(ex.Message);
-                    attempt = await RetryDelayAsync(backoffs, attempt, previousError, previousDetail, liveLongEnough: false).ConfigureAwait(false);
+                    attempt = await RetryDelayAsync(attempt, previousError, previousDetail, liveLongEnough: false).ConfigureAwait(false);
                     continue;
                 }
 
@@ -182,7 +182,7 @@ internal sealed partial class RelayEngine
 
                     previousError = RelayErrorMapper.Map(Snapshot, detail, _time.GetUtcNow() - started, lines);
                     previousDetail = RelayErrorMapper.FindSecureProblem(lines) ?? detail;
-                    attempt = await RetryDelayAsync(backoffs, attempt, previousError, previousDetail, liveLongEnough).ConfigureAwait(false);
+                    attempt = await RetryDelayAsync(attempt, previousError, previousDetail, liveLongEnough).ConfigureAwait(false);
                 }
             }
             ProcessId = null;
@@ -254,16 +254,16 @@ internal sealed partial class RelayEngine
             _status.Update(s => s with { Encoder = encoder });
         }
 
-        private async Task<int> RetryDelayAsync(int[] backoffs, int attempt, string error, string detail, bool liveLongEnough)
+        private async Task<int> RetryDelayAsync(int attempt, string error, string detail, bool liveLongEnough)
         {
             if (liveLongEnough)
             {
                 attempt = 1;
             }
-            var backoff = backoffs[Math.Min(attempt - 1, backoffs.Length - 1)];
-            var nextRetry = _time.GetUtcNow().AddSeconds(backoff);
+            var backoff = RetryBackoff.Delay(attempt);
+            var nextRetry = _time.GetUtcNow() + backoff;
             _status.Update(s => s with { Phase = DestinationPhase.Retrying, Attempt = attempt, NextRetryAt = nextRetry, LastError = error, LastErrorDetail = detail });
-            try { await Task.Delay(TimeSpan.FromSeconds(backoff), _time, _cts.Token).ConfigureAwait(false); }
+            try { await Task.Delay(backoff, _time, _cts.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { }
             return attempt;
         }

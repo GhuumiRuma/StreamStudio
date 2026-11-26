@@ -61,14 +61,10 @@ public static class ObsPreviewSchedule
         return TimeSpan.FromSeconds(Math.Clamp(seconds, MinimumDelay.TotalSeconds, MaximumDelay.TotalSeconds));
     }
 
+    private static readonly BackoffSchedule FailureBackoff = BackoffSchedule.FromSeconds(1, 2, 4, 10);
+
     /// <summary>Waits 1, 2, 4, then 10 seconds after failures in a row.</summary>
-    public static TimeSpan Backoff(int failuresInARow) => failuresInARow switch
-    {
-        <= 1 => TimeSpan.FromSeconds(1),
-        2 => TimeSpan.FromSeconds(2),
-        3 => TimeSpan.FromSeconds(4),
-        _ => TimeSpan.FromSeconds(10),
-    };
+    public static TimeSpan Backoff(int failuresInARow) => FailureBackoff.Delay(failuresInARow);
 
     /// <summary>obs-websocket says "image/jpg"; browsers expect "image/jpeg".</summary>
     public static string? NormalizeDataUrl(string? data)
