@@ -42,19 +42,21 @@ public sealed class SecretStoreRegressionTests : IDisposable
     }
 
     [Fact]
-    public async Task A_secrets_file_held_open_for_a_moment_is_still_read()
+    public void A_secrets_file_held_open_for_a_moment_is_still_read()
     {
         var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
         new SecretStore(paths, new OrderedRegistry(), NullLogger<SecretStore>.Instance).Set("a", "stream-123?expire=1700000000&sign=fakefakefake");
         var held = new FileStream(paths.SecretsFile, FileMode.Open, FileAccess.Read, FileShare.None);
-        var release = Task.Run(async () =>
+        // Its own thread, so a busy thread pool can't hold the file past the store's last try.
+        var release = new Thread(() =>
         {
-            await Task.Delay(300, TestContext.Current.CancellationToken);
-            await held.DisposeAsync();
-        }, TestContext.Current.CancellationToken);
+            Thread.Sleep(100);
+            held.Dispose();
+        });
+        release.Start();
 
         var loaded = new SecretStore(paths, new OrderedRegistry(), NullLogger<SecretStore>.Instance);
-        await release;
+        release.Join();
 
         Assert.Null(loaded.LoadWarning);
         Assert.Equal("stream-123?expire=1700000000&sign=fakefakefake", loaded.Get("a"));

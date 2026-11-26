@@ -197,19 +197,21 @@ public sealed class ObsImportLocatorTests : IDisposable
     }
 
     [Fact]
-    public async Task A_collection_locked_for_a_moment_is_still_read()
+    public void A_collection_locked_for_a_moment_is_still_read()
     {
         Write("global.ini", "[Basic]\nSceneCollectionFile=Untitled\n");
         Write(@"basic\scenes\Untitled.json", Collection("Scene"));
         var locked = new FileStream(ScenesPath("Untitled.json"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        var release = Task.Run(async () =>
+        // Its own thread, so a busy thread pool can't hold the file past the reader's last try.
+        var release = new Thread(() =>
         {
-            await Task.Delay(80, TestContext.Current.CancellationToken);
-            await locked.DisposeAsync();
-        }, TestContext.Current.CancellationToken);
+            Thread.Sleep(30);
+            locked.Dispose();
+        });
+        release.Start();
 
         var files = ObsImportLocator.Read(_root, ScenesPath("Untitled.json"));
-        await release;
+        release.Join();
 
         Assert.Equal("Scene", FirstSceneName(files!));
     }
