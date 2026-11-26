@@ -106,7 +106,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                     {
                         foreach (var file in Directory.Exists(_index.TrashDir) ? Directory.GetFiles(_index.TrashDir, id + ".*") : [])
                         {
-                            AtomicFile.TryDelete(file);
+                            SafeFile.TryDelete(file);
                         }
                     }
                 }
@@ -234,7 +234,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
             }
             finally
             {
-                AtomicFile.TryDelete(temp);
+                SafeFile.TryDelete(temp);
             }
 
             var entry = new LibraryEntry
@@ -255,7 +255,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
             {
                 if (_index.Entries.Count >= MaxRecordings)
                 {
-                    AtomicFile.TryDelete(master);
+                    SafeFile.TryDelete(master);
                     return RecordingResult.Failure(RecordingProblem.LibraryFull);
                 }
 
@@ -264,7 +264,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                 if (!_index.TrySaveIndexLocked(out var problem))
                 {
                     _index.Entries.Remove(entry);
-                    AtomicFile.TryDelete(master);
+                    SafeFile.TryDelete(master);
                     return RecordingResult.Failure(problem);
                 }
 

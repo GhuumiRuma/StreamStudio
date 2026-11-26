@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 using StreamStudio.Engine.Contracts.GameCapture;
 
@@ -113,7 +114,7 @@ internal static class GameCaptureFiles
             }
             finally
             {
-                AtomicFile.TryDelete(temp);
+                SafeFile.TryDelete(temp);
             }
         }
 

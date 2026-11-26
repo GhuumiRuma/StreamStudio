@@ -93,7 +93,7 @@ internal sealed class RecordingImporter(AppPaths paths, TimeProvider time, ILogg
                 {
                     for (var i = room; i < created.Count; i++)
                     {
-                        AtomicFile.TryDelete(RecordingFiles.MasterPath(_paths.RecordingLibraryDir, created[i].Id, created[i].Format));
+                        SafeFile.TryDelete(RecordingFiles.MasterPath(_paths.RecordingLibraryDir, created[i].Id, created[i].Format));
                     }
 
                     skipped += created.Count - room;
@@ -122,7 +122,7 @@ internal sealed class RecordingImporter(AppPaths paths, TimeProvider time, ILogg
                         _index.Entries.RemoveRange(start, created.Count);
                         foreach (var entry in created)
                         {
-                            AtomicFile.TryDelete(RecordingFiles.MasterPath(_paths.RecordingLibraryDir, entry.Id, entry.Format));
+                            SafeFile.TryDelete(RecordingFiles.MasterPath(_paths.RecordingLibraryDir, entry.Id, entry.Format));
                         }
 
                         skipped += created.Count;
@@ -226,7 +226,7 @@ internal sealed class RecordingImporter(AppPaths paths, TimeProvider time, ILogg
         }
         finally
         {
-            AtomicFile.TryDelete(temp);
+            SafeFile.TryDelete(temp);
         }
     }
 

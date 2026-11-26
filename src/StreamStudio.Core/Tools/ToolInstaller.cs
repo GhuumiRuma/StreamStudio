@@ -108,7 +108,7 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
 
             if (oldDir is not null)
             {
-                try { Directory.Delete(oldDir, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                SafeFile.TryDeleteFolder(oldDir, recursive: true);
             }
 
             if (package.Id == ToolManifest.EngineId)
@@ -118,7 +118,7 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
         }
         finally
         {
-            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }
+            if (Directory.Exists(tempDir)) SafeFile.TryDeleteFolder(tempDir, recursive: true, anyProblem: true);
         }
     }
 
@@ -208,7 +208,7 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
             {
                 if (!string.Equals(Path.GetFileName(dir), package.Version, StringComparison.OrdinalIgnoreCase))
                 {
-                    try { Directory.Delete(dir, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                    SafeFile.TryDeleteFolder(dir, recursive: true);
                 }
             }
         }

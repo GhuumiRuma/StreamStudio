@@ -236,9 +236,8 @@ internal sealed class StreamRecording : IStreamRecording
             {
                 DeleteTemporaryFile(Path.Combine(temporary, "tail.mp4"));
                 DeleteTemporaryFile(Path.Combine(temporary, "timed.mp4"));
-                try { Directory.Delete(temporary); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                { _logger.LogWarning("Could not remove clip working folder: {Detail}", _masker.Mask(ex.Message)); }
+                if (!SafeFile.TryDeleteFolder(temporary, recursive: false, out var problem))
+                    _logger.LogWarning("Could not remove clip working folder: {Detail}", _masker.Mask(problem.Message));
             }
             Update(s => s with { MakingClip = false });
             _clip.Release();
@@ -276,9 +275,8 @@ internal sealed class StreamRecording : IStreamRecording
 
     private void DeleteTemporaryFile(string path)
     {
-        try { File.Delete(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { _logger.LogWarning("Could not remove unfinished clip file: {Detail}", _masker.Mask(ex.Message)); }
+        if (!SafeFile.TryDelete(path, out var problem))
+            _logger.LogWarning("Could not remove unfinished clip file: {Detail}", _masker.Mask(problem.Message));
     }
 
     private void RefreshStorageWarning()

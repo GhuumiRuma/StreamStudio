@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 
 namespace StreamStudio.Core.Recording;
@@ -170,10 +171,9 @@ internal sealed partial class RecordingStorage
         {
             var length = file.Length;
             file.Delete();
-            try { File.Delete(file.FullName + MarkerSuffix); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            if (!SafeFile.TryDelete(file.FullName + MarkerSuffix, out var problem))
             {
-                _logger.LogWarning(ex, "Could not remove cleanup marker for {Recording}", file.Name);
+                _logger.LogWarning(problem, "Could not remove cleanup marker for {Recording}", file.Name);
                 failures.Add(file.Name);
             }
             files.Remove(file);

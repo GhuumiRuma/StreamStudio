@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Audio;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
@@ -160,16 +161,9 @@ internal sealed class RecordingIndexStore(AppPaths paths, TimeProvider time, ILo
         }
 
         // What was deleted last time is gone for good now: undo history doesn't survive a restart.
-        try
+        if (Directory.Exists(TrashDir) && !SafeFile.TryDeleteFolder(TrashDir, recursive: true, out var problem))
         {
-            if (Directory.Exists(TrashDir))
-            {
-                Directory.Delete(TrashDir, recursive: true);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogWarning("The recordings trash couldn't be emptied ({Problem}).", RecordingFiles.Describe(ex));
+            _logger.LogWarning("The recordings trash couldn't be emptied ({Problem}).", RecordingFiles.Describe(problem));
         }
 
         var adopted = 0;
@@ -185,7 +179,7 @@ internal sealed class RecordingIndexStore(AppPaths paths, TimeProvider time, ILo
             var extension = Path.GetExtension(fileName).ToLowerInvariant();
             if (extension == ".tmp")
             {
-                AtomicFile.TryDelete(file);
+                SafeFile.TryDelete(file);
                 continue;
             }
 

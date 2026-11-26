@@ -46,7 +46,7 @@ internal sealed class ToolDownloader(AppPaths paths, HttpClient http, ILogger lo
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            AtomicFile.TryDelete(partial);
+            SafeFile.TryDelete(partial);
             throw;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException)
@@ -55,7 +55,7 @@ internal sealed class ToolDownloader(AppPaths paths, HttpClient http, ILogger lo
         }
         finally
         {
-            AtomicFile.TryDelete(partial);
+            SafeFile.TryDelete(partial);
         }
     }
 
@@ -106,7 +106,7 @@ internal sealed class ToolDownloader(AppPaths paths, HttpClient http, ILogger lo
         }
         finally
         {
-            AtomicFile.TryDelete(partial);
+            SafeFile.TryDelete(partial);
         }
     }
 }

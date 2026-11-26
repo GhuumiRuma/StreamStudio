@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Storage;
@@ -107,7 +108,7 @@ internal sealed class MediaLibrary(AppPaths paths, ILogger<MediaLibrary> logger)
         }
         finally
         {
-            AtomicFile.TryDelete(tmp);
+            SafeFile.TryDelete(tmp);
         }
     }
 
@@ -124,7 +125,7 @@ internal sealed class MediaLibrary(AppPaths paths, ILogger<MediaLibrary> logger)
         var path = GetPath(mediaId);
         if (path is not null)
         {
-            AtomicFile.TryDelete(path);
+            SafeFile.TryDelete(path);
         }
     }
 
@@ -180,14 +181,14 @@ internal sealed class MediaCleanupHostedService(AppPaths paths, IStudioService s
                 if (lastWrite > cutoff.UtcDateTime) continue;
                 if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
                 {
-                    AtomicFile.TryDelete(file);
+                    SafeFile.TryDelete(file);
                     deleted++;
                     continue;
                 }
 
                 if (mediaCleanupAllowed && MediaIds.IsValid(name) && !referenced.Contains(name))
                 {
-                    AtomicFile.TryDelete(file);
+                    SafeFile.TryDelete(file);
                     deleted++;
                 }
             }
