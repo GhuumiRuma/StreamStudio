@@ -59,6 +59,8 @@ public sealed class ProblemsAndLogsE2ETests : StudioAppTestBase
         await WaitForAsync($"() => document.body.innerText.includes({System.Text.Json.JsonSerializer.Serialize(ProblemsWords.ReportCount(1))})", TimeSpan.FromSeconds(30), "the card to count one note", ct);
         await Page.GetByRole(AriaRole.Button, new() { Name = ProblemsWords.DeleteReports, Exact = true }).ClickAsync();
         await WaitForAsync($"() => document.body.innerText.includes({System.Text.Json.JsonSerializer.Serialize(ProblemsWords.Deleted(1))})", TimeSpan.FromSeconds(30), "the note to be deleted", ct);
+        var deletedNote = Page.Locator("#problems #problems-note[role=status]").Filter(new() { HasText = ProblemsWords.Deleted(1) });
+        Assert.True(await deletedNote.IsVisibleAsync(), "The deleted note must show inside the Problems and logs card.");
         Assert.Empty(Directory.GetFiles(folder));
     }
 

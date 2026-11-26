@@ -152,8 +152,10 @@ public sealed class SettingsPageModelTests
         rig.Secrets.Set("some-key", "sk-live-abcdef1234567890");
         Assert.DoesNotContain("sk-live-abcdef1234567890", rig.Model.BuildDiagnostics());
         rig.Model.NoteDiagnosticsCopied();
-        Assert.False(string.IsNullOrEmpty(rig.Model.State.Message));
+        Assert.Equal(new ProblemsNote(ProblemsWords.CopiedHelpInfo, false), rig.Model.State.Problems);
+        Assert.Null(rig.Model.State.Message);
         rig.Model.DeleteReports();
+        Assert.Equal(new ProblemsNote(ProblemsWords.Deleted(0), false), rig.Model.State.Problems);
         Assert.Equal(0, rig.Model.ReportCount);
     }
 
@@ -174,7 +176,7 @@ public sealed class SettingsPageModelTests
         try
         {
             await rig.Model.SaveProblemReportAsync((_, _, _) => Task.FromResult<string?>(target));
-            Assert.Equal(ProblemsWords.SavedReport, rig.Model.State.Message);
+            Assert.Equal(new ProblemsNote(ProblemsWords.SavedReport, false), rig.Model.State.Problems);
             using var zip = System.IO.Compression.ZipFile.OpenRead(target);
             Assert.Contains(zip.Entries, e => e.FullName == "help-info.txt");
             Assert.Contains(zip.Entries, e => e.FullName == "logs/streamstudio-2026-01-01.log");
@@ -186,7 +188,8 @@ public sealed class SettingsPageModelTests
 
         var missing = Path.Combine(Path.GetTempPath(), "ss-nope-" + Guid.NewGuid().ToString("N"), "report.zip");
         await rig.Model.SaveProblemReportAsync((_, _, _) => Task.FromResult<string?>(missing));
-        Assert.Equal(ProblemsWords.ReportFailed, rig.Model.State.Message);
+        Assert.Equal(new ProblemsNote(ProblemsWords.ReportFailed, true), rig.Model.State.Problems);
+        Assert.Null(rig.Model.State.Message);
         Assert.Empty(rig.Settings.Descriptions);
     }
 

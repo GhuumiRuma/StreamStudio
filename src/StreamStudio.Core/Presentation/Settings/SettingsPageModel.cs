@@ -26,7 +26,11 @@ public sealed record SettingsPageState(
     string EncoderAuto,
     string? LanNameProblem,
     bool Switching,
-    bool ObsOpen);
+    bool ObsOpen,
+    ProblemsNote? Problems = null);
+
+/// <summary>What happened after she pressed a button in the Problems and logs card, and whether it went wrong.</summary>
+public sealed record ProblemsNote(string Text, bool IsProblem);
 
 /// <summary>What the page does after she picks a video engine.</summary>
 public enum EngineChoiceOutcome
@@ -273,7 +277,7 @@ public sealed class SettingsPageModel : IDisposable
         return DiagnosticsBuilder.Build(new DiagnosticsSnapshot(version, Environment.OSVersion.VersionString, _tools.Status, _relay.Status, _obs.Status, _overlay.ObsClientCount, _overlay.BrowserClientCount, _settings.Current, _logs.Recent(300)), _masker.Mask);
     }
 
-    public void NoteDiagnosticsCopied() => Update(s => s with { Message = ProblemsWords.CopiedHelpInfo });
+    public void NoteDiagnosticsCopied() => Update(s => s with { Problems = new ProblemsNote(ProblemsWords.CopiedHelpInfo, false) });
 
     /// <summary>
     /// Saves a zip of the notes and logs where she picks. Not an undoable change, like Copy help info. A cancelled picker
@@ -293,16 +297,16 @@ public sealed class SettingsPageModel : IDisposable
             var logs = _paths.LogsDir;
             var mask = _masker.Mask;
             await Task.Run(() => ProblemReportBuilder.Write(logs, days, now, help, mask, path)).ConfigureAwait(false);
-            Update(s => s with { Message = ProblemsWords.SavedReport });
+            Update(s => s with { Problems = new ProblemsNote(ProblemsWords.SavedReport, false) });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
         {
             _logger.LogWarning(ex, "The problem report couldn't be saved.");
-            Update(s => s with { Message = ProblemsWords.ReportFailed });
+            Update(s => s with { Problems = new ProblemsNote(ProblemsWords.ReportFailed, true) });
         }
     }
 
-    public void DeleteReports() => Update(s => s with { Message = ProblemsWords.Deleted(_crashes.DeleteAll()) });
+    public void DeleteReports() => Update(s => s with { Problems = new ProblemsNote(ProblemsWords.Deleted(_crashes.DeleteAll()), false) });
 
     public void RunSetupAgain() => _settings.Update(s => s.FirstRunCompleted = false);
 

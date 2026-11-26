@@ -19,8 +19,7 @@
     <div class="ss-warning">⚠ <span>@Model.LoadWarning</span></div>
 }
 @{ var state = Model.State; var card = Model.Card; }
-@{ var reportNote = state.Message == ProblemsWords.SavedReport || state.Message == ProblemsWords.ReportFailed; }
-@if (state.Message is not null && !reportNote)
+@if (state.Message is not null)
 {
     <div class="ss-note" role="status">ℹ <span>@state.Message</span></div>
 }
@@ -170,13 +169,20 @@
         <label class="switch-line"><input id="detailed-log" type="checkbox" checked="@Model.Current.Problems.DetailedLog" @onchange="e => Model.SetBool(s => s.Problems.DetailedLog = SettingsPageModel.ToBool(e.Value))" /> @ProblemsWords.DetailedLabel</label>
         <p class="ss-muted">@ProblemsWords.DetailedHint</p>
         <p class="ss-muted" role="status">@ProblemsWords.ReportCount(Model.ReportCount)</p>
-        @if (reportNote)
+        @if (state.Problems is { } problems)
         {
-            <div id="problems-note" class="ss-note" role="status">ℹ <span>@state.Message</span></div>
+            @if (problems.IsProblem)
+            {
+                <div id="problems-note" class="ss-problem" role="alert">@problems.Text</div>
+            }
+            else
+            {
+                <div id="problems-note" class="ss-note" role="status">ℹ <span>@problems.Text</span></div>
+            }
         }
         <div class="ss-row">
             <FluentButton Appearance="Appearance.Accent" OnClick="CopyDiagnosticsAsync">@ProblemsWords.CopyDiagnostics</FluentButton>
-            <FluentButton id="save-problem-report" Appearance="Appearance.Accent" OnClick="SaveReportAsync">@(state.Message == ProblemsWords.ReportFailed ? ProblemsWords.TryAgain : ProblemsWords.SaveReport)</FluentButton>
+            <FluentButton id="save-problem-report" Appearance="Appearance.Accent" OnClick="SaveReportAsync">@(state.Problems is { IsProblem: true } ? ProblemsWords.TryAgain : ProblemsWords.SaveReport)</FluentButton>
             <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenFolder(Model.ReportsDirectory)">@ProblemsWords.OpenReportsFolder</FluentButton>
             <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenFolder(Model.LogDirectory)">@ProblemsWords.OpenLogFolder</FluentButton>
             <FluentButton Appearance="Appearance.Outline" OnClick="Model.DeleteReports">@ProblemsWords.DeleteReports</FluentButton>
