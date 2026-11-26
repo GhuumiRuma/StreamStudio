@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Engine.Contracts.Ipc;
 using StreamStudio.Engine.Contracts.Secrets;
@@ -208,26 +209,17 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
         }
     }
 
-    private JsonObject ReadJsonWithRetry(string path)
-    {
-        Exception? last = null;
-        for (var attempt = 0; attempt < 5; attempt++)
+    private JsonObject ReadJsonWithRetry(string path) => IoRetry.Run(
+        () =>
         {
-            try
-            {
-                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
-                return JsonNode.Parse(stream, null, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })?.AsObject()
-                    ?? throw new JsonException("The Streamlabs file was empty.");
-            }
-            catch (Exception ex) when (ex is IOException or JsonException && attempt < 4)
-            {
-                last = ex;
-                _options.Sleep?.Invoke(TimeSpan.FromMilliseconds(120));
-            }
-        }
-
-        throw last ?? new IOException("The Streamlabs file couldn't be read.");
-    }
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
+            return JsonNode.Parse(stream, null, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })?.AsObject()
+                ?? throw new JsonException("The Streamlabs file was empty.");
+        },
+        attempts: 5,
+        TimeSpan.FromMilliseconds(120),
+        static ex => ex is IOException or JsonException,
+        delay => _options.Sleep?.Invoke(delay));
 
     private sealed class Converter
     {

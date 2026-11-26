@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 using StreamStudio.Engine.Contracts.GameCapture;
 
@@ -188,23 +189,14 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
     /// scanners often hold a program open for a moment right after it was run (the install test runs it), and Windows
     /// refuses to move a folder with an open file inside. A lock that lasts is still reported by the caller.
     /// </summary>
-    internal static async Task MoveWithRetryAsync(Action move, int maxAttempts = 50, TimeSpan? pause = null, Func<TimeSpan, CancellationToken, Task>? delay = null, CancellationToken cancellationToken = default)
-    {
-        var wait = pause ?? TimeSpan.FromMilliseconds(200);
-        delay ??= Task.Delay;
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                move();
-                return;
-            }
-            catch (Exception ex) when (attempt < maxAttempts && ex is (IOException and not DirectoryNotFoundException and not FileNotFoundException) or UnauthorizedAccessException)
-            {
-                await delay(wait, cancellationToken).ConfigureAwait(false);
-            }
-        }
-    }
+    internal static Task MoveWithRetryAsync(Action move, int maxAttempts = 50, TimeSpan? pause = null, Func<TimeSpan, CancellationToken, Task>? delay = null, CancellationToken cancellationToken = default) =>
+        IoRetry.RunAsync(
+            move,
+            maxAttempts,
+            pause ?? TimeSpan.FromMilliseconds(200),
+            static ex => ex is (IOException and not DirectoryNotFoundException and not FileNotFoundException) or UnauthorizedAccessException,
+            delay,
+            cancellationToken);
 
     /// <summary>Removes older engine runtimes (about 330 MB each) and leftovers from interrupted installs.</summary>
     internal void DeleteOtherVersions(ToolPackage package)
