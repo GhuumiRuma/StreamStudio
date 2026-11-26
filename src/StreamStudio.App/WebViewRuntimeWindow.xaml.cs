@@ -3,7 +3,7 @@ using System.Windows;
 
 namespace StreamStudio.App;
 
-public partial class WebViewRuntimeWindow : Window
+public sealed partial class WebViewRuntimeWindow : Window
 {
     public WebViewRuntimeWindow() => InitializeComponent();
 

@@ -18,7 +18,7 @@ using Forms = System.Windows.Forms;
 
 namespace StreamStudio.App;
 
-public partial class MainWindow : Window, IMainWindowController
+public sealed partial class MainWindow : Window, IMainWindowController
 {
     public const string DevToolsPortVariable = "STREAMSTUDIO_DEVTOOLS_PORT";
     private static readonly TimeSpan PageCleanupWait = TimeSpan.FromMilliseconds(250);

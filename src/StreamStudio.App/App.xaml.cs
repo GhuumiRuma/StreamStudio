@@ -14,7 +14,7 @@ using StreamStudio.Core.Tools;
 
 namespace StreamStudio.App;
 
-public partial class App : Application
+public sealed partial class App : Application
 {
     /// <summary>Windows only waits about five seconds for an answer when it signs out, restarts or shuts down.</summary>
     private static readonly TimeSpan SignOutLimit = TimeSpan.FromSeconds(4.5);
