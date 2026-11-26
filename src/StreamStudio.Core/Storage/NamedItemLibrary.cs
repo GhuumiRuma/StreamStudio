@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Storage;
@@ -189,16 +190,13 @@ internal abstract class NamedItemLibrary<TItem>
         return -1;
     }
 
-    private string UniqueName(IReadOnlyList<TItem> list, string name)
-    {
-        if (IndexOfName(list, name) < 0) return name;
-        for (var n = 2; ; n++)
+    private string UniqueName(IReadOnlyList<TItem> list, string name) =>
+        UniqueNames.Find(name, candidate => IndexOfName(list, candidate) >= 0, number =>
         {
-            var suffix = $" ({n})";
-            var candidate = Shorten(name, _maxNameLength - suffix.Length) + suffix;
-            if (IndexOfName(list, candidate) < 0) return candidate;
-        }
-    }
+            // The number always fits: the name gives way to it.
+            var suffix = UniqueNames.Bracketed(string.Empty, number);
+            return Shorten(name, _maxNameLength - suffix.Length) + suffix;
+        });
 
     private TItem WithUniqueId(IReadOnlyList<TItem> list, TItem item) =>
         list.Any(other => other.Id == item.Id) ? WithId(item, StudioIds.New()) : item;

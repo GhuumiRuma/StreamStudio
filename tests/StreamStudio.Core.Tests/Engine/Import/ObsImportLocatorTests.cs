@@ -196,6 +196,37 @@ public sealed class ObsImportLocatorTests : IDisposable
         Assert.Null(ObsImportLocator.Read(_root));
     }
 
+    [Fact]
+    public void A_collection_locked_for_a_moment_is_still_read()
+    {
+        Write("global.ini", "[Basic]\nSceneCollectionFile=Untitled\n");
+        Write(@"basic\scenes\Untitled.json", Collection("Scene"));
+        var locked = new FileStream(ScenesPath("Untitled.json"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        // Its own thread, so a busy thread pool can't hold the file past the reader's last try.
+        var release = new Thread(() =>
+        {
+            Thread.Sleep(30);
+            locked.Dispose();
+        });
+        release.Start();
+
+        var files = ObsImportLocator.Read(_root, ScenesPath("Untitled.json"));
+        release.Join();
+
+        Assert.Equal("Scene", FirstSceneName(files!));
+    }
+
+    [Fact]
+    public void A_collection_that_cant_be_read_is_tried_four_times_with_a_pause_after_each()
+    {
+        Write(@"basic\scenes\Untitled.json", "not json");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.Null(ObsImportLocator.Read(_root, ScenesPath("Untitled.json")));
+
+        Assert.True(clock.Elapsed >= TimeSpan.FromMilliseconds(180), $"It gave up after {clock.Elapsed.TotalMilliseconds} ms.");
+    }
+
     // --- The profile (picture and quality) -----------------------------------------------------------------------
 
     [Fact]

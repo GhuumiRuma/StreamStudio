@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Presentation.Changes;
 
@@ -241,14 +242,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
     {
         ArgumentNullException.ThrowIfNull(mediaIds);
         if (mediaIds.Count == 0) return;
-        try
-        {
-            FilesReleased?.Invoke(this, new FilesReleasedEventArgs(mediaIds));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "File clean-up after a change could not start.");
-        }
+        RaiseFilesReleased(mediaIds);
     }
 
     public void RemoveWhere(Func<HistoryEntry, bool> match)
@@ -509,14 +503,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
         // A merge or a trimmed entry may leave files the history still needs: nothing to clean up for those.
         files.RemoveWhere(IsFileReferenced);
         if (files.Count == 0) return;
-        try
-        {
-            FilesReleased?.Invoke(this, new FilesReleasedEventArgs(files));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "File clean-up after a change could not start.");
-        }
+        RaiseFilesReleased(files);
     }
 
     private void SetBusy(int delta)
@@ -525,17 +512,10 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
         RaiseChanged();
     }
 
-    private void RaiseChanged()
-    {
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "A history listener failed.");
-        }
-    }
+    private void RaiseChanged() => SafeEvents.Raise(Changed, this, _logger, LogLevel.Warning, "A history listener failed.");
+
+    private void RaiseFilesReleased(IReadOnlyCollection<string> files) =>
+        SafeEvents.Raise(FilesReleased, this, new FilesReleasedEventArgs(files), _logger, LogLevel.Warning, "File clean-up after a change could not start.");
 
     private void Complete(Group group)
     {

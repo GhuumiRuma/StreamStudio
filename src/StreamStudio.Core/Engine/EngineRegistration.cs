@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Chat;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Engine.Import;
 using StreamStudio.Core.Engine.Import.Reimport;
 using StreamStudio.Core.Engine.Import.Streamlabs;
@@ -39,19 +40,19 @@ public static class EngineRegistration
             sp.GetService<VerticalPictureLink>()?.Attach(new EngineVerticalPicture(supervisor, sp.GetRequiredService<ILogger<EngineVerticalPicture>>()));
             return supervisor;
         });
-        services.AddSingleton<IEngineSupervisor>(sp => sp.GetRequiredService<EngineSupervisor>());
-        services.AddHostedService(sp => sp.GetRequiredService<EngineSupervisor>());
+        services.AddSingletonAs<EngineSupervisor, IEngineSupervisor>();
+        services.AddHostedServiceAs<EngineSupervisor>();
         services.AddSingleton<EnginePreviewService>();
-        services.AddSingleton<IEnginePreview>(sp => sp.GetRequiredService<EnginePreviewService>());
+        services.AddSingletonAs<EnginePreviewService, IEnginePreview>();
         services.AddSingleton<EngineFrameFeedService>();
-        services.AddSingleton<IEngineFrameFeed>(sp => sp.GetRequiredService<EngineFrameFeedService>());
+        services.AddSingletonAs<EngineFrameFeedService, IEngineFrameFeed>();
         services.AddSingleton<TikTokLayoutService>();
-        services.AddSingleton<ITikTokLayout>(sp => sp.GetRequiredService<TikTokLayoutService>());
+        services.AddSingletonAs<TikTokLayoutService, ITikTokLayout>();
         services.AddSingleton<TikTokChatGuard>();
-        services.AddSingleton<ITikTokChatGuard>(sp => sp.GetRequiredService<TikTokChatGuard>());
+        services.AddSingletonAs<TikTokChatGuard, ITikTokChatGuard>();
 
         // Started with the app, so Twitch chat stays off TikTok's picture from the first moment, on every page.
-        services.AddHostedService(sp => sp.GetRequiredService<TikTokChatGuard>());
+        services.AddHostedServiceAs<TikTokChatGuard>();
         services.AddSingleton<IEngineHeadphones, EngineHeadphones>();
         services.TryAddSingleton(new ObsImportOptions());
         services.TryAddSingleton<IStreamlabsScenes, StreamlabsScenes>();

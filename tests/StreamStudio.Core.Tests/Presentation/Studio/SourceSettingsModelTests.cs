@@ -112,4 +112,30 @@ public sealed class SourceSettingsModelTests
         Assert.False(await rig.Model.SaveAsync());
         Assert.Empty(rig.Saved);
     }
+
+    [Fact]
+    public async Task A_change_that_keeps_the_same_state_does_not_redraw_but_any_new_one_does_until_disposed()
+    {
+        using var rig = new Rig();
+        await rig.Model.OpenedAsync();
+        var raised = 0;
+        rig.Model.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Model, sender);
+            raised++;
+        };
+
+        var before = rig.Model.State;
+        rig.Model.SetContext("Words", before.Kind, "Main");
+        Assert.Same(before, rig.Model.State);
+        Assert.Equal(0, raised);
+
+        rig.Model.ClearError();
+        rig.Model.ClearError();
+        Assert.Equal(2, raised);
+
+        rig.Model.Dispose();
+        rig.Model.ClearError();
+        Assert.Equal(2, raised);
+    }
 }

@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Platforms.Twitch;
 
 namespace StreamStudio.Core.Platforms;
@@ -19,9 +20,9 @@ public static class PlatformRegistration
         services.TryAddSingleton(static _ => TwitchApiOptions.ForEnvironment(Environment.GetEnvironmentVariable));
         services.TryAddSingleton(static sp => new TwitchApi(sp.GetRequiredService<TwitchApiOptions>(), sp.GetRequiredService<ILogger<TwitchApi>>()));
         services.TryAddSingleton(static sp => ActivatorUtilities.CreateInstance<TwitchAccount>(sp, TwitchClientId.BuiltIn));
-        services.TryAddSingleton<ITwitchAccount>(static sp => sp.GetRequiredService<TwitchAccount>());
+        services.TryAddSingletonAs<TwitchAccount, ITwitchAccount>();
         services.TryAddSingleton<TwitchChannel>();
-        services.AddSingleton<IChannelPlatform>(static sp => sp.GetRequiredService<TwitchChannel>());
+        services.AddSingletonAs<TwitchChannel, IChannelPlatform>();
         services.AddHostedService<PlatformsHostedService>();
         return services;
     }

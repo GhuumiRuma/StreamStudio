@@ -1,3 +1,4 @@
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Studio;
@@ -92,7 +93,7 @@ public interface IConfirmedSoundPlayback
 }
 
 /// <summary>Facts about the local overlay server, e.g. for OBS setup and the Go Live pre-flight checklist.</summary>
-public interface IOverlayInfo
+public interface IOverlayInfo : INotifyChanged
 {
     /// <summary>Full Browser Source URL for OBS, including the access token. Treat as a secret in logs.</summary>
     string OverlayUrl { get; }
@@ -107,8 +108,6 @@ public interface IOverlayInfo
 
     /// <summary>Overlay pages connected from normal browsers.</summary>
     int BrowserClientCount { get; }
-
-    event EventHandler? Changed;
 
     /// <summary>Generates a fresh overlay token and disconnects old overlay browsers.</summary>
     void ResetOverlayLink();

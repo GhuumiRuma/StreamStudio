@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Settings;
@@ -9,17 +10,13 @@ namespace StreamStudio.Core.Camera;
 /// The camera window: her camera, or everything viewers see, in a window of its own that another app (TikTok
 /// LIVE Studio) can capture. Only one app can use a camera at a time, so Stream Studio keeps the camera and the other
 /// app shows the window instead.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when it opens or closes, what it shows changes, her
+/// cameras change, or its picture starts or stops.
 /// </summary>
-public interface ICameraWindow
+public interface ICameraWindow : INotifyChanged
 {
     /// <summary>The window is showing.</summary>
     bool IsOpen { get; }
-
-    /// <summary>
-    /// It opened or closed, what it shows changed, her cameras changed, or its picture started or stopped. Raised on any
-    /// thread.
-    /// </summary>
-    event EventHandler? Changed;
 
     /// <summary>Her cameras and capture cards, by name, in the engine's order.</summary>
     IReadOnlyList<string> Cameras { get; }

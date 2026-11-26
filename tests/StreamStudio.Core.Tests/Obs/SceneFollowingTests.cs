@@ -113,6 +113,24 @@ public sealed class LiveSceneTrackerTests
         Assert.Null(tracker.LiveScene);
     }
 
+    [Fact]
+    public async Task A_listener_that_throws_reaches_whoever_reported_the_scene_after_it_was_noted()
+    {
+        using var tracker = new LiveSceneTracker(() => _obs, _time, NullLogger<LiveSceneTracker>.Instance);
+        await tracker.StartAsync(TestContext.Current.CancellationToken);
+        tracker.Changed += (sender, _) =>
+        {
+            Assert.Same(tracker, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+
+        Obs.State = Program("Game");
+        Assert.Throws<InvalidOperationException>(Obs.Raise);
+
+        Assert.Equal("Game", tracker.LiveScene);
+        Assert.Equal(Start, tracker.Since);
+    }
+
     private LiveSceneTracker NewTracker()
     {
         var tracker = new LiveSceneTracker(() => _obs, _time, NullLogger<LiveSceneTracker>.Instance);

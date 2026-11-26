@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Alerts;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Logging;
@@ -413,15 +414,5 @@ internal sealed partial class TwitchAccount : ITwitchAccount, IDisposable
         return true;
     }
 
-    private void RaiseChanged()
-    {
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Something that shows the Twitch connection couldn't update.");
-        }
-    }
+    private void RaiseChanged() => SafeEvents.Raise(Changed, this, _logger, LogLevel.Debug, "Something that shows the Twitch connection couldn't update.");
 }

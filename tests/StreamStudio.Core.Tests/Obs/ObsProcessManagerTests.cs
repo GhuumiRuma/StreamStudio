@@ -8,6 +8,7 @@ using StreamStudio.Core.Processes;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Tests.Engine;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -77,6 +78,41 @@ public sealed class ObsProcessManagerTests : IDisposable
         _settings.Current.Obs.ObsPath = @"F:\Nothing here";
         Assert.Null(_manager.Locate(out problem));
         Assert.Contains("no OBS in the folder chosen in Settings", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RefreshSaysTheStatusChangedOnlyWhenItDidAndListenersSeeTheNewStatus()
+    {
+        var seen = new List<ObsProcessState>();
+        _manager.StatusChanged += (sender, _) =>
+        {
+            Assert.Same(_manager, sender);
+            seen.Add(_manager.Status.State);
+        };
+
+        _manager.Refresh();
+        _manager.Refresh();
+        _host.OpenedOutside(InstalledExe);
+        _manager.Refresh();
+        _manager.Refresh();
+
+        Assert.Equal([ObsProcessState.NotRunning, ObsProcessState.Running], seen);
+    }
+
+    [Fact]
+    public void AStatusListenerThatThrowsIsLoggedAndTheListenersAfterItAreSkipped()
+    {
+        var log = new CaptureLogger<ObsProcessManager>();
+        var manager = new ObsProcessManager(_host, _settings, _obs, _obs, _relay, TimeProvider.System, log, ownership: _ownership);
+        var later = 0;
+        manager.StatusChanged += (_, _) => throw new InvalidOperationException("The page broke.");
+        manager.StatusChanged += (_, _) => later++;
+
+        var status = manager.Refresh();
+
+        Assert.Equal(ObsProcessState.NotRunning, status.State);
+        Assert.Equal(0, later);
+        Assert.Contains(log.Messages, m => m.StartsWith("Debug: An OBS status listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal));
     }
 
     [Fact]

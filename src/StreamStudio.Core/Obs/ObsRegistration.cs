@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Layouts;
 
 namespace StreamStudio.Core.Obs;
@@ -16,8 +17,7 @@ public static class ObsRegistration
     {
         services.AddSingleton<ObsWebSocketOptions>();
         services.AddSingleton<ObsController>();
-        services.AddSingleton<IObsController>(sp => sp.GetRequiredService<ObsController>());
-        services.AddSingleton<IObsConnection>(sp => sp.GetRequiredService<ObsController>());
+        services.AddSingletonAs<ObsController, IObsController, IObsConnection>();
         services.AddHostedService<ObsAutoConnectService>();
 
         services.TryAddSingleton(TimeProvider.System);
@@ -28,11 +28,11 @@ public static class ObsRegistration
             () => sp.GetRequiredService<IObsStudio>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<LiveSceneTracker>>()));
-        services.AddSingleton<ILiveSceneInfo>(sp => sp.GetRequiredService<LiveSceneTracker>());
-        services.AddHostedService(sp => sp.GetRequiredService<LiveSceneTracker>());
+        services.AddSingletonAs<LiveSceneTracker, ILiveSceneInfo>();
+        services.AddHostedServiceAs<LiveSceneTracker>();
         services.AddHostedService<SceneRenameFollower>();
         services.AddSingleton<LayoutHistory>();
-        services.AddSingleton<ILayoutHistory>(sp => sp.GetRequiredService<LayoutHistory>());
+        services.AddSingletonAs<LayoutHistory, ILayoutHistory>();
         services.AddSingleton<IObsPreview, ObsPreviewService>();
         services.AddSingleton<IObsAudio, ObsAudioService>();
         services.TryAddSingleton<IObsProcessHost, Win32ObsProcessHost>();

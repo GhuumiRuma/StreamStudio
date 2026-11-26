@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
@@ -426,15 +427,8 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         RaiseSafely(Connected, nameof(Connected));
     }
 
-    private void RaiseSafely(EventHandler? handler, string name)
-    {
-        if (handler is null) return;
-        foreach (var listener in handler.GetInvocationList())
-        {
-            try { ((EventHandler)listener)(this, EventArgs.Empty); }
-            catch (Exception ex) { _logger.LogWarning(ex, "An OBS {Event} listener failed.", name); }
-        }
-    }
+    private void RaiseSafely(EventHandler? handler, string name) =>
+        SafeEvents.RaiseEach(handler, this, ex => _logger.LogWarning(ex, "An OBS {Event} listener failed.", name));
 
     private async Task<ObsStatus> ConnectUnderGateAsync(bool userInitiated, CancellationToken cancellationToken)
     {

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Obs;
 
@@ -7,15 +8,13 @@ namespace StreamStudio.Core.Obs;
 public sealed record ObsPreviewOptions(string? SourceName = null, int Width = 960, double Fps = 3, int Quality = 70);
 
 /// <summary>A live picture from OBS. Dispose it when it's off screen.</summary>
-public interface IObsPreviewFeed : IDisposable
+public interface IObsPreviewFeed : IDisposable, INotifyChanged
 {
     /// <summary>The latest picture as a data URL, or null before the first one arrives.</summary>
     string? Image { get; }
 
     /// <summary>Plain-language reason there's no fresh picture, or null.</summary>
     string? Problem { get; }
-
-    event EventHandler? Changed;
 
     /// <summary>Shows another scene (null = what viewers see).</summary>
     void SetSource(string? sourceName);
@@ -62,14 +61,10 @@ public static class ObsPreviewSchedule
         return TimeSpan.FromSeconds(Math.Clamp(seconds, MinimumDelay.TotalSeconds, MaximumDelay.TotalSeconds));
     }
 
+    private static readonly BackoffSchedule FailureBackoff = BackoffSchedule.FromSeconds(1, 2, 4, 10);
+
     /// <summary>Waits 1, 2, 4, then 10 seconds after failures in a row.</summary>
-    public static TimeSpan Backoff(int failuresInARow) => failuresInARow switch
-    {
-        <= 1 => TimeSpan.FromSeconds(1),
-        2 => TimeSpan.FromSeconds(2),
-        3 => TimeSpan.FromSeconds(4),
-        _ => TimeSpan.FromSeconds(10),
-    };
+    public static TimeSpan Backoff(int failuresInARow) => FailureBackoff.Delay(failuresInARow);
 
     /// <summary>obs-websocket says "image/jpg"; browsers expect "image/jpeg".</summary>
     public static string? NormalizeDataUrl(string? data)
@@ -92,8 +87,6 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
     private readonly IAppVisibility _visibility;
     private readonly TimeProvider _time;
     private readonly ILogger<ObsPreviewService> _logger;
-
-    private void LogListenerFailure(Exception ex) => _logger.LogDebug(ex, "A preview listener failed while a picture was updated");
     private readonly object _gate = new();
     private readonly List<Feed> _feeds = [];
     private readonly Dictionary<string, Thumbnail> _thumbnails = new(StringComparer.Ordinal);
@@ -529,18 +522,8 @@ internal sealed class ObsPreviewService : IObsPreview, IDisposable
             if (changed && raise) _ = Task.Run(Raise);
         }
 
-        private void Raise()
-        {
-            try
-            {
-                Changed?.Invoke(this, EventArgs.Empty);
-            }
-            catch (Exception ex)
-            {
-                // A closed page can't stop the pictures for everyone else.
-                owner.LogListenerFailure(ex);
-            }
-        }
+        // A closed page can't stop the pictures for everyone else.
+        private void Raise() => SafeEvents.Raise(Changed, this, owner._logger, LogLevel.Debug, "A preview listener failed while a picture was updated");
 
         public void Dispose()
         {

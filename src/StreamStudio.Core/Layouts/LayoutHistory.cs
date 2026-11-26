@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 
@@ -93,17 +94,15 @@ public sealed record LayoutStepInfo(string Description, DateTimeOffset At);
 /// <summary>
 /// Undo and redo for every layout change (moving, resizing, turning, flipping, cropping, lining up and the
 /// front-to-back order), kept per scene and picture for as long as the video engine stays connected. Thread-safe.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when what Undo or Redo would do changes.
 /// </summary>
-public interface ILayoutHistory
+public interface ILayoutHistory : INotifyChanged
 {
     /// <summary>The scene the editor shows, which Ctrl+Z and Ctrl+Y act on. Null when no editor is open.</summary>
     string? ActiveScene { get; set; }
 
     /// <summary>The picture the editor shows (the normal one unless she's arranging TikTok's).</summary>
     LayoutPicture ActivePicture { get; set; }
-
-    /// <summary>Raised on any thread when what Undo or Redo would do changes.</summary>
-    event EventHandler? Changed;
 
     /// <summary>The next Undo in a scene's normal picture.</summary>
     LayoutStepInfo? PeekUndo(string? sceneName);
@@ -659,17 +658,7 @@ internal sealed class LayoutHistory : ILayoutHistory, IDisposable
         };
     }
 
-    private void RaiseChanged()
-    {
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "A layout history listener failed.");
-        }
-    }
+    private void RaiseChanged() => SafeEvents.Raise(Changed, this, _logger, LogLevel.Warning, "A layout history listener failed.");
 
     private void Forget(LayoutEntry entry)
     {

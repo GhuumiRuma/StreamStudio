@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Platforms.Twitch.Chat;
 
 namespace StreamStudio.Core.Chat;
@@ -14,9 +15,9 @@ public static class ChatRegistration
         services.AddSingleton<ChatFeedOptions>();
         services.AddSingleton(_ => TwitchChatOptions.ForEnvironment(Environment.GetEnvironmentVariable));
         services.AddSingleton<TwitchChatSource>();
-        services.AddSingleton<IChatSource>(sp => sp.GetRequiredService<TwitchChatSource>());
+        services.AddSingletonAs<TwitchChatSource, IChatSource>();
         services.AddSingleton<ChatFeed>();
-        services.AddSingleton<IChatFeed>(sp => sp.GetRequiredService<ChatFeed>());
+        services.AddSingletonAs<ChatFeed, IChatFeed>();
         services.AddHostedService<ChatHostedService>();
         return services;
     }

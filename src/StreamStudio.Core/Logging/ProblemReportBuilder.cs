@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Logging;
 
@@ -79,7 +80,7 @@ public static class ProblemReportBuilder
         }
         catch
         {
-            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            SafeFile.TryDelete(temp);
             throw;
         }
 

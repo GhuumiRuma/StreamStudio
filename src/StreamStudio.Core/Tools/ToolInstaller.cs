@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 using StreamStudio.Engine.Contracts.GameCapture;
 
@@ -20,7 +21,7 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
     {
         progress?.Report(new ToolInstallProgress("Checking the download", 0, package.Length));
         var info = new FileInfo(zipPath);
-        if (info.Length != package.Length || !string.Equals(await ToolVerifier.ComputeHashAsync(zipPath, cancellationToken).ConfigureAwait(false), package.ZipSha256, StringComparison.OrdinalIgnoreCase))
+        if (info.Length != package.Length || !string.Equals(await FileHash.Sha256Async(zipPath, cancellationToken).ConfigureAwait(false), package.ZipSha256, StringComparison.OrdinalIgnoreCase))
         {
             throw new ToolFriendlyException("The download didn't match the expected fingerprint, so it wasn't installed. Please try again.");
         }
@@ -74,7 +75,7 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
             foreach (var file in Directory.EnumerateFiles(tempDir, "*", SearchOption.AllDirectories))
             {
                 var name = Path.GetRelativePath(tempDir, file);
-                files[name] = await ToolVerifier.ComputeHashAsync(file, cancellationToken).ConfigureAwait(false);
+                files[name] = await FileHash.Sha256Async(file, cancellationToken).ConfigureAwait(false);
                 sizes[name] = new FileInfo(file).Length;
             }
 
@@ -107,7 +108,7 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
 
             if (oldDir is not null)
             {
-                try { Directory.Delete(oldDir, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                SafeFile.TryDeleteFolder(oldDir, recursive: true);
             }
 
             if (package.Id == ToolManifest.EngineId)
@@ -117,7 +118,7 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
         }
         finally
         {
-            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }
+            if (Directory.Exists(tempDir)) SafeFile.TryDeleteFolder(tempDir, recursive: true, anyProblem: true);
         }
     }
 
@@ -188,23 +189,14 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
     /// scanners often hold a program open for a moment right after it was run (the install test runs it), and Windows
     /// refuses to move a folder with an open file inside. A lock that lasts is still reported by the caller.
     /// </summary>
-    internal static async Task MoveWithRetryAsync(Action move, int maxAttempts = 50, TimeSpan? pause = null, Func<TimeSpan, CancellationToken, Task>? delay = null, CancellationToken cancellationToken = default)
-    {
-        var wait = pause ?? TimeSpan.FromMilliseconds(200);
-        delay ??= Task.Delay;
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                move();
-                return;
-            }
-            catch (Exception ex) when (attempt < maxAttempts && ex is (IOException and not DirectoryNotFoundException and not FileNotFoundException) or UnauthorizedAccessException)
-            {
-                await delay(wait, cancellationToken).ConfigureAwait(false);
-            }
-        }
-    }
+    internal static Task MoveWithRetryAsync(Action move, int maxAttempts = 50, TimeSpan? pause = null, Func<TimeSpan, CancellationToken, Task>? delay = null, CancellationToken cancellationToken = default) =>
+        IoRetry.RunAsync(
+            move,
+            maxAttempts,
+            pause ?? TimeSpan.FromMilliseconds(200),
+            static ex => ex is (IOException and not DirectoryNotFoundException and not FileNotFoundException) or UnauthorizedAccessException,
+            delay,
+            cancellationToken);
 
     /// <summary>Removes older engine runtimes (about 330 MB each) and leftovers from interrupted installs.</summary>
     internal void DeleteOtherVersions(ToolPackage package)
@@ -216,7 +208,7 @@ internal sealed class ToolInstaller(AppPaths paths, TimeProvider timeProvider, I
             {
                 if (!string.Equals(Path.GetFileName(dir), package.Version, StringComparison.OrdinalIgnoreCase))
                 {
-                    try { Directory.Delete(dir, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                    SafeFile.TryDeleteFolder(dir, recursive: true);
                 }
             }
         }

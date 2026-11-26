@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
@@ -6,7 +7,7 @@ using StreamStudio.Core.Studio;
 namespace StreamStudio.Core.Layouts;
 
 /// <summary>"My layouts", saved in layouts.json (kept on uninstall). Thread-safe; every change is written straight away.</summary>
-public interface ILayoutLibrary
+public interface ILayoutLibrary : INotifyChanged
 {
     /// <summary>In the order they were first saved.</summary>
     IReadOnlyList<SavedLayout> Layouts { get; }
@@ -16,8 +17,6 @@ public interface ILayoutLibrary
 
     /// <summary>True when no more new names can be saved (replacing one with the same name still works).</summary>
     bool IsFull { get; }
-
-    event EventHandler? Changed;
 
     bool NameExists(string? name);
 

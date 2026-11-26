@@ -179,17 +179,7 @@ internal sealed partial class Win32EngineProcess(Process process, ErrorLines? er
         return exited.Task.WaitAsync(cancellationToken);
     }
 
-    public void Kill()
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
-        {
-            // Already gone.
-        }
-    }
+    public void Kill() => ProcessKill.TryKillTree(process);
 
     public long DuplicateHandleInto(IntPtr handle)
     {

@@ -1,23 +1,26 @@
+using StreamStudio.Core.Common;
+
 namespace StreamStudio.Core.Logging;
 
 /// <summary>
 /// Whether the page should say that Stream Studio closed unexpectedly last time. It stays until she dismisses it, and is
 /// not shown again once she has.
 /// </summary>
-public sealed class PreviousRunNotice
+public sealed class PreviousRunNotice : INotifyChanged
 {
-    private volatile bool _pending;
+    private readonly ObservableState<bool> _pending;
 
-    public bool Pending => _pending;
+    public PreviousRunNotice() => _pending = new ObservableState<bool>(false, this);
 
-    public event EventHandler? Changed;
+    public bool Pending => _pending.Current;
 
-    public void Set(bool endedUnexpectedly)
+    public event EventHandler? Changed
     {
-        if (_pending == endedUnexpectedly) return;
-        _pending = endedUnexpectedly;
-        Changed?.Invoke(this, EventArgs.Empty);
+        add => _pending.Changed += value;
+        remove => _pending.Changed -= value;
     }
+
+    public void Set(bool endedUnexpectedly) => _pending.Update(_ => endedUnexpectedly);
 
     public void Dismiss() => Set(false);
 }

@@ -37,6 +37,25 @@ public sealed class AlertQueueTests
     }
 
     [Fact]
+    public void A_listener_that_throws_is_logged_and_skips_the_listeners_after_it()
+    {
+        using var rig = new QueueRig();
+        var later = 0;
+        rig.Queue.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Queue, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        rig.Queue.Changed += (_, _) => later++;
+
+        Assert.Equal(AlertAddResult.Queued, rig.Queue.Add(new AlertEvent(AlertKind.Follow, "Ann")));
+
+        Assert.Equal(["show Ann just followed!"], rig.Events.Calls);
+        Assert.Equal(0, later);
+        Assert.Contains(rig.Log.Lines, line => line.StartsWith("Debug: Something that shows the alert queue couldn't update.", StringComparison.Ordinal) && line.Contains("The page broke.", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Each_alert_is_built_from_her_rule_for_its_kind()
     {
         var sound = MediaIds.New(".mp3");

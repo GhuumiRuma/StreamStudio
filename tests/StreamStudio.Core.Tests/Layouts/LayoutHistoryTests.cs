@@ -4,7 +4,9 @@ using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Obs;
+using StreamStudio.Core.Tests.Presentation;
 using static StreamStudio.Core.Tests.Obs.ObsStudioServiceLayoutTests;
 
 namespace StreamStudio.Core.Tests.Layouts;
@@ -26,6 +28,28 @@ public sealed class LayoutHistoryTests : IDisposable
     {
         ObsStudioService.RefreshDebounce = _oldDebounce;
         ObsStudioService.CameraRecheckDelay = _oldCameraRecheck;
+    }
+
+    [Fact]
+    public void A_listener_that_throws_is_logged_and_skips_the_listeners_after_it()
+    {
+        var studio = StubInterface.Create<IObsStudio>();
+        StubInterface.Of(studio).Set("State", ObsStudioState.Disconnected("Stream Studio overlay"));
+        var log = new CaptureLogger<LayoutHistory>();
+        using var global = new UndoHistory(_time, NullLogger<UndoHistory>.Instance, null);
+        using var history = new LayoutHistory(studio, _time, log, null, global);
+        var later = 0;
+        history.Changed += (sender, _) =>
+        {
+            Assert.Same(history, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        history.Changed += (_, _) => later++;
+
+        global.InvalidateEngineEntries();
+
+        Assert.Equal(0, later);
+        Assert.Contains(log.Messages, m => m.StartsWith("Warning: A layout history listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal));
     }
 
     [Fact]

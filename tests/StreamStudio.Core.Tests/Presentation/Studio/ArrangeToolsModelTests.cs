@@ -122,6 +122,52 @@ public sealed class ArrangeToolsModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Changes_that_leave_the_panel_the_same_keep_it_as_it_is()
+    {
+        await using var server = await StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = await StudioAsync(controller);
+        using var rig = new Rig(studio, _time, _root);
+        rig.Model.SetParameters(rig.Pick(Find(studio, "Camera").Id));
+
+        var before = rig.Model.State;
+        rig.Model.DismissError();
+        rig.Model.CloseNaming();
+        Assert.Same(before, rig.Model.State);
+
+        var raised = 0;
+        rig.Model.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Model, sender);
+            Interlocked.Increment(ref raised);
+        };
+        rig.Model.ToggleMoreLayouts();
+
+        Assert.True(rig.Model.State.MoreLayouts);
+        Assert.True(Volatile.Read(ref raised) >= 1);
+    }
+
+    [Fact]
+    public async Task Saving_the_same_spot_again_suggests_the_next_free_number_whatever_its_case()
+    {
+        await using var server = await StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = await StudioAsync(controller);
+        using var rig = new Rig(studio, _time, _root);
+        rig.Model.SetParameters(rig.Pick(Find(studio, "Camera").Id));
+
+        rig.Model.OpenSave();
+        var first = rig.Model.State.NamingInitial;
+        Assert.Null(await rig.Model.SubmitNameAsync(first));
+        rig.Model.OpenSave();
+        Assert.Equal(first + " 2", rig.Model.State.NamingInitial);
+        Assert.Null(await rig.Model.SubmitNameAsync((first + " 2").ToUpperInvariant()));
+        rig.Model.OpenSave();
+
+        Assert.Equal(first + " 3", rig.Model.State.NamingInitial);
+    }
+
+    [Fact]
     public async Task A_read_that_started_before_the_page_changed_cannot_overwrite_the_newer_one()
     {
         await using var server = await StartAsync();

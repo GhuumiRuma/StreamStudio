@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Tests.Engine;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -51,6 +52,28 @@ public sealed class ObsStudioServiceTests : IDisposable
         Assert.Equal(1920, state.Video?.BaseWidth);
         Assert.Equal(obsVersion, state.Capabilities.ObsVersion);
         Assert.Contains("GetSourceScreenshot", state.Capabilities.AvailableRequests);
+    }
+
+    [Fact]
+    public async Task AStateListenerThatThrowsIsLoggedAndTheListenersAfterItAreSkipped()
+    {
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        var log = new CaptureLogger<ObsStudioService>();
+        using var studio = new ObsStudioService(controller, new TestSettings(), new TestOverlay(), log);
+        var later = 0;
+        studio.StateChanged += (sender, _) =>
+        {
+            Assert.Same(studio, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        studio.StateChanged += (_, _) => Interlocked.Increment(ref later);
+
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(studio.State.Connected);
+        Assert.Equal(0, Volatile.Read(ref later));
+        Assert.Contains(log.Messages, m => m.StartsWith("Debug: A Studio listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal));
     }
 
     [Theory]

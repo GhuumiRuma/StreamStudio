@@ -51,6 +51,26 @@ public sealed class TwitchAlertsTests
     }
 
     [Fact]
+    public async Task A_listener_that_throws_is_logged_and_skips_the_listeners_after_it()
+    {
+        await using var server = await FakeEventSubServer.StartAsync(static connection => connection.WelcomeAsync());
+        await using var rig = new AlertsRig(server, Everything);
+        var later = 0;
+        rig.Alerts.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Alerts, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        rig.Alerts.Changed += (_, _) => Interlocked.Increment(ref later);
+
+        rig.Start();
+
+        await rig.UntilAsync(() => rig.Alerts.Status.Listening == AlertsListening.WaitingForLive, "waiting for her to go live");
+        await rig.UntilAsync(() => rig.Twitch.Log.Lines.Any(line => line.StartsWith("Debug: Something that shows the alerts' state couldn't update.", StringComparison.Ordinal) && line.Contains("The page broke.", StringComparison.Ordinal)), "the failed listener in the log");
+        Assert.Equal(0, Volatile.Read(ref later));
+    }
+
+    [Fact]
     public async Task Alerts_wait_for_her_OK_on_what_they_need()
     {
         await using var server = await FakeEventSubServer.StartAsync(static connection => connection.WelcomeAsync());

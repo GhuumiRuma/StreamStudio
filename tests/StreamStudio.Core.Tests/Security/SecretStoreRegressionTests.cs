@@ -41,6 +41,42 @@ public sealed class SecretStoreRegressionTests : IDisposable
         Assert.True(File.Exists(paths.SecretsFile));
     }
 
+    [Fact]
+    public void A_secrets_file_held_open_for_a_moment_is_still_read()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        new SecretStore(paths, new OrderedRegistry(), NullLogger<SecretStore>.Instance).Set("a", "stream-123?expire=1700000000&sign=fakefakefake");
+        var held = new FileStream(paths.SecretsFile, FileMode.Open, FileAccess.Read, FileShare.None);
+        // Its own thread, so a busy thread pool can't hold the file past the store's last try.
+        var release = new Thread(() =>
+        {
+            Thread.Sleep(100);
+            held.Dispose();
+        });
+        release.Start();
+
+        var loaded = new SecretStore(paths, new OrderedRegistry(), NullLogger<SecretStore>.Instance);
+        release.Join();
+
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal("stream-123?expire=1700000000&sign=fakefakefake", loaded.Get("a"));
+    }
+
+    [Fact]
+    public void A_secrets_file_that_stays_locked_is_tried_five_times_before_saying_so()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        new SecretStore(paths, new OrderedRegistry(), NullLogger<SecretStore>.Instance).Set("a", "stream-123?expire=1700000000&sign=fakefakefake");
+        using var held = new FileStream(paths.SecretsFile, FileMode.Open, FileAccess.Read, FileShare.None);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        var loaded = new SecretStore(paths, new OrderedRegistry(), NullLogger<SecretStore>.Instance);
+
+        Assert.True(clock.Elapsed >= TimeSpan.FromMilliseconds(700), $"It gave up after {clock.Elapsed.TotalMilliseconds} ms.");
+        Assert.Equal("Stream Studio couldn't read your saved stream keys. Please try again in a moment.", loaded.LoadWarning);
+        Assert.Null(loaded.Get("a"));
+    }
+
     private sealed class OrderedRegistry : ISecretRegistry
     {
         public List<string> Values { get; } = [];

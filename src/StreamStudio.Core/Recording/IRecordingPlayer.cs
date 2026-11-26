@@ -1,3 +1,5 @@
+using StreamStudio.Core.Common;
+
 namespace StreamStudio.Core.Recording;
 
 /// <summary>
@@ -19,14 +21,12 @@ public interface IRecordingOutput
 /// <summary>
 /// The Play and Stop buttons in My recordings. One recording plays at a time, for the whole app: starting another ends the
 /// first. Nothing here throws: a recording that can't be played comes back as a problem to show in plain words.
+/// <see cref="INotifyChanged.Changed"/> is raised, on any thread, when a recording starts or stops playing.
 /// </summary>
-public interface IRecordingPlayer
+public interface IRecordingPlayer : INotifyChanged
 {
     /// <summary>The recording playing right now, or null.</summary>
     string? PlayingId { get; }
-
-    /// <summary>Raised, on any thread, when a recording starts or stops playing.</summary>
-    event EventHandler? Changed;
 
     /// <summary>Whether Stream Studio can play this kind of recording. It can always still be used.</summary>
     bool CanPlay(SavedRecording item);

@@ -1,4 +1,5 @@
 using System.Text;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Storage;
 
@@ -39,23 +40,6 @@ internal static class AtomicFile
         }
     }
 
-    /// <summary>Deletes a file if it is there. A file that is still in use, or can't be reached, is left for next time.</summary>
-    public static void TryDelete(string? path)
-    {
-        if (path is null)
-        {
-            return;
-        }
-
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-    }
-
     private static void Write(string path, string temporarySuffix, Action<string> writeTemporary)
     {
         var temporary = path + temporarySuffix;
@@ -66,7 +50,7 @@ internal static class AtomicFile
         }
         catch
         {
-            TryDelete(temporary);
+            SafeFile.TryDelete(temporary);
             throw;
         }
     }

@@ -49,20 +49,21 @@ Inside `src\StreamStudio.Core`, a folder and its namespace match (`History\` is 
 
 | Folder | What's in it |
 |---|---|
+| `Common\` | Building blocks the other folders share: `INotifyChanged` (every service and page model with a `Changed` event), `ObservableState<T>` (a value changed whole under one lock, with `Changed` raised after the lock), `SafeEvents` (raising an event so a listener that throws can't break the code that raised it), `BackoffSchedule`, `IoRetry`, `FileHash`, `SafeFile`, `UniqueNames`, and `ServiceForwarding` (`AddSingletonAs`). |
 | `Alerts\`, `Chat\`, `Sounds\`, `Camera\`, `FaceLooks\` | Alerts, the chat feed, the soundboard (`Sounds\Recorder\` is the voice recorder), the camera window and face looks. |
 | `Audio\` | Small sound-file helpers: `WavFile`, `AudioResampler`, `Waveform`. |
 | `Platforms\Twitch\` | Twitch: `TwitchAccount` (one class in partial files: `.Connect`, `.Session`), its API, and `Chat\` for Twitch chat. |
 | `Engine\`, `Obs\` | The built-in engine's client side, and the OBS side. `Engine\Import\` brings scenes over from OBS or Streamlabs (`SceneImportComparer` is split into named steps). |
 | `Studio\`, `Layouts\`, `Hotkeys\` | The studio's scenes and items, saved layouts, and keyboard shortcuts. |
 | `History\` | The one undo history: every user action records its undo here. What the Recent changes list says lives in `Presentation\Changes\HistoryWords.cs`. |
-| `Presentation\` | The words and page models for each screen, in one folder per screen (`Presentation\Studio\`, `Presentation\Settings\`, `Presentation\GoLive\`, and so on). Page models such as `AddSourceModel` and `ArrangeToolsModel` hold a page's state; the Razor pages only draw it. |
+| `Presentation\` | The words and page models for each screen, in one folder per screen (`Presentation\Studio\`, `Presentation\Settings\`, `Presentation\GoLive\`, and so on). Page models such as `AddSourceModel` and `ArrangeToolsModel` derive from `PageModel<TState>` and hold a page's state; the Razor pages only draw it. |
 | `Recording\` | The recordings library: `RecordingLibrary` (the face), `RecordingIndexStore` and `RecordingImporter`, plus clips and the recorders. |
 | `Tools\` | Downloading and installing the helper programs: `ToolsManager` (the face), `ToolDownloader`, `ToolInstaller`, `ToolVerifier` and `ToolStatusTracker`. |
 | `Relay\` | Sending the stream on to other places (MediaMTX, FFmpeg, LAN ingest). |
 | `Settings\`, `Security\`, `Storage\` | Saved settings, secrets and masking, and file helpers (`AtomicFile`, `PathGuard`, `JsonFile`, `AppPaths`). `Storage\` also holds what every saved file is built on: `JsonStateStore<TState>` for a whole state in one file (settings, the studio, ShallotStudio) and `NamedItemLibrary<TItem>` for things saved by name ("My layouts", "My looks"). |
-| `Logging\`, `Processes\`, `Shell\` | Logs and crash reports, helper-process tracking, and quit, window-placement and page-safety logic that doesn't need Windows. |
+| `Logging\`, `Processes\`, `Shell\` | Logs and crash reports, helper programs (`HelperProcesses` ties them to the app, `IToolRunner` runs one and waits, `ProcessKill` ends one), and quit, window-placement and page-safety logic that doesn't need Windows. |
 
-Each folder with services has a `*Registration.cs` that adds them to the app's service list (for example `src\StreamStudio.Core\History\UndoRegistration.cs`). `src\StreamStudio.App\Hosting\ShellRegistration.cs` adds the Windows parts, and `src\StreamStudio.Overlay\OverlayRegistration.cs` adds the overlay server. `OverlayHub` is split into partial files by concern (`OverlayHub.Sounds.cs`, `OverlayHub.Shows.cs`, `OverlayHub.GoalsAndTimers.cs`, `OverlayHub.Broadcast.cs`).
+Each folder with services has a `*Registration.cs` that adds them to the app's service list (for example `src\StreamStudio.Core\History\UndoRegistration.cs`). A singleton that serves several interfaces is registered once and forwarded with `AddSingletonAs<Implementation, IService>()`. `src\StreamStudio.App\Hosting\ShellRegistration.cs` adds the Windows parts, and `src\StreamStudio.Overlay\OverlayRegistration.cs` adds the overlay server. `OverlayHub` is split into partial files by concern (`OverlayHub.Sounds.cs`, `OverlayHub.Shows.cs`, `OverlayHub.GoalsAndTimers.cs`, `OverlayHub.Broadcast.cs`).
 
 ## Code and test style
 
@@ -72,6 +73,7 @@ There is no `.editorconfig` and no extra analyzer package, so the simple rule is
 - PascalCase names. Async methods end in `Async`. Classes are `sealed` (and `internal` unless they need to be public). Services are interfaces, like `ISecretStore`, so tests can swap in fakes.
 - Package versions live in one place, `Directory.Packages.props`. Add a new package's version there, not in the project file.
 - Add a short `///` comment only where something isn't obvious. Try not to add compiler warnings.
+- State that changes from more than one thread lives in an `ObservableState<T>` (or a page model's `PageModel<TState>`) and changes with `Update(s => s with { ... })`, never by reading it and writing a copy in two steps, so two changes can't undo each other. `Changed` is raised after the lock is let go.
 - Words on screen are plain, friendly and in the second person ("you"): say what happened and what to do next (see [PRODUCT.md](PRODUCT.md)). Text shown with the built-in video engine must not say "OBS"; `BuiltInObsWordingGuardTests` checks that.
 - Tests use **xUnit v3** (`[Fact]`, and `[Theory]` with `[InlineData]`). A test class is named `SomethingTests` and sits in a folder that matches the code it tests. A test name reads like a sentence about what should happen, for example `RoundTripsEncryptedSecretsAndRaisesChanged`.
 - Tests stay on your own PC: use a temp folder (`AppPaths.ForRoot(...)`, cleaned up afterwards), `FakeTimeProvider` instead of the real clock, and the fakes that already exist (such as `FakeObsServer`, or `InMemorySettings` and `InMemoryStudio` for settings and the studio) instead of the internet or a real Twitch account.

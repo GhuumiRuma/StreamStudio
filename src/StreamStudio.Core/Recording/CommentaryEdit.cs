@@ -139,7 +139,7 @@ public static class CommentaryCuts
 internal sealed class CommentaryEditPlanner(IToolLocator tools, AppPaths paths, ILogger<CommentaryEditPlanner> logger, HelperProcesses? helpers = null, IProcessLauncher? launcher = null)
     : ICommentaryEditPlanner
 {
-    private readonly IProcessLauncher _launcher = launcher ?? new ProcessLauncher();
+    private readonly IToolRunner _runner = new ToolRunner(helpers, launcher);
 
     public async Task<CommentaryEditPlan> PlanAsync(string videoPath, CommentaryEditOptions options, CancellationToken cancellationToken = default)
     {
@@ -183,21 +183,9 @@ internal sealed class CommentaryEditPlanner(IToolLocator tools, AppPaths paths, 
     /// <summary>Runs a media tool; returns its standard output, or its messages (where silencedetect writes) when asked.</summary>
     private async Task<string> RunAsync(string program, IEnumerable<string> arguments, bool readOutput, CancellationToken ct)
     {
-        using var process = _launcher.Start(program, arguments, paths.RuntimeDir);
-        if (process.InnerProcess is { } inner) helpers?.Track(inner, "Finding pauses");
-        var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
-        try { await process.WaitForExitAsync(ct).ConfigureAwait(false); }
-        catch (OperationCanceledException)
-        {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            throw;
-        }
-
-        var output = await stdout.ConfigureAwait(false);
-        var messages = await stderr.ConfigureAwait(false);
-        if (process.ExitCode != 0) throw new InvalidDataException($"Media tool exited with {process.ExitCode}.");
-        return readOutput ? output : messages;
+        var run = new ToolRun(program, arguments) { Folder = paths.RuntimeDir, TrackAs = "Finding pauses", OnCancel = ToolCancel.WaitForExit };
+        var result = await _runner.RunAsync(run, ct).ConfigureAwait(false);
+        if (result.ExitCode != 0) throw new InvalidDataException($"Media tool exited with {result.ExitCode}.");
+        return readOutput ? result.Output : result.Errors;
     }
 }

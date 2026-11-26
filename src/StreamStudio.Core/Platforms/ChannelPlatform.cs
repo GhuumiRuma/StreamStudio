@@ -1,4 +1,5 @@
 using System.Text;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Platforms;
 
@@ -89,8 +90,9 @@ public sealed record TitleResult(string? Title, TitleProblem Problem = TitleProb
 /// <summary>
 /// One platform's channel, for the pages: her viewer count while she's live, and her stream title. Twitch is the only
 /// one built (0.11.0); YouTube or Kick would be another of these, so the pages don't change.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when <see cref="Status"/> changes, and only then.
 /// </summary>
-public interface IChannelPlatform
+public interface IChannelPlatform : INotifyChanged
 {
     /// <summary>The destination it belongs to ("twitch").</summary>
     string DestinationId { get; }
@@ -105,9 +107,6 @@ public interface IChannelPlatform
     int TitleMaxLength { get; }
 
     ChannelStatus Status { get; }
-
-    /// <summary>Raised on any thread when <see cref="Status"/> changes, and only then.</summary>
-    event EventHandler? Changed;
 
     /// <summary>Her current title on the platform. Works when she isn't live too.</summary>
     Task<TitleResult> ReadTitleAsync(CancellationToken cancellationToken = default);

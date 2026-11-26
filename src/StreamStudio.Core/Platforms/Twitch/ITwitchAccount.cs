@@ -1,3 +1,5 @@
+using StreamStudio.Core.Common;
+
 namespace StreamStudio.Core.Platforms.Twitch;
 
 /// <summary>The permissions to ask Twitch for besides the stream title's: the ones her alerts need (0.12.0).</summary>
@@ -10,16 +12,14 @@ public interface ITwitchScopeNeeds
 /// Her Twitch sign-in for the viewer count and stream title (0.11.0), and alerts (0.12.0), with Stream Studio's own
 /// Client ID (or the Client ID of an app she registered herself) and Twitch's Device Code Grant Flow: no client secret,
 /// no web server, no port. Nothing is sent to Twitch until she connects, and nothing after she disconnects.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when <see cref="Status"/> or <see cref="Scopes"/> changes.
 /// </summary>
-public interface ITwitchAccount
+public interface ITwitchAccount : INotifyChanged
 {
     TwitchAccountStatus Status { get; }
 
     /// <summary>The permissions she approved, once Twitch has said (null until then, and while she isn't connected).</summary>
     IReadOnlySet<string>? Scopes { get; }
-
-    /// <summary>Raised on any thread when <see cref="Status"/> or <see cref="Scopes"/> changes.</summary>
-    event EventHandler? Changed;
 
     /// <summary>
     /// Starts connecting with this Client ID (or the saved one, then Stream Studio's own, when it's blank): Twitch gives a

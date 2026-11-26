@@ -1,26 +1,36 @@
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 
 namespace StreamStudio.Core.Tools;
 
-/// <summary>Holds what the tools look like right now and says when that changes.</summary>
+/// <summary>
+/// Holds what the tools look like right now and says when that changes. Every change makes a new snapshot, and each one
+/// raises <see cref="Changed"/>, even when it looks the same as the last.
+/// </summary>
 internal sealed class ToolStatusTracker
 {
     private readonly ToolManifest _manifest;
     private readonly ISettingsService _settings;
     private readonly ToolVerifier _verifier;
-    private readonly Action _changed;
-    private ToolSnapshot _snapshot;
+    private readonly ObservableState<ToolSnapshot> _snapshot;
 
-    public ToolStatusTracker(ToolManifest manifest, ISettingsService settings, ToolVerifier verifier, Action changed)
+    /// <param name="sender">Who listeners see raising <see cref="Changed"/>.</param>
+    public ToolStatusTracker(ToolManifest manifest, ISettingsService settings, ToolVerifier verifier, object sender)
     {
         _manifest = manifest;
         _settings = settings;
         _verifier = verifier;
-        _changed = changed;
-        _snapshot = CreateQuickSnapshot(null);
+        _snapshot = new ObservableState<ToolSnapshot>(CreateQuickSnapshot(null), sender, ReferenceEqualityComparer.Instance);
     }
 
-    internal ToolSnapshot Snapshot => _snapshot;
+    internal ToolSnapshot Snapshot => _snapshot.Current;
+
+    /// <summary>Raised after every new snapshot. A listener that throws reaches the code that made the change.</summary>
+    internal event EventHandler? Changed
+    {
+        add => _snapshot.Changed += value;
+        remove => _snapshot.Changed -= value;
+    }
 
     internal volatile bool EngineInstalling;
 
@@ -110,11 +120,13 @@ internal sealed class ToolStatusTracker
         return new ToolSnapshot(status, mediaPath, ffmpegPath, ffprobePath, ready);
     }
 
-    internal void SetFailed(string error) => SetSnapshot(_snapshot with { Status = _snapshot.Status with { State = ToolsState.Failed, Error = error } });
+    internal void SetFailed(string error) => Update(s => s with { Status = s.Status with { State = ToolsState.Failed, Error = error } });
 
-    internal void SetSnapshot(ToolSnapshot snapshot)
-    {
-        _snapshot = snapshot;
-        _changed();
-    }
+    /// <summary>Fills in the built-in engine's part of the snapshot now.</summary>
+    internal void SetEngine(bool installed, string? error) => Update(s => WithEngine(s, installed, error));
+
+    internal void SetSnapshot(ToolSnapshot snapshot) => Update(_ => snapshot);
+
+    /// <summary>Makes the next snapshot from the current one, in one step.</summary>
+    internal void Update(Func<ToolSnapshot, ToolSnapshot> change) => _snapshot.Update(change);
 }

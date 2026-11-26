@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Shell;
 
@@ -15,7 +16,7 @@ public readonly record struct CloseQuestionResult(CloseButtonAnswer Answer, bool
 /// while live. The question shows inside the window. Before the window has loaded, or if the question doesn't reach
 /// the screen in time, a plain Windows message asks instead, so the X is never left dead.
 /// </summary>
-public sealed class CloseQuestions
+public sealed class CloseQuestions : INotifyChanged
 {
     /// <summary>How long the window's own question has to get on screen before the message box takes over.</summary>
     public static readonly TimeSpan ShowDeadline = TimeSpan.FromSeconds(2);

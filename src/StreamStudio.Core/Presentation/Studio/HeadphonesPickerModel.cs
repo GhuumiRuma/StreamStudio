@@ -20,19 +20,17 @@ public sealed record HeadphonesPickerState(
 
 /// <summary>
 /// The headphones picker's logic: list, pick, and follow the engine when the headphones change some other way (undo
-/// or redo). The picker only draws it. <see cref="Changed"/> can arrive on any thread.
+/// or redo). The picker only draws it. Every step redraws, and once the picker has gone its changes are dropped.
 /// </summary>
-public sealed class HeadphonesPickerModel : IDisposable
+public sealed class HeadphonesPickerModel : PageModel<HeadphonesPickerState>, IDisposable
 {
     private readonly IEngineHeadphones _headphones;
     private readonly IEngineSupervisor _engine;
     private readonly IUndoHistory _history;
-    private readonly object _lock = new();
-    private HeadphonesPickerState _state = HeadphonesPickerState.Initial;
     private int _version;
-    private bool _disposed;
 
     public HeadphonesPickerModel(IEngineHeadphones headphones, IEngineSupervisor engine, IUndoHistory history)
+        : base(HeadphonesPickerState.Initial, ReferenceEqualityComparer.Instance)
     {
         _headphones = headphones;
         _engine = engine;
@@ -41,34 +39,24 @@ public sealed class HeadphonesPickerModel : IDisposable
         _engine.StatusChanged += OnEngineChanged;
     }
 
-    public event EventHandler? Changed;
-
-    public HeadphonesPickerState State
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _state;
-            }
-        }
-    }
-
     public async Task LoadAsync()
     {
-        int version;
-        lock (_lock)
+        var version = 0;
+        var started = UpdateWhileOpen(s =>
         {
-            if (_state.Saving || _disposed)
+            if (s.Saving)
             {
-                return;
+                return s;
             }
 
             version = ++_version;
-            _state = _state with { Loading = true, Problem = null, Note = null };
+            return s with { Loading = true, Problem = null, Note = null };
+        });
+        if (!started)
+        {
+            return;
         }
 
-        Raise();
         try
         {
             var choice = await _headphones.GetAsync().ConfigureAwait(false);
@@ -86,20 +74,23 @@ public sealed class HeadphonesPickerModel : IDisposable
 
     public async Task PickAsync(string id)
     {
-        string name, previous, previousName;
-        lock (_lock)
+        string name = "", previous = "", previousName = "";
+        var picked = UpdateWhileOpen(s =>
         {
-            if (_state.Saving || string.IsNullOrEmpty(id) || string.Equals(id, _state.CurrentId, StringComparison.Ordinal))
+            if (s.Saving || string.IsNullOrEmpty(id) || string.Equals(id, s.CurrentId, StringComparison.Ordinal))
             {
-                return;
+                return s;
             }
 
-            name = _state.Devices.FirstOrDefault(d => string.Equals(d.Value, id, StringComparison.Ordinal))?.Name ?? id;
-            (previous, previousName) = (_state.CurrentId, _state.CurrentName);
-            _state = _state with { Saving = true, Problem = null, Note = null, CurrentId = id, CurrentName = name };
+            name = s.Devices.FirstOrDefault(d => string.Equals(d.Value, id, StringComparison.Ordinal))?.Name ?? id;
+            (previous, previousName) = (s.CurrentId, s.CurrentName);
+            return s with { Saving = true, Problem = null, Note = null, CurrentId = id, CurrentName = name };
+        });
+        if (!picked)
+        {
+            return;
         }
 
-        Raise();
         try
         {
             await _headphones.SetAsync(id, name).ConfigureAwait(false);
@@ -108,32 +99,28 @@ public sealed class HeadphonesPickerModel : IDisposable
             var note = string.Equals(id, HeadphonesChoice.DefaultId, StringComparison.Ordinal)
                 ? HeadphonesWords.PlaysThroughWindowsDefault
                 : HeadphonesWords.PlaysThrough(name);
-            Update(s => s with { Note = note });
+            UpdateWhileOpen(s => s with { Note = note });
         }
         catch (Exception ex)
         {
-            Update(s => s with { CurrentId = previous, CurrentName = previousName, Problem = HeadphonesWords.CouldntSwitch(name) + ObsErrors.Describe(ex, builtInEngine: true) });
+            UpdateWhileOpen(s => s with { CurrentId = previous, CurrentName = previousName, Problem = HeadphonesWords.CouldntSwitch(name) + ObsErrors.Describe(ex, builtInEngine: true) });
         }
         finally
         {
-            Update(s => s with { Saving = false });
+            UpdateWhileOpen(s => s with { Saving = false });
         }
     }
 
     public void Dispose()
     {
-        lock (_lock)
-        {
-            _disposed = true;
-        }
-
+        Close();
         _headphones.Changed -= OnHeadphonesChanged;
         _engine.StatusChanged -= OnEngineChanged;
     }
 
     // Undo and redo switch the headphones without the picker: show them, and drop a note that is no longer true.
     private void OnHeadphonesChanged(object? sender, HeadphonesChangedEventArgs e) =>
-        Update(s => s with { CurrentId = e.DeviceId, CurrentName = e.DeviceName, Note = null, Problem = null });
+        UpdateWhileOpen(s => s with { CurrentId = e.DeviceId, CurrentName = e.DeviceName, Note = null, Problem = null });
 
     // Asked while the engine was starting or restarting: ask again once it's back.
     private void OnEngineChanged(object? sender, EventArgs e)
@@ -145,35 +132,7 @@ public sealed class HeadphonesPickerModel : IDisposable
         }
     }
 
-    private void Apply(int version, Func<HeadphonesPickerState, HeadphonesPickerState> change)
-    {
-        lock (_lock)
-        {
-            if (version != _version || _disposed)
-            {
-                return;
-            }
-
-            _state = change(_state);
-        }
-
-        Raise();
-    }
-
-    private void Update(Func<HeadphonesPickerState, HeadphonesPickerState> change)
-    {
-        lock (_lock)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _state = change(_state);
-        }
-
-        Raise();
-    }
-
-    private void Raise() => Changed?.Invoke(this, EventArgs.Empty);
+    // Only the newest load may change what the picker shows.
+    private void Apply(int version, Func<HeadphonesPickerState, HeadphonesPickerState> change) =>
+        UpdateWhileOpen(s => version == _version ? change(s) : s);
 }

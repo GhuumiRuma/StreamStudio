@@ -5,6 +5,7 @@ using StreamStudio.Core.Engine;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Tests.Obs;
+using StreamStudio.Core.Tests.Presentation;
 using StreamStudio.Engine.Contracts.Ipc;
 using static StreamStudio.Core.Tests.Obs.ObsStudioServiceLayoutTests;
 
@@ -277,6 +278,29 @@ public sealed class TikTokLayoutServiceTests : IDisposable
         Assert.Equal(1, tiktok.Gets);
         Assert.Equal(["on Scene"], tiktok.Previews);
         Assert.Equal("Scene", service.Editing);
+    }
+
+    [Fact]
+    public async Task A_listener_that_throws_is_logged_and_skips_the_listeners_after_it()
+    {
+        await using var harness = new EngineTestHarness();
+        var studio = StubInterface.Create<IObsStudio>();
+        StubInterface.Of(studio).Set("State", ObsStudioState.Disconnected("Stream Studio overlay"));
+        var log = new CaptureLogger<TikTokLayoutService>();
+        using var service = new TikTokLayoutService(harness.Supervisor, studio, log);
+        var later = 0;
+        service.Changed += (sender, _) =>
+        {
+            Assert.Same(service, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        service.Changed += (_, _) => Interlocked.Increment(ref later);
+
+        await service.EditAsync("Scene", TestContext.Current.CancellationToken);
+
+        Assert.Equal("Scene", service.Editing);
+        Assert.Equal(0, Volatile.Read(ref later));
+        Assert.Contains(log.Messages, m => m.StartsWith("Warning: A TikTok picture listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal));
     }
 
     private static TikTokLayoutService Create(EngineTestHarness harness, IObsStudio studio) =>

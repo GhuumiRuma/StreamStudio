@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Storage;
 
@@ -192,20 +193,7 @@ internal static class ObsImportLocator
         }
     }
 
-    private static JsonObject? ReadCollectionWithRetry(string path)
-    {
-        for (var attempt = 0; attempt < 4; attempt++)
-        {
-            if (ReadCollection(path) is { } collection)
-            {
-                return collection;
-            }
-
-            Thread.Sleep(50);
-        }
-
-        return null;
-    }
+    private static JsonObject? ReadCollectionWithRetry(string path) => IoRetry.UntilFound(() => ReadCollection(path), attempts: 4, TimeSpan.FromMilliseconds(50));
 
     private static (IniDocument? Basic, JsonObject? StreamEncoder) ReadProfile(string configRoot)
     {

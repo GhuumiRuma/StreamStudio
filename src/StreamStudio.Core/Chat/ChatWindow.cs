@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 
 namespace StreamStudio.Core.Chat;
@@ -6,8 +7,10 @@ namespace StreamStudio.Core.Chat;
 /// <summary>
 /// The chat window she can put over a game (0.9.0): Twitch chat in a small window that stays on top. Locked, clicks
 /// and the mouse wheel go straight through it to the game. Unlocked, she can move, resize and scroll it.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when it opens, closes, locks or unlocks, or moves to
+/// another screen.
 /// </summary>
-public interface IChatWindow
+public interface IChatWindow : INotifyChanged
 {
     /// <summary>The window is showing.</summary>
     bool IsOpen { get; }
@@ -20,9 +23,6 @@ public interface IChatWindow
     /// and for a moment after it opens.
     /// </summary>
     ChatWindowScreen? Screen { get; }
-
-    /// <summary>It opened, closed, locked or unlocked, or moved to another screen. Raised on any thread.</summary>
-    event EventHandler? Changed;
 
     /// <summary>Pops it out, unlocked so she can put it where she wants. Nothing happens if it's already open.</summary>
     void Open();

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Chat;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Studio;
 using StreamStudio.Engine.Contracts.Ipc;
 
@@ -242,14 +243,7 @@ public sealed class TikTokChatGuard : ITikTokChatGuard, IHostedService, IDisposa
             _report = report;
         }
 
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "A chat on TikTok listener failed.");
-        }
+        SafeEvents.Raise(Changed, this, _logger, LogLevel.Warning, "A chat on TikTok listener failed.");
     }
 
     /// <returns>The engine's answer, or null when it didn't give one.</returns>

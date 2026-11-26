@@ -84,6 +84,41 @@ public sealed class HeadphonesPickerModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_step_of_a_pick_redraws_even_when_the_engine_echoes_what_is_already_shown()
+    {
+        await _model.LoadAsync();
+        var seen = new List<HeadphonesPickerState>();
+        _model.Changed += (sender, _) =>
+        {
+            Assert.Same(_model, sender);
+            seen.Add(_model.State);
+        };
+
+        await _model.PickAsync("b");
+
+        Assert.Equal(4, seen.Count);
+        Assert.True(seen[0].Saving);
+        Assert.Equal(seen[0], seen[1]);
+        Assert.Contains("Headset B", seen[2].Note);
+        Assert.False(seen[3].Saving);
+    }
+
+    [Fact]
+    public async Task A_disposed_picker_neither_loads_nor_redraws()
+    {
+        var raised = 0;
+        _model.Changed += (_, _) => raised++;
+        _model.Dispose();
+
+        await _model.LoadAsync();
+        _headphones.Set.Clear();
+        await _headphones.SetAsync("b", "Headset B");
+
+        Assert.Equal(0, raised);
+        Assert.Same(HeadphonesPickerState.Initial, _model.State);
+    }
+
+    [Fact]
     public async Task A_failed_switch_goes_back_to_the_headphones_in_use()
     {
         await _model.LoadAsync();

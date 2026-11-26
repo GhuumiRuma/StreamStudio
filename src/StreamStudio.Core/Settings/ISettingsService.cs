@@ -4,7 +4,7 @@ namespace StreamStudio.Core.Settings;
 
 /// <summary>
 /// Owns settings.json. <see cref="IStateSource{TState}.Current"/> is an immutable snapshot (never modify it); every
-/// update clones, applies the change, saves atomically and then raises <see cref="IStateStore{TState}.Changed"/>.
+/// update clones, applies the change, saves atomically and then raises <see cref="Common.INotifyChanged.Changed"/>.
 /// </summary>
 public interface ISettingsService : IStateStore<AppSettings>
 {

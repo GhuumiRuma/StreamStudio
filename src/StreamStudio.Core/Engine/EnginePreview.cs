@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Engine.Contracts.Ipc;
 
@@ -60,14 +61,12 @@ public static class EnginePicture
 /// The built-in engine's live picture, drawn by the page on a canvas about 30 times a second straight from shared
 /// memory (no screenshots, no network). The engine only draws it while a canvas is on screen and the window is
 /// visible, and drawing it never slows the stream: it's a separate small copy of the picture.
+/// <see cref="INotifyChanged.Changed"/> is raised (on any thread) when <see cref="Available"/> may have changed.
 /// </summary>
-public interface IEnginePreview
+public interface IEnginePreview : INotifyChanged
 {
     /// <summary>True when the page can draw the engine's picture: the built-in engine runs and has the shared memory.</summary>
     bool Available { get; }
-
-    /// <summary>Raised (on any thread) when <see cref="Available"/> may have changed.</summary>
-    event EventHandler? Changed;
 
     /// <summary>A canvas showing the picture is on the page. Dispose it when the canvas goes away.</summary>
     IDisposable Show();

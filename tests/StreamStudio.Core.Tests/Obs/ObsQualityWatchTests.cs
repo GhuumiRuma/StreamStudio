@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Presentation;
 
 namespace StreamStudio.Core.Tests.Obs;
@@ -16,6 +17,8 @@ public sealed class ObsQualityWatchTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ss-quality-" + Guid.NewGuid().ToString("N"));
     private readonly CountingTime _time = new(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
     private int _advanced;
+    private readonly AppPaths _paths;
+    private readonly TestSettings _settings = new();
     private readonly StubInterface _connection;
     private readonly ObsQualityService _quality;
     private int _calls;
@@ -23,19 +26,46 @@ public sealed class ObsQualityWatchTests : IDisposable
 
     public ObsQualityWatchTests()
     {
-        var paths = AppPaths.ForRoot(_root);
-        paths.EnsureCreated();
-        var settings = new TestSettings();
-        settings.Current.VideoEngine = VideoEngineKind.BuiltIn;
+        _paths = AppPaths.ForRoot(_root);
+        _paths.EnsureCreated();
+        _settings.Current.VideoEngine = VideoEngineKind.BuiltIn;
         _connection = StubInterface.Of(StubInterface.Create<IObsConnection>());
         _connection.Set("IsConnected", false).Set("Capabilities", Caps).On("RequestBatchAsync", _ => Answer());
-        _quality = new ObsQualityService((IObsConnection)(object)_connection, new TestObsProcess(null), StubInterface.Create<IObsProfile>(), settings, paths, _time, NullLogger<ObsQualityService>.Instance);
+        _quality = new ObsQualityService((IObsConnection)(object)_connection, new TestObsProcess(null), StubInterface.Create<IObsProfile>(), _settings, _paths, _time, NullLogger<ObsQualityService>.Instance);
     }
 
     public void Dispose()
     {
         _quality.Dispose();
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
+    }
+
+    [Fact]
+    public void Losing_the_engine_twice_says_so_once_and_a_listener_that_throws_is_only_logged()
+    {
+        var log = new CaptureLogger<ObsQualityService>();
+        using var quality = new ObsQualityService((IObsConnection)(object)_connection, new TestObsProcess(null), StubInterface.Create<IObsProfile>(), _settings, _paths, _time, log);
+        var seen = new List<string?>();
+        quality.Changed += (sender, _) =>
+        {
+            Assert.Same(quality, sender);
+            seen.Add(quality.Current.Problem);
+        };
+
+        _connection.Raise("Disconnected");
+        _connection.Raise("Disconnected");
+        Assert.Equal([ObsQualityState.EngineStarting.Problem], seen);
+
+        var later = 0;
+        quality.Changed += (_, _) => throw new InvalidOperationException("The page broke.");
+        quality.Changed += (_, _) => later++;
+        _settings.Current.VideoEngine = VideoEngineKind.OwnObs;
+        _connection.Raise("Disconnected");
+
+        Assert.Equal(ObsQualityState.NotConnected.Problem, quality.Current.Problem);
+        Assert.Equal(2, seen.Count);
+        Assert.Equal(0, later);
+        Assert.Contains(log.Messages, m => m.StartsWith("Debug: An OBS quality listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal));
     }
 
     [Fact]

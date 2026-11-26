@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Tests.Engine;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -131,6 +132,36 @@ public sealed class ObsAudioServiceTests : IDisposable
         visibility.SetVisible(false);
         await EventuallyAsync(() => (server.Identifies.Last() & ObsEventSubscriptions.InputVolumeMeters) == 0);
         Assert.Empty(audio.Levels);
+    }
+
+    [Fact]
+    public async Task MixerAndMeterListenersThatThrowAreLoggedAndSkipTheListenersAfterThem()
+    {
+        await using var server = await AudioServerAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = await StudioAsync(controller);
+        var visibility = new TestVisibility(true);
+        var log = new CaptureLogger<ObsAudioService>();
+        var later = 0;
+        using var audio = new ObsAudioService(controller, studio, new TestSettings(server.Port), new FakeTimeProvider(), log, visibility);
+        await EventuallyAsync(() => audio.State.Find("Mic") is not null);
+        audio.StateChanged += (sender, _) =>
+        {
+            Assert.Same(audio, sender);
+            throw new InvalidOperationException("The mixer broke.");
+        };
+        audio.StateChanged += (_, _) => Interlocked.Increment(ref later);
+        audio.LevelsChanged += (_, _) => throw new InvalidOperationException("The meter broke.");
+        audio.LevelsChanged += (_, _) => Interlocked.Increment(ref later);
+
+        await server.EmitEventAsync("InputMuteStateChanged", new JsonObject { ["inputName"] = "Mic", ["inputMuted"] = true }, ObsEventSubscriptions.Inputs);
+        await EventuallyAsync(() => log.Messages.Any(m => m.StartsWith("Debug: A mixer listener failed.", StringComparison.Ordinal) && m.Contains("The mixer broke.", StringComparison.Ordinal)));
+        using var watch = audio.WatchLevels();
+        await EventuallyAsync(() => (server.Identifies.Last() & ObsEventSubscriptions.InputVolumeMeters) != 0);
+        await server.EmitEventAsync("InputVolumeMeters", new JsonObject { ["inputs"] = new JsonArray(new JsonObject { ["inputName"] = "Mic", ["inputLevelsMul"] = new JsonArray(new JsonArray(0.1, 0.5, 0.25)) }) }, ObsEventSubscriptions.InputVolumeMeters);
+
+        await EventuallyAsync(() => log.Messages.Any(m => m.StartsWith("Debug: A level meter listener failed.", StringComparison.Ordinal) && m.Contains("The meter broke.", StringComparison.Ordinal)));
+        Assert.Equal(0, Volatile.Read(ref later));
     }
 
     [Fact]

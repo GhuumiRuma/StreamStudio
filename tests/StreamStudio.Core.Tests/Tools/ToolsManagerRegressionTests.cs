@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
@@ -155,7 +156,7 @@ public sealed class ToolsManagerRegressionTests : IDisposable
         }
     }
 
-    private ToolsManager Manager(AppPaths paths, ToolManifest manifest, HttpMessageHandler handler, IToolProcessRunner runner)
+    private ToolsManager Manager(AppPaths paths, ToolManifest manifest, HttpMessageHandler handler, IToolRunner runner)
     {
         paths.EnsureCreated();
         var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
@@ -185,29 +186,29 @@ public sealed class ToolsManagerRegressionTests : IDisposable
     }
     private sealed class ThrowingHandler : HttpMessageHandler { protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => throw new HttpRequestException("no network"); }
     private sealed class CancelingHandler(CancellationTokenSource cts) : HttpMessageHandler { protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) { cts.Cancel(); return Task.FromCanceled<HttpResponseMessage>(cancellationToken); } }
-    private sealed class CountingRunner : IToolProcessRunner
+    private sealed class CountingRunner : IToolRunner
     {
         public int Calls { get; private set; }
-        public Task<ToolProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken cancellationToken)
+        public Task<ToolRunResult> RunAsync(ToolRun run, CancellationToken cancellationToken)
         {
             Calls++;
-            if (Path.GetFileName(fileName).Equals("mediamtx.exe", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolProcessResult(0, "v1.0.0"));
-            if (arguments.Contains("-protocols")) return Task.FromResult(new ToolProcessResult(0, "rtmp\nrtmps"));
-            if (arguments.Contains("-encoders")) return Task.FromResult(new ToolProcessResult(0, "libx264"));
-            return Task.FromResult(new ToolProcessResult(0, "ffmpeg version 2.0.0"));
+            if (Path.GetFileName(run.Program).Equals("mediamtx.exe", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolRunResult(0, "v1.0.0", ""));
+            if (run.Arguments.Contains("-protocols")) return Task.FromResult(new ToolRunResult(0, "rtmp\nrtmps", ""));
+            if (run.Arguments.Contains("-encoders")) return Task.FromResult(new ToolRunResult(0, "libx264", ""));
+            return Task.FromResult(new ToolRunResult(0, "ffmpeg version 2.0.0", ""));
         }
     }
-    private sealed class ProblemRunner(string mode) : IToolProcessRunner
+    private sealed class ProblemRunner(string mode) : IToolRunner
     {
-        public Task<ToolProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken cancellationToken) => mode switch
+        public Task<ToolRunResult> RunAsync(ToolRun run, CancellationToken cancellationToken) => mode switch
         {
-            "timeout" => Task.FromCanceled<ToolProcessResult>(new CancellationToken(true)),
+            "timeout" => Task.FromCanceled<ToolRunResult>(new CancellationToken(true)),
             "win32" => throw new Win32Exception(193),
-            "no-rtmps" when arguments.Contains("-protocols") => Task.FromResult(new ToolProcessResult(0, "rtmp")),
-            "no-x264" when arguments.Contains("-encoders") => Task.FromResult(new ToolProcessResult(0, "h264_nvenc")),
-            _ when arguments.Contains("-protocols") => Task.FromResult(new ToolProcessResult(0, "rtmp\nrtmps")),
-            _ when arguments.Contains("-encoders") => Task.FromResult(new ToolProcessResult(0, "libx264")),
-            _ => Task.FromResult(new ToolProcessResult(0, "ffmpeg version custom")),
+            "no-rtmps" when run.Arguments.Contains("-protocols") => Task.FromResult(new ToolRunResult(0, "rtmp", "")),
+            "no-x264" when run.Arguments.Contains("-encoders") => Task.FromResult(new ToolRunResult(0, "h264_nvenc", "")),
+            _ when run.Arguments.Contains("-protocols") => Task.FromResult(new ToolRunResult(0, "rtmp\nrtmps", "")),
+            _ when run.Arguments.Contains("-encoders") => Task.FromResult(new ToolRunResult(0, "libx264", "")),
+            _ => Task.FromResult(new ToolRunResult(0, "ffmpeg version custom", "")),
         };
     }
 }
