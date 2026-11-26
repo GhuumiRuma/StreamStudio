@@ -32,6 +32,13 @@ internal enum TwitchReplyKind
     SignInLost,
 }
 
+internal static class TwitchReplyKindExtensions
+{
+    /// <summary>Twitch answered no (400, 401, 403 or 404): asking the same way again won't help.</summary>
+    public static bool IsRefusal(this TwitchReplyKind kind) =>
+        kind is TwitchReplyKind.BadRequest or TwitchReplyKind.Unauthorized or TwitchReplyKind.Forbidden or TwitchReplyKind.NotFound;
+}
+
 /// <summary>Twitch's rate-limit headers (Ratelimit-Limit, Ratelimit-Remaining, Ratelimit-Reset), when it sent them.</summary>
 internal readonly record struct TwitchRateLimit(int? Limit, int? Remaining, DateTimeOffset? Reset);
 

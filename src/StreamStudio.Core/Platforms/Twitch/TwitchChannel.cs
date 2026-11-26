@@ -32,6 +32,9 @@ internal sealed class TwitchChannel : IChannelPlatform, IDisposable
     /// <summary>After this many asks in a row without an answer, the count says it's unavailable.</summary>
     internal const int FailuresBeforeUnavailable = 3;
 
+    /// <summary>The wait after asks in a row without an answer: <see cref="PollEvery"/>, doubling each time, at most <see cref="MaxWait"/>.</summary>
+    private static readonly BackoffSchedule FailedWaits = new(new[] { 1, 2, 4, 8 }.Select(times => PollEvery * times > MaxWait ? MaxWait : PollEvery * times));
+
     private const int MaxDetailLength = 150;
 
     private readonly TwitchAccount _account;
@@ -245,8 +248,10 @@ internal sealed class TwitchChannel : IChannelPlatform, IDisposable
         var failures = 0;
         try
         {
-            while (!cancellationToken.IsCancellationRequested)
+            // Settles only to stop: when asking is cancelled, or her sign-in is gone (the account's change stops this).
+            await TwitchRetry.UntilSettledAsync<bool>(async _ =>
             {
+                if (cancellationToken.IsCancellationRequested) return true;
                 var reply = await _account.CallAsync(_api.GetStreamAsync, cancellationToken).ConfigureAwait(false);
                 TimeSpan wait;
                 if (reply.Ok)
@@ -257,15 +262,13 @@ internal sealed class TwitchChannel : IChannelPlatform, IDisposable
                 }
                 else if (reply.Kind is TwitchReplyKind.NotConnected or TwitchReplyKind.SignInLost)
                 {
-                    // Her sign-in is gone: the account's change stops this.
-                    return;
+                    return true;
                 }
                 else
                 {
                     failures++;
                     if (failures >= FailuresBeforeUnavailable) Show(round, ViewerCount.Unavailable);
-                    var backoff = TimeSpan.FromSeconds(PollEvery.TotalSeconds * Math.Pow(2, Math.Min(failures - 1, 3)));
-                    wait = backoff > MaxWait ? MaxWait : backoff;
+                    wait = FailedWaits.Delay(failures);
                 }
 
                 // Twitch's rate-limit headers: when it says to wait (429), or there's nothing left this minute, wait until it resets.
@@ -280,8 +283,8 @@ internal sealed class TwitchChannel : IChannelPlatform, IDisposable
                     _logger.LogDebug("Twitch viewer count: no answer this time ({Kind}); asking again in {Seconds} s.", reply.Kind, (int)wait.TotalSeconds);
                 }
 
-                await Task.Delay(wait, _time, cancellationToken).ConfigureAwait(false);
-            }
+                return TwitchRetry.After(wait);
+            }, _time, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
