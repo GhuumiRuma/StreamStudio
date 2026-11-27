@@ -47,6 +47,12 @@ public static class ShallotBroadcast
         if (ticker) Hide(studio, shallot.Graphics.TickerTextId);
     }
 
+    public static void TakeOffAir(StudioState studio, ShallotState shallot)
+    {
+        Hide(studio, shallot);
+        shallot.OnAirRundownId = null;
+    }
+
     public static bool IsVisible(StudioState studio, string? id) =>
         id is not null && studio.Texts.FirstOrDefault(text => text.Id == id)?.Visible == true;
 
