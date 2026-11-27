@@ -70,6 +70,25 @@ public sealed class ShallotBroadcastTests
     }
 
     [Fact]
+    public void Taking_news_off_air_clears_the_story_and_hides_only_news_graphics()
+    {
+        var studio = new StudioState { Texts = [new TextItem { Id = "mine", Visible = true }] };
+        var shallot = ShallotState.CreateDefault();
+        shallot.Graphics.UseTicker = true;
+        shallot.OnAirRundownId = shallot.Selected!.Id;
+        ShallotBroadcast.Take(studio, shallot, shallot.Selected, DateTimeOffset.UtcNow);
+
+        ShallotBroadcast.TakeOffAir(studio, shallot);
+
+        Assert.Null(shallot.OnAirRundownId);
+        Assert.True(studio.Texts.Single(text => text.Id == "mine").Visible);
+        Assert.All(studio.Texts.Where(text => text.Id != "mine"), text => Assert.False(text.Visible));
+
+        ShallotBroadcast.Take(studio, shallot, shallot.Selected!, DateTimeOffset.UtcNow);
+        Assert.All(studio.Texts.Where(text => text.Id != "mine"), text => Assert.True(text.Visible));
+    }
+
+    [Fact]
     public void Full_take_hides_managed_graphics_that_are_no_longer_enabled()
     {
         var studio = new StudioState();

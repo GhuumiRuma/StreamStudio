@@ -590,6 +590,8 @@ Choose **Live newsdesk** to use the same rundown on a live broadcast. Start the 
 **Go Live**, then use **Take to air** to apply the selected scene and the engine's real transition.
 Editing a name, headline or script does not change the viewers' picture until you take it. The bug,
 lower third and ticker can also be taken or removed one at a time.
+Press **Take News off air** to remove all News graphics and clear the on-air story. The current scene
+stays on and your stream keeps running.
 
 The teleprompter is private. Its script, mirroring, size and speed are saved in `shallot.json`, not
 the browser-source `studio.json` payload. Press **Start scrolling** when the presenter is ready;

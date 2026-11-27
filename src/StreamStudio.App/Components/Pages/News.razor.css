@@ -103,6 +103,7 @@
 .shallot-transition, .shallot-transition-time { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .shallot-transition-time > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px; }
 .shallot-transition-time small { color: #929aa8; font-size: 10px; }
+.shallot-take-actions { display: flex; flex-direction: column; gap: 6px; }
 .shallot-take, .shallot-primary-link, .shallot-primary-soft, .shallot-secondary, .shallot-text-button, .shallot-icon-button { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out; }
 .shallot-take { min-height: 40px; padding: 0 17px; border: 1px solid #ce3544; border-radius: 6px; background: #b52231; color: #fff; font: 750 14px/1 "Segoe UI Variable", sans-serif; cursor: pointer; box-shadow: 0 3px 12px rgba(181,34,49,.25); }
 .shallot-take:hover:not(:disabled) { background: #ce3544; }
@@ -201,7 +202,7 @@
     .shallot-graphic-control { padding: 13px 0; border-right: 0; border-bottom: 1px solid var(--app-border); }
     .shallot-graphic-control:last-child { border-bottom: 0; }
     .shallot-takebar { grid-template-columns: 1fr 1fr; }
-    .shallot-take { grid-column: 1 / -1; }
+    .shallot-take-actions { grid-column: 1 / -1; }
     .shallot-refine-panel { grid-template-columns: minmax(0, 1fr); }
     .shallot-refine-actions { justify-content: flex-start; }
 }
@@ -218,7 +219,7 @@
     .shallot-kit-part { grid-template-columns: 115px minmax(0, 1fr); }
     .shallot-standard-head { align-items: flex-start; flex-direction: column; }
     .shallot-takebar { grid-template-columns: minmax(0, 1fr); }
-    .shallot-take { grid-column: auto; }
+    .shallot-take-actions { grid-column: auto; }
 }
 
 @media (forced-colors: active) {

@@ -191,9 +191,13 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                     <div><input class="ss-input" type="number" min="50" max="20000" step="50" value="@State.TransitionDurationMs"
                                 disabled="@(_transitions.Transitions.Count == 0)" @onchange="SetTransitionDuration" /><small>ms</small></div>
                 </label>
-                <button type="button" class="shallot-take" disabled="@(!CanTake)" @onclick="TakeSelectedAsync">
-                    @(_taking ? "Taking…" : State.Mode == ShallotMode.Live ? "Take to air" : "Take on tape")
-                </button>
+                <div class="shallot-take-actions">
+                    <button type="button" class="shallot-take" disabled="@(!CanTake)" @onclick="TakeSelectedAsync">
+                        @(_taking ? "Taking…" : State.Mode == ShallotMode.Live ? "Take to air" : "Take on tape")
+                    </button>
+                    <button type="button" class="shallot-secondary" disabled="@_taking" @onclick="TakeNewsOffAir"
+                            title="Remove News graphics and keep the current scene">Take News off air</button>
+                </div>
             </div>
             <p class="shallot-private-note">Graphics and scene names stay private until you press Take. In record mode, take after recording starts so the transition lands in the recording.</p>
         </section>
@@ -817,6 +821,15 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     {
         Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.Hide(state, State));
         Toasts.ShowSuccess("Graphics taken off.");
+    }
+
+    private void TakeNewsOffAir()
+    {
+        if (_taking) return;
+        var snapshot = StudioJson.DeepClone(State);
+        Studio.Update(StudioAreas.Texts, state => ShallotBroadcast.TakeOffAir(state, snapshot));
+        UpdateState(state => state.OnAirRundownId = snapshot.OnAirRundownId);
+        Toasts.ShowSuccess("News is off air. The current scene stays on.");
     }
 
     private async Task TogglePrompter()
