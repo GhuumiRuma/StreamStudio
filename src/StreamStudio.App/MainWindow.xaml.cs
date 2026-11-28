@@ -38,9 +38,38 @@ public partial class MainWindow : Window, IMainWindowController
     private WebViewPreviewBridge? _previewBridge;
     private BlazorPageGuard? _guard;
     private bool _quitting;
+    private int _privateNewsWindows;
     private ThemePreference _currentTheme;
 
     public bool IsForeground => IsActive;
+
+    internal bool ProtectNewsFromCapture()
+    {
+        if (!Dispatcher.CheckAccess()) return Dispatcher.Invoke(ProtectNewsFromCapture);
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == 0) return false;
+        var exclusion = ChatWindowNative.KeepOutOfCaptures(handle);
+        if (!exclusion.Asked || !exclusion.KeptOut)
+        {
+            _logger.LogWarning("Windows could not protect News from capture (error {Error}, affinity {Affinity}).", exclusion.Error, exclusion.ReadBack);
+            return false;
+        }
+        _privateNewsWindows++;
+        return true;
+    }
+
+    internal void ReleaseNewsCaptureProtection()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.Invoke(ReleaseNewsCaptureProtection);
+            return;
+        }
+        if (_privateNewsWindows == 0 || --_privateNewsWindows != 0) return;
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle != 0 && !ChatWindowNative.AllowCaptures(handle))
+            _logger.LogWarning("Windows could not restore capture of the Stream Studio window.");
+    }
 
     /// <param name="services">The window's page (BlazorWebView) resolves its own components from these.</param>
     internal MainWindow(

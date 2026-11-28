@@ -593,8 +593,10 @@ lower third and ticker can also be taken or removed one at a time.
 Press **Take News off air** to remove all News graphics and clear the on-air story. The current scene
 stays on and your stream keeps running.
 
-The teleprompter is private. Its script, mirroring, size and speed are saved in `shallot.json`, not
-the browser-source `studio.json` payload. Press **Start scrolling** when the presenter is ready;
+The teleprompter is centered above the scene. The script is not added to the
+broadcast picture. While News is open, Windows is asked to leave the entire Stream Studio window out
+of supported screen captures; if it cannot, the script is hidden. The script, mirroring, size and speed are saved in `shallot.json`, not
+the browser-source `studio.json` payload. Turn on **Scroll script** when the presenter is ready;
 **Edit script**, **Back to top**, **Mirror text** and **High contrast** are presenter controls, not
 on-stream graphics.
 
