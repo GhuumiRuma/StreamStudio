@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\StreamStudio.App\StreamStudio.App.csproj" />
     <ProjectReference Include="..\..\src\StreamStudio.Core\StreamStudio.Core.csproj" />
     <ProjectReference Include="..\..\src\StreamStudio.Overlay\StreamStudio.Overlay.csproj" />
   </ItemGroup>

@@ -59,6 +59,17 @@ export function detach(target) {
     instances.delete(viewport);
 }
 
+export async function clearPrivateContent(viewportId, editorId) {
+    const viewport = resolve(viewportId);
+    if (viewport) {
+        detach(viewport);
+        viewport.replaceChildren();
+    }
+    const editor = resolve(editorId);
+    if (editor) editor.value = '';
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+
 function tick(viewport, state, time) {
     if (!state.playing) return;
     if (state.previous !== 0) {

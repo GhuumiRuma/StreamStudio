@@ -82,7 +82,7 @@ public sealed class ShallotState
     public ShallotPrompter Prompter { get; set; } = new();
 
     public ShallotRundownItem? Selected =>
-        Rundown.FirstOrDefault(item => item.Id == SelectedRundownId) ?? Rundown.FirstOrDefault();
+        Rundown.FirstOrDefault(item => item.Id == SelectedRundownId);
 
     public ShallotRundownItem? OnAir =>
         Rundown.FirstOrDefault(item => item.Id == OnAirRundownId);
@@ -147,7 +147,6 @@ public sealed class ShallotState
         return new ShallotState
         {
             Rundown = rundown,
-            SelectedRundownId = rundown[0].Id,
         };
     }
 }

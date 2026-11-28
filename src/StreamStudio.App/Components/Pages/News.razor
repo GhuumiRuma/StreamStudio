@@ -17,6 +17,7 @@
 @inject IJSRuntime JS
 @inject TimeProvider Clock
 @inject ILogger<News> Logger
+@inject MainWindow MainWindow
 
 <!--
 THESIS: A broadcast is a cue sheet in motion, not a collection of unrelated graphics; the page refuses dashboard-card sprawl.
@@ -146,7 +147,67 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                 </div>
             </div>
 
+            <section class="shallot-prompter" aria-labelledby="shallot-prompter-title">
+                <div class="shallot-section-head">
+                    <div>
+                        <h2 id="shallot-prompter-title">Teleprompter</h2>
+                        <p>Windows keeps this app window out of supported screen captures while News is open.</p>
+                    </div>
+                    @if (_captureProtected && Selected is not null)
+                    {
+                        <button type="button" class="shallot-text-button" @onclick="ToggleScriptEditing">@(_editingScript ? "Read script" : "Edit script")</button>
+                    }
+                </div>
+                @if (!_captureProtected)
+                {
+                    <p class="ss-problem" role="alert">The script is hidden because Windows could not protect this window from screen capture. Close and reopen News to try again.</p>
+                }
+                else if (Selected is { } promptStory)
+                {
+                    @if (_editingScript)
+                    {
+                        <label class="shallot-script-edit">
+                            <span class="ss-visually-hidden">Script for @promptStory.Slug</span>
+                            <textarea id="@ScriptEditorId" class="ss-input" value="@promptStory.Script" placeholder="Write the words the presenter should read…" @oninput="e => UpdateSelected(item => item.Script = Text(e, item.Script))"></textarea>
+                        </label>
+                    }
+                    else
+                    {
+                        <div class="shallot-prompter-actions" role="group" aria-label="Teleprompter playback">
+                            <FluentSwitch Value="@_prompting" ValueChanged="SetPrompter">Scroll script</FluentSwitch>
+                            <button type="button" class="shallot-secondary" @onclick="ResetPrompter">Back to top</button>
+                        </div>
+                    }
+                    <div class="shallot-prompter-settings">
+                        <label>
+                            <span>Scroll speed</span>
+                            <input class="ss-input" type="range" min="12" max="160" step="2" value="@State.Prompter.ScrollSpeed" @onchange="SetPrompterSpeed" />
+                        </label>
+                        <label>
+                            <span>Text size</span>
+                            <input class="ss-input" type="range" min="28" max="80" step="2" value="@State.Prompter.FontSize" @onchange="SetPrompterSize" />
+                        </label>
+                        <FluentSwitch Value="@State.Prompter.Mirrored" ValueChanged="@(value => UpdateState(state => state.Prompter.Mirrored = value))">Mirror text</FluentSwitch>
+                        <FluentSwitch Value="@State.Prompter.HighContrast" ValueChanged="@(value => UpdateState(state => state.Prompter.HighContrast = value))">High contrast</FluentSwitch>
+                    </div>
+                }
+                else
+                {
+                    <div class="shallot-empty"><p>Choose a story to read or edit its private script.</p></div>
+                }
+            </section>
+
             <div class="shallot-picture">
+                @if (_captureProtected && Selected is { } readingStory && !_editingScript)
+                {
+                    <div id="@PrompterElementId" class="shallot-prompter-window @(State.Prompter.HighContrast ? "is-high-contrast" : null)" tabindex="0"
+                         aria-label="@($"Scrolling script for {readingStory.Slug}. Use the controls above to play, pause, or reset.")">
+                        <div class="shallot-prompter-script @(State.Prompter.Mirrored ? "is-mirrored" : null)" style="@PrompterStyle">
+                            @(string.IsNullOrWhiteSpace(readingStory.Script) ? "Write the opening, facts, pronunciation notes and sign-off for this story." : readingStory.Script)
+                        </div>
+                        <span class="shallot-readline" aria-hidden="true"></span>
+                    </div>
+                }
                 @if (_monitorPreview && Selected is not null)
                 {
                     <StagePreview Scene="@MonitorScene" PreviewState="@PreviewOverlayState" Class="shallot-stage-preview">
@@ -258,64 +319,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     </main>
 
     <aside class="shallot-prompt-column">
-        <section class="shallot-prompter" aria-labelledby="shallot-prompter-title">
-            <div class="shallot-section-head">
-                <div>
-                    <h2 id="shallot-prompter-title">Teleprompter</h2>
-                    <p>Private script · never on stream</p>
-                </div>
-                <button type="button" class="shallot-text-button" @onclick="ToggleScriptEditing">@(_editingScript ? "Read script" : "Edit script")</button>
-            </div>
-
-            @if (Selected is { } promptStory)
-            {
-                @if (_editingScript)
-                {
-                    <label class="shallot-script-edit">
-                        <span class="ss-visually-hidden">Script for @promptStory.Slug</span>
-                        <textarea class="ss-input" value="@promptStory.Script" placeholder="Write the words the presenter should read…" @oninput="e => UpdateSelected(item => item.Script = Text(e, item.Script))"></textarea>
-                    </label>
-                }
-                else
-                {
-                    <div id="@PrompterElementId" class="shallot-prompter-window @(State.Prompter.HighContrast ? "is-high-contrast" : null)" tabindex="0"
-                         aria-label="@($"Scrolling script for {promptStory.Slug}. Use the controls below to play, pause, or reset.")">
-                        <div class="shallot-prompter-script @(State.Prompter.Mirrored ? "is-mirrored" : null)" style="@PrompterStyle">
-                            @(string.IsNullOrWhiteSpace(promptStory.Script) ? "Write the opening, facts, pronunciation notes and sign-off for this story." : promptStory.Script)
-                        </div>
-                        <span class="shallot-readline" aria-hidden="true"></span>
-                    </div>
-                    <div class="shallot-prompter-actions" role="group" aria-label="Teleprompter playback">
-                        <button type="button" class="shallot-primary-soft" @onclick="TogglePrompter">@(_prompting ? "Pause" : "Start scrolling")</button>
-                        <button type="button" class="shallot-secondary" @onclick="ResetPrompter">Back to top</button>
-                    </div>
-                }
-
-                <div class="shallot-prompter-settings">
-                    <label>
-                        <span>Scroll speed</span>
-                        <input class="ss-input" type="range" min="12" max="160" step="2" value="@State.Prompter.ScrollSpeed" @onchange="SetPrompterSpeed" />
-                    </label>
-                    <label>
-                        <span>Text size</span>
-                        <input class="ss-input" type="range" min="28" max="80" step="2" value="@State.Prompter.FontSize" @onchange="SetPrompterSize" />
-                    </label>
-                    <label class="shallot-switch-line">
-                        <span>Mirror text</span>
-                        <FluentSwitch Value="@State.Prompter.Mirrored" ValueChanged="@(value => UpdateState(state => state.Prompter.Mirrored = value))" aria-label="Mirror text" />
-                    </label>
-                    <label class="shallot-switch-line">
-                        <span>High contrast</span>
-                        <FluentSwitch Value="@State.Prompter.HighContrast" ValueChanged="@(value => UpdateState(state => state.Prompter.HighContrast = value))" aria-label="High contrast" />
-                    </label>
-                </div>
-            }
-            else
-            {
-                <div class="shallot-empty"><p>Add a story to start writing the private script.</p></div>
-            }
-        </section>
-
         @if (State.Mode == ShallotMode.Record)
         {
             <OfflineRecordingCard ContextTitle="@RecordingContext"
@@ -434,10 +437,13 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private ObsStudioState _obs = ObsStudioState.Disconnected("");
     private ObsSceneTransitionState _transitions = ObsSceneTransitionState.Empty;
     private IJSObjectReference? _prompterModule;
-    private const string PrompterElementId = "shallot-prompter-window";
+    private readonly string PrompterElementId = $"shallot-prompter-{Guid.NewGuid():N}";
+    private string ScriptEditorId => $"{PrompterElementId}-editor";
     private string? _problem;
     private string? _promptedStoryId;
     private bool _monitorPreview = true;
+    private bool _captureProtected;
+    private IDisposable? _captureProtection;
     private bool _editingScript;
     private bool _prompting;
     private bool _taking;
@@ -467,19 +473,25 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 
     protected override void OnInitialized()
     {
+        _captureProtection = MainWindow.ProtectNewsFromCapture();
+        _captureProtected = _captureProtection is not null;
         _obs = ObsStudio.State;
         Shallot.Changed += OnChanged;
         Studio.Changed += OnChanged;
         ObsStudio.StateChanged += OnObsChanged;
         Recorder.Changed += OnChanged;
         Relay.StatusChanged += OnChanged;
+        if (State.SelectedRundownId is not null)
+        {
+            Shallot.Update(state => state.SelectedRundownId = null);
+        }
         ReconcileRecording();
         _ = LoadTransitionsAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_disposed || _editingScript || Selected is null)
+        if (_disposed || !_captureProtected || _editingScript || Selected is null)
         {
             return;
         }
@@ -616,7 +628,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         UpdateState(state =>
         {
             state.Rundown.Add(item);
-            state.SelectedRundownId = item.Id;
         });
     }
 
@@ -635,19 +646,23 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         });
     }
 
-    private void DeleteStory()
+    private async Task DeleteStory()
     {
         if (Recorder.Status.Active) return;
         var selected = Selected;
         if (selected is null) return;
+        if (_prompterModule is not null && !_editingScript)
+        {
+            await _prompterModule.InvokeVoidAsync("detach", PrompterElementId);
+        }
+        _prompting = false;
+        _promptedStoryId = null;
         var removed = StudioJson.DeepClone(selected);
         var index = State.Rundown.IndexOf(selected);
         void Remove() => UpdateState(state =>
         {
             state.Rundown.RemoveAll(item => item.Id == removed.Id);
-            state.SelectedRundownId = state.Rundown.Count == 0
-                ? null
-                : state.Rundown[Math.Clamp(index, 0, state.Rundown.Count - 1)].Id;
+            state.SelectedRundownId = null;
             if (state.OnAirRundownId == removed.Id) state.OnAirRundownId = null;
         });
         Remove();
@@ -657,7 +672,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                 UpdateState(state =>
                 {
                     state.Rundown.Insert(Math.Min(index, state.Rundown.Count), StudioJson.DeepClone(removed));
-                    state.SelectedRundownId = removed.Id;
                 });
                 return Task.CompletedTask;
             },
@@ -832,10 +846,10 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         Toasts.ShowSuccess("News is off air. The current scene stays on.");
     }
 
-    private async Task TogglePrompter()
+    private async Task SetPrompter(bool value)
     {
         if (_prompterModule is null || _editingScript) return;
-        _prompting = !_prompting;
+        _prompting = value;
         if (!_prompting)
         {
             await _prompterModule.InvokeVoidAsync("pause", PrompterElementId);
@@ -944,17 +958,24 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         ObsStudio.StateChanged -= OnObsChanged;
         Recorder.Changed -= OnChanged;
         Relay.StatusChanged -= OnChanged;
-        if (_prompterModule is not null)
+        if (_captureProtected)
         {
             try
             {
-                await _prompterModule.InvokeVoidAsync("detach", PrompterElementId);
-                await _prompterModule.DisposeAsync();
+                _prompterModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/shallot-prompter.js");
+                await _prompterModule.InvokeVoidAsync("clearPrivateContent", PrompterElementId, ScriptEditorId);
+                _captureProtection?.Dispose();
+                _captureProtection = null;
             }
-            catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
             {
-                Logger.LogDebug(ex, "Could not release the News teleprompter");
+                Logger.LogWarning(ex, "Could not clear the News teleprompter; capture protection remains on.");
             }
+        }
+        if (_prompterModule is not null)
+        {
+            try { await _prompterModule.DisposeAsync(); }
+            catch (JSDisconnectedException ex) { Logger.LogDebug(ex, "Could not release the News teleprompter"); }
         }
     }
 }

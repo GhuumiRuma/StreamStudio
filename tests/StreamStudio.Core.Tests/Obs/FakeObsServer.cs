@@ -613,7 +613,9 @@ internal sealed class FakeObsServer : IAsyncDisposable
                 break;
             case "GetInputPropertiesListPropertyItems": response = PropertyItems(S(data, "propertyName")); break;
             case "GetSourceFilterList":
-                response = new JsonObject { ["filters"] = new JsonArray(FindInput(RequiredS(data, "sourceName")).Filters.Select(f => new JsonObject { ["filterName"] = f.Name, ["filterKind"] = f.Kind, ["filterIndex"] = FindInput(RequiredS(data, "sourceName")).Filters.IndexOf(f), ["filterEnabled"] = f.Enabled, ["filterSettings"] = f.Settings.DeepClone() }).ToArray<JsonNode>()) };
+                var sourceName = RequiredS(data, "sourceName");
+                var sourceFilters = Scenes.FirstOrDefault(s => s.Name == sourceName)?.Filters ?? FindInput(sourceName).Filters;
+                response = new JsonObject { ["filters"] = new JsonArray(sourceFilters.Select(f => new JsonObject { ["filterName"] = f.Name, ["filterKind"] = f.Kind, ["filterIndex"] = sourceFilters.IndexOf(f), ["filterEnabled"] = f.Enabled, ["filterSettings"] = f.Settings.DeepClone() }).ToArray<JsonNode>()) };
                 break;
             case "GetSourceFilterDefaultSettings":
                 response = new JsonObject { ["defaultFilterSettings"] = FilterDefaults.TryGetValue(RequiredS(data, "filterKind"), out var defaults) ? defaults.DeepClone() : new JsonObject() };
@@ -885,6 +887,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
     internal sealed class FakeScene(string name, int index)
     {
         public string Name { get; set; } = name;
+        public List<FakeFilter> Filters { get; } = [];
         public int Index { get; set; } = index;
         public List<FakeSceneItem> Items { get; } = [];
         public int LastItemId { get; set; }

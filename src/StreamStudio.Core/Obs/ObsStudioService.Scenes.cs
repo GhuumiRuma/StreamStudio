@@ -8,13 +8,89 @@ internal sealed partial class ObsStudioService
 {
     /// <summary>The plain reason a scene viewers are watching can't be deleted.</summary>
     internal const string SceneOnStream = "Viewers are seeing this scene right now. Switch to another scene first, then delete it.";
+    private const string BlankScenePrefix = "Stream Studio blank ";
+    private readonly SemaphoreSlim _sceneSwitchGate = new(1, 1);
+    private static bool IsManagedBlankName(string? name) =>
+        name is not null && name.StartsWith(BlankScenePrefix, StringComparison.Ordinal)
+        && Guid.TryParseExact(name[BlankScenePrefix.Length..], "N", out _);
+    private static bool HasNoFilters(JsonElement data) =>
+        data.TryGetProperty("filters", out var filters) && filters.ValueKind == JsonValueKind.Array && filters.GetArrayLength() == 0;
 
     public async Task SwitchToSceneAsync(string sceneName, CancellationToken cancellationToken = default)
     {
+        await _sceneSwitchGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { await SetProgramAsync(sceneName, cancellationToken).ConfigureAwait(false); }
+        finally { _sceneSwitchGate.Release(); }
+    }
+
+    public async Task ToggleOutputSceneAsync(string sceneName, CancellationToken cancellationToken = default)
+    {
+        await _sceneSwitchGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            RequireConnected();
+            var generation = SessionGeneration;
+            var list = await _obs.RequestAsync("GetSceneList", cancellationToken: cancellationToken).ConfigureAwait(false);
+            EnsureSceneSession(generation);
+            if (!string.Equals(ObsSources.ReadString(list, "currentProgramSceneName"), sceneName, StringComparison.Ordinal))
+            {
+                await SetProgramAsync(sceneName, cancellationToken, generation).ConfigureAwait(false);
+                return;
+            }
+
+            var blank = _settings.Current.BlankSceneName;
+            if (!IsManagedBlankName(blank))
+            {
+                blank = BlankScenePrefix + Guid.NewGuid().ToString("N");
+                _settings.Update(s => s.BlankSceneName = blank);
+            }
+
+            if (!list.TryGetProperty("scenes", out var scenes) || scenes.ValueKind != JsonValueKind.Array)
+                throw new InvalidOperationException("Couldn't check the scenes. Try again.");
+            var exists = scenes.EnumerateArray().Any(s => string.Equals(ObsSources.ReadString(s, "sceneName"), blank, StringComparison.Ordinal));
+            EnsureSceneSession(generation);
+            if (!exists)
+            {
+                await _obs.RequestAsync("CreateScene", new JsonObject { ["sceneName"] = blank }, cancellationToken).ConfigureAwait(false);
+            }
+
+            EnsureSceneSession(generation);
+            var items = await _obs.RequestAsync("GetSceneItemList", new JsonObject { ["sceneName"] = blank }, cancellationToken).ConfigureAwait(false);
+            if (!items.TryGetProperty("sceneItems", out var sceneItems) || sceneItems.ValueKind != JsonValueKind.Array || sceneItems.GetArrayLength() != 0)
+                throw new InvalidOperationException("The blank scene is no longer empty. Empty it before turning a scene off.");
+
+            var filters = await _obs.RequestAsync("GetSourceFilterList", new JsonObject { ["sourceName"] = blank }, cancellationToken).ConfigureAwait(false);
+            if (!HasNoFilters(filters))
+                throw new InvalidOperationException("The blank scene has effects. Remove them before turning a scene off.");
+
+            list = await _obs.RequestAsync("GetSceneList", cancellationToken: cancellationToken).ConfigureAwait(false);
+            EnsureSceneSession(generation);
+            if (!string.Equals(ObsSources.ReadString(list, "currentProgramSceneName"), sceneName, StringComparison.Ordinal))
+                throw new InvalidOperationException("The showing scene changed. Try again.");
+
+            await SetProgramAsync(blank!, cancellationToken, generation).ConfigureAwait(false);
+            ScheduleRefresh();
+        }
+        finally { _sceneSwitchGate.Release(); }
+    }
+
+    private void EnsureSceneSession(long generation)
+    {
         RequireConnected();
-        // In Studio Mode, obs-websocket transitions the program straight to this scene (the preview stays as it was).
+        lock (_gate)
+        {
+            if (_collectionChanging || generation != SessionGeneration)
+                throw new InvalidOperationException("The scene collection changed. Try again.");
+        }
+    }
+
+    private async Task SetProgramAsync(string sceneName, CancellationToken cancellationToken, long? expectedGeneration = null)
+    {
+        RequireConnected();
+        var generation = expectedGeneration ?? SessionGeneration;
+        EnsureSceneSession(generation);
         await _obs.RequestAsync("SetCurrentProgramScene", new JsonObject { ["sceneName"] = sceneName }, cancellationToken).ConfigureAwait(false);
-        // Announced: a refresh already reading must not put the old live scene back.
+        EnsureSceneSession(generation);
         Announce(s => s with { ProgramScene = sceneName, SelectedScene = null, FollowProgram = true });
     }
 

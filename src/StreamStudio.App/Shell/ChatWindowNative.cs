@@ -267,6 +267,8 @@ internal static unsafe partial class ChatWindowNative
         return new CaptureExclusion(asked, error, readBack);
     }
 
+    public static bool AllowCaptures(nint hwnd) => SetWindowDisplayAffinity(hwnd, WdaNone);
+
     public static nint Foreground() => GetForegroundWindow();
 
     /// <summary>
