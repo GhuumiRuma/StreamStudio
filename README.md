@@ -3222,6 +3222,15 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   `Loading_the_models_tells_the_runtime_to_stop_reporting_usage` checks that it took effect.
   `Core.Tests/FaceLooks/FaceLookWordsTests` fails if a word in the editor sounds technical.
 
+### Kick webhook development
+
+`src/StreamStudio.KickWebhook` is an unfinished Azure Functions project, not a working Kick integration.
+Its `kick/webhook` endpoint checks Kick's signature and broadcaster ID before forwarding chat to SignalR.
+`kick/negotiate` requires a Function key and supplies SignalR connection information. Configure the
+identity-based `AzureSignalRConnectionString` settings and `KICK_BROADCASTER_ID` on the Function App;
+never commit keys or tokens. The desktop connection, event subscription, and end-to-end testing are
+not implemented, so do not deploy it for use yet.
+
 ### Your own Twitch app
 
 Stream Studio connects to Twitch through one Twitch app, registered by whoever releases a build. Its Client ID
