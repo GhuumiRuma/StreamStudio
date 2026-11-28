@@ -1,0 +1,181 @@
+@page "/youtube"
+@using StreamStudio.Core.Platforms.YouTube
+@implements IDisposable
+@inject IYouTubeAccount Account
+@inject IOverlayInfo Overlay
+@inject IShellService Shell
+@inject IChatFeed Chat
+
+<PageTitle>YouTube</PageTitle>
+
+<PageHeader Title="YouTube">
+    <Description>Connect your YouTube account.</Description>
+</PageHeader>
+
+<section class="ss-card ss-stack" aria-labelledby="youtube-account-title">
+    <div class="ss-row">
+        <h2 class="ss-card-title" id="youtube-account-title">Your YouTube account</h2>
+        <span class="ss-spacer"></span>
+        <StatusChip Kind="@AccountChip(Account.Status.Connection)" Text="@AccountText(Account.Status.Connection)" />
+    </div>
+    @if (Account.Status.Problem is { } problem)
+    {
+        <div class="ss-problem" role="alert">@problem</div>
+    }
+    @if (_problem is { } localProblem)
+    {
+        <div class="ss-problem" role="alert">@localProblem</div>
+    }
+    @if (Account.Status.Connection == ChannelConnection.Connected)
+    {
+        <p>Connected as <strong>@Account.Status.Name</strong>.</p>
+        <p class="ss-muted">Choose the live or upcoming broadcast to use for chat, viewers and title changes. Stream Studio doesn't change which stream key the broadcast uses.</p>
+        <FluentButton Appearance="Appearance.Outline" OnClick="LoadBroadcastsAsync" Disabled="@_busy">Find broadcasts</FluentButton>
+        @if (_broadcasts is { Count: 0 })
+        {
+            <p role="status">No live or upcoming broadcasts found. Create one in YouTube Studio, then try again.</p>
+        }
+        @if (_broadcasts is { } broadcasts)
+        {
+            @foreach (var broadcast in broadcasts)
+            {
+                <div class="ss-row">
+                    <span>@broadcast.Title (@(broadcast.IsLive ? "Live" : "Upcoming"))</span>
+                    <span class="ss-spacer"></span>
+                    @if (Account.SelectedBroadcastId == broadcast.Id)
+                    {
+                        <span>Selected</span>
+                        <FluentButton Appearance="Appearance.Outline" OnClick="() => SelectAsync(broadcast)" Disabled="@_busy">Retry chat</FluentButton>
+                    }
+                    else
+                    {
+                        <FluentButton Appearance="Appearance.Outline" OnClick="() => SelectAsync(broadcast)" Disabled="@_busy">Choose</FluentButton>
+                    }
+                </div>
+            }
+        }
+        @if (Account.SelectedBroadcastId is not null)
+        {
+            <p class="ss-field-hint">The selected broadcast is used until you choose another. Refresh the list to see it.</p>
+        }
+        @if (Chat.Sources.FirstOrDefault(source => source.Platform == ChatPlatform.YouTube)?.Problem is { } chatProblem)
+        {
+            <div class="ss-problem" role="status">@chatProblem</div>
+        }
+        <FluentButton Appearance="Appearance.Outline" OnClick="DisconnectAsync" Disabled="@_busy">Disconnect YouTube</FluentButton>
+    }
+    else if (Account.Status.Connection == ChannelConnection.Connecting)
+    {
+        <p>Approve the connection in your browser, then return here.</p>
+        @if (_authorize is not null)
+        {
+            <FluentButton Appearance="Appearance.Outline" OnClick="() => Shell.OpenExternal(_authorize.AbsoluteUri)">Open Google again</FluentButton>
+        }
+        <FluentButton Appearance="Appearance.Outline" OnClick="Account.CancelConnect">Cancel</FluentButton>
+    }
+    else
+    {
+        <p>Use the Desktop app client you created in Google Cloud. Your YouTube Data API must be enabled.</p>
+        <p class="ss-field-hint">Google will ask for permission to manage your YouTube account, including videos. Stream Studio uses it for the broadcast you choose.</p>
+        <label class="ss-field-label" for="youtube-client-id">Client ID</label>
+        <input id="youtube-client-id" class="ss-input" autocomplete="off" spellcheck="false" @bind="_clientId" @bind:event="oninput" />
+        <SecretField Label="Client secret" Value="@_clientSecret" ValueChanged="value => _clientSecret = value" ShowPaste="true">
+            <Hint>Your app details and sign-in are encrypted for this Windows account. Don't share them.</Hint>
+        </SecretField>
+        <FluentButton Appearance="Appearance.Accent" OnClick="Connect" Disabled="@(!CanConnect)">Connect YouTube</FluentButton>
+    }
+</section>
+
+@code {
+    private string _clientId = string.Empty;
+    private string? _clientSecret;
+    private string? _problem;
+    private bool _busy;
+    private bool _wasConnected;
+    private Uri? _authorize;
+    private IReadOnlyList<YouTubeBroadcast>? _broadcasts;
+    private bool CanConnect => !string.IsNullOrWhiteSpace(_clientId) && !string.IsNullOrWhiteSpace(_clientSecret);
+    private Uri Callback => new($"http://127.0.0.1:{Overlay.Port}/auth/youtube/callback");
+
+    protected override async Task OnInitializedAsync()
+    {
+        Account.Changed += OnChanged;
+        Chat.StateChanged += OnChanged;
+        _wasConnected = Account.Status.Connection == ChannelConnection.Connected;
+        if (_wasConnected) await LoadBroadcastsAsync();
+    }
+
+    private void Connect()
+    {
+        _problem = null;
+        var uri = Account.BeginConnect(_clientId, _clientSecret ?? string.Empty, Callback);
+        _clientSecret = null;
+        _authorize = uri;
+        if (uri is not null) Shell.OpenExternal(uri.AbsoluteUri);
+    }
+
+    private async Task DisconnectAsync()
+    {
+        _busy = true;
+        try
+        {
+            if (!await Account.DisconnectAsync())
+                _problem = "Disconnected here, but Google couldn't confirm removal. Remove access in your Google account settings.";
+            _broadcasts = null;
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task LoadBroadcastsAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _problem = null;
+        try { _broadcasts = await Account.GetBroadcastsAsync(); }
+        catch (YouTubeApiException) { _problem = "Couldn't find your YouTube broadcasts. Check your connection and try again."; }
+        catch (InvalidOperationException) { _problem = "Connect YouTube again, then try again."; }
+        finally { _busy = false; }
+    }
+
+    private async Task SelectAsync(YouTubeBroadcast broadcast)
+    {
+        _busy = true;
+        _problem = null;
+        try { await Account.SelectBroadcastAsync(broadcast.Id); }
+        catch (YouTubeApiException) { _problem = "Couldn't choose that broadcast. Refresh the list and try again."; }
+        catch (InvalidOperationException) { _problem = "Connect YouTube again, then try again."; }
+        finally { _busy = false; }
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        var connected = Account.Status.Connection == ChannelConnection.Connected;
+        var justConnected = connected && !_wasConnected;
+        _wasConnected = connected;
+        if (justConnected) await LoadBroadcastsAsync();
+        if (!connected) _broadcasts = null;
+        StateHasChanged();
+    });
+
+    private static ChipKind AccountChip(ChannelConnection state) => state switch
+    {
+        ChannelConnection.Connected => ChipKind.Ok,
+        ChannelConnection.Connecting => ChipKind.Busy,
+        ChannelConnection.NeedsReconnect => ChipKind.Warning,
+        _ => ChipKind.Neutral,
+    };
+
+    private static string AccountText(ChannelConnection state) => state switch
+    {
+        ChannelConnection.Connected => "Connected",
+        ChannelConnection.Connecting => "Connecting",
+        ChannelConnection.NeedsReconnect => "Connect again",
+        _ => "Not connected",
+    };
+
+    public void Dispose()
+    {
+        Account.Changed -= OnChanged;
+        Chat.StateChanged -= OnChanged;
+    }
+}

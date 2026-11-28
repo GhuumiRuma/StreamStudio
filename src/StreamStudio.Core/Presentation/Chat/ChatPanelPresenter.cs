@@ -112,7 +112,7 @@ public static class ChatPanelPresenter
         ArgumentNullException.ThrowIfNull(sources);
         if (sources.Count == 0 || sources.All(s => s.State == ChatConnectionState.NotSetUp))
         {
-            return new("Chat isn't set up yet", "Add your Twitch channel name, and your Twitch chat shows here while you stream.", true);
+            return new("Chat isn't set up yet", "Add your Twitch channel name or connect Kick or YouTube to see chat here.", true);
         }
 
         if (sources.Any(s => s.State == ChatConnectionState.Connected))
@@ -122,6 +122,11 @@ public static class ChatPanelPresenter
 
         if (sources.Any(s => s.State == ChatConnectionState.Failed))
         {
+            if (sources.Any(s => s.Platform == ChatPlatform.YouTube && s.State == ChatConnectionState.Failed)
+                && !sources.Any(s => s.Platform is ChatPlatform.Twitch or ChatPlatform.Kick && s.State == ChatConnectionState.Failed))
+            {
+                return new("Chat can't be read right now", "Check your broadcast on the YouTube page.", false);
+            }
             if (sources.Any(s => s.Platform == ChatPlatform.Kick && s.State == ChatConnectionState.Failed)
                 && !sources.Any(s => s.Platform == ChatPlatform.Twitch && s.State == ChatConnectionState.Failed))
             {

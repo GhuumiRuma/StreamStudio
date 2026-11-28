@@ -55,6 +55,7 @@
 .chat-panel-empty p { margin: 0; }
 .chat-panel-empty-title { font-weight: 650; }
 .chat-panel-empty-text { font-size: 14px; line-height: 1.45; }
+.chat-panel-setup { display: flex; flex-wrap: wrap; gap: 8px; }
 
 @media (prefers-reduced-motion: no-preference) {
     .chat-panel-chevron { transition: transform 120ms ease-out; }

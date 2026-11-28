@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using StreamStudio.Core.Platforms.Twitch.Chat;
 using StreamStudio.Core.Platforms.Kick;
+using StreamStudio.Core.Platforms.YouTube;
 
 namespace StreamStudio.Core.Chat;
 
@@ -21,6 +23,11 @@ public static class ChatRegistration
         services.AddSingleton<IKickChatTransport, KickChatTransport>();
         services.AddSingleton<KickChatSource>();
         services.AddSingleton<IChatSource>(sp => sp.GetRequiredService<KickChatSource>());
+        services.TryAddSingleton<YouTubeApi>();
+        services.TryAddSingleton<YouTubeAccount>();
+        services.TryAddSingleton<IYouTubeAccount>(sp => sp.GetRequiredService<YouTubeAccount>());
+        services.AddSingleton<YouTubeChatSource>();
+        services.AddSingleton<IChatSource>(sp => sp.GetRequiredService<YouTubeChatSource>());
         services.AddSingleton<ChatFeed>();
         services.AddSingleton<IChatFeed>(sp => sp.GetRequiredService<ChatFeed>());
         services.AddHostedService<ChatHostedService>();
