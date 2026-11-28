@@ -1,6 +1,6 @@
 <Project>
   <!-- Central package versions for all Stream Studio projects. ASP.NET Core / Extensions packages are
-       pinned to the 10.0.9 servicing band so they match the shared framework the app runs on. -->
+       generally pinned to 10.0.9; SignalR is newer for its security fix. -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
@@ -14,6 +14,8 @@
     <PackageVersion Include="Velopack" Version="1.2.158" />
   </ItemGroup>
   <ItemGroup Label="Core">
+    <!-- Includes the SignalR security fix in 10.0.13. -->
+    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.13" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.9" />
   </ItemGroup>
   <ItemGroup Label="Engine">
@@ -21,6 +23,8 @@
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
   </ItemGroup>
   <ItemGroup Label="Kick webhook">
+    <PackageVersion Include="Azure.Storage.Blobs" Version="12.26.0" />
+    <PackageVersion Include="Microsoft.Azure.SignalR.Management" Version="1.29.0" />
     <PackageVersion Include="Microsoft.Azure.Functions.Worker" Version="2.52.0" />
     <PackageVersion Include="Microsoft.Azure.Functions.Worker.Sdk" Version="2.0.7" />
     <PackageVersion Include="Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore" Version="2.1.1" />

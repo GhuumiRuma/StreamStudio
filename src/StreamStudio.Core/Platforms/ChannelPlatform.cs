@@ -87,8 +87,7 @@ public sealed record TitleResult(string? Title, TitleProblem Problem = TitleProb
 }
 
 /// <summary>
-/// One platform's channel, for the pages: her viewer count while she's live, and her stream title. Twitch is the only
-/// one built (0.11.0); YouTube or Kick would be another of these, so the pages don't change.
+/// One platform's channel, for the pages: her viewer count while she's live, and her stream title.
 /// </summary>
 public interface IChannelPlatform
 {

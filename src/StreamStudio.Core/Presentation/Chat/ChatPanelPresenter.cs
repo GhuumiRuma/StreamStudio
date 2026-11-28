@@ -122,6 +122,11 @@ public static class ChatPanelPresenter
 
         if (sources.Any(s => s.State == ChatConnectionState.Failed))
         {
+            if (sources.Any(s => s.Platform == ChatPlatform.Kick && s.State == ChatConnectionState.Failed)
+                && !sources.Any(s => s.Platform == ChatPlatform.Twitch && s.State == ChatConnectionState.Failed))
+            {
+                return new("Chat can't be read right now", "Check your connection on the Kick page.", false);
+            }
             return new("Chat can't be read right now", "Check your Twitch channel name on the Chat overlay page.", true);
         }
 

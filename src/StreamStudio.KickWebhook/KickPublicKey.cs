@@ -1,10 +1,12 @@
-using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace StreamStudio.KickWebhook;
 
 internal sealed class KickPublicKey(HttpClient client)
 {
+    private const int MaxResponseBytes = 32 * 1024;
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _key;
     private DateTimeOffset _expires;
@@ -15,9 +17,26 @@ internal sealed class KickPublicKey(HttpClient client)
         try
         {
             if (_key is not null && DateTimeOffset.UtcNow < _expires) return _key;
-            using var response = await client.GetAsync("https://api.kick.com/public/v1/public-key", cancellationToken);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(RequestTimeout);
+            using var response = await client.GetAsync(
+                "https://api.kick.com/public/v1/public-key", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             response.EnsureSuccessStatusCode();
-            var result = await response.Content.ReadFromJsonAsync<KeyResponse>(cancellationToken);
+            if (response.Content.Headers.ContentLength > MaxResponseBytes)
+                throw new InvalidDataException("Kick's public key response is too large.");
+
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+            using var buffer = new MemoryStream();
+            var chunk = new byte[4096];
+            int read;
+            while ((read = await stream.ReadAsync(chunk, timeout.Token)) > 0)
+            {
+                if (buffer.Length + read > MaxResponseBytes)
+                    throw new InvalidDataException("Kick's public key response is too large.");
+                buffer.Write(chunk, 0, read);
+            }
+
+            var result = JsonSerializer.Deserialize<KeyResponse>(buffer.ToArray());
             var key = result?.Data?.PublicKey;
             if (string.IsNullOrWhiteSpace(key))
                 throw new InvalidDataException("Kick did not return a public key.");
