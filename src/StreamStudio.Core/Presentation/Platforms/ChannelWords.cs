@@ -218,6 +218,7 @@ public static class ChannelWords
         TitleProblem.Refused => string.IsNullOrWhiteSpace(detail) ? $"{platform} said no to that title." : $"{platform} said no to that title: “{detail}”",
         TitleProblem.Busy => $"{platform} is busy right now. Try again in a minute.",
         TitleProblem.NoInternet => $"Stream Studio couldn't reach {platform}. Check your internet, then try again.",
+        TitleProblem.NoBroadcast => $"Choose a broadcast on the {platform} page first.",
         _ => string.Empty,
     };
 
@@ -229,12 +230,13 @@ public static class ChannelWords
         TitleProblem.SignInExpired => $"Your {platform} sign-in ran out. Connect {platform} again to see and change your title here.",
         TitleProblem.NoInternet => $"Stream Studio couldn't reach {platform} to get your title. Check your internet, then press Reload.",
         TitleProblem.Busy => $"{platform} is busy right now. Press Reload in a minute.",
+        TitleProblem.NoBroadcast => $"Choose a broadcast on the {platform} page, then press Reload.",
         _ => $"{platform} didn't send your title this time. Press Reload in a minute.",
     };
 
     /// <summary>
     /// One short line for each platform she has turned on that Stream Studio can't show viewers or change the title for
-    /// (TikTok doesn't let apps; YouTube, Kick and custom ones aren't built yet). Platforms she hasn't turned on, and the
+    /// (TikTok doesn't let apps; custom ones aren't built). Platforms she hasn't turned on, and the
     /// ones that are built, get nothing.
     /// </summary>
     public static IReadOnlyList<string> OtherPlatformLines(IEnumerable<DestinationSettings>? destinations, IEnumerable<string> built)

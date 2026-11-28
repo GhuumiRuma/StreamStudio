@@ -728,6 +728,12 @@ it has checked: see [How Stream Studio keeps your keys safe](#how-stream-studio-
 
 ### YouTube, Kick and custom platforms
 
+- **YouTube account:** On the **YouTube** page, enter the client ID and client secret from a Google Cloud
+  **Desktop app** client with YouTube Data API v3 enabled, then approve the connection in your browser.
+  Google asks for permission to manage your YouTube account, including videos. Your app details and sign-in
+  are encrypted on your PC. Choose a live or upcoming broadcast on the YouTube page; Stream Studio uses it
+  for chat, viewer counts and title changes. The broadcast must already use the stream key you send to
+  YouTube. Disconnect on the YouTube page to remove the local sign-in.
 - **YouTube:** YouTube Studio → Create → Go live → Stream → copy the stream key. The secure server
   `rtmps://a.rtmps.youtube.com/live2` is filled in for you (versions before 0.8.0 used
   `rtmp://a.rtmp.youtube.com/live2`, which isn't secure; 0.8.0 switches it once by itself).
@@ -862,12 +868,11 @@ a title with emoji fits a little less than 140.
 
 ### Other platforms
 
-Twitch and Kick are supported. For each other platform you've turned on, **Stream title** on Go Live says so
+Twitch, Kick and the selected YouTube broadcast are supported. For each other platform you've turned on, **Stream title** on Go Live says so
 in one short line:
 
 - **TikTok** doesn't let apps change your title or see your viewers. Set your TikTok title in TikTok LIVE
   Producer when you get today's key.
-- **YouTube** isn't built into Stream Studio yet: change your title in YouTube Studio.
 - **Custom** platforms aren't built in.
 
 ## Studio: change what viewers see
@@ -1264,8 +1269,9 @@ Good to know:
 
 ## Chat
 
-Stream Studio reads your Twitch chat, so you can read it while you're live and show it on stream. It
-only reads: it never signs in to Twitch and never sends anything to your chat. Type your channel name
+Stream Studio reads Twitch, Kick and YouTube chat in the app. It can show Twitch chat on stream; Kick
+and YouTube chat stay off the on-stream picture. Chat is read-only. Twitch chat doesn't require a sign-in:
+type your channel name
 in **Twitch channel** on the **Chat overlay** page. You don't need the chat box on stream to read chat
 in Studio.
 
@@ -1292,7 +1298,9 @@ see.
 **Chat from other platforms.** For each platform you go live on whose chat Stream Studio can't read,
 **Chat** says so once, in plain words, with **×** to hide the note. It never shows on stream. For TikTok:
 "TikTok comments can't show here, because TikTok doesn't let apps read them yet. You can read them in
-the TikTok app." YouTube chat isn't read yet. Kick chat can be read with a separately configured private relay.
+the TikTok app." Kick chat can be read with a separately configured private relay. For YouTube, connect
+your account and choose a live or upcoming broadcast on the **YouTube** page. Chat checks for new messages
+no more often than every 30 seconds, and uses your Google project's API quota while chat is being read.
 
 ### Chat window over your game
 
@@ -2301,7 +2309,7 @@ words; this section has the details.
 
 | Folder | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private News rundown, teleprompter scripts, transition choice and links to recorded takes; never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch and Kick sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
+| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private News rundown, teleprompter scripts, transition choice and links to recorded takes; never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch, Kick and YouTube sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
 | `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |
@@ -2313,8 +2321,9 @@ words; this section has the details.
   read-only Twitch chat with its emotes, only while the chat in Studio, the chat window over your game,
   the **Chat overlay** page or the chat box on stream shows it. The chat window gets its emote pictures
   only from Twitch's emote server (`static-cdn.jtvnw.net`). If you configure a private Kick relay, Stream Studio
-  also connects to that relay and Azure SignalR while chat is being read. It doesn't connect to TikTok or YouTube
-  chat. Once you connect Twitch or Kick, it also talks to their sign-in and channel APIs.
+  also connects to that relay and Azure SignalR while chat is being read. YouTube chat uses Google's API
+  after you connect and choose a broadcast. It doesn't connect to TikTok chat. Once you connect Twitch, Kick
+  or YouTube, it also talks to their sign-in and channel APIs.
 - Once you [connect Twitch](#connect-twitch-once), Stream Studio also talks to Twitch's sign-in server
   (`id.twitch.tv`) and Twitch's API (`api.twitch.tv`), always over a secure connection, and only to sign
   in, to check your sign-in when Stream Studio starts and every hour (Twitch requires that), to ask for your
