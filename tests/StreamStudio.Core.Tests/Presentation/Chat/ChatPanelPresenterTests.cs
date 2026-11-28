@@ -110,6 +110,16 @@ public sealed class ChatPanelPresenterTests
         static (string, bool) Summary(ChatPanelEmpty empty) => (empty.Title, empty.OffersSetup);
     }
 
+    [Fact]
+    public void Kick_failure_does_not_direct_people_to_Twitch_setup()
+    {
+        var empty = ChatPanelPresenter.Empty([
+            new(ChatPlatform.Twitch, ChatConnectionState.NotSetUp, null, null),
+            new(ChatPlatform.Kick, ChatConnectionState.Failed, null, "Check your Kick chat pairing key.")]);
+        Assert.Contains("Kick", empty.Text);
+        Assert.False(empty.OffersSetup);
+    }
+
     [Theory]
     [InlineData("broadcaster", "streamer", "STREAMER", "streamer")]
     [InlineData("Moderator", "mod", "MOD", "moderator")]

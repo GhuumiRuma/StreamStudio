@@ -1,20 +1,19 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Azure;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
-using Microsoft.Azure.Functions.Worker.Extensions.SignalRService;
 using Microsoft.Extensions.Logging;
 
 namespace StreamStudio.KickWebhook;
 
-internal sealed class KickWebhook(KickPublicKey publicKey, ILogger<KickWebhook> logger)
+internal sealed class KickWebhook(KickPublicKey publicKey, KickDelivery delivery, ILogger<KickWebhook> logger)
 {
     private const int MaxBodyBytes = 64 * 1024;
-    private const string Hub = "kickchat";
 
     [Function("KickWebhook")]
-    public async Task<WebhookResult> ReceiveAsync(
+    public async Task<HttpResponseData> ReceiveAsync(
         [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "kick/webhook")] HttpRequestData request,
         CancellationToken cancellationToken)
     {
@@ -40,7 +39,8 @@ internal sealed class KickWebhook(KickPublicKey publicKey, ILogger<KickWebhook> 
             using var rsa = RSA.Create();
             rsa.ImportFromPem(await publicKey.GetAsync(cancellationToken));
             decision = KickEvent.Check(id, timestamp, signature, Header(request, "Kick-Event-Type"),
-                Header(request, "Kick-Event-Version"), body, Environment.GetEnvironmentVariable("KICK_BROADCASTER_ID"), rsa);
+                Header(request, "Kick-Event-Version"), body, Environment.GetEnvironmentVariable("KICK_BROADCASTER_ID"), rsa,
+                DateTimeOffset.UtcNow);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or CryptographicException or JsonException or ArgumentException
             || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
@@ -66,14 +66,17 @@ internal sealed class KickWebhook(KickPublicKey publicKey, ILogger<KickWebhook> 
             });
         }
 
-        return new WebhookResult
+        try
         {
-            Response = request.CreateResponse(HttpStatusCode.OK),
-            Message = new SignalRMessageAction("kickMessage")
-            {
-                Arguments = [System.Text.Encoding.UTF8.GetString(body)]
-            }
-        };
+            return Result(request, await delivery.SendAsync(id, System.Text.Encoding.UTF8.GetString(body), cancellationToken)
+                ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable);
+        }
+        catch (Exception ex) when (ex is RequestFailedException or HttpRequestException or InvalidDataException
+            || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("A Kick delivery could not be forwarded; Kick can retry.");
+            return Result(request, HttpStatusCode.ServiceUnavailable);
+        }
     }
 
     private static string? Header(HttpRequestData request, string name)
@@ -85,15 +88,5 @@ internal sealed class KickWebhook(KickPublicKey publicKey, ILogger<KickWebhook> 
         return enumerator.MoveNext() ? null : value;
     }
 
-    private static WebhookResult Result(HttpRequestData request, HttpStatusCode status) =>
-        new() { Response = request.CreateResponse(status) };
-
-    public sealed class WebhookResult
-    {
-        [HttpResult]
-        public required HttpResponseData Response { get; init; }
-
-        [SignalROutput(HubName = Hub)]
-        public SignalRMessageAction? Message { get; init; }
-    }
+    private static HttpResponseData Result(HttpRequestData request, HttpStatusCode status) => request.CreateResponse(status);
 }

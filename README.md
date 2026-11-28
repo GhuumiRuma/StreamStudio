@@ -176,7 +176,8 @@ Stream Studio. See [Your viewers and stream title](#your-viewers-and-stream-titl
 - **Change your stream title** in **Stream title** on Go Live. It shows your title on Twitch now, even when
   you aren't live. Type a new one (Twitch takes up to 140 characters) and click **Update title**, and it
   says **Updated on Twitch ✓**. The change shows on Twitch right away, whether you're live or not.
-- **Only Twitch for now.** YouTube, Kick and custom platforms aren't built yet, and TikTok doesn't let apps
+- **Kick works too** once you connect your own Kick developer app on the **Kick** page. YouTube and custom
+  platforms aren't built yet, and TikTok doesn't let apps
   change your title or see your viewers. Go Live says so for each one you've turned on.
 - **Your Twitch sign-in stays private.** It's encrypted on your PC like your stream keys, and never shown
   or written to a log. Stream Studio asks Twitch for one permission only, to manage your broadcast settings,
@@ -861,13 +862,12 @@ a title with emoji fits a little less than 140.
 
 ### Other platforms
 
-Only Twitch is built for now. For each other platform you've turned on, **Stream title** on Go Live says so
+Twitch and Kick are supported. For each other platform you've turned on, **Stream title** on Go Live says so
 in one short line:
 
 - **TikTok** doesn't let apps change your title or see your viewers. Set your TikTok title in TikTok LIVE
   Producer when you get today's key.
-- **YouTube** and **Kick** aren't built into Stream Studio yet: change your title in YouTube Studio or on
-  Kick. Each needs its own one-time setup, like Twitch, so they can come later if you start using them.
+- **YouTube** isn't built into Stream Studio yet: change your title in YouTube Studio.
 - **Custom** platforms aren't built in.
 
 ## Studio: change what viewers see
@@ -1292,7 +1292,7 @@ see.
 **Chat from other platforms.** For each platform you go live on whose chat Stream Studio can't read,
 **Chat** says so once, in plain words, with **×** to hide the note. It never shows on stream. For TikTok:
 "TikTok comments can't show here, because TikTok doesn't let apps read them yet. You can read them in
-the TikTok app." YouTube and Kick chat aren't read yet either.
+the TikTok app." YouTube chat isn't read yet. Kick chat can be read with a separately configured private relay.
 
 ### Chat window over your game
 
@@ -2301,7 +2301,7 @@ words; this section has the details.
 
 | Folder | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private News rundown, teleprompter scripts, transition choice and links to recorded takes; never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key and your Twitch sign-in, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
+| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private News rundown, teleprompter scripts, transition choice and links to recorded takes; never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch and Kick sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
 | `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |
@@ -2312,8 +2312,9 @@ words; this section has the details.
   two optional extras (below) and, once you've typed your Twitch channel name, anonymous
   read-only Twitch chat with its emotes, only while the chat in Studio, the chat window over your game,
   the **Chat overlay** page or the chat box on stream shows it. The chat window gets its emote pictures
-  only from Twitch's emote server (`static-cdn.jtvnw.net`). Stream Studio doesn't connect to TikTok,
-  YouTube or Kick chat. Once you connect Twitch, it also talks to Twitch's API (next point).
+  only from Twitch's emote server (`static-cdn.jtvnw.net`). If you configure a private Kick relay, Stream Studio
+  also connects to that relay and Azure SignalR while chat is being read. It doesn't connect to TikTok or YouTube
+  chat. Once you connect Twitch or Kick, it also talks to their sign-in and channel APIs.
 - Once you [connect Twitch](#connect-twitch-once), Stream Studio also talks to Twitch's sign-in server
   (`id.twitch.tv`) and Twitch's API (`api.twitch.tv`), always over a secure connection, and only to sign
   in, to check your sign-in when Stream Studio starts and every hour (Twitch requires that), to ask for your
@@ -2956,8 +2957,8 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   (`AppTimeLimit` in `StudioAppTestBase`, off for the other tests). They take about 3 minutes.
 - **Viewer count and stream title (0.11).** The pages only know `IChannelPlatform` (`Platforms/ChannelPlatform.cs`:
   a `ChannelStatus` with the connection and `ViewerCount`, `Changed`, `ReadTitleAsync` and `UpdateTitleAsync`),
-  so YouTube or Kick would be another one, registered in `PlatformRegistration`, without changing the pages.
-  Only Twitch is built. Everything goes through `TwitchApi`, to `https://id.twitch.tv` and
+  so Twitch and Kick are registered in `PlatformRegistration` without changing the pages.
+  Twitch goes through `TwitchApi`, to `https://id.twitch.tv` and
   `https://api.twitch.tv` only, with Twitch's documented requests and nothing unofficial: its own
   `SocketsHttpHandler` (no redirects, cookies or decompression, 64 KB of headers), 15 seconds per request
   connection included, answers over 64 KB ignored, and Twitch's `Ratelimit-*` headers read.
@@ -3224,12 +3225,28 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
 
 ### Kick webhook development
 
-`src/StreamStudio.KickWebhook` is an unfinished Azure Functions project, not a working Kick integration.
+`src/StreamStudio.KickWebhook` is an Azure Functions relay for read-only Kick chat. This requires a separately
+deployed relay and a Kick webhook subscription for the broadcaster; subscription management is not yet built in.
 Its `kick/webhook` endpoint checks Kick's signature and broadcaster ID before forwarding chat to SignalR.
+Signed chat deliveries older than ten minutes are acknowledged without forwarding; deliveries more than two
+minutes in the future are rejected. A shared, leased storage receipt suppresses repeat deliveries across Function
+instances. If a send succeeds but its receipt cannot be saved, a retry can still deliver a duplicate; consumers
+must also deduplicate chat by message ID.
 `kick/negotiate` requires a Function key and supplies SignalR connection information. Configure the
-identity-based `AzureSignalRConnectionString` settings and `KICK_BROADCASTER_ID` on the Function App;
-never commit keys or tokens. The desktop connection, event subscription, and end-to-end testing are
-not implemented, so do not deploy it for use yet.
+identity-based `AzureSignalRConnectionString` settings and `KICK_BROADCASTER_ID` on the Function App. Create the
+private `streamstudio-kick-deliveries` container in its `AzureWebJobsStorage` account and configure a lifecycle rule
+to delete only that container's receipts after one day;
+never commit keys or tokens. On the **Kick** page, enter the HTTPS `kick/negotiate` address and a Function key
+from the Function App's App keys. The address and key are encrypted together for the current Windows user.
+Open a chat view to read messages; they stay in the app, not on the on-stream picture. Automatic subscription
+management is not implemented.
+
+To connect a Kick account, set the exact localhost redirect shown on the **Kick** page in your Kick developer
+app, then enter its Client ID and Client Secret on that page and approve the connection in your browser. The
+secret and sign-in are encrypted for your Windows account. If the local port changes, update the redirect in
+your Kick app before reconnecting. Stream Studio can read your live status and viewer count, update your title
+on Go Live, and search for and change your category on the Kick page. Disconnecting deletes the local sign-in
+and asks Kick to revoke it; if Kick cannot confirm revocation, remove the app's access in Kick too.
 
 ### Your own Twitch app
 
