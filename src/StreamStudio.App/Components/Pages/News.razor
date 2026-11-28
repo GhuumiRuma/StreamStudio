@@ -193,7 +193,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                 }
                 else
                 {
-                    <div class="shallot-empty"><p>Add a story to start writing the private script.</p></div>
+                    <div class="shallot-empty"><p>Choose a story to read or edit its private script.</p></div>
                 }
             </section>
 
@@ -479,6 +479,10 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         ObsStudio.StateChanged += OnObsChanged;
         Recorder.Changed += OnChanged;
         Relay.StatusChanged += OnChanged;
+        if (State.SelectedRundownId is not null)
+        {
+            Shallot.Update(state => state.SelectedRundownId = null);
+        }
         ReconcileRecording();
         _ = LoadTransitionsAsync();
     }
@@ -622,7 +626,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         UpdateState(state =>
         {
             state.Rundown.Add(item);
-            state.SelectedRundownId = item.Id;
         });
     }
 
@@ -641,19 +644,23 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         });
     }
 
-    private void DeleteStory()
+    private async Task DeleteStory()
     {
         if (Recorder.Status.Active) return;
         var selected = Selected;
         if (selected is null) return;
+        if (_prompterModule is not null && !_editingScript)
+        {
+            await _prompterModule.InvokeVoidAsync("detach", PrompterElementId);
+        }
+        _prompting = false;
+        _promptedStoryId = null;
         var removed = StudioJson.DeepClone(selected);
         var index = State.Rundown.IndexOf(selected);
         void Remove() => UpdateState(state =>
         {
             state.Rundown.RemoveAll(item => item.Id == removed.Id);
-            state.SelectedRundownId = state.Rundown.Count == 0
-                ? null
-                : state.Rundown[Math.Clamp(index, 0, state.Rundown.Count - 1)].Id;
+            state.SelectedRundownId = null;
             if (state.OnAirRundownId == removed.Id) state.OnAirRundownId = null;
         });
         Remove();
@@ -663,7 +670,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                 UpdateState(state =>
                 {
                     state.Rundown.Insert(Math.Min(index, state.Rundown.Count), StudioJson.DeepClone(removed));
-                    state.SelectedRundownId = removed.Id;
                 });
                 return Task.CompletedTask;
             },

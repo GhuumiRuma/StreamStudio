@@ -575,6 +575,7 @@ voice-activated clip controls apply to recorded streams, not these videos.
 Open **News** in the sidebar for a newsroom rundown, a program monitor, a private
 teleprompter and the controls for a network-style graphics package. It uses the same scenes and
 overlay as the rest of Stream Studio rather than making a second copy of them.
+No rundown story is selected when News opens. Choose a story in the rundown to work on it.
 
 Choose **Record segments** for a report that will be edited into one episode:
 
