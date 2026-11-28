@@ -3,7 +3,7 @@ import { newProject } from './lib/defaults';
 import { openProject } from './lib/route';
 import { toast, useEditor } from './state/store';
 import { importFiles } from './lib/media';
-import { insertMedia } from './ui/actions';
+import { addAudio, audioStart, insertMedia, prettyName } from './ui/actions';
 import { clonePlain } from './lib/layout';
 import { uid } from './lib/util';
 import type { VideoItem } from './types';
@@ -14,16 +14,22 @@ interface EditPlan {
   segments?: { start: number; end: number }[];
 }
 
+interface SoundPlan {
+  names: string[];
+}
+
 declare global {
   interface Window {
     chrome?: { webview?: { postMessage(message: unknown): void } };
     streamstudioSave(requestId?: string, expectedProjectId?: string): Promise<boolean>;
     streamstudioSetInteractionEnabled(enabled: boolean): void;
     streamstudioSetPlan(plan: EditPlan | null): void;
+    streamstudioSetSoundPlan(plan: SoundPlan | null): void;
   }
 }
 
 let pendingPlan: EditPlan | null = null;
+let pendingSoundPlan: SoundPlan | null = null;
 
 // WebView2 supplies a native File, not a fetched copy of an hours-long recording.
 const input = document.createElement('input');
@@ -36,6 +42,20 @@ input.addEventListener('change', () => {
   const file = input.files?.[0];
   if (!file) return;
   void importRecording(file);
+});
+
+const soundInput = document.createElement('input');
+soundInput.id = 'streamstudio-sounds';
+soundInput.type = 'file';
+soundInput.accept = '.mp3,.wav,.ogg,.m4a,audio/mpeg,audio/wav,audio/ogg,audio/mp4';
+soundInput.multiple = true;
+soundInput.hidden = true;
+document.body.append(soundInput);
+soundInput.addEventListener('change', () => {
+  const files = Array.from(soundInput.files ?? []);
+  const plan = pendingSoundPlan;
+  pendingSoundPlan = null;
+  if (files.length) void importSounds(files, plan);
 });
 
 async function importRecording(file: File) {
@@ -67,6 +87,57 @@ async function importRecording(file: File) {
     window.chrome?.webview?.postMessage({ type: 'import-failed' });
   } finally {
     input.value = '';
+  }
+}
+
+async function importSounds(files: File[], plan: SoundPlan | null) {
+  const projectId = useEditor.getState().project?.id;
+  if (!projectId) {
+    toast('Open a ReelForge project, then add the soundboard sounds.', 'error');
+    window.chrome?.webview?.postMessage({ type: 'sounds-import-failed', reason: 'no-project' });
+    soundInput.value = '';
+    return;
+  }
+
+  let added = 0;
+  let skipped = 0;
+  let start = audioStart();
+  useEditor.getState().setTask({ label: files.length > 1 ? `Adding 1 of ${files.length} sounds…` : 'Adding sound…', progress: 0 });
+  try {
+    for (let index = 0; index < files.length; index++) {
+      useEditor.getState().setTask({
+        label: files.length > 1 ? `Adding ${index + 1} of ${files.length} sounds…` : 'Adding sound…',
+        progress: index / files.length,
+      });
+      const { assets, errors } = await importFiles([files[index]]);
+      const asset = assets[0];
+      if (errors.length || !asset || asset.kind !== 'audio') {
+        skipped++;
+        continue;
+      }
+      if (useEditor.getState().project?.id !== projectId)
+        throw new Error('The editing project changed while the sounds were importing.');
+      const name = plan?.names[index]?.trim() || prettyName(asset.name);
+      addAudio(asset, 'sfx', start, name, true);
+      start += Math.max(0.1, asset.duration);
+      added++;
+    }
+
+    if (added === 0) {
+      toast("None of those soundboard sounds could be opened. Check the files and try again.", 'error');
+      window.chrome?.webview?.postMessage({ type: 'sounds-import-failed', reason: 'unreadable' });
+      return;
+    }
+
+    if (skipped > 0) toast(`${added} sound${added === 1 ? '' : 's'} added; ${skipped} skipped.`, 'success');
+    else toast(`${added} sound${added === 1 ? '' : 's'} added to the timeline.`, 'success');
+    window.chrome?.webview?.postMessage({ type: 'sounds-imported', added, skipped });
+  } catch {
+    toast("The soundboard sounds couldn't be added. Check free space and try again.", 'error');
+    window.chrome?.webview?.postMessage({ type: 'sounds-import-failed', reason: 'failed' });
+  } finally {
+    useEditor.getState().setTask(null);
+    soundInput.value = '';
   }
 }
 
@@ -145,6 +216,13 @@ window.streamstudioSetInteractionEnabled = (enabled) => {
 
 window.streamstudioSetPlan = (plan) => {
   pendingPlan = plan && (typeof plan.name === 'string' || Array.isArray(plan.segments)) ? plan : null;
+};
+
+window.streamstudioSetSoundPlan = (plan) => {
+  pendingSoundPlan =
+    plan && Array.isArray(plan.names)
+      ? { names: plan.names.map((name) => (typeof name === 'string' ? name : '')).slice(0, 5000) }
+      : null;
 };
 
 window.chrome?.webview?.postMessage({ type: 'ready' });

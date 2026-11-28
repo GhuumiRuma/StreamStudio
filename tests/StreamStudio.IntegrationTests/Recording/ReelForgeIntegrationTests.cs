@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.FileProviders;
@@ -204,6 +205,108 @@ public sealed class ReelForgeIntegrationTests
         {
             await server.StopAsync(CancellationToken.None);
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact(Timeout = 120000)]
+    public async Task Bundled_editor_adds_soundboard_sounds_as_back_to_back_sound_effects()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("STREAMSTUDIO_INTEGRATION") == "1", "Enable editor integration tests with STREAMSTUDIO_INTEGRATION=1.");
+        var assets = Environment.GetEnvironmentVariable("STREAMSTUDIO_TEST_REELFORGE_DIR");
+        Assert.SkipUnless(assets is not null && File.Exists(Path.Combine(assets, "index.html")), "Set STREAMSTUDIO_TEST_REELFORGE_DIR to the bundled editor folder.");
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "reelforge-sounds-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var picture = Path.Combine(root, "Start.png");
+        File.WriteAllBytes(picture, Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl7Vt0AAAAASUVORK5CYII="));
+        var bell = Path.Combine(root, "Bell.wav");
+        var cheer = Path.Combine(root, "Cheer.wav");
+        WriteWave(bell, 660);
+        WriteWave(cheer, 880);
+        var ct = TestContext.Current.CancellationToken;
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var server = builder.Build();
+        using var files = new PhysicalFileProvider(assets!);
+        server.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
+        server.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+        try
+        {
+            await server.StartAsync(ct);
+            var origin = server.Urls.Single();
+            using var playwright = await Playwright.CreateAsync();
+            await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Channel = "msedge", Headless = true });
+            var context = await browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new() { Width = 1280, Height = 800 } });
+            await context.RouteAsync("**/*", route =>
+            {
+                var url = route.Request.Url;
+                return url.StartsWith(origin, StringComparison.Ordinal) || url.StartsWith("blob:", StringComparison.Ordinal) || url.StartsWith("data:", StringComparison.Ordinal)
+                    ? route.ContinueAsync() : route.AbortAsync();
+            });
+            var page = await context.NewPageAsync();
+            await page.AddInitScriptAsync("window.streamstudioMessages = []; window.chrome ??= {}; window.chrome.webview = { postMessage: message => window.streamstudioMessages.push(message) };");
+            await page.GotoAsync(origin);
+            await page.EvaluateAsync("() => window.streamstudioSetSoundPlan({ names: ['Too early'] })");
+            await page.Locator("#streamstudio-sounds").SetInputFilesAsync(bell);
+            await page.WaitForFunctionAsync("() => window.streamstudioMessages.some(message => message.type === 'sounds-import-failed' && message.reason === 'no-project')");
+            await page.EvaluateAsync("() => { window.streamstudioMessages = []; }");
+            var fileChooser = page.WaitForFileChooserAsync();
+            await page.Locator("button.new-project:not(.alt)").ClickAsync();
+            await (await fileChooser).SetFilesAsync(picture);
+            await page.Locator(".timeline").WaitForAsync();
+            await page.EvaluateAsync("""
+                () => {
+                    window.streamstudioMessages = [];
+                    window.streamstudioSetSoundPlan({ names: ['Door bell', 'Crowd cheer'] });
+                }
+                """);
+            await page.Locator("#streamstudio-sounds").SetInputFilesAsync(new[] { bell, cheer });
+            await page.WaitForFunctionAsync("() => window.streamstudioMessages.some(message => message.type === 'sounds-imported')");
+            Assert.True(await page.EvaluateAsync<bool>("async () => await window.streamstudioSave()"));
+            var sounds = await page.EvaluateAsync<string>("""
+                async () => {
+                    const request = indexedDB.open('reelforge', 2);
+                    const database = await new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = reject; });
+                    const read = database.transaction('projects').objectStore('projects').getAll();
+                    const projects = await new Promise((resolve, reject) => { read.onsuccess = () => resolve(read.result); read.onerror = reject; });
+                    database.close();
+                    return JSON.stringify(projects[0].audios.map(sound => [sound.name, sound.role, sound.start]));
+                }
+                """);
+            Assert.Equal("""[["Door bell","sfx",0],["Crowd cheer","sfx",0.4]]""", sounds);
+            await context.CloseAsync();
+        }
+        finally
+        {
+            await server.StopAsync(CancellationToken.None);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void WriteWave(string path, double frequency)
+    {
+        const int sampleRate = 8_000;
+        const double seconds = 0.4;
+        var samples = (int)(sampleRate * seconds);
+        using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var writer = new BinaryWriter(output, Encoding.ASCII, leaveOpen: false);
+        var dataBytes = samples * 2;
+        writer.Write(Encoding.ASCII.GetBytes("RIFF"));
+        writer.Write(36 + dataBytes);
+        writer.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)1);
+        writer.Write(sampleRate);
+        writer.Write(sampleRate * 2);
+        writer.Write((short)2);
+        writer.Write((short)16);
+        writer.Write(Encoding.ASCII.GetBytes("data"));
+        writer.Write(dataBytes);
+        for (var i = 0; i < samples; i++)
+        {
+            writer.Write((short)(Math.Sin(2 * Math.PI * frequency * i / sampleRate) * 8_000));
         }
     }
 }
