@@ -647,6 +647,13 @@ and music, change the canvas shape, and export there. Editing is offered after s
 compete with the live picture. **Open ReelForge** opens its project library; **Open a recording or clip**
 inside its window can choose another local MP4.
 
+**Add Stream Studio sounds** brings the readable sounds on your current Stream Studio soundboards into the
+open ReelForge project as sound effects, one after another from the playhead. Repeated uses of the same
+sound are added once, and the soundboard itself is not changed. **Add Soundboard backup** opens a backup
+made by the separate Soundboard app, whether it came from the desktop, web or mobile version; share or copy
+a phone backup to this PC first. These backups stay portable and Stream Studio removes only its temporary
+working copies after the sounds are added.
+
 ReelForge runs locally, without a website sign-in, and keeps its projects in
 `%APPDATA%\StreamStudio\reelforge`. Its project library is separate from ReelForge in your web browser
 or phone. Original recordings remain in Videos and are kept on uninstall. Optional auto-captions
