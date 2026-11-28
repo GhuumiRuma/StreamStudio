@@ -38,14 +38,18 @@ public partial class MainWindow : Window, IMainWindowController
     private WebViewPreviewBridge? _previewBridge;
     private BlazorPageGuard? _guard;
     private bool _quitting;
-    private int _privateNewsWindows;
+    private readonly NewsCaptureProtection _newsCaptureProtection;
     private ThemePreference _currentTheme;
 
     public bool IsForeground => IsActive;
 
-    internal bool ProtectNewsFromCapture()
+    internal IDisposable? ProtectNewsFromCapture()
     {
-        if (!Dispatcher.CheckAccess()) return Dispatcher.Invoke(ProtectNewsFromCapture);
+        return _newsCaptureProtection.Acquire();
+    }
+
+    private bool KeepNewsOutOfCaptures()
+    {
         var handle = new WindowInteropHelper(this).Handle;
         if (handle == 0) return false;
         var exclusion = ChatWindowNative.KeepOutOfCaptures(handle);
@@ -54,18 +58,11 @@ public partial class MainWindow : Window, IMainWindowController
             _logger.LogWarning("Windows could not protect News from capture (error {Error}, affinity {Affinity}).", exclusion.Error, exclusion.ReadBack);
             return false;
         }
-        _privateNewsWindows++;
         return true;
     }
 
-    internal void ReleaseNewsCaptureProtection()
+    private void RestoreNewsCaptureVisibility()
     {
-        if (!Dispatcher.CheckAccess())
-        {
-            Dispatcher.Invoke(ReleaseNewsCaptureProtection);
-            return;
-        }
-        if (_privateNewsWindows == 0 || --_privateNewsWindows != 0) return;
         var handle = new WindowInteropHelper(this).Handle;
         if (handle != 0 && !ChatWindowNative.AllowCaptures(handle))
             _logger.LogWarning("Windows could not restore capture of the Stream Studio window.");
@@ -97,6 +94,10 @@ public partial class MainWindow : Window, IMainWindowController
         _visibility = visibility;
         _closeQuestions = closeQuestions;
         _logger = logger;
+        _newsCaptureProtection = new NewsCaptureProtection(
+            KeepNewsOutOfCaptures,
+            RestoreNewsCaptureVisibility,
+            RunNewsCaptureOperationOnDispatcher);
         _currentTheme = _settings.Current.Theme;
         Components.Studio.StudioUi.BuiltInEngine = () => settings.Current.UsesBuiltInEngine();
         InitializeComponent();
@@ -350,6 +351,9 @@ public partial class MainWindow : Window, IMainWindowController
         core.Settings.AreDevToolsEnabled = false;
 #endif
         _guard?.Attach(core);
+        core.NavigationStarting += OnNewsProtectionNavigationStarting;
+        core.NavigationCompleted += OnNewsProtectionNavigationCompleted;
+        core.SourceChanged += OnNewsProtectionSourceChanged;
         e.WebView.WebMessageReceived += OnWebMessageReceived;
         if (_enginePreview is { } preview)
         {
@@ -358,6 +362,21 @@ public partial class MainWindow : Window, IMainWindowController
         }
 
         ApplyTheme(_currentTheme);
+    }
+
+    private void OnNewsProtectionNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+        => _newsCaptureProtection.NavigationStarting(e.NavigationId);
+
+    private void OnNewsProtectionNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+        => _newsCaptureProtection.NavigationCompleted(e.NavigationId, e.IsSuccess);
+
+    private void OnNewsProtectionSourceChanged(object? sender, CoreWebView2SourceChangedEventArgs e)
+        => _newsCaptureProtection.SourceChanged(e.IsNewDocument);
+
+    private void RunNewsCaptureOperationOnDispatcher(Action operation)
+    {
+        if (Dispatcher.CheckAccess()) operation();
+        else Dispatcher.Invoke(operation);
     }
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)

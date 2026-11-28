@@ -879,22 +879,22 @@ page (and with your own OBS, it slows down by itself if OBS is busy). Go Live sh
 ### Scenes
 
 A scene is one layout of your stream, like "Just Chatting" or "Gaming". Each scene is a big tile with a
-small picture of it. Picking a scene and showing it to viewers are two separate steps, so you can work
-on a scene without your viewers seeing it.
+small picture of it. You can show a scene immediately or select an off-air scene for editing.
 
-- Click a tile to select that scene. The selected tile has a purple ring, a check mark and
+- Click a tile to show that scene. Click the showing scene again to show a blank picture, even while
+  live. Click a scene to show it again. The scene viewers see has a green border and says **Showing**,
+  or a red border and **On air** when you're live. Global audio can still be heard while the picture is blank.
+- Press **Edit** below a tile to select that scene without changing what viewers see. The selected tile has a purple ring, a check mark and
   **Selected** under its name. The picture and **What's in "…"** show the selected scene so you can
   change it. Until you show it, viewers don't see it, and the picture says **Editing "…"** above it.
-- To show the selected scene to viewers, press **Show to viewers** in the bar under the tiles, or
-  double-click its tile. The scene viewers see has a green border and says **Showing**, or a red border
-  and **On air** when you're live. If Studio Mode is on in your own OBS, **Show to viewers** still
-  switches straight away.
+- To show the selected scene to viewers, press **Show to viewers** in the bar under the tiles.
+  If Studio Mode is on in your own OBS, this still switches straight away.
 - **New scene** adds an empty scene. **Rename**, **Duplicate** and **Delete** in the bar under the
   tiles work on the selected scene, and the pencil at the top left of a tile renames that scene. Delete
   asks first and can be undone. You can't delete the scene viewers are seeing, or your only scene:
   Delete is greyed out and the bar says why. To delete the scene viewers see, show another scene
   first.
-- The smaller scene tiles on **Go Live** and **Record** switch scenes straight away with one click.
+- The smaller scene tiles on **Go Live** and **Record** work the same way.
 - With the built-in engine, **Bring my changes over from OBS** and **Copy from Streamlabs** (if
   Streamlabs is on this PC) sit next to **New scene**. See
   [Bring my changes over from OBS](#bring-my-changes-over-from-obs) and
@@ -2751,12 +2751,8 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   **Smooth motion** clears it. It never goes live, takes about 45 seconds and doesn't start while anyone
   on the PC is live. Set `STREAMSTUDIO_SHOTS_DIR` to keep its pictures.
 - `Shell/SceneSwitcherE2ETests` (opt-in with `STREAMSTUDIO_INTEGRATION=1` and the three zips, like
-  `Shell/ChatPanelE2ETests`) opens the built app with three scenes and a **Shorts** group, and clicks the
-  scene tiles with the mouse. On the Studio page one click only selects a scene (its tile, **Selected
-  scene** and **Editing "…"** say so) while viewers keep seeing theirs, a click on the scene viewers see
-  follows it again, and **Show to viewers** or a double-click shows the selected scene. Unticking the
-  selected scene's only group leaves the group empty with the scene's bar still there. On Go Live one
-  click still shows a scene. It never goes live and takes about 40 seconds.
+  `Shell/ChatPanelE2ETests`) tests off-air editing, scene groups, and switching a scene on and off on
+  Studio and Go Live. It never goes live and takes about 40 seconds.
 - **Secure connections to the platforms (0.8).** The relay's FFmpeg (gyan.dev's 9.0.2 essentials build)
   makes its secure connections with GnuTLS. For an `rtmps://` platform address, `FfmpegArgs` adds
   `-tls_verify 1`, and right before each start the destination adds `-ca_file` with `trusted-roots.pem`

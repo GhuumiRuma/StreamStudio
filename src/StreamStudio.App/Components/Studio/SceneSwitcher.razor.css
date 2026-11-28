@@ -133,6 +133,19 @@
 .scene-tile-rename:hover { background: rgba(139,92,246,.85); }
 .scene-tile-rename:focus-visible { outline: 3px solid var(--app-accent); outline-offset: 2px; }
 
+.scene-tile-edit {
+    margin-top: 6px;
+    padding: 4px 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 6px;
+    background: var(--app-panel);
+    color: var(--app-text);
+    font: inherit;
+    cursor: pointer;
+}
+.scene-tile-edit:focus-visible { outline: 3px solid var(--app-accent); outline-offset: 2px; }
+.scene-tile-edit:disabled { cursor: progress; }
+
 .scene-actions {
     display: flex;
     flex-direction: column;

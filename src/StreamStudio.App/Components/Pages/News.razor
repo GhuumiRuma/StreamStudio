@@ -443,6 +443,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private string? _promptedStoryId;
     private bool _monitorPreview = true;
     private bool _captureProtected;
+    private IDisposable? _captureProtection;
     private bool _editingScript;
     private bool _prompting;
     private bool _taking;
@@ -472,7 +473,8 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 
     protected override void OnInitialized()
     {
-        _captureProtected = MainWindow.ProtectNewsFromCapture();
+        _captureProtection = MainWindow.ProtectNewsFromCapture();
+        _captureProtected = _captureProtection is not null;
         _obs = ObsStudio.State;
         Shallot.Changed += OnChanged;
         Studio.Changed += OnChanged;
@@ -962,7 +964,8 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             {
                 _prompterModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/shallot-prompter.js");
                 await _prompterModule.InvokeVoidAsync("clearPrivateContent", PrompterElementId, ScriptEditorId);
-                MainWindow.ReleaseNewsCaptureProtection();
+                _captureProtection?.Dispose();
+                _captureProtection = null;
             }
             catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
             {
