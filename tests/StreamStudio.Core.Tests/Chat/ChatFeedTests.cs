@@ -32,6 +32,23 @@ public sealed class ChatFeedTests
     }
 
     [Fact]
+    public void YouTube_chatters_are_filtered_by_their_name_since_their_login_is_a_channel_id()
+    {
+        var studio = new FakeStudio();
+        studio.Current.Chat.BlockedUsers.Add("blocked");
+        var youtube = new FakeChatSource(ChatPlatform.YouTube);
+        var twitch = new FakeChatSource(ChatPlatform.Twitch);
+        using var feed = NewFeed(studio, out _, youtube, twitch);
+
+        youtube.Say("y1", "UC-bot", "hello", "@Nightbot");
+        youtube.Say("y2", "UC-blocked", "hello", "Blocked");
+        youtube.Say("y3", "UC-viewer", "hello", "@Viewer");
+        twitch.Say("t1", "someone", "hello", "Blocked");
+
+        Assert.Equal(["y3", "t1"], feed.Recent.Select(m => m.Id));
+    }
+
+    [Fact]
     public void Messages_from_every_platform_are_merged_in_the_order_they_arrive()
     {
         var studio = new FakeStudio();
@@ -220,8 +237,8 @@ public sealed class ChatFeedTests
             Wanted = wanted;
         }
 
-        public void Say(string id, string login, string text) =>
-            MessageReceived?.Invoke(this, new ChatMessage(id, login, login, null, [new ChatFragment(text)], [], false, DateTimeOffset.UnixEpoch, platform));
+        public void Say(string id, string login, string text, string? name = null) =>
+            MessageReceived?.Invoke(this, new ChatMessage(id, login, name ?? login, null, [new ChatFragment(text)], [], false, DateTimeOffset.UnixEpoch, platform));
 
         public void Remove(ChatDeletion deletion) => MessageDeleted?.Invoke(this, deletion);
 

@@ -98,6 +98,177 @@ public sealed class ObsStudioServiceTests : IDisposable
         Assert.DoesNotContain("SetCurrentPreviewScene", server.RequestTypes);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClickingOutputSceneAgainShowsReusableBlankWithoutChangingPreview(bool studioMode)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var settings = new TestSettings();
+        await using var server = await FakeObsServer.StartAsync(configure: s => { s.AddScene("Other"); s.StudioMode = studioMode; s.PreviewScene = studioMode ? "Other" : null; });
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller, settings);
+        await studio.RefreshAsync(ct);
+
+        await studio.ToggleOutputSceneAsync("Scene", ct);
+        var blank = Assert.IsType<string>(settings.Current.BlankSceneName);
+        Assert.Equal(blank, server.ProgramScene);
+        Assert.Equal(studioMode ? "Other" : null, server.PreviewScene);
+        await studio.RefreshAsync(ct);
+        Assert.DoesNotContain(studio.State.Scenes, scene => scene.Name == blank);
+        Assert.Null(studio.State.Selected);
+
+        await studio.ToggleOutputSceneAsync("Other", ct);
+        await studio.ToggleOutputSceneAsync("Other", ct);
+        Assert.Equal(blank, server.ProgramScene);
+        Assert.Single(server.Scenes, scene => scene.Name == blank);
+        Assert.Single(server.RequestTypes, type => type == "CreateScene");
+        Assert.DoesNotContain("SetCurrentPreviewScene", server.RequestTypes);
+    }
+
+    [Fact]
+    public async Task ModifiedBlankSceneIsNotReusedOrHidden()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var settings = new TestSettings();
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller, settings);
+        await studio.RefreshAsync(ct);
+        await studio.ToggleOutputSceneAsync("Scene", ct);
+        var blank = settings.Current.BlankSceneName!;
+        server.AddInput("Camera", "dshow_input", new JsonObject(), blank);
+        await studio.ToggleOutputSceneAsync("Scene", ct);
+        await studio.RefreshAsync(ct);
+        Assert.Contains(studio.State.Scenes, scene => scene.Name == blank);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => studio.ToggleOutputSceneAsync("Scene", ct));
+        Assert.Contains("no longer empty", error.Message);
+        Assert.Equal("Scene", server.ProgramScene);
+        Assert.Single(server.Scenes, scene => scene.Name == blank);
+    }
+
+    [Fact]
+    public async Task FailedBlankSwitchDoesNotClaimOutputChanged()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(ct);
+        server.FailRequestType = "SetCurrentProgramScene";
+
+        await Assert.ThrowsAsync<ObsRequestException>(() => studio.ToggleOutputSceneAsync("Scene", ct));
+        Assert.Equal("Scene", server.ProgramScene);
+        Assert.Equal("Scene", studio.State.ProgramScene);
+    }
+
+    [Fact]
+    public async Task ConcurrentClicksAreSerializedAndReuseTheBlankScene()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var settings = new TestSettings();
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller, settings);
+        await studio.RefreshAsync(ct);
+
+        await Task.WhenAll(studio.ToggleOutputSceneAsync("Scene", ct), studio.ToggleOutputSceneAsync("Scene", ct));
+
+        Assert.Equal("Scene", server.ProgramScene);
+        Assert.Single(server.Scenes, scene => scene.Name == settings.Current.BlankSceneName);
+        Assert.Single(server.RequestTypes, type => type == "CreateScene");
+    }
+
+    [Fact]
+    public async Task DisconnectedClickDoesNotCreateOrClaimABlankScene()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var settings = new TestSettings();
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller, settings);
+        await studio.RefreshAsync(ct);
+        await controller.DisconnectAsync();
+
+        await Assert.ThrowsAsync<ObsException>(() => studio.ToggleOutputSceneAsync("Scene", ct));
+        Assert.Null(settings.Current.BlankSceneName);
+        Assert.Single(server.Scenes);
+    }
+
+    [Fact]
+    public async Task BlankSceneIsReusedAfterStudioServiceRestarts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var settings = new TestSettings();
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using (var first = CreateStudio(controller, settings))
+        {
+            await first.RefreshAsync(ct);
+            await first.ToggleOutputSceneAsync("Scene", ct);
+            await first.ToggleOutputSceneAsync("Scene", ct);
+        }
+
+        using var second = CreateStudio(controller, settings);
+        await second.RefreshAsync(ct);
+        await second.ToggleOutputSceneAsync("Scene", ct);
+        Assert.Equal(settings.Current.BlankSceneName, server.ProgramScene);
+        Assert.Single(server.RequestTypes, type => type == "CreateScene");
+    }
+
+    [Fact]
+    public async Task InvalidStoredBlankNameDoesNotHideOrReuseUserScene()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var settings = new TestSettings();
+        settings.Current.BlankSceneName = "Other";
+        await using var server = await FakeObsServer.StartAsync(configure: s => s.AddScene("Other"));
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller, settings);
+        await studio.RefreshAsync(ct);
+        Assert.Contains(studio.State.Scenes, scene => scene.Name == "Other");
+
+        await studio.ToggleOutputSceneAsync("Scene", ct);
+        Assert.NotEqual("Other", server.ProgramScene);
+        Assert.Contains(server.Scenes, scene => scene.Name == "Other");
+    }
+
+    [Fact]
+    public async Task CannotVerifyBlankDoesNotChangeOutput()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(ct);
+        server.FailRequestType = "GetSceneItemList";
+
+        await Assert.ThrowsAsync<ObsRequestException>(() => studio.ToggleOutputSceneAsync("Scene", ct));
+        Assert.Equal("Scene", server.ProgramScene);
+        Assert.Equal("Scene", studio.State.ProgramScene);
+    }
+
+    [Fact]
+    public async Task BlankWithEffectsIsNotReusedOrHidden()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var settings = new TestSettings();
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller, settings);
+        await studio.RefreshAsync(ct);
+        await studio.ToggleOutputSceneAsync("Scene", ct);
+        var blank = settings.Current.BlankSceneName!;
+        server.Scenes.Single(s => s.Name == blank).Filters.Add(new FakeObsServer.FakeFilter("Effect", "effect", new JsonObject()));
+        await studio.ToggleOutputSceneAsync("Scene", ct);
+        await studio.RefreshAsync(ct);
+        Assert.Contains(studio.State.Scenes, scene => scene.Name == blank);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => studio.ToggleOutputSceneAsync("Scene", ct));
+        Assert.Contains("has effects", error.Message);
+        Assert.Equal("Scene", server.ProgramScene);
+    }
+
     [Fact]
     public async Task Scene_transitions_can_be_read_and_changed_before_a_take()
     {

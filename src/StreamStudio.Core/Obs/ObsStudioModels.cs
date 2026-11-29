@@ -224,7 +224,7 @@ public sealed record ObsStudioState(
 
     public ObsScene? FindScene(string? name) => name is null ? null : Scenes.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
 
-    public ObsScene? Selected => FindScene(SelectedScene) ?? FindScene(ProgramScene) ?? (Scenes.Count > 0 ? Scenes[0] : null);
+    public ObsScene? Selected => FindScene(SelectedScene) ?? FindScene(ProgramScene) ?? (ProgramScene is null && Scenes.Count > 0 ? Scenes[0] : null);
 
     public ObsInputInfo? FindInput(string? name) => name is null ? null : Inputs.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.Ordinal));
 

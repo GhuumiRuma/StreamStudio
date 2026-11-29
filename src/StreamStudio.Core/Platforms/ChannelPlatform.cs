@@ -54,7 +54,8 @@ public sealed record ViewerCount(ViewerCountKind Kind, int Viewers = 0)
 
 /// <summary>What the pages show about a platform: connected or not, who as, and her viewer count.</summary>
 /// <param name="AccountName">Her name on the platform once she's connected, or null.</param>
-public sealed record ChannelStatus(ChannelConnection Connection, string? AccountName, ViewerCount Viewers)
+/// <param name="Target">What a title change goes to when that can change while connected (YouTube's chosen broadcast), or null.</param>
+public sealed record ChannelStatus(ChannelConnection Connection, string? AccountName, ViewerCount Viewers, string? Target = null)
 {
     public static ChannelStatus NotSetUp { get; } = new(ChannelConnection.NotSetUp, null, ViewerCount.None);
 
@@ -76,6 +77,9 @@ public enum TitleProblem
     Busy,
 
     NoInternet,
+
+    /// <summary>No broadcast has been selected for this platform.</summary>
+    NoBroadcast,
 }
 
 /// <summary>The title the platform has, or why it couldn't be read or changed.</summary>
@@ -88,8 +92,7 @@ public sealed record TitleResult(string? Title, TitleProblem Problem = TitleProb
 }
 
 /// <summary>
-/// One platform's channel, for the pages: her viewer count while she's live, and her stream title. Twitch is the only
-/// one built (0.11.0); YouTube or Kick would be another of these, so the pages don't change.
+/// One platform's channel, for the pages: her viewer count while she's live, and her stream title.
 /// <see cref="INotifyChanged.Changed"/> is raised on any thread when <see cref="Status"/> changes, and only then.
 /// </summary>
 public interface IChannelPlatform : INotifyChanged

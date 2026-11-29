@@ -99,7 +99,7 @@
 .shallot-state-light { width: 9px; height: 9px; border-radius: 50%; background: #7b8392; }
 .shallot-state-light.is-live, .shallot-state-light.is-recording { background: var(--app-live); box-shadow: 0 0 0 4px color-mix(in srgb, var(--app-live) 18%, transparent); }
 
-.shallot-desk { display: grid; grid-template-columns: minmax(220px, .7fr) minmax(430px, 1.65fr) minmax(270px, .94fr); gap: 14px; align-items: start; }
+.shallot-desk { display: grid; grid-template-columns: minmax(220px, .7fr) minmax(430px, 1.65fr) minmax(220px, .7fr); gap: 14px; align-items: start; }
 .shallot-rundown, .shallot-program-column, .shallot-prompt-column { min-width: 0; }
 .shallot-program-column, .shallot-prompt-column { display: flex; flex-direction: column; gap: 14px; }
 
@@ -201,7 +201,7 @@
 .shallot-monitor-switch { display: inline-flex; padding: 3px; border: 1px solid var(--news-rail-line); border-radius: 7px; background: var(--news-rail-deep); }
 .shallot-monitor-switch button { min-height: 28px; padding: 0 11px; border: 0; border-radius: 5px; background: transparent; color: var(--news-rail-muted); font: 600 12px "Segoe UI Variable", sans-serif; cursor: pointer; }
 .shallot-monitor-switch button.is-active { background: var(--news-rail-active); color: #fff; }
-.shallot-picture { padding: 0 12px 12px; }
+.shallot-picture { position: relative; padding: 0 12px 12px; }
 .shallot-picture ::deep .live-picture-head { display: none; }
 .shallot-picture ::deep .live-picture-detail { display: none; }
 .shallot-picture ::deep .live-picture-frame { border-radius: 3px; outline: 1px solid var(--news-frame); }
@@ -219,6 +219,7 @@
 .shallot-transition, .shallot-transition-time { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .shallot-transition-time > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px; }
 .shallot-transition-time small { color: var(--news-rail-muted); font-size: 10px; }
+.shallot-take-actions { display: flex; flex-direction: column; gap: 6px; }
 .shallot-take, .shallot-primary-link, .shallot-primary-soft, .shallot-secondary, .shallot-text-button, .shallot-icon-button { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out; }
 .shallot-take { min-height: 40px; padding: 0 17px; border: 1px solid var(--news-cue-edge); border-radius: 6px; background: var(--news-cue); color: #fff; font: 750 14px/1 "Segoe UI Variable", sans-serif; cursor: pointer; box-shadow: 0 3px 12px var(--news-cue-glow); }
 .shallot-take:hover:not(:disabled) { background: var(--news-cue-edge); }
@@ -244,11 +245,11 @@
 .shallot-primary-soft { border-color: color-mix(in srgb, var(--app-accent) 52%, var(--app-border)); background: color-mix(in srgb, var(--app-accent) 16%, var(--app-panel)); }
 .shallot-text-button { padding: 3px 4px; border: 0; background: transparent; color: var(--app-muted); font: 600 12px "Segoe UI Variable", sans-serif; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
-.shallot-prompter { overflow: hidden; padding: 14px; background: var(--news-prompter); color: var(--news-rail-text); border-color: var(--news-rail-line); }
+.shallot-prompter { overflow: hidden; padding: 14px; background: var(--news-prompter); color: var(--news-rail-text); border: 0; border-top: 1px solid var(--news-rail-line); border-radius: 0; box-shadow: none; }
 .shallot-prompter .shallot-section-head p { color: var(--news-rail-muted); }
 .shallot-prompter .shallot-text-button { color: var(--news-rail-soft); }
-.shallot-prompter-window { position: relative; height: clamp(300px, 42vh, 500px); overflow-y: auto; border: 1px solid var(--news-rail-line); border-radius: 4px; background: var(--news-rail-deep); scrollbar-width: thin; scrollbar-color: var(--news-frame) var(--news-rail-deep); }
-.shallot-prompter-script { min-height: 100%; padding: 100px 18px 58%; color: var(--news-script); font-family: "Bahnschrift", "Segoe UI Variable", sans-serif; font-weight: 500; line-height: 1.5; white-space: pre-wrap; transform-origin: center; }
+.shallot-prompter-window { position: relative; width: min(100%, 70ch); height: clamp(180px, 25vh, 300px); margin: 0 auto 12px; overflow-y: auto; border: 1px solid var(--news-rail-line); border-radius: 4px; background: var(--news-rail-deep); scrollbar-width: thin; scrollbar-color: var(--news-frame) var(--news-rail-deep); }
+.shallot-prompter-script { min-height: 100%; padding: 100px 18px 58%; color: var(--news-script); font-family: "Bahnschrift", "Segoe UI Variable", sans-serif; font-weight: 500; line-height: 1.5; text-align: center; white-space: pre-wrap; transform-origin: center; }
 .shallot-prompter-script.is-mirrored { transform: scaleX(-1); }
 .shallot-prompter-window.is-high-contrast .shallot-prompter-script { color: #fff; }
 .shallot-readline { position: absolute; top: 31%; right: 10px; left: 10px; height: 1px; background: color-mix(in srgb, var(--news-readline) 72%, transparent); pointer-events: none; }
@@ -303,7 +304,7 @@
 @media (max-width: 1360px) {
     .shallot-desk { grid-template-columns: minmax(220px, .72fr) minmax(0, 1.75fr); }
     .shallot-rundown { position: static; }
-    .shallot-prompt-column { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); align-items: start; }
+    .shallot-prompt-column { grid-column: 1 / -1; }
     .shallot-story-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .shallot-kit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -321,7 +322,7 @@
     .shallot-graphic-control { padding: 13px 0; border-right: 0; border-bottom: 1px solid var(--app-border); }
     .shallot-graphic-control:last-child { border-bottom: 0; }
     .shallot-takebar { grid-template-columns: 1fr 1fr; }
-    .shallot-take { grid-column: 1 / -1; }
+    .shallot-take-actions { grid-column: 1 / -1; }
     .shallot-refine-panel { grid-template-columns: minmax(0, 1fr); }
     .shallot-refine-actions { justify-content: flex-start; }
 }
@@ -339,7 +340,7 @@
     .shallot-kit-part { grid-template-columns: 115px minmax(0, 1fr); }
     .shallot-standard-head { align-items: flex-start; flex-direction: column; }
     .shallot-takebar { grid-template-columns: minmax(0, 1fr); }
-    .shallot-take { grid-column: auto; }
+    .shallot-take-actions { grid-column: auto; }
 }
 
 @media (forced-colors: active) {

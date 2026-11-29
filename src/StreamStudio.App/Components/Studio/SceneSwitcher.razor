@@ -1,6 +1,4 @@
-@* Scenes as big tiles with small pictures. On Go Live and Record one click shows a scene to viewers. On the Studio
-   page a click selects a scene to change, rename, copy or delete without viewers seeing it, and
-   "Show to viewers" or a double-click shows it. *@
+@* Scene tiles control output; the separate Edit button prepares a scene without changing output. *@
 @inherits SubscribingComponent
 @inject IObsStudio ObsStudio
 @inject IObsPreview Preview
@@ -19,7 +17,7 @@
             <h2 class="scene-switcher-title" id="@_headingId">Scenes</h2>
             @if (Editable)
             {
-                <HelpTip Topic="scenes">A scene is one layout of your stream, like "Just Chatting" or "Gaming". Click a scene to select it, so you can change, rename or delete it without viewers seeing. To show it to viewers, press “Show to viewers” or double-click it.</HelpTip>
+                <HelpTip Topic="scenes">Click a scene to show it to viewers. Click the showing scene again to show a blank picture. Use Edit to change a scene without showing it.</HelpTip>
             }
             <span class="ss-spacer"></span>
             @if (Editable)
@@ -43,6 +41,10 @@
                 <span>@StudioUi.Say(_error)</span>
                 <button type="button" class="scene-switcher-dismiss" aria-label="Dismiss" @onclick="() => _error = null">×</button>
             </div>
+        }
+        @if (_state.ProgramScene is { } showing && string.Equals(showing, Settings.Current.BlankSceneName, StringComparison.Ordinal) && _state.FindScene(showing) is null)
+        {
+            <p class="ss-muted" role="status">A blank picture is showing. Choose a scene to show it again.</p>
         }
 
         @if (_state.Scenes.Count > 0 && (Groups.Count > 0 || Editable))
@@ -85,11 +87,10 @@
                     var isProgram = string.Equals(_state.ProgramScene, name, StringComparison.Ordinal);
                     var isSelected = Editable && string.Equals(_state.Selected?.Name, name, StringComparison.Ordinal);
                     var thumbnail = Preview.GetThumbnail(name);
-                    @* aria-pressed is "selected" on the Studio page and "on air" on Go Live and Record. *@
                     <li class="scene-tile @(isProgram ? "is-program" : null) @(isSelected ? "is-selected" : null) @(isProgram && _live ? "is-live" : null)" @key="name">
-                        <button type="button" class="scene-tile-main" aria-pressed="@((Editable ? isSelected : isProgram) ? "true" : "false")"
-                                aria-label="@TileLabel(name, status)" title="@(Editable && !isProgram ? "Double-click to show it to viewers" : null)"
-                                disabled="@(_switching is not null)" @onclick="() => ClickTileAsync(name)" @ondblclick="() => DoubleClickTileAsync(name)">
+                        <button type="button" class="scene-tile-main" aria-pressed="@(isProgram ? "true" : "false")"
+                                aria-label="@(isProgram ? $"Turn {name} off and show a blank picture" : TileLabel(name, status))"
+                                disabled="@(_switching is not null)" @onclick="() => ClickTileAsync(name)">
                             <span class="scene-thumb" aria-hidden="true">
                                 @if (thumbnail is not null)
                                 {
@@ -134,6 +135,7 @@
                             <button type="button" class="scene-tile-rename" title="Rename “@name”" aria-label="Rename “@name”" @onclick="() => OpenRename(name)" disabled="@_busy">
                                 <FluentIcon Value="@RenameIcon" Color="Color.Custom" CustomColor="currentColor" />
                             </button>
+                            <button type="button" class="scene-tile-edit" aria-label="Edit @name without changing what viewers see" aria-pressed="@(isSelected ? "true" : "false")" @onclick="() => EditScene(name)" disabled="@(_busy || _switching is not null)">Edit</button>
                         }
                     </li>
                 }
@@ -240,8 +242,7 @@
     [Parameter] public bool Compact { get; set; }
 
     /// <summary>
-    /// For the Studio page: a click selects a scene instead of showing it, and the selected scene gets Show to viewers,
-    /// Rename, Duplicate, Delete and its groups. New scene is added too.
+    /// For the Studio page: includes an off-air edit button and scene management controls.
     /// </summary>
     [Parameter] public bool Editable { get; set; }
 
@@ -259,14 +260,10 @@
         _hasStreamlabs = BringOver.ListStreamlabsCollections().Count > 0;
     }
 
-    private string TileLabel(string name, string? status) => (Editable, status) switch
+    private static string TileLabel(string name, string? status) => status switch
     {
-        (_, "On air") => $"{name}. Viewers see this scene now.",
-        (_, "Showing") => $"{name}. This scene is showing.",
-        (true, null) => name,
-        (true, _) => $"{name}. {status}.",
-        (false, null) => $"Show {name} to viewers",
-        (false, _) => $"Show {name} to viewers. {status}.",
+        null => $"Show {name} to viewers",
+        _ => $"Show {name} to viewers. {status}.",
     };
 
     private void OpenNewGroup() =>
@@ -371,20 +368,34 @@
         }
     }
 
-    private Task ClickTileAsync(string name)
+    private async Task ClickTileAsync(string name)
     {
-        if (!Editable)
+        if (_switching is not null)
         {
-            return ShowAsync(name);
+            return;
         }
 
         _error = null;
-        ObsStudio.SelectScene(string.Equals(_state.ProgramScene, name, StringComparison.Ordinal) ? null : name);
-        return Task.CompletedTask;
+        _switching = name;
+        try
+        {
+            await ObsStudio.ToggleOutputSceneAsync(name);
+        }
+        catch (Exception ex)
+        {
+            _error = "Couldn't switch scenes. " + StudioUi.Describe(ex);
+        }
+        finally
+        {
+            _switching = null;
+        }
     }
 
-    // Both clicks of a double-click have already selected the scene.
-    private Task DoubleClickTileAsync(string name) => Editable ? ShowAsync(name) : Task.CompletedTask;
+    private void EditScene(string name)
+    {
+        _error = null;
+        ObsStudio.SelectScene(string.Equals(_state.ProgramScene, name, StringComparison.Ordinal) ? null : name);
+    }
 
     private void OpenNewScene()
     {

@@ -118,6 +118,9 @@ public sealed class AppSettings
     /// <summary>Her scene groups ("YouTube videos", "Reels", "Shorts"): named lists of scenes to show together.</summary>
     public List<SceneGroup> SceneGroups { get; set; } = [];
 
+    /// <summary>Private, randomly named empty scene used when no scene is showing.</summary>
+    public string? BlankSceneName { get; set; }
+
     /// <summary>Last main window position/size (restored on start), or null for the default.</summary>
     public WindowPlacement? Window { get; set; }
 }

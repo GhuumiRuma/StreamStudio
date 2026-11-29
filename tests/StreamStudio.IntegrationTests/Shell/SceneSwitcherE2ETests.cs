@@ -8,11 +8,7 @@ namespace StreamStudio.IntegrationTests.Shell;
 
 /// <summary>
 /// Choosing scenes in the real, built app (opt-in, see <see cref="StudioAppTestBase"/>), with three scenes and a "Shorts"
-/// group, clicking the tiles with the mouse. On the Studio page one click only selects a scene (its tile, the "Selected
-/// scene" bar and the picture's "Editing" heading say so) while viewers keep seeing theirs, a click on the scene viewers
-/// see follows it again, and "Show to viewers" or a double-click shows the selected scene. Unticking the selected scene's
-/// only group empties the group and leaves its bar there. On Go Live one click still shows a scene, and nothing is
-/// selected. Pictures go to STREAMSTUDIO_SHOTS_DIR.
+/// group. Tiles control output on Studio and Go Live, while Edit selects an off-air scene. Pictures go to STREAMSTUDIO_SHOTS_DIR.
 /// </summary>
 public sealed class SceneSwitcherE2ETests : StudioAppTestBase
 {
@@ -88,7 +84,7 @@ public sealed class SceneSwitcherE2ETests : StudioAppTestBase
     protected override string RootPrefix => "ss0150-scenes-e2e-";
 
     [Fact(Timeout = 600000)]
-    public Task One_click_selects_a_scene_and_Show_to_viewers_or_a_double_click_shows_it() => RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test choosing scenes in the real app.", () =>
+    public Task Tiles_toggle_output_and_edit_prepares_scenes_off_air() => RunAppAsync("Set STREAMSTUDIO_INTEGRATION=1 to test choosing scenes in the real app.", () =>
     {
         WriteSettings(s => s.SceneGroups.Add(new SceneGroup { Name = Shorts, Scenes = [Break] }));
         Directory.CreateDirectory(Paths.EngineDir);
@@ -112,9 +108,9 @@ public sealed class SceneSwitcherE2ETests : StudioAppTestBase
         Assert.Equal([new GroupBox(Shorts, false)], view.Groups);
         Log("“Just chatting” is showing and selected, with no “Show to viewers”.");
 
-        // One click only selects "Gaming": viewers still see "Just chatting".
-        await ClickTileAsync(StudioSwitcher, Gaming, doubleClick: false, ct);
-        await WaitForViewAsync(StudioSwitcher, v => Selects(v, Gaming), "one click to select “Gaming”", ct);
+        // Edit selects "Gaming" without changing output.
+        await EditTileAsync(Gaming);
+        await WaitForViewAsync(StudioSwitcher, v => Selects(v, Gaming), "Edit to select “Gaming”", ct);
         await Task.Delay(2000, ct);
         var (selected, json) = await ReadViewAsync(StudioSwitcher);
         Assert.True(Showing(selected, Chatting), $"One click on “Gaming” on the Studio page changed the scene viewers see. The scenes: {json}");
@@ -127,13 +123,13 @@ public sealed class SceneSwitcherE2ETests : StudioAppTestBase
         await ShootAsync("scenes-01-selected", ct, scrollTo: StudioSwitcher);
 
         // A click on the scene viewers see makes the selection follow it again.
-        await ClickTileAsync(StudioSwitcher, Chatting, doubleClick: false, ct);
+        await EditTileAsync(Chatting);
         view = await WaitForViewAsync(StudioSwitcher, v => Showing(v, Chatting) && Selects(v, Chatting) && v.Heading == "What viewers see", "a click on “Just chatting” to follow what viewers see", ct);
         Assert.DoesNotContain(Show, view.Buttons);
         Log("A click on “Just chatting”, which viewers see, made the selection follow it again.");
 
         // "Show to viewers" shows the selected scene, which stays selected.
-        await ClickTileAsync(StudioSwitcher, Gaming, doubleClick: false, ct);
+        await EditTileAsync(Gaming);
         await WaitForViewAsync(StudioSwitcher, v => Showing(v, Chatting) && Selects(v, Gaming) && v.Buttons.Contains(Show), "“Gaming” to be selected again", ct);
         Assert.True(await Page.EvaluateAsync<bool>(ClickButtonScript, new object?[] { ".scene-actions", Show, false }), "Couldn't press “Show to viewers”.");
         view = await WaitForViewAsync(StudioSwitcher, v => Showing(v, Gaming) && Selects(v, Gaming) && v.Heading == "What viewers see", "“Show to viewers” to show “Gaming”", ct);
@@ -144,7 +140,7 @@ public sealed class SceneSwitcherE2ETests : StudioAppTestBase
         // Unticking the selected scene's only group empties the group, and the bar stays to tick it again.
         Assert.True(await Page.EvaluateAsync<bool>(ClickButtonScript, new object?[] { StudioSwitcher + " .scene-groups", Shorts, false }), "Couldn't pick the “Shorts” group.");
         await WaitForViewAsync(StudioSwitcher, v => v.Group == Shorts && v.Tiles.Select(t => t.Name).SequenceEqual([Break]), "the “Shorts” group", ct);
-        await ClickTileAsync(StudioSwitcher, Break, doubleClick: false, ct);
+        await EditTileAsync(Break);
         await WaitForViewAsync(StudioSwitcher, v => Selects(v, Break) && !v.Tiles[0].Program && v.Buttons.Contains(Show) && v.Groups.SequenceEqual([new GroupBox(Shorts, true)]), "“Be right back” to be selected", ct);
         Assert.True(await Page.EvaluateAsync<bool>(TickGroupScript, new object[] { Shorts, false }), "Couldn't untick “Shorts”.");
         view = await WaitForViewAsync(StudioSwitcher, v => v.Tiles.Length == 0 && v.Empty.Length > 0, "the “Shorts” group to be empty", ct);
@@ -160,17 +156,22 @@ public sealed class SceneSwitcherE2ETests : StudioAppTestBase
         await WaitForViewAsync(StudioSwitcher, v => v.Group == "All scenes" && v.Tiles.Length == 3 && Showing(v, Gaming) && Selects(v, Break), "all three scenes", ct);
         Log("Ticking “Shorts” again brought “Be right back” back.");
 
-        // A double-click shows the scene, and the selection follows it.
-        await ClickTileAsync(StudioSwitcher, Break, doubleClick: true, ct);
-        view = await WaitForViewAsync(StudioSwitcher, v => Showing(v, Break) && Selects(v, Break) && v.Heading == "What viewers see", "a double-click to show “Be right back”", ct);
+        // A tile click shows the scene, and another click takes it off output.
+        await ClickTileAsync(StudioSwitcher, Break, doubleClick: false, ct);
+        view = await WaitForViewAsync(StudioSwitcher, v => Showing(v, Break) && Selects(v, Break) && v.Heading == "What viewers see", "a click to show “Be right back”", ct);
         Assert.DoesNotContain(Show, view.Buttons);
-        Log("A double-click showed “Be right back”.");
+        await ClickTileAsync(StudioSwitcher, Break, doubleClick: false, ct);
+        await WaitForViewAsync(StudioSwitcher, v => v.Tiles.Length == 3 && v.Tiles.All(t => !t.Program && t.Pressed == "false") && v.Bar is null, "the blank picture on Studio", ct);
+        await ClickTileAsync(StudioSwitcher, Break, doubleClick: false, ct);
+        await WaitForViewAsync(StudioSwitcher, v => Showing(v, Break), "“Be right back” to show again", ct);
 
         // On Go Live one click shows a scene, and there's nothing to select.
         await NavigateAsync("/");
         await WaitForViewAsync(GoLiveSwitcher, v => v.Tiles.Length == 3 && OnAir(v, Break), "the scenes on Go Live", ct, TimeSpan.FromSeconds(60));
         await ClickTileAsync(GoLiveSwitcher, Chatting, doubleClick: false, ct);
         await WaitForViewAsync(GoLiveSwitcher, v => OnAir(v, Chatting), "one click on Go Live to show “Just chatting”", ct);
+        await ClickTileAsync(GoLiveSwitcher, Chatting, doubleClick: false, ct);
+        await WaitForViewAsync(GoLiveSwitcher, v => v.Tiles.Length == 3 && v.Tiles.All(t => !t.Program && t.Pressed == "false"), "the blank picture on Go Live", ct);
         Log("On Go Live one click showed “Just chatting”.");
     }, TestContext.Current.CancellationToken);
 
@@ -179,8 +180,22 @@ public sealed class SceneSwitcherE2ETests : StudioAppTestBase
         view.Bar == $"Selected scene “{name}”"
         && view.Tile(name) is not null
         && view.Tiles.All(t => t.Name == name
-            ? t is { Pressed: "true", Selected: true, Tag: "Selected", Check: true }
-            : t is { Pressed: "false", Selected: false, Tag: "", Check: false });
+            ? t is { Selected: true, Tag: "Selected", Check: true }
+            : t is { Selected: false, Tag: "", Check: false });
+
+    private async Task EditTileAsync(string name)
+    {
+        var clicked = await Page.EvaluateAsync<bool>("""
+            ([root, name]) => {
+                const tile = [...document.querySelectorAll(root + ' li.scene-tile')].find(li => (li.querySelector('.scene-tile-name')?.textContent || '').trim() === name);
+                const button = tile?.querySelector('button.scene-tile-edit');
+                if (!button || button.disabled) return false;
+                button.click();
+                return true;
+            }
+            """, new object[] { StudioSwitcher, name });
+        Assert.True(clicked, $"Couldn't edit “{name}”.");
+    }
 
     /// <summary>Viewers see this scene: only its tile is marked as the one they see and says "Showing".</summary>
     private static bool Showing(SwitcherView view, string name) =>

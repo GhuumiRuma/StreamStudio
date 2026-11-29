@@ -419,7 +419,11 @@ public sealed class TwitchChannelTests
             .AddStreamStudioPlatforms();
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
-        var platform = Assert.Single(provider.GetServices<IChannelPlatform>());
+        var channels = provider.GetServices<IChannelPlatform>().ToArray();
+        Assert.Equal(3, channels.Length);
+        var platform = Assert.Single(channels, p => p.DestinationId == DestinationSettings.TwitchId);
+        Assert.Single(channels, p => p.DestinationId == DestinationSettings.KickId);
+        Assert.Single(channels, p => p.DestinationId == DestinationSettings.YouTubeId);
         Assert.Same(provider.GetRequiredService<TwitchChannel>(), platform);
         Assert.Same(provider.GetRequiredService<TwitchAccount>(), provider.GetRequiredService<ITwitchAccount>());
         Assert.Equal("twitch", platform.DestinationId);

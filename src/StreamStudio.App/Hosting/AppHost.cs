@@ -76,6 +76,8 @@ public static class AppHost
         var app = builder.Build();
         app.UseWebSockets();
         app.MapStreamStudioOverlay();
+        app.MapKickCallback();
+        app.MapYouTubeCallback();
         return app;
     }
 }

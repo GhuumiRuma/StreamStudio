@@ -176,7 +176,8 @@ Stream Studio. See [Your viewers and stream title](#your-viewers-and-stream-titl
 - **Change your stream title** in **Stream title** on Go Live. It shows your title on Twitch now, even when
   you aren't live. Type a new one (Twitch takes up to 140 characters) and click **Update title**, and it
   says **Updated on Twitch ✓**. The change shows on Twitch right away, whether you're live or not.
-- **Only Twitch for now.** YouTube, Kick and custom platforms aren't built yet, and TikTok doesn't let apps
+- **Kick works too** once you connect your own Kick developer app on the **Kick** page. YouTube and custom
+  platforms aren't built yet, and TikTok doesn't let apps
   change your title or see your viewers. Go Live says so for each one you've turned on.
 - **Your Twitch sign-in stays private.** It's encrypted on your PC like your stream keys, and never shown
   or written to a log. Stream Studio asks Twitch for one permission only, to manage your broadcast settings,
@@ -575,12 +576,13 @@ voice-activated clip controls apply to recorded streams, not these videos.
 Open **News** in the sidebar for a newsroom rundown, a program monitor, a private
 teleprompter and the controls for a network-style graphics package. It uses the same scenes and
 overlay as the rest of Stream Studio rather than making a second copy of them.
+No rundown story is selected when News opens. Choose a story in the rundown to work on it.
 
 Your network starts out as **The Glomerulus**, named after the kidney's tiny blood filters: the news
 source that filters everything so only the TRUTH gets through. Its slogan, **Your filter to the
 TRUTH**, follows the label at the start of the ticker; change the network name, the slogan, the
 ticker label and the headlines in the **Graphics desk**. A rundown saved before this that still had
-the old sample name (SHALLOT) becomes The Glomerulus once, with its ticker if you never changed the
+the old sample name (SHALLOT or NEWS) becomes The Glomerulus once, with its ticker if you never changed the
 sample one. If you had named your network yourself, it keeps its name and the classic look, with no
 slogan, until you pick a theme. Pick a **Theme** at the top of the page:
 
@@ -606,9 +608,13 @@ Choose **Live newsdesk** to use the same rundown on a live broadcast. Start the 
 **Go Live**, then use **Take to air** to apply the selected scene and the engine's real transition.
 Editing a name, headline, script or the theme does not change the viewers' picture until you take it.
 The bug, lower third and ticker can also be taken or removed one at a time.
+Press **Take News off air** to remove all News graphics and clear the on-air story. The current scene
+stays on and your stream keeps running.
 
-The teleprompter is private. Its script, mirroring, size and speed are saved in `shallot.json`, not
-the browser-source `studio.json` payload. Press **Start scrolling** when the presenter is ready;
+The teleprompter is centered above the scene. The script is not added to the
+broadcast picture. While News is open, Windows is asked to leave the entire Stream Studio window out
+of supported screen captures; if it cannot, the script is hidden. The script, mirroring, size and speed are saved in `shallot.json`, not
+the browser-source `studio.json` payload. Turn on **Scroll script** when the presenter is ready;
 **Edit script**, **Back to top**, **Mirror text** and **High contrast** are presenter controls, not
 on-stream graphics.
 
@@ -659,6 +665,13 @@ own in-app window, with the selected recording already on its timeline. Trim, sp
 and music, change the canvas shape, and export there. Editing is offered after streaming so it does not
 compete with the live picture. **Open ReelForge** opens its project library; **Open a recording or clip**
 inside its window can choose another local MP4.
+
+**Add Stream Studio sounds** brings the readable sounds on your current Stream Studio soundboards into the
+open ReelForge project as sound effects, one after another from the playhead. Repeated uses of the same
+sound are added once, and the soundboard itself is not changed. **Add Soundboard backup** opens a backup
+made by the separate Soundboard app, whether it came from the desktop, web or mobile version; share or copy
+a phone backup to this PC first. These backups stay portable and Stream Studio removes only its temporary
+working copies after the sounds are added.
 
 ReelForge runs locally, without a website sign-in, and keeps its projects in
 `%APPDATA%\StreamStudio\reelforge`. Its project library is separate from ReelForge in your web browser
@@ -733,6 +746,12 @@ it has checked: see [How Stream Studio keeps your keys safe](#how-stream-studio-
 
 ### YouTube, Kick and custom platforms
 
+- **YouTube account:** On the **YouTube** page, enter the client ID and client secret from a Google Cloud
+  **Desktop app** client with YouTube Data API v3 enabled, then approve the connection in your browser.
+  Google asks for permission to manage your YouTube account, including videos. Your app details and sign-in
+  are encrypted on your PC. Choose a live or upcoming broadcast on the YouTube page; Stream Studio uses it
+  for chat, viewer counts and title changes. The broadcast must already use the stream key you send to
+  YouTube. Disconnect on the YouTube page to remove the local sign-in.
 - **YouTube:** YouTube Studio → Create → Go live → Stream → copy the stream key. The secure server
   `rtmps://a.rtmps.youtube.com/live2` is filled in for you (versions before 0.8.0 used
   `rtmp://a.rtmp.youtube.com/live2`, which isn't secure; 0.8.0 switches it once by itself).
@@ -867,13 +886,11 @@ a title with emoji fits a little less than 140.
 
 ### Other platforms
 
-Only Twitch is built for now. For each other platform you've turned on, **Stream title** on Go Live says so
+Twitch, Kick and the selected YouTube broadcast are supported. For each other platform you've turned on, **Stream title** on Go Live says so
 in one short line:
 
 - **TikTok** doesn't let apps change your title or see your viewers. Set your TikTok title in TikTok LIVE
   Producer when you get today's key.
-- **YouTube** and **Kick** aren't built into Stream Studio yet: change your title in YouTube Studio or on
-  Kick. Each needs its own one-time setup, like Twitch, so they can come later if you start using them.
 - **Custom** platforms aren't built in.
 
 ## Studio: change what viewers see
@@ -892,22 +909,22 @@ page (and with your own OBS, it slows down by itself if OBS is busy). Go Live sh
 ### Scenes
 
 A scene is one layout of your stream, like "Just Chatting" or "Gaming". Each scene is a big tile with a
-small picture of it. Picking a scene and showing it to viewers are two separate steps, so you can work
-on a scene without your viewers seeing it.
+small picture of it. You can show a scene immediately or select an off-air scene for editing.
 
-- Click a tile to select that scene. The selected tile has a purple ring, a check mark and
+- Click a tile to show that scene. Click the showing scene again to show a blank picture, even while
+  live. Click a scene to show it again. The scene viewers see has a green border and says **Showing**,
+  or a red border and **On air** when you're live. Global audio can still be heard while the picture is blank.
+- Press **Edit** below a tile to select that scene without changing what viewers see. The selected tile has a purple ring, a check mark and
   **Selected** under its name. The picture and **What's in "…"** show the selected scene so you can
   change it. Until you show it, viewers don't see it, and the picture says **Editing "…"** above it.
-- To show the selected scene to viewers, press **Show to viewers** in the bar under the tiles, or
-  double-click its tile. The scene viewers see has a green border and says **Showing**, or a red border
-  and **On air** when you're live. If Studio Mode is on in your own OBS, **Show to viewers** still
-  switches straight away.
+- To show the selected scene to viewers, press **Show to viewers** in the bar under the tiles.
+  If Studio Mode is on in your own OBS, this still switches straight away.
 - **New scene** adds an empty scene. **Rename**, **Duplicate** and **Delete** in the bar under the
   tiles work on the selected scene, and the pencil at the top left of a tile renames that scene. Delete
   asks first and can be undone. You can't delete the scene viewers are seeing, or your only scene:
   Delete is greyed out and the bar says why. To delete the scene viewers see, show another scene
   first.
-- The smaller scene tiles on **Go Live** and **Record** switch scenes straight away with one click.
+- The smaller scene tiles on **Go Live** and **Record** work the same way.
 - With the built-in engine, **Bring my changes over from OBS** and **Copy from Streamlabs** (if
   Streamlabs is on this PC) sit next to **New scene**. See
   [Bring my changes over from OBS](#bring-my-changes-over-from-obs) and
@@ -1276,8 +1293,9 @@ Good to know:
 
 ## Chat
 
-Stream Studio reads your Twitch chat, so you can read it while you're live and show it on stream. It
-only reads: it never signs in to Twitch and never sends anything to your chat. Type your channel name
+Stream Studio reads Twitch, Kick and YouTube chat in the app. It can show Twitch chat on stream; Kick
+and YouTube chat stay off the on-stream picture. Chat is read-only. Twitch chat doesn't require a sign-in:
+type your channel name
 in **Twitch channel** on the **Chat overlay** page. You don't need the chat box on stream to read chat
 in Studio.
 
@@ -1304,7 +1322,9 @@ see.
 **Chat from other platforms.** For each platform you go live on whose chat Stream Studio can't read,
 **Chat** says so once, in plain words, with **×** to hide the note. It never shows on stream. For TikTok:
 "TikTok comments can't show here, because TikTok doesn't let apps read them yet. You can read them in
-the TikTok app." YouTube and Kick chat aren't read yet either.
+the TikTok app." Kick chat can be read with a separately configured private relay. For YouTube, connect
+your account and choose a live or upcoming broadcast on the **YouTube** page. Chat checks for new messages
+no more often than every 30 seconds, and uses your Google project's API quota while chat is being read.
 
 ### Chat window over your game
 
@@ -2313,7 +2333,7 @@ words; this section has the details.
 
 | Folder | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private [News](#news-produce-a-news-broadcast) rundown, teleprompter scripts, transition choice, theme, network name and slogan, and links to recorded takes; the scripts and take links are never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key and your Twitch sign-in, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
+| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private [News](#news-produce-a-news-broadcast) rundown, teleprompter scripts, transition choice, theme, network name and slogan, and links to recorded takes; the scripts and take links are never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch, Kick and YouTube sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
 | `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |
@@ -2324,8 +2344,10 @@ words; this section has the details.
   two optional extras (below) and, once you've typed your Twitch channel name, anonymous
   read-only Twitch chat with its emotes, only while the chat in Studio, the chat window over your game,
   the **Chat overlay** page or the chat box on stream shows it. The chat window gets its emote pictures
-  only from Twitch's emote server (`static-cdn.jtvnw.net`). Stream Studio doesn't connect to TikTok,
-  YouTube or Kick chat. Once you connect Twitch, it also talks to Twitch's API (next point).
+  only from Twitch's emote server (`static-cdn.jtvnw.net`). If you configure a private Kick relay, Stream Studio
+  also connects to that relay and Azure SignalR while chat is being read. YouTube chat uses Google's API
+  after you connect and choose a broadcast. It doesn't connect to TikTok chat. Once you connect Twitch, Kick
+  or YouTube, it also talks to their sign-in and channel APIs.
 - Once you [connect Twitch](#connect-twitch-once), Stream Studio also talks to Twitch's sign-in server
   (`id.twitch.tv`) and Twitch's API (`api.twitch.tv`), always over a secure connection, and only to sign
   in, to check your sign-in when Stream Studio starts and every hour (Twitch requires that), to ask for your
@@ -2771,12 +2793,8 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   **Smooth motion** clears it. It never goes live, takes about 45 seconds and doesn't start while anyone
   on the PC is live. Set `STREAMSTUDIO_SHOTS_DIR` to keep its pictures.
 - `Shell/SceneSwitcherE2ETests` (opt-in with `STREAMSTUDIO_INTEGRATION=1` and the three zips, like
-  `Shell/ChatPanelE2ETests`) opens the built app with three scenes and a **Shorts** group, and clicks the
-  scene tiles with the mouse. On the Studio page one click only selects a scene (its tile, **Selected
-  scene** and **Editing "…"** say so) while viewers keep seeing theirs, a click on the scene viewers see
-  follows it again, and **Show to viewers** or a double-click shows the selected scene. Unticking the
-  selected scene's only group leaves the group empty with the scene's bar still there. On Go Live one
-  click still shows a scene. It never goes live and takes about 40 seconds.
+  `Shell/ChatPanelE2ETests`) tests off-air editing, scene groups, and switching a scene on and off on
+  Studio and Go Live. It never goes live and takes about 40 seconds.
 - **Secure connections to the platforms (0.8).** The relay's FFmpeg (gyan.dev's 9.0.2 essentials build)
   makes its secure connections with GnuTLS. For an `rtmps://` platform address, `FfmpegArgs` adds
   `-tls_verify 1`, and right before each start the destination adds `-ca_file` with `trusted-roots.pem`
@@ -2973,8 +2991,8 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   (`AppTimeLimit` in `StudioAppTestBase`, off for the other tests). They take about 3 minutes.
 - **Viewer count and stream title (0.11).** The pages only know `IChannelPlatform` (`Platforms/ChannelPlatform.cs`:
   a `ChannelStatus` with the connection and `ViewerCount`, `Changed`, `ReadTitleAsync` and `UpdateTitleAsync`),
-  so YouTube or Kick would be another one, registered in `PlatformRegistration`, without changing the pages.
-  Only Twitch is built. Everything goes through `TwitchApi`, to `https://id.twitch.tv` and
+  so Twitch and Kick are registered in `PlatformRegistration` without changing the pages.
+  Twitch goes through `TwitchApi`, to `https://id.twitch.tv` and
   `https://api.twitch.tv` only, with Twitch's documented requests and nothing unofficial: its own
   `SocketsHttpHandler` (no redirects, cookies or decompression, 64 KB of headers), 15 seconds per request
   connection included, answers over 64 KB ignored, and Twitch's `Ratelimit-*` headers read.
@@ -3238,6 +3256,31 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   `OrtPrivacy` tells the runtime to stop reporting before the first one opens. The Engine test
   `Loading_the_models_tells_the_runtime_to_stop_reporting_usage` checks that it took effect.
   `Core.Tests/FaceLooks/FaceLookWordsTests` fails if a word in the editor sounds technical.
+
+### Kick webhook development
+
+`src/StreamStudio.KickWebhook` is an Azure Functions relay for read-only Kick chat. This requires a separately
+deployed relay and a Kick webhook subscription for the broadcaster; subscription management is not yet built in.
+Its `kick/webhook` endpoint checks Kick's signature and broadcaster ID before forwarding chat to SignalR.
+Signed chat deliveries older than ten minutes are acknowledged without forwarding; deliveries more than two
+minutes in the future are rejected. A shared, leased storage receipt suppresses repeat deliveries across Function
+instances. If a send succeeds but its receipt cannot be saved, a retry can still deliver a duplicate; consumers
+must also deduplicate chat by message ID.
+`kick/negotiate` requires a Function key and supplies SignalR connection information. Configure the
+identity-based `AzureSignalRConnectionString` settings and `KICK_BROADCASTER_ID` on the Function App. Create the
+private `streamstudio-kick-deliveries` container in its `AzureWebJobsStorage` account and configure a lifecycle rule
+to delete only that container's receipts after one day;
+never commit keys or tokens. On the **Kick** page, enter the HTTPS `kick/negotiate` address and a Function key
+from the Function App's App keys. The address and key are encrypted together for the current Windows user.
+Open a chat view to read messages; they stay in the app, not on the on-stream picture. Automatic subscription
+management is not implemented.
+
+To connect a Kick account, set the exact localhost redirect shown on the **Kick** page in your Kick developer
+app, then enter its Client ID and Client Secret on that page and approve the connection in your browser. The
+secret and sign-in are encrypted for your Windows account. If the local port changes, update the redirect in
+your Kick app before reconnecting. Stream Studio can read your live status and viewer count, update your title
+on Go Live, and search for and change your category on the Kick page. Disconnecting deletes the local sign-in
+and asks Kick to revoke it; if Kick cannot confirm revocation, remove the app's access in Kick too.
 
 ### Your own Twitch app
 

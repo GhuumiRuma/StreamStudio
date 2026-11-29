@@ -25,6 +25,10 @@
             @if (!Collapsed)
             {
                 <StatusChip Kind="@StudioUi.Chip(_twitch.Tone)" Text="@_twitch.Spoken" Class="chat-panel-chip" />
+                @foreach (var source in _otherSources)
+                {
+                    <StatusChip Kind="@StudioUi.Chip(source.Tone)" Text="@source.Spoken" Class="chat-panel-chip" />
+                }
             }
             @if (ChatWindow.IsOpen)
             {
@@ -43,6 +47,13 @@
             @if (_twitch.Problem is { } problem)
             {
                 <div class="ss-problem"><span>@problem</span></div>
+            }
+            @foreach (var source in _otherSources)
+            {
+                @if (source.Problem is { } sourceProblem)
+                {
+                    <div class="ss-problem"><span>@sourceProblem</span></div>
+                }
             }
 
             @if (ChatWindowPresenter.ShowsQuitTip(Settings.Current, ChatWindow.IsOpen))
@@ -77,7 +88,11 @@
                     <p class="ss-muted chat-panel-empty-text">@empty.Text</p>
                     @if (empty.OffersSetup)
                     {
-                        <FluentButton Appearance="Appearance.Outline" OnClick="SetUp">Set up chat</FluentButton>
+                        <div class="chat-panel-setup">
+                            <FluentButton Appearance="Appearance.Outline" OnClick="SetUp">Set up Twitch chat</FluentButton>
+                            <FluentButton Appearance="Appearance.Outline" OnClick="SetUpYouTube">Connect YouTube</FluentButton>
+                            <FluentButton Appearance="Appearance.Outline" OnClick="SetUpKick">Connect Kick</FluentButton>
+                        </div>
                     }
                 </div>
             }
@@ -103,6 +118,7 @@
     private IReadOnlyList<ChatSourceStatus> _sources = [];
     private IReadOnlyList<ChatNote> _notes = [];
     private ChatSourceView _twitch = ChatPanelPresenter.Source(new ChatSourceStatus(ChatPlatform.Twitch, ChatConnectionState.Off, null, null));
+    private IReadOnlyList<ChatSourceView> _otherSources = [];
     private IReadOnlyList<ChatMessage> _foldedAt = [];
     private int _unseenWhileFolded;
     private string? _announcement;
@@ -141,6 +157,9 @@
         _messages = ChatFeed.Recent;
         _sources = ChatFeed.Sources;
         _twitch = ChatPanelPresenter.Source(Find());
+        _otherSources = _sources.Where(s => s.Platform != ChatPlatform.Twitch
+                && s.State is not (ChatConnectionState.Off or ChatConnectionState.NotSetUp))
+            .Select(ChatPanelPresenter.Source).ToArray();
         _notes = ChatPanelPresenter.Notes(Settings.Current, _sources);
         _unseenWhileFolded = Collapsed ? ChatListView.Unseen(_foldedAt, _messages) : 0;
     }
@@ -216,6 +235,8 @@
     }
 
     private void SetUp() => Navigation.NavigateTo("/chat");
+    private void SetUpKick() => Navigation.NavigateTo("/kick");
+    private void SetUpYouTube() => Navigation.NavigateTo("/youtube");
 
     protected override void Dispose(bool disposing)
     {

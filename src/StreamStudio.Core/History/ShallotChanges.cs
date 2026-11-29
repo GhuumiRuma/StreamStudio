@@ -135,17 +135,19 @@ internal static class ShallotChanges
     /// </summary>
     public static void SelectAfterReplay(ShallotState state, IReadOnlyList<PropertyChange> changes, bool undo)
     {
-        var back = changes.LastOrDefault(c => c.Id is not null && (c.Kind == PropertyChangeKind.ItemAdded) != undo);
+        var back = changes.LastOrDefault(c => c.Id is not null
+            && (c.Kind == PropertyChangeKind.ItemAdded && !undo || c.Kind == PropertyChangeKind.ItemRemoved && undo));
         if (back?.Id is { } id && state.Rundown.Any(i => i.Id == id))
         {
             state.SelectedRundownId = id;
             return;
         }
 
-        if (state.Rundown.Count > 0 && state.Rundown.All(i => i.Id != state.SelectedRundownId))
+        var gone = changes.FirstOrDefault(c => c.Id is not null
+            && (c.Kind == PropertyChangeKind.ItemRemoved && !undo || c.Kind == PropertyChangeKind.ItemAdded && undo));
+        if (gone is not null && state.Rundown.Count > 0 && state.Rundown.All(i => i.Id != state.SelectedRundownId))
         {
-            var gone = changes.FirstOrDefault(c => c.Id is not null);
-            state.SelectedRundownId = state.Rundown[Math.Clamp(gone?.Index ?? 0, 0, state.Rundown.Count - 1)].Id;
+            state.SelectedRundownId = state.Rundown[Math.Clamp(gone.Index, 0, state.Rundown.Count - 1)].Id;
         }
     }
 }

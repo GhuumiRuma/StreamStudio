@@ -52,6 +52,8 @@ public interface IObsStudio
 
     // Scenes
     Task SwitchToSceneAsync(string sceneName, CancellationToken cancellationToken = default);
+    /// <summary>Shows a scene, or switches to an empty picture when it is already showing.</summary>
+    Task ToggleOutputSceneAsync(string sceneName, CancellationToken cancellationToken = default);
     Task<ObsSceneTransitionState> GetSceneTransitionsAsync(CancellationToken cancellationToken = default);
     Task SetSceneTransitionAsync(string transitionName, int durationMs, CancellationToken cancellationToken = default);
     Task SetStudioModeAsync(bool enabled, CancellationToken cancellationToken = default);

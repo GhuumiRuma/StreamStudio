@@ -1,11 +1,11 @@
 ---
 version: 1
-slug: "eamstudio-app-components-pages-shallotstudio-razor"
-primary_target: "src/StreamStudio.App/Components/Pages/ShallotStudio.razor"
+slug: "eamstudio-app-components-pages-news-razor"
+primary_target: "src/StreamStudio.App/Components/Pages/News.razor"
 related_targets: []
 ---
 
-Scope: the News route (/shallot, ShallotStudio in code) for news production, in two themes.
+Scope: the News route (/shallot) for news production, in two themes.
 Mode: Operate.
 Audience: one non-technical broadcaster working alone in short, high-attention spans.
 Job: move one rundown story from draft, through scene and graphics cue, to a recorded or live segment, then refine it in ReelForge and advance.

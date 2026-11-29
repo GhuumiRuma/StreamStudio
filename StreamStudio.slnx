@@ -5,6 +5,7 @@
     <Project Path="src/StreamStudio.App/StreamStudio.App.csproj" />
     <Project Path="src/StreamStudio.Engine.Contracts/StreamStudio.Engine.Contracts.csproj" />
     <Project Path="src/StreamStudio.Engine/StreamStudio.Engine.csproj" />
+    <Project Path="src/StreamStudio.KickWebhook/StreamStudio.KickWebhook.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/StreamStudio.Core.Tests/StreamStudio.Core.Tests.csproj" />

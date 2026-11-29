@@ -5,7 +5,7 @@ using StreamStudio.App.Shell;
 namespace StreamStudio.IntegrationTests.Shell;
 
 /// <summary>
-/// How a pop-out window's host catches its window up (the app's <c>ReconcilingWindowHost</c>, compiled in here): on
+/// How a pop-out window's host catches its window up (the app's <c>ReconcilingWindowHost</c>): on
 /// the window's own thread, always to the latest call, once for calls that came while that thread was busy, and quietly
 /// unless the window went by itself. The window is a fake, on a thread of the test's own. These need nothing else, so
 /// they always run.

@@ -60,6 +60,7 @@
     private readonly string _id = "title-" + Guid.NewGuid().ToString("N")[..8];
     private readonly CancellationTokenSource _life = new();
     private ChannelConnection _connection;
+    private string? _target;
     private int _loadRound;
     private string _draft = string.Empty;
     private bool _dirty;
@@ -77,17 +78,30 @@
     protected override async Task OnInitializedAsync()
     {
         _connection = Platform.Status.Connection;
+        _target = Platform.Status.Target;
         Listen(Platform, OnChanged);
         if (_connection == ChannelConnection.Connected) await LoadAsync(force: false);
     }
 
-    // The viewer count changes about once a minute while she's live: only a change of connection matters here.
+    // The viewer count changes about once a minute while she's live: only a change of connection or target matters here.
     private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
     {
         if (IsDisposed) return;
         var was = _connection;
-        var now = _connection = Platform.Status.Connection;
-        if (now == was) return;
+        var status = Platform.Status;
+        var now = _connection = status.Connection;
+        var retargeted = !string.Equals(_target, status.Target, StringComparison.Ordinal);
+        _target = status.Target;
+        if (retargeted)
+        {
+            // Another broadcast: the old title and its put-back belong to the one before.
+            _known = null;
+            _previous = null;
+            _result = null;
+            _readProblem = null;
+        }
+
+        if (now == was && !retargeted) return;
         if (now == ChannelConnection.Connected)
         {
             _result = null;

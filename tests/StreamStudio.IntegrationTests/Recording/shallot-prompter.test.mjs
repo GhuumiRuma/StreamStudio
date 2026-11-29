@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attach, detach, pause, play, reset, setSpeed } from '../../../src/StreamStudio.App/wwwroot/js/shallot-prompter.js';
+import { attach, clearPrivateContent, detach, pause, play, reset, setSpeed } from '../../../src/StreamStudio.App/wwwroot/js/shallot-prompter.js';
 
 test('teleprompter scrolls at its chosen speed, pauses, and resets', async () => {
   const originalInterval = globalThis.setInterval;
@@ -83,5 +83,28 @@ test('attaching a new story resets and stops the previous playback', async () =>
     detach(viewport);
     globalThis.setInterval = originalInterval;
     globalThis.clearInterval = originalClear;
+  }
+});
+
+test('clearing private content stops playback and clears both script views before capture is restored', async () => {
+  const originalDocument = globalThis.document;
+  const originalFrame = globalThis.requestAnimationFrame;
+  let frames = 0;
+  let cleared = false;
+  const viewport = { scrollTop: 0, replaceChildren: () => { cleared = true; } };
+  const editor = { value: 'private script' };
+  globalThis.document = { getElementById: id => id === 'viewport' ? viewport : editor };
+  globalThis.requestAnimationFrame = callback => { frames++; callback(); };
+  try {
+    attach(viewport, 42);
+    play(viewport);
+    await clearPrivateContent('viewport', 'editor');
+    assert.equal(cleared, true);
+    assert.equal(editor.value, '');
+    assert.equal(frames, 2);
+  } finally {
+    detach(viewport);
+    globalThis.document = originalDocument;
+    globalThis.requestAnimationFrame = originalFrame;
   }
 });

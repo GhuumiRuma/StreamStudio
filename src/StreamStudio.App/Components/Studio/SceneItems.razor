@@ -142,6 +142,10 @@
     <SourceSettingsDialog Open="@(_settingsFor is not null)" InputName="@_settingsFor?.Name" Kind="@(_settingsFor?.Kind ?? ObsSourceKind.Other)" SceneName="@scene.Name" OnClose="() => _settingsFor = null" />
     <EffectsDialog Open="@(_effectsFor is not null)" SourceName="@_effectsFor?.Name" Kind="@(_effectsFor?.Kind ?? ObsSourceKind.Other)" OnClose="() => _effectsFor = null" />
 }
+else if (_state.Connected && !_state.Loading)
+{
+    <p class="ss-muted">Choose Edit below a scene to change what is in it.</p>
+}
 
 @code {
     private static readonly Icon EyeIcon = new Icons.Regular.Size20.Eye();

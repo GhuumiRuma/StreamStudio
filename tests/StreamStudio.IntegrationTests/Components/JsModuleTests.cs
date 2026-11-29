@@ -4,7 +4,7 @@ using StreamStudio.App.Components;
 namespace StreamStudio.IntegrationTests.Components;
 
 /// <summary>
-/// How a component's script (the app's <c>JsModule</c>, compiled in here) is let go of while the page is still busy with
+/// How a component's script (the app's <c>JsModule</c>) is let go of while the page is still busy with
 /// it: a call that hasn't gone yet never reaches the page afterwards, letting go never waits for the page, and the last
 /// call goes after the ones before it. Also which failures the Try calls pass over. The page is a fake that answers when
 /// the test says. These need nothing else, so they always run.

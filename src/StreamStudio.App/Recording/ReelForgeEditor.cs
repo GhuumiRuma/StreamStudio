@@ -7,7 +7,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using Microsoft.Win32;
+using System.Windows.Automation;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Studio;
 
 namespace StreamStudio.App.Recording;
 
@@ -21,7 +23,7 @@ public interface IReelForgeEditor
     Task<bool> CloseAsync(bool force = false);
 }
 
-internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> logger) : IReelForgeEditor
+internal sealed class ReelForgeEditor(AppPaths paths, IStudioStateProvider studio, ILogger<ReelForgeEditor> logger) : IReelForgeEditor
 {
     private EditorWindow? _window;
 
@@ -32,7 +34,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
     {
         if (_window is null)
         {
-            _window = new EditorWindow(paths, logger) { Owner = Application.Current.MainWindow };
+            _window = new EditorWindow(paths, studio, logger) { Owner = Application.Current.MainWindow };
             _window.Closed += (_, _) => _window = null;
         }
         _window.Show();
@@ -62,10 +64,33 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
         private static readonly TimeSpan RestoreLimit = TimeSpan.FromSeconds(1);
 
         private readonly WebView2 _view = new();
-        private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        private readonly TextBlock _status = new()
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 4, 0, 4),
+            MaxWidth = 360,
+            TextWrapping = TextWrapping.Wrap,
+        };
         private readonly Button _open = new() { Content = "Open a recording or clip", Padding = new Thickness(12, 6, 12, 6) };
+        private readonly Button _studioSounds = new()
+        {
+            Content = "Add Stream Studio sounds",
+            Padding = new Thickness(12, 6, 12, 6),
+            Margin = new Thickness(8, 0, 0, 0),
+            IsEnabled = false,
+            ToolTip = "Add the sounds on your Stream Studio soundboards to the current ReelForge project.",
+        };
+        private readonly Button _soundboardBackup = new()
+        {
+            Content = "Add Soundboard backup",
+            Padding = new Thickness(12, 6, 12, 6),
+            Margin = new Thickness(8, 0, 0, 0),
+            IsEnabled = false,
+            ToolTip = "Choose a Soundboard app backup from this computer or a phone.",
+        };
         private readonly ILogger _logger;
         private readonly AppPaths _paths;
+        private readonly IStudioStateProvider _studio;
         private Task? _initializing;
         private bool _ready;
         private bool _importing;
@@ -78,10 +103,13 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
         private TaskCompletionSource<bool>? _save;
         private string? _saveRequestId;
         private Task<bool>? _closeAttempt;
+        private string? _soundImportDirectory;
+        private int _soundImportSkipped;
 
-        public EditorWindow(AppPaths paths, ILogger logger)
+        public EditorWindow(AppPaths paths, IStudioStateProvider studio, ILogger logger)
         {
             _paths = paths;
+            _studio = studio;
             _logger = logger;
             Title = "ReelForge - Stream Studio";
             Width = 1200;
@@ -90,14 +118,19 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
             MinHeight = 600;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             var layout = new DockPanel();
-            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12) };
+            var bar = new WrapPanel { Margin = new Thickness(12) };
             bar.Children.Add(_open);
+            bar.Children.Add(_studioSounds);
+            bar.Children.Add(_soundboardBackup);
             bar.Children.Add(_status);
             DockPanel.SetDock(bar, Dock.Top);
             layout.Children.Add(bar);
             layout.Children.Add(_view);
             Content = layout;
+            AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
             _open.Click += async (_, _) => await PickAsync();
+            _studioSounds.Click += async (_, _) => await ImportStudioSoundsAsync();
+            _soundboardBackup.Click += async (_, _) => await PickSoundboardBackupAsync();
             Closing += async (_, e) =>
             {
                 if (_allowClose) return;
@@ -107,7 +140,12 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
                 try { await SaveAndCloseAsync(force: false); }
                 finally { _closing = false; }
             };
-            Closed += (_, _) => { _closed = true; _view.Dispose(); };
+            Closed += (_, _) =>
+            {
+                _closed = true;
+                CleanupSoundImport();
+                _view.Dispose();
+            };
         }
 
         public async Task<bool> SaveAndCloseAsync(bool force)
@@ -131,7 +169,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
         {
             if (_importing)
             {
-                _status.Text = "Wait for your recording to open before closing.";
+                _status.Text = "Wait for the recording or soundboard sounds to finish opening.";
                 return false;
             }
             var saved = !_ready;
@@ -139,6 +177,8 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
             if (_ready)
             {
                 _open.IsEnabled = false;
+                _studioSounds.IsEnabled = false;
+                _soundboardBackup.IsEnabled = false;
                 _view.IsEnabled = false;
                 _status.Text = "Saving changes...";
                 var requestId = Guid.NewGuid().ToString("N");
@@ -180,7 +220,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
                 _status.Text = busy
                     ? "ReelForge is busy, so your changes aren't saved yet. Try closing again in a moment."
                     : "Changes could not be saved. Check free space and try closing again.";
-                _open.IsEnabled = !_importing;
+                SetImportButtons();
             }
             if (saved && !_closed)
             {
@@ -206,6 +246,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
                 _pendingSegments = segments;
                 _pendingProjectName = projectName?.Trim();
             }
+            CleanStaleSoundImports();
             _initializing ??= InitializeAsync();
             await _initializing;
             if (_ready) await ImportPendingAsync();
@@ -267,22 +308,47 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
                 else if (type == "ready")
                 {
                     _ready = true;
+                    SetImportButtons();
                     await ImportPendingAsync();
                 }
                 else if (type is "imported" or "import-failed")
                 {
                     _importing = false;
-                    _open.IsEnabled = true;
+                    SetImportButtons();
                     _status.Text = type == "imported" ? "Recording opened. Your original video is unchanged." : "Recording could not open. Check free space and try again.";
                     if (type == "imported") _logger.LogInformation("ReelForge opened a local recording for editing");
+                }
+                else if (type == "sounds-imported")
+                {
+                    var added = SoundCount(message.RootElement, "added");
+                    var skipped = _soundImportSkipped + SoundCount(message.RootElement, "skipped");
+                    FinishSoundImport();
+                    _status.Text = added == 0
+                        ? "No soundboard sounds could be added. Check the files and try again."
+                        : skipped == 0
+                            ? $"Added {added} soundboard sound{(added == 1 ? "" : "s")} to the timeline."
+                            : $"Added {added} soundboard sound{(added == 1 ? "" : "s")}. {skipped} couldn't be read and {(skipped == 1 ? "was" : "were")} skipped.";
+                    _logger.LogInformation("ReelForge added {Added} soundboard sounds; {Skipped} were skipped", added, skipped);
+                }
+                else if (type == "sounds-import-failed")
+                {
+                    var reason = message.RootElement.TryGetProperty("reason", out var value) ? value.GetString() : null;
+                    FinishSoundImport();
+                    _status.Text = reason switch
+                    {
+                        "no-project" => "Open a ReelForge project, then add the soundboard sounds.",
+                        "unreadable" => "No soundboard sounds could be read. Check the files and try again.",
+                        _ => "The soundboard sounds couldn't be added. Check free space and try again.",
+                    };
                 }
             }
             catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or IOException or COMException)
             {
                 _importing = false;
-                _open.IsEnabled = true;
-                _logger.LogWarning(ex, "ReelForge recording import failed");
-                _status.Text = "The recording could not open. Close ReelForge and try again.";
+                CleanupSoundImport();
+                SetImportButtons();
+                _logger.LogWarning(ex, "ReelForge could not handle an import message");
+                _status.Text = "The import could not finish. Close ReelForge and try again.";
             }
         }
 
@@ -295,7 +361,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
             _pendingSegments = null;
             _pendingProjectName = null;
             _importing = true;
-            _open.IsEnabled = false;
+            SetImportButtons();
             _status.Text = segments is null ? "Opening your recording..." : "Opening your recording with your pauses cut...";
             try
             {
@@ -308,20 +374,221 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
                         segments = segments?.Select(s => new { start = s.Start, end = s.End }),
                     });
                 await core.ExecuteScriptAsync($"window.streamstudioSetPlan && window.streamstudioSetPlan({plan})").WaitAsync(PageAnswerLimit);
-                using var document = JsonDocument.Parse(await core.CallDevToolsProtocolMethodAsync("DOM.getDocument", "{}"));
-                var root = document.RootElement.GetProperty("root").GetProperty("nodeId").GetInt32();
-                using var query = JsonDocument.Parse(await core.CallDevToolsProtocolMethodAsync("DOM.querySelector",
-                    JsonSerializer.Serialize(new { nodeId = root, selector = "#streamstudio-recording" })));
-                var node = query.RootElement.GetProperty("nodeId").GetInt32();
-                if (node == 0) throw new InvalidOperationException("The ReelForge import bridge is missing.");
+                var node = await FileInputNodeAsync("#streamstudio-recording");
                 await core.CallDevToolsProtocolMethodAsync("DOM.setFileInputFiles", JsonSerializer.Serialize(new { nodeId = node, files = new[] { file } }));
             }
             catch
             {
                 _importing = false;
-                _open.IsEnabled = true;
+                SetImportButtons();
                 _status.Text = "The recording could not open. Close ReelForge and try again.";
                 throw;
+            }
+        }
+
+        private void SetImportButtons()
+        {
+            _open.IsEnabled = !_importing;
+            _studioSounds.IsEnabled = _ready && !_importing;
+            _soundboardBackup.IsEnabled = _ready && !_importing;
+        }
+
+        private async Task ImportStudioSoundsAsync()
+        {
+            if (!_ready || _importing) return;
+            _importing = true;
+            SetImportButtons();
+            _status.Text = "Finding your Stream Studio soundboard sounds...";
+            try
+            {
+                var state = _studio.Current;
+                var batch = await Task.Run(() => ReelForgeSoundboardImport.FromStreamStudio(state, _paths.MediaDir));
+                if (batch.Sounds.Count == 0)
+                {
+                    _importing = false;
+                    SetImportButtons();
+                    _status.Text = batch.Skipped > 0
+                        ? "No Stream Studio soundboard sounds could be read."
+                        : "Your Stream Studio soundboard doesn't have any sounds yet.";
+                    return;
+                }
+
+                await SendSoundBatchAsync(batch);
+            }
+            catch (Exception ex)
+            {
+                _importing = false;
+                SetImportButtons();
+                _logger.LogWarning("ReelForge could not read the Stream Studio soundboard ({ErrorType})", ex.GetType().Name);
+                _status.Text = "The Stream Studio soundboard sounds couldn't be added. Try again.";
+            }
+        }
+
+        private async Task PickSoundboardBackupAsync()
+        {
+            if (!_ready || _importing) return;
+            var picker = new OpenFileDialog
+            {
+                Title = "Choose a Soundboard backup",
+                Filter = "Soundboard backups (*.zip)|*.zip",
+                CheckFileExists = true,
+            };
+            if (picker.ShowDialog(this) != true) return;
+
+            _importing = true;
+            SetImportButtons();
+            _status.Text = "Opening the Soundboard backup...";
+            string? directory = null;
+            try
+            {
+                directory = NewSoundImportDirectory();
+                var batch = await ReelForgeSoundboardImport.FromBackupAsync(picker.FileName, directory);
+                if (batch.Sounds.Count == 0)
+                {
+                    DeleteSoundImportDirectory(directory);
+                    _importing = false;
+                    SetImportButtons();
+                    _status.Text = batch.Skipped > 0
+                        ? "No sounds in that backup could be read."
+                        : "That Soundboard backup doesn't have any sounds.";
+                    return;
+                }
+
+                await SendSoundBatchAsync(batch);
+            }
+            catch (ReelForgeSoundboardProblem ex)
+            {
+                if (directory is not null) DeleteSoundImportDirectory(directory);
+                _importing = false;
+                SetImportButtons();
+                _logger.LogWarning("A Soundboard backup could not be read ({Problem})", ex.Message);
+                _status.Text = ex.Message;
+            }
+            catch (Exception ex)
+            {
+                if (directory is not null) DeleteSoundImportDirectory(directory);
+                _importing = false;
+                SetImportButtons();
+                _logger.LogWarning("A Soundboard backup could not be sent to ReelForge ({ErrorType})", ex.GetType().Name);
+                _status.Text = "That Soundboard backup couldn't be opened. Try making a new backup.";
+            }
+        }
+
+        private async Task SendSoundBatchAsync(ReelForgeSoundboardBatch batch)
+        {
+            var core = _view.CoreWebView2;
+            _soundImportDirectory = batch.TemporaryDirectory;
+            _soundImportSkipped = batch.Skipped;
+            try
+            {
+                var plan = JsonSerializer.Serialize(new { names = batch.Sounds.Select(sound => sound.Name) });
+                await core.ExecuteScriptAsync($"window.streamstudioSetSoundPlan && window.streamstudioSetSoundPlan({plan})").WaitAsync(PageAnswerLimit);
+                var node = await FileInputNodeAsync("#streamstudio-sounds");
+                await core.CallDevToolsProtocolMethodAsync(
+                    "DOM.setFileInputFiles",
+                    JsonSerializer.Serialize(new { nodeId = node, files = batch.Sounds.Select(sound => sound.Path) }))
+                    .WaitAsync(PageAnswerLimit);
+            }
+            catch
+            {
+                CleanupSoundImport();
+                _importing = false;
+                SetImportButtons();
+                throw;
+            }
+        }
+
+        private async Task<int> FileInputNodeAsync(string selector)
+        {
+            using var document = JsonDocument.Parse(await _view.CoreWebView2.CallDevToolsProtocolMethodAsync("DOM.getDocument", "{}"));
+            var root = document.RootElement.GetProperty("root").GetProperty("nodeId").GetInt32();
+            using var query = JsonDocument.Parse(await _view.CoreWebView2.CallDevToolsProtocolMethodAsync(
+                "DOM.querySelector",
+                JsonSerializer.Serialize(new { nodeId = root, selector })));
+            var node = query.RootElement.GetProperty("nodeId").GetInt32();
+            if (node == 0)
+            {
+                throw new InvalidOperationException("The ReelForge import bridge is missing.");
+            }
+            return node;
+        }
+
+        private static int SoundCount(JsonElement message, string property)
+        {
+            if (!message.TryGetProperty(property, out var count)
+                || !count.TryGetInt32(out var value)
+                || value < 0
+                || value > 5000)
+            {
+                throw new InvalidOperationException("ReelForge returned an invalid sound import result.");
+            }
+            return value;
+        }
+
+        private void FinishSoundImport()
+        {
+            CleanupSoundImport();
+            _importing = false;
+            SetImportButtons();
+        }
+
+        private void CleanupSoundImport()
+        {
+            var directory = _soundImportDirectory;
+            _soundImportDirectory = null;
+            _soundImportSkipped = 0;
+            if (directory is not null) DeleteSoundImportDirectory(directory);
+        }
+
+        private string NewSoundImportDirectory()
+        {
+            var root = SoundImportRoot;
+            Directory.CreateDirectory(root);
+            var directory = Path.Combine(root, Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            return directory;
+        }
+
+        private string SoundImportRoot => Path.Combine(_paths.RuntimeDir, "reelforge-sound-imports");
+
+        private void CleanStaleSoundImports()
+        {
+            try
+            {
+                if (!Directory.Exists(SoundImportRoot)) return;
+                foreach (var directory in Directory.EnumerateDirectories(SoundImportRoot))
+                {
+                    var name = Path.GetFileName(directory);
+                    if (Guid.TryParseExact(name, "N", out _)
+                        && new DirectoryInfo(directory).LinkTarget is null)
+                    {
+                        DeleteSoundImportDirectory(directory);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogDebug("Old ReelForge sound imports could not be cleaned up ({ErrorType})", ex.GetType().Name);
+            }
+        }
+
+        private void DeleteSoundImportDirectory(string directory)
+        {
+            try
+            {
+                if (!PathGuard.IsUnder(directory, SoundImportRoot)
+                    || !Guid.TryParseExact(Path.GetFileName(directory), "N", out _)
+                    || !Directory.Exists(directory)
+                    || new DirectoryInfo(directory).LinkTarget is not null)
+                {
+                    return;
+                }
+
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                _logger.LogDebug("A temporary ReelForge sound import could not be removed ({ErrorType})", ex.GetType().Name);
             }
         }
 
@@ -335,7 +602,8 @@ internal sealed class ReelForgeEditor(AppPaths paths, ILogger<ReelForgeEditor> l
             };
             if (picker.ShowDialog(this) != true) return;
             try { await OpenAsync(picker.FileName); }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or COMException)
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or COMException
+                or TimeoutException or JsonException or KeyNotFoundException)
             {
                 _logger.LogWarning(ex, "ReelForge could not open a recording");
                 _status.Text = "The recording could not open. Check that it is still on this PC and try again.";

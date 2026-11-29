@@ -137,6 +137,8 @@ internal static unsafe partial class User32
         return new CaptureExclusion(asked, error, readBack);
     }
 
+    public static bool AllowCaptures(nint hwnd) => SetWindowDisplayAffinity(hwnd, WdaNone);
+
     /// <summary>
     /// All screens, whole (not just the part the taskbar leaves), in screen pixels with their scaling, the main screen
     /// first. Read fresh each time, so a screen plugged in or rearranged since Stream Studio started is right.

@@ -27,11 +27,6 @@ public interface ISoundboardImporter
 /// </summary>
 public sealed class SoundboardImporter : ISoundboardImporter
 {
-    private const string FallbackName = "Soundboard sound";
-
-    // A media id for a sound is 32 letters and digits, a dot and a 3-letter ending (mp3, wav or ogg).
-    private const int AudioIdLength = RecordingFiles.IdLength + 1 + 3;
-
     private readonly IStudioStateProvider _studio;
     private readonly AppPaths _paths;
     private readonly IRecordingLibrary _library;
@@ -72,65 +67,7 @@ public sealed class SoundboardImporter : ISoundboardImporter
 
     private (List<ImportCandidate> Candidates, int Found, int Unreadable) Gather()
     {
-        var candidates = new List<ImportCandidate>();
-        var found = 0;
-        var unreadable = 0;
-        foreach (var soundboard in _studio.Current?.Soundboards ?? [])
-        {
-            foreach (var sound in soundboard?.Sounds ?? [])
-            {
-                found++;
-                var path = sound is null ? null : FileFor(sound.MediaId);
-                if (sound is null || path is null)
-                {
-                    unreadable++;
-                    continue;
-                }
-
-                candidates.Add(new ImportCandidate(path, NameFor(sound)));
-            }
-        }
-
-        return (candidates, found, unreadable);
-    }
-
-    /// <summary>What the sound is called on her soundboard, or what its file was called when it has no name.</summary>
-    private static string NameFor(SoundItem sound)
-    {
-        if (!string.IsNullOrWhiteSpace(sound.Name))
-        {
-            return sound.Name;
-        }
-
-        var original = Path.GetFileNameWithoutExtension(sound.OriginalFileName);
-        return string.IsNullOrWhiteSpace(original) ? FallbackName : original;
-    }
-
-    /// <summary>The sound file for a soundboard sound, or null unless it is a real sound file directly in the media folder.</summary>
-    private string? FileFor(string? mediaId)
-    {
-        if (mediaId is null || mediaId.Length != AudioIdLength || !MediaIds.IsValid(mediaId) || MediaIds.KindOf(mediaId) != MediaKind.Audio)
-        {
-            return null;
-        }
-
-        try
-        {
-            var root = Path.GetFullPath(_paths.MediaDir);
-            var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
-            var full = Path.GetFullPath(Path.Combine(prefix, mediaId));
-            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(Path.GetFileName(full), mediaId, StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            var info = new FileInfo(full);
-            return info.Exists && info.LinkTarget is null ? full : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return null;
-        }
+        var snapshot = SoundboardSoundFiles.Read(_studio.Current, _paths.MediaDir);
+        return (snapshot.Files.Select(file => new ImportCandidate(file.Path, file.Name)).ToList(), snapshot.Found, snapshot.Unreadable);
     }
 }

@@ -83,11 +83,16 @@ internal sealed class ChatFeed : IChatFeed, IDisposable
     /// <summary>The chat filters (commands, bots, blocked people). They apply in Stream Studio and on stream.</summary>
     internal static bool Accept(ChatMessage message, ChatOverlaySettings settings)
     {
-        if (Lists(settings.BlockedUsers, message.UserLogin)) return false;
-        if (settings.HideBots && Lists(settings.BotNames, message.UserLogin)) return false;
+        if (Named(settings.BlockedUsers, message)) return false;
+        if (settings.HideBots && Named(settings.BotNames, message)) return false;
         if (settings.HideCommands && StartsWithCommand(message)) return false;
         return true;
     }
+
+    // YouTube's login is a channel id nobody types, so its names are matched too ("@Nightbot" matches "nightbot").
+    private static bool Named(List<string> names, ChatMessage message) =>
+        Lists(names, message.UserLogin)
+        || (message.Platform == ChatPlatform.YouTube && Lists(names, message.DisplayName.TrimStart('@')));
 
     private static bool Lists(List<string> names, string login)
     {

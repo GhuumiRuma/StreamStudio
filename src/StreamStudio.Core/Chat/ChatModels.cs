@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace StreamStudio.Core.Chat;
 
 /// <summary>
-/// Where a chat message comes from. Stream Studio reads Twitch chat only for now; the others are here so a platform
+/// Where a chat message comes from. The values are here so a platform
 /// can be added later as one more <see cref="IChatSource"/>, without changing the chat panel or the overlay.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ChatPlatform>))]

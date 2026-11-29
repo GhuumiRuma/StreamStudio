@@ -23,7 +23,7 @@ public enum ShallotMode
     Live,
 }
 
-/// <summary>One cueable news segment. Scripts and recording paths stay private to ShallotStudio.</summary>
+/// <summary>One cueable news segment. Scripts and recording paths stay private to News.</summary>
 public sealed class ShallotRundownItem
 {
     public string Id { get; set; } = StudioIds.New();
@@ -107,7 +107,8 @@ public sealed class ShallotGraphics : IJsonOnDeserializing
     {
         if (GlomerulusApplied) return;
         GlomerulusApplied = true;
-        if (string.Equals(NetworkBug, LegacyNetworkBug, StringComparison.Ordinal))
+        if (string.Equals(NetworkBug, LegacyNetworkBug, StringComparison.Ordinal)
+            || string.Equals(NetworkBug, "NEWS", StringComparison.Ordinal))
         {
             NetworkBug = DefaultNetworkBug;
             if (string.Equals(TickerLabel, LegacyTickerLabel, StringComparison.Ordinal) && TickerLines.SequenceEqual(LegacyTickerLines, StringComparer.Ordinal))
@@ -151,7 +152,7 @@ public sealed class ShallotState
     public ShallotPrompter Prompter { get; set; } = new();
 
     public ShallotRundownItem? Selected =>
-        Rundown.FirstOrDefault(item => item.Id == SelectedRundownId) ?? Rundown.FirstOrDefault();
+        Rundown.FirstOrDefault(item => item.Id == SelectedRundownId);
 
     public ShallotRundownItem? OnAir =>
         Rundown.FirstOrDefault(item => item.Id == OnAirRundownId);
@@ -216,7 +217,6 @@ public sealed class ShallotState
         return new ShallotState
         {
             Rundown = rundown,
-            SelectedRundownId = rundown[0].Id,
         };
     }
 }

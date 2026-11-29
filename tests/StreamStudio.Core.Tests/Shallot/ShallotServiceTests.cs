@@ -23,9 +23,10 @@ public sealed class ShallotServiceTests : IDisposable
         paths.EnsureCreated();
         using (var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance))
         {
-            var id = service.Current.Selected!.Id;
+            var id = service.Current.Rundown[0].Id;
             service.Update(state =>
             {
+                state.SelectedRundownId = id;
                 var item = state.Rundown.Single(x => x.Id == id);
                 item.Headline = "A tested headline";
                 item.Script = "PRIVATE SCRIPT: never send this to the viewer overlay.";
@@ -66,7 +67,8 @@ public sealed class ShallotServiceTests : IDisposable
         var normalized = ShallotService.Normalize(state);
 
         Assert.NotEqual(normalized.Rundown[0].Id, normalized.Rundown[1].Id);
-        Assert.Equal(normalized.Rundown[0].Id, normalized.SelectedRundownId);
+        Assert.Null(normalized.SelectedRundownId);
+        Assert.Null(normalized.Selected);
         Assert.Null(normalized.OnAirRundownId);
         Assert.Equal(60, normalized.Rundown[0].DurationSeconds);
         Assert.Equal(3600, normalized.Rundown[1].DurationSeconds);
@@ -76,6 +78,42 @@ public sealed class ShallotServiceTests : IDisposable
         Assert.Equal(240, normalized.Graphics.TickerLines[0].Length);
         Assert.Equal((80d, 12d), (normalized.Prompter.FontSize, normalized.Prompter.ScrollSpeed));
         Assert.Equal(20_000, normalized.TransitionDurationMs);
+    }
+
+    [Fact]
+    public void Rundown_requires_an_explicit_valid_selection()
+    {
+        var state = ShallotService.Normalize(ShallotState.CreateDefault());
+        Assert.Null(state.Selected);
+
+        state.SelectedRundownId = state.Rundown[1].Id;
+        Assert.Equal(state.Rundown[1].Id, ShallotService.Normalize(state).Selected?.Id);
+
+        state.SelectedRundownId = null;
+        Assert.Null(ShallotService.Normalize(state).Selected);
+    }
+
+    [Fact]
+    public void Defaults_network_bug_to_glomerulus()
+    {
+        var state = ShallotState.CreateDefault();
+
+        Assert.Equal(ShallotGraphics.DefaultNetworkBug, state.Graphics.NetworkBug);
+    }
+
+    [Theory]
+    [InlineData(null, ShallotGraphics.DefaultNetworkBug)]
+    [InlineData("", ShallotGraphics.DefaultNetworkBug)]
+    [InlineData("   ", ShallotGraphics.DefaultNetworkBug)]
+    [InlineData("  SHALLOT 24  ", "SHALLOT 24")]
+    public void Normalizes_network_bug_fallback_without_replacing_custom_names(string? value, string expected)
+    {
+        var state = ShallotState.CreateDefault();
+        state.Graphics.NetworkBug = value!;
+
+        var normalized = ShallotService.Normalize(state);
+
+        Assert.Equal(expected, normalized.Graphics.NetworkBug);
     }
 
     [Theory]
@@ -256,6 +294,7 @@ public sealed class ShallotServiceTests : IDisposable
 
     [Theory]
     [InlineData("SHALLOT", "THE GLOMERULUS", ShallotThemes.GlomerulusId, ShallotGraphics.DefaultSlogan)]
+    [InlineData("NEWS", "THE GLOMERULUS", ShallotThemes.GlomerulusId, ShallotGraphics.DefaultSlogan)]
     [InlineData("SHALLOT 24", "SHALLOT 24", ShallotThemes.ClassicId, "")]
     [InlineData("Shallot", "Shallot", ShallotThemes.ClassicId, "")]
     [InlineData("MY NEWS", "MY NEWS", ShallotThemes.ClassicId, "")]

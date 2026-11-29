@@ -494,10 +494,23 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
             var itemResults = names.Count == 0
                 ? []
                 : await _obs.RequestBatchAsync(names.Select(n => new ObsBatchRequest(new GetSceneItemList(n.Name))).ToArray(), false, cancellationToken).ConfigureAwait(false);
+            var blankName = _settings.Current.BlankSceneName;
+            var blankHasNoFilters = false;
+            if (IsManagedBlankName(blankName) && names.Any(n => string.Equals(n.Name, blankName, StringComparison.Ordinal)))
+            {
+                var filters = await _obs.RequestBatchAsync(
+                    [new ObsBatchRequest(new GetSourceFilterList(blankName!))], false, cancellationToken).ConfigureAwait(false);
+                blankHasNoFilters = filters.Count > 0 && filters[0].Success && HasNoFilters(filters[0].ResponseData);
+            }
             var parsedScenes = new List<ObsScene>(names.Count);
             for (var i = 0; i < names.Count; i++)
             {
                 var items = i < itemResults.Count && itemResults[i].Success ? ParseItems(itemResults[i].ResponseData, overlayName) : [];
+                if (blankHasNoFilters && string.Equals(names[i].Name, blankName, StringComparison.Ordinal)
+                    && i < itemResults.Count && itemResults[i].Success
+                    && itemResults[i].ResponseData.TryGetProperty("sceneItems", out var blankItems)
+                    && blankItems.ValueKind == JsonValueKind.Array && blankItems.GetArrayLength() == 0)
+                    continue;
                 parsedScenes.Add(new ObsScene(names[i].Name, names[i].Index, items));
             }
 

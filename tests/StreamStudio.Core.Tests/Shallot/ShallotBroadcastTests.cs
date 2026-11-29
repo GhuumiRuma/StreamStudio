@@ -6,11 +6,18 @@ namespace StreamStudio.Core.Tests.Shallot;
 
 public sealed class ShallotBroadcastTests
 {
+    private static ShallotState SelectedDefault()
+    {
+        var state = ShallotState.CreateDefault();
+        state.SelectedRundownId = state.Rundown[0].Id;
+        return state;
+    }
+
     [Fact]
     public void Takes_managed_graphics_without_copying_private_script()
     {
         var studio = new StudioState();
-        var shallot = ShallotState.CreateDefault();
+        var shallot = SelectedDefault();
         shallot.Graphics.UseTicker = true;
         var story = shallot.Selected!;
         story.Script = "PRIVATE SCRIPT THAT MUST STAY LOCAL";
@@ -35,7 +42,7 @@ public sealed class ShallotBroadcastTests
     public void Reuses_managed_items_and_preserves_layout()
     {
         var studio = new StudioState();
-        var shallot = ShallotState.CreateDefault();
+        var shallot = SelectedDefault();
         shallot.Graphics.UseTicker = true;
         var story = shallot.Selected!;
         ShallotBroadcast.Take(studio, shallot, story, DateTimeOffset.UtcNow);
@@ -57,7 +64,7 @@ public sealed class ShallotBroadcastTests
     public void Hides_only_the_managed_graphics()
     {
         var studio = new StudioState { Texts = [new TextItem { Id = "mine", Visible = true }] };
-        var shallot = ShallotState.CreateDefault();
+        var shallot = SelectedDefault();
         shallot.Graphics.UseTicker = true;
         ShallotBroadcast.Take(studio, shallot, shallot.Selected!, DateTimeOffset.UtcNow);
 
@@ -70,10 +77,29 @@ public sealed class ShallotBroadcastTests
     }
 
     [Fact]
+    public void Taking_news_off_air_clears_the_story_and_hides_only_news_graphics()
+    {
+        var studio = new StudioState { Texts = [new TextItem { Id = "mine", Visible = true }] };
+        var shallot = SelectedDefault();
+        shallot.Graphics.UseTicker = true;
+        shallot.OnAirRundownId = shallot.Selected!.Id;
+        ShallotBroadcast.Take(studio, shallot, shallot.Selected, DateTimeOffset.UtcNow);
+
+        ShallotBroadcast.TakeOffAir(studio, shallot);
+
+        Assert.Null(shallot.OnAirRundownId);
+        Assert.True(studio.Texts.Single(text => text.Id == "mine").Visible);
+        Assert.All(studio.Texts.Where(text => text.Id != "mine"), text => Assert.False(text.Visible));
+
+        ShallotBroadcast.Take(studio, shallot, shallot.Selected!, DateTimeOffset.UtcNow);
+        Assert.All(studio.Texts.Where(text => text.Id != "mine"), text => Assert.True(text.Visible));
+    }
+
+    [Fact]
     public void Full_take_hides_managed_graphics_that_are_no_longer_enabled()
     {
         var studio = new StudioState();
-        var shallot = ShallotState.CreateDefault();
+        var shallot = SelectedDefault();
         shallot.Graphics.UseTicker = true;
         ShallotBroadcast.Take(studio, shallot, shallot.Selected!, DateTimeOffset.UtcNow);
         shallot.Graphics.UseNetworkBug = false;
@@ -94,7 +120,7 @@ public sealed class ShallotBroadcastTests
     public void Selective_take_leaves_disabled_unrequested_graphics_alone()
     {
         var studio = new StudioState();
-        var shallot = ShallotState.CreateDefault();
+        var shallot = SelectedDefault();
         shallot.Graphics.UseTicker = true;
         ShallotBroadcast.Take(studio, shallot, shallot.Selected!, DateTimeOffset.UtcNow);
         shallot.Graphics.UseNetworkBug = false;
@@ -114,7 +140,7 @@ public sealed class ShallotBroadcastTests
     public void Preview_uses_public_fields_and_preserves_live_state()
     {
         var studio = new StudioState();
-        var shallot = ShallotState.CreateDefault();
+        var shallot = SelectedDefault();
         shallot.Graphics.UseTicker = true;
         var story = shallot.Selected!;
         ShallotBroadcast.Take(studio, shallot, story, DateTimeOffset.UtcNow);
@@ -162,6 +188,7 @@ public sealed class ShallotBroadcastTests
     {
         var studio = new StudioState();
         var shallot = ShallotState.CreateDefault();
+        shallot.SelectedRundownId = shallot.Rundown[0].Id;
         shallot.Graphics.UseTicker = true;
 
         ShallotBroadcast.Take(studio, shallot, shallot.Selected!, DateTimeOffset.UtcNow);
@@ -182,6 +209,7 @@ public sealed class ShallotBroadcastTests
     {
         var studio = new StudioState();
         var live = ShallotState.CreateDefault();
+        live.SelectedRundownId = live.Rundown[0].Id;
         TakeLikeThePage(studio, live, (s, copy) => ShallotBroadcast.Take(s, copy, copy.Selected!, DateTimeOffset.UtcNow));
         var lower = Item(studio, live.Graphics.LowerThirdTextId);
         var bug = Item(studio, live.Graphics.NetworkBugTextId);
@@ -231,6 +259,7 @@ public sealed class ShallotBroadcastTests
     {
         var studio = new StudioState();
         var shallot = ShallotState.CreateDefault();
+        shallot.SelectedRundownId = shallot.Rundown[0].Id;
         ShallotBroadcast.Take(studio, shallot, shallot.Selected!, DateTimeOffset.UtcNow);
         shallot.Graphics.Theme = ShallotThemes.ClassicId;
 
