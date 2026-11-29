@@ -33,6 +33,8 @@ The list of changes you can undo is kept in memory only and is never written to 
 
 To tell you that the last time ended unexpectedly, Stream Studio keeps a tiny file named `session.marker` (just the time it started) in `%LOCALAPPDATA%\StreamStudioData` while it runs and deletes it when it closes normally.
 
+**Save a problem report** creates a zip only at the location you choose. It contains help info and recent app and video engine logs and crash notes, not settings, scenes or media. Keys and profile paths are masked again; it contains at most 20 MB of text from the retention period you chose. Nothing is uploaded or sent.
+
 ## Who Stream Studio talks to
 
 | Who | When | What they get |

@@ -7,6 +7,7 @@ using StreamStudio.Core.Logging;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Presentation.Settings;
+using StreamStudio.Core.Presentation.Logging;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
@@ -151,9 +152,44 @@ public sealed class SettingsPageModelTests
         rig.Secrets.Set("some-key", "sk-live-abcdef1234567890");
         Assert.DoesNotContain("sk-live-abcdef1234567890", rig.Model.BuildDiagnostics());
         rig.Model.NoteDiagnosticsCopied();
-        Assert.False(string.IsNullOrEmpty(rig.Model.State.Message));
+        Assert.False(string.IsNullOrEmpty(rig.Model.State.ProblemsMessage));
         rig.Model.DeleteReports();
         Assert.Equal(0, rig.Model.ReportCount);
+    }
+
+    [Fact]
+    public async Task Saving_a_report_handles_cancel_success_and_failure_in_the_card()
+    {
+        var rig = new Rig();
+        await rig.Model.SaveProblemReportAsync((_, _, _) => Task.FromResult<string?>(null));
+        Assert.Null(rig.Model.State.ProblemsMessage);
+        var path = Path.Combine(rig.Paths.LocalRoot, "report.zip");
+        Directory.CreateDirectory(rig.Paths.LocalRoot);
+        await rig.Model.SaveProblemReportAsync((_, _, _) => Task.FromResult<string?>(path));
+        Assert.True(File.Exists(path));
+        Assert.Equal(ProblemsWords.SavedReport, rig.Model.State.ProblemsMessage);
+        await rig.Model.SaveProblemReportAsync((_, _, _) => Task.FromResult<string?>(Path.Combine(path, "missing.zip")));
+        Assert.Equal(ProblemsWords.ReportFailed, rig.Model.State.ProblemsMessage);
+        Assert.True(rig.Model.State.ProblemsFailed);
+        Assert.False(rig.Model.State.SavingReport);
+        rig.Model.Dispose();
+        Directory.Delete(rig.Paths.LocalRoot, recursive: true);
+    }
+
+    [Fact]
+    public async Task Saving_a_report_does_not_open_a_second_picker_while_busy()
+    {
+        var rig = new Rig();
+        var pending = new TaskCompletionSource<string?>();
+        var pickers = 0;
+        var first = rig.Model.SaveProblemReportAsync((_, _, _) => { pickers++; return pending.Task; });
+        Assert.True(rig.Model.State.SavingReport);
+        await rig.Model.SaveProblemReportAsync((_, _, _) => { pickers++; return Task.FromResult<string?>(null); });
+        Assert.Equal(1, pickers);
+        pending.SetResult(null);
+        await first;
+        Assert.False(rig.Model.State.SavingReport);
+        rig.Model.Dispose();
     }
 
     [Fact]

@@ -2404,6 +2404,7 @@ Open **Settings**, then **Help**, then **Problems and logs**:
 - **Keep notes and logs for** 7, 14 or 30 days. Stream Studio never deletes a log less than 30 days old when it starts, then trims the notes, its logs and the video engine's logs to the number you picked.
 - **Write extra detail** adds more steps to the log (and to the video engine's log) to help find a problem. Keys are still hidden, and it all stays on this PC. Turn it off again when you're done: logs get bigger.
 - **Copy help info** copies a short summary (versions and recent log lines, keys hidden) to share when you ask for help.
+- **Save a problem report** saves a zip where you choose, containing help info, recent notes and app and video engine logs. Keys and profile paths are masked again; at most 20 MB of text from the chosen retention period is included. Nothing is sent.
 - **Open notes folder** and **Open log folder** show the files; **Delete all notes** removes the notes.
 - If the last time Stream Studio ended unexpectedly, a small message at the top says so, with **See help info** and **Dismiss**.
 ## Troubleshooting
