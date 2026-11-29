@@ -26,7 +26,10 @@ public sealed record SettingsPageState(
     string EncoderAuto,
     string? LanNameProblem,
     bool Switching,
-    bool ObsOpen);
+    bool ObsOpen,
+    string? ProblemsMessage = null,
+    bool ProblemsFailed = false,
+    bool SavingReport = false);
 
 /// <summary>What the page does after she picks a video engine.</summary>
 public enum EngineChoiceOutcome
@@ -270,9 +273,38 @@ public sealed class SettingsPageModel : IDisposable
         return DiagnosticsBuilder.Build(new DiagnosticsSnapshot(version, Environment.OSVersion.VersionString, _tools.Status, _relay.Status, _obs.Status, _overlay.ObsClientCount, _overlay.BrowserClientCount, _settings.Current, _logs.Recent(300)), _masker.Mask);
     }
 
-    public void NoteDiagnosticsCopied() => Update(s => s with { Message = ProblemsWords.CopiedHelpInfo });
+    public void NoteDiagnosticsCopied() => Update(s => s with { ProblemsMessage = ProblemsWords.CopiedHelpInfo, ProblemsFailed = false });
 
-    public void DeleteReports() => Update(s => s with { Message = ProblemsWords.Deleted(_crashes.DeleteAll()) });
+    public void DeleteReports() => Update(s => s with { ProblemsMessage = ProblemsWords.Deleted(_crashes.DeleteAll()), ProblemsFailed = false });
+
+    public async Task SaveProblemReportAsync(Func<string, string, string, Task<string?>> pickSaveFile)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _state.SavingReport) return;
+            _state = _state with { SavingReport = true };
+        }
+        Raise();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var path = await pickSaveFile(ProblemsWords.SaveReport, ProblemsWords.ReportFilter, ProblemsWords.ReportFileName(now.ToLocalTime()));
+            if (string.IsNullOrWhiteSpace(path)) return;
+            var help = BuildDiagnostics();
+            var days = _settings.Current.Problems.KeepDaysOrDefault;
+            await Task.Run(() => ProblemReportBuilder.Write(_paths.LogsDir, days, now, help, _masker.Mask, path));
+            Update(s => s with { ProblemsMessage = ProblemsWords.SavedReport, ProblemsFailed = false });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
+        {
+            _logger.LogWarning(ex, "Saving the problem report failed.");
+            Update(s => s with { ProblemsMessage = ProblemsWords.ReportFailed, ProblemsFailed = true });
+        }
+        finally
+        {
+            Update(s => s with { SavingReport = false });
+        }
+    }
 
     public void RunSetupAgain() => _settings.Update(s => s.FirstRunCompleted = false);
 
