@@ -4,9 +4,9 @@ namespace StreamStudio.Core.Tools;
 
 internal sealed class ToolsStartupHostedService(ToolsManager manager) : BackgroundService
 {
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _ = Task.Run(() => manager.RefreshFromDiskAsync(checkHashes: true, stoppingToken), CancellationToken.None);
-        return Task.CompletedTask;
+        await Task.Yield();
+        await manager.RefreshFromDiskAsync(checkHashes: true, stoppingToken).ConfigureAwait(false);
     }
 }
