@@ -3,7 +3,7 @@
    see is set on the Chat page. Chat is read only while the panel is open; folded away, it just counts new messages
    when chat is being read anyway (for the chat box on stream). From here she can also pop Twitch chat out into the
    chat window that stays on top of her game. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IChatFeed ChatFeed
 @inject IChatWindow ChatWindow
 @inject IChatWindowOnStream OnStream
@@ -123,20 +123,22 @@
     private int _unseenWhileFolded;
     private string? _announcement;
     private ChatConnectionState? _announced;
-    private bool _disposed;
 
     private bool Collapsed => Settings.Current.ChatPanel?.Collapsed == true;
 
     protected override void OnInitialized()
     {
-        _redraw = new ChatRedraw(() => _ = InvokeAsync(Redraw), Clock);
-        ChatFeed.MessageReceived += OnMessage;
-        ChatFeed.MessageDeleted += OnDeletion;
-        ChatFeed.StateChanged += OnChatStateChanged;
-        ChatWindow.Changed += OnChatWindowChanged;
-        OnStream.Changed += OnChatWindowChanged;
-        Settings.Changed += OnSettingsChanged;
-        Studio.Changed += OnStudioChanged;
+        _redraw = new ChatRedraw(() => Redraw(Reload), Clock);
+        Listen<ChatMessage>(h => ChatFeed.MessageReceived += h, h => ChatFeed.MessageReceived -= h, (_, _) => _redraw?.Request());
+        Listen<ChatDeletion>(h => ChatFeed.MessageDeleted += h, h => ChatFeed.MessageDeleted -= h, (_, _) => _redraw?.Request());
+        Watch(h => ChatFeed.StateChanged += h, h => ChatFeed.StateChanged -= h, ChatStateChanged);
+        Watch(ChatWindow, Reload);
+        Watch(OnStream, Reload);
+        Watch(Settings, Reload);
+        Listen<StudioChangedEventArgs>(h => Studio.Changed += h, h => Studio.Changed -= h, (_, e) =>
+        {
+            if (e.Area is StudioAreas.Chat or StudioAreas.All) Redraw(Reload);
+        });
         if (!Collapsed)
         {
             _lease = ChatFeed.Watch();
@@ -162,28 +164,14 @@
         _unseenWhileFolded = Collapsed ? ChatListView.Unseen(_foldedAt, _messages) : 0;
     }
 
-    private void Redraw()
+    private bool Reload()
     {
-        if (_disposed)
-        {
-            return;
-        }
-
         Load();
-        StateHasChanged();
+        return true;
     }
 
-    private void OnMessage(object? sender, ChatMessage message) => _redraw?.Request();
-
-    private void OnDeletion(object? sender, ChatDeletion deletion) => _redraw?.Request();
-
-    private void OnChatStateChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool ChatStateChanged()
     {
-        if (_disposed)
-        {
-            return;
-        }
-
         Load();
         var state = Find().State;
         if (!Collapsed && state != _announced && state is ChatConnectionState.Connected or ChatConnectionState.Reconnecting or ChatConnectionState.Failed)
@@ -192,12 +180,8 @@
         }
 
         _announced = state;
-        StateHasChanged();
-    });
-
-    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(Redraw);
-
-    private void OnChatWindowChanged(object? sender, EventArgs e) => _ = InvokeAsync(Redraw);
+        return true;
+    }
 
     /// <summary>Pops chat out into the window over her game, or closes that window.</summary>
     private void ToggleChatWindow()
@@ -214,14 +198,6 @@
 
     /// <summary>Locks the open chat window so clicks go through to her game, or unlocks it so she can move it.</summary>
     private void ToggleChatWindowLock() => ChatWindow.SetLocked(!ChatWindow.IsLocked);
-
-    private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
-    {
-        if (e.Area is StudioAreas.Chat or StudioAreas.All)
-        {
-            _ = InvokeAsync(Redraw);
-        }
-    }
 
     private void Toggle()
     {
@@ -262,16 +238,9 @@
     private void SetUpKick() => Navigation.NavigateTo("/kick");
     private void SetUpYouTube() => Navigation.NavigateTo("/youtube");
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        _disposed = true;
-        ChatFeed.MessageReceived -= OnMessage;
-        ChatFeed.MessageDeleted -= OnDeletion;
-        ChatFeed.StateChanged -= OnChatStateChanged;
-        ChatWindow.Changed -= OnChatWindowChanged;
-        OnStream.Changed -= OnChatWindowChanged;
-        Settings.Changed -= OnSettingsChanged;
-        Studio.Changed -= OnStudioChanged;
+        if (!disposing) return;
         _redraw?.Dispose();
         _lease?.Dispose();
     }

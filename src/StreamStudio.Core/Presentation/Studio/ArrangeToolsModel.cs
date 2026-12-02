@@ -52,9 +52,9 @@ public sealed record ArrangeToolsState(
 
 /// <summary>
 /// The arrange panel's logic: every change goes through the layout history one at a time, crop sliders, My layouts and
-/// the naming dialog. The panel only draws it. <see cref="Changed"/> can arrive on any thread.
+/// the naming dialog. The panel only draws it, and draws again only when what it shows really changed.
 /// </summary>
-public sealed class ArrangeToolsModel : IDisposable
+public sealed class ArrangeToolsModel : PageModel<ArrangeToolsState>, IDisposable
 {
     private const long RefreshEveryMs = 125;
 
@@ -63,16 +63,15 @@ public sealed class ArrangeToolsModel : IDisposable
     private readonly IUndoHistory _globalHistory;
     private readonly ILayoutLibrary _library;
     private readonly LayoutLibraryChanges _libraryChanges;
+    private readonly SavedLibraryModel<SavedLayout> _names;
     private readonly ITikTokLayout _tikTok;
     private readonly ISettingsService _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<ArrangeToolsModel> _logger;
-    private readonly object _lock = new();
     private readonly SemaphoreSlim _changes = new(1, 1);
     private readonly LatestValueSender<CropChange> _cropSender;
     private readonly IDisposable _pendingFlush;
     private ArrangeParameters _parameters = ArrangeParameters.Initial;
-    private ArrangeToolsState _state = ArrangeToolsState.Initial;
     private CropSession? _crop;
     private bool _parametersSet;
     private string? _renderedScene;
@@ -88,7 +87,6 @@ public sealed class ArrangeToolsModel : IDisposable
     private int _peekVersion;
     private string? _saveScene;
     private HashSet<int> _saveIds = [];
-    private bool _disposed;
 
     public ArrangeToolsModel(
         IObsStudio obs,
@@ -100,12 +98,15 @@ public sealed class ArrangeToolsModel : IDisposable
         ISettingsService settings,
         TimeProvider time,
         ILogger<ArrangeToolsModel> logger)
+        : base(ArrangeToolsState.Initial)
     {
         _obs = obs;
         _history = history;
         _globalHistory = globalHistory;
         _library = library;
         _libraryChanges = libraryChanges;
+        _names = new(library, SavedLayoutMath.CleanName, SavedLayoutMath.MaxNameLength,
+            new(ArrangeToolsWords.GiveItAName, ArrangeToolsWords.NameTooLong, ArrangeToolsWords.NameTaken, ArrangeToolsWords.LayoutsFull));
         _tikTok = tikTok;
         _settings = settings;
         _time = time;
@@ -117,7 +118,7 @@ public sealed class ArrangeToolsModel : IDisposable
             ex =>
             {
                 _logger.LogWarning(ex, "A crop change could not be sent.");
-                if (!_disposed) Apply(s => s with { Error = ArrangeToolsWords.Failed(ArrangeToolsWords.CouldntCrop, Describe(ex)) });
+                if (!IsClosed) Apply(s => s with { Error = ArrangeToolsWords.Failed(ArrangeToolsWords.CouldntCrop, Describe(ex)) });
             });
         _pendingFlush = _history.AddPendingFlush(_cropSender.FlushAsync);
         _obs.StateChanged += OnStudioChanged;
@@ -127,23 +128,15 @@ public sealed class ArrangeToolsModel : IDisposable
         _library.Changed += OnLibraryChanged;
     }
 
-    /// <summary>Raised when the panel should draw again. Can arrive on any thread.</summary>
-    public event EventHandler? Changed;
-
-    public ArrangeToolsState State
-    {
-        get { lock (_lock) return _state; }
-    }
-
     public ArrangeParameters Parameters
     {
-        get { lock (_lock) return _parameters; }
+        get { lock (Gate) return _parameters; }
     }
 
     /// <summary>True while a crop is still being made (its slider values show instead of the scene's).</summary>
     public bool HasCrop
     {
-        get { lock (_lock) return _crop is not null; }
+        get { lock (Gate) return _crop is not null; }
     }
 
     private LayoutSelection Current => Parameters.Selection ?? LayoutSelection.None;
@@ -153,7 +146,7 @@ public sealed class ArrangeToolsModel : IDisposable
     /// </summary>
     public bool SetParameters(ArrangeParameters next)
     {
-        lock (_lock) _parameters = next;
+        lock (Gate) _parameters = next;
         var first = !_parametersSet;
         _parametersSet = true;
         var current = next.Selection ?? LayoutSelection.None;
@@ -192,12 +185,13 @@ public sealed class ArrangeToolsModel : IDisposable
     /// <summary>True once, after something asked for the keyboard to stay in the panel (a button went away).</summary>
     public bool TakeFocusRequest()
     {
-        lock (_lock)
+        var asked = false;
+        UpdateQuietly(s =>
         {
-            var asked = _state.FocusHeading;
-            if (asked) _state = _state with { FocusHeading = false };
-            return asked;
-        }
+            asked = s.FocusHeading;
+            return asked ? s with { FocusHeading = false } : s;
+        });
+        return asked;
     }
 
     public void DismissError() => Apply(s => s with { Error = null });
@@ -231,7 +225,7 @@ public sealed class ArrangeToolsModel : IDisposable
     {
         // Reads can overlap (the pool and the UI thread), so only the newest one started may be applied.
         int version;
-        lock (_lock) version = ++_readVersion;
+        lock (Gate) version = ++_readVersion;
         var p = Parameters;
         var tikTokView = p.IsTikTok && _tikTok.View is { } v && string.Equals(v.SceneName, p.SceneName, StringComparison.Ordinal) ? v : null;
         var problem = p.IsTikTok && string.Equals(_tikTok.Editing, p.SceneName, StringComparison.Ordinal) ? _tikTok.Problem : null;
@@ -263,7 +257,7 @@ public sealed class ArrangeToolsModel : IDisposable
     private bool Peek(bool notify = true)
     {
         int version;
-        lock (_lock) version = ++_peekVersion;
+        lock (Gate) version = ++_peekVersion;
         var undo = _globalHistory.NextUndo;
         var redo = _globalHistory.NextRedo;
         var changed = false;
@@ -283,9 +277,9 @@ public sealed class ArrangeToolsModel : IDisposable
     private async Task RefreshAsync()
     {
         TimeSpan wait;
-        lock (_lock)
+        lock (Gate)
         {
-            if (_disposed || _refreshQueued) return;
+            if (IsClosed || _refreshQueued) return;
             wait = _lastRefresh is { } last ? TimeSpan.FromMilliseconds(RefreshEveryMs) - _time.GetElapsedTime(last) : TimeSpan.Zero;
             if (wait > TimeSpan.Zero) _refreshQueued = true;
         }
@@ -298,24 +292,24 @@ public sealed class ArrangeToolsModel : IDisposable
             }
             finally
             {
-                lock (_lock) _refreshQueued = false;
+                lock (Gate) _refreshQueued = false;
             }
 
-            if (_disposed) return;
+            if (IsClosed) return;
         }
 
-        lock (_lock) _lastRefresh = _time.GetTimestamp();
+        lock (Gate) _lastRefresh = _time.GetTimestamp();
         ReadState();
     }
 
     private void OnHistoryChanged(object? sender, EventArgs e)
     {
-        if (!_disposed) Peek();
+        if (!IsClosed) Peek();
     }
 
     private void OnLibraryChanged(object? sender, EventArgs e)
     {
-        if (!_disposed) RaiseChanged();
+        if (!IsClosed) RaiseChanged();
     }
 
     // ---- What the panel says ----
@@ -338,7 +332,7 @@ public sealed class ArrangeToolsModel : IDisposable
     private void SetError(string failure, Exception ex)
     {
         _logger.LogWarning(ex, "{Failure}", failure);
-        if (!_disposed) Apply(s => s with { Error = ArrangeToolsWords.Failed(failure, Describe(ex)) });
+        if (!IsClosed) Apply(s => s with { Error = ArrangeToolsWords.Failed(failure, Describe(ex)) });
     }
 
     private void RequestFocus() => Apply(s => s with { FocusHeading = true });
@@ -351,7 +345,7 @@ public sealed class ArrangeToolsModel : IDisposable
         await _changes.WaitAsync();
         try
         {
-            if (_disposed) return;
+            if (IsClosed) return;
             ClearFeedback();
             var scene = CurrentScene();
             var quiet = nothing ?? ArrangePresenter.NothingDone(scene, selection);
@@ -377,7 +371,7 @@ public sealed class ArrangeToolsModel : IDisposable
         finally
         {
             _changes.Release();
-            if (!_disposed) ReadState();
+            if (!IsClosed) ReadState();
         }
     }
 
@@ -457,7 +451,7 @@ public sealed class ArrangeToolsModel : IDisposable
         await _changes.WaitAsync();
         try
         {
-            if (_disposed) return;
+            if (IsClosed) return;
             ClearFeedback();
             FinishCrop();
             var result = redo ? await _globalHistory.RedoAsync() : await _globalHistory.UndoAsync();
@@ -471,7 +465,7 @@ public sealed class ArrangeToolsModel : IDisposable
         finally
         {
             _changes.Release();
-            if (!_disposed)
+            if (!IsClosed)
             {
                 ReadState();
                 Peek();
@@ -486,7 +480,7 @@ public sealed class ArrangeToolsModel : IDisposable
         await _changes.WaitAsync();
         try
         {
-            if (_disposed) return;
+            if (IsClosed) return;
             ClearFeedback();
             var locked = ArrangePresenter.Picked(_obs.State.FindScene(sceneName), selection).Where(i => i.Locked).ToList();
             foreach (var item in locked)
@@ -507,7 +501,7 @@ public sealed class ArrangeToolsModel : IDisposable
         finally
         {
             _changes.Release();
-            if (!_disposed) ReadState();
+            if (!IsClosed) ReadState();
         }
     }
 
@@ -518,7 +512,7 @@ public sealed class ArrangeToolsModel : IDisposable
         await _changes.WaitAsync();
         try
         {
-            if (_disposed) return;
+            if (IsClosed) return;
             ClearFeedback();
             if (ArrangePresenter.PlanTikTokToggle(CurrentView(), selection) is not { } toggle) return;
             await _tikTok.ApplyAsync(toggle.SceneName, toggle.Changes);
@@ -531,7 +525,7 @@ public sealed class ArrangeToolsModel : IDisposable
         finally
         {
             _changes.Release();
-            if (!_disposed) ReadState();
+            if (!IsClosed) ReadState();
         }
     }
 
@@ -539,7 +533,7 @@ public sealed class ArrangeToolsModel : IDisposable
 
     private int? CropItemId
     {
-        get { lock (_lock) return _crop?.ItemId; }
+        get { lock (Gate) return _crop?.ItemId; }
     }
 
     private static bool CropMatches(CropSession? crop, ArrangeParameters p, int itemId) =>
@@ -549,7 +543,7 @@ public sealed class ArrangeToolsModel : IDisposable
     public int CropPixels(ObsSceneItem item, int index)
     {
         var t = item.Transform;
-        lock (_lock)
+        lock (Gate)
         {
             if (CropMatches(_crop, _parameters, item.Id)) return _crop!.Pixels[index];
         }
@@ -578,12 +572,12 @@ public sealed class ArrangeToolsModel : IDisposable
         var item = CurrentScene()?.Items.FirstOrDefault(i => i.Id == id);
         if (item is null || item.Locked) return;
         bool other;
-        lock (_lock) other = _crop is not null && !CropMatches(_crop, p, id);
+        lock (Gate) other = _crop is not null && !CropMatches(_crop, p, id);
         if (other) FinishCrop();
 
         var following = p.IsTikTok && CurrentView()?.Follows(id) == true;
         CropChange change;
-        lock (_lock)
+        lock (Gate)
         {
             var crop = _crop ??= new CropSession(sceneName, p.Picture, item, following);
             var start = crop.Start;
@@ -600,7 +594,7 @@ public sealed class ArrangeToolsModel : IDisposable
     {
         CropSession? crop;
         int version;
-        lock (_lock)
+        lock (Gate)
         {
             crop = _crop;
             if (crop is null) return;
@@ -612,7 +606,7 @@ public sealed class ArrangeToolsModel : IDisposable
 
         // Keep showing this go's values until the crop has landed, so the slider never jumps back for a moment.
         var done = false;
-        lock (_lock)
+        lock (Gate)
         {
             if (ReferenceEquals(_crop, crop) && crop.Version == version)
             {
@@ -621,12 +615,12 @@ public sealed class ArrangeToolsModel : IDisposable
             }
         }
 
-        if (done && !_disposed) ReadState();
+        if (done && !IsClosed) ReadState();
     }
 
     private void RecordCrop(CropSession crop)
     {
-        lock (_lock)
+        lock (Gate)
         {
             if (crop.Version == crop.RecordedVersion) return;
         }
@@ -636,7 +630,7 @@ public sealed class ArrangeToolsModel : IDisposable
         _history.Record(
             LayoutStep.Moved(crop.SceneName, description, [crop.RecordedFrom], [new ObsItemTransform(crop.ItemId, crop.Last)], following) with { Picture = crop.Picture },
             $"crop:{crop.Picture}:{crop.SceneName}:{crop.ItemId}");
-        lock (_lock)
+        lock (Gate)
         {
             crop.RecordedFrom = crop.RecordedFrom with { Transform = crop.Last };
             crop.RecordedVersion = crop.Version;
@@ -648,7 +642,7 @@ public sealed class ArrangeToolsModel : IDisposable
     private void FinishCrop()
     {
         CropSession? crop;
-        lock (_lock)
+        lock (Gate)
         {
             crop = _crop;
             _crop = null;
@@ -665,25 +659,13 @@ public sealed class ArrangeToolsModel : IDisposable
             ArrangeToolsWords.CouldntUseLayout,
             ArrangeToolsWords.LayoutNothingChanged);
 
-    /// <summary>What she picked in a saved layout's menu: "use:id", "rename:id" or "delete:id".</summary>
+    /// <summary>What she picked in a saved layout's menu (<see cref="SavedMenu"/>).</summary>
     public Task PickSavedAsync(string key)
     {
-        var colon = key.IndexOf(':', StringComparison.Ordinal);
-        if (colon < 0) return Task.CompletedTask;
-        var id = key[(colon + 1)..];
-        if (_library.Layouts.FirstOrDefault(l => l.Id == id) is not { } layout) return Task.CompletedTask;
-        switch (key[..colon])
-        {
-            case "use":
-                return UseLayoutAsync(layout);
-            case "rename":
-                OpenRename(layout);
-                break;
-            case "delete":
-                DeleteLayout(layout);
-                break;
-        }
-
+        if (SavedMenu.Read(key) is not (var pick, var id) || _library.Layouts.FirstOrDefault(l => l.Id == id) is not { } layout) return Task.CompletedTask;
+        if (pick == SavedPick.Use) return UseLayoutAsync(layout);
+        if (pick == SavedPick.Rename) OpenRename(layout);
+        else DeleteLayout(layout);
         return Task.CompletedTask;
     }
 
@@ -692,7 +674,7 @@ public sealed class ArrangeToolsModel : IDisposable
         ClearFeedback();
         try
         {
-            if (!_libraryChanges.Delete(layout)) return;
+            if (_libraryChanges.Delete(layout.Id) is null) return;
         }
         catch (Exception ex)
         {
@@ -711,7 +693,7 @@ public sealed class ArrangeToolsModel : IDisposable
         var picked = ArrangePresenter.Picked(scene, Current);
         _saveScene = scene.Name;
         _saveIds = picked.Select(i => i.Id).ToHashSet();
-        var initial = UniqueName(picked.Count == 1 ? ArrangeToolsWords.SpotName(picked[0].SourceName) : ArrangeToolsWords.LayoutName(scene.Name));
+        var initial = _names.UniqueName(picked.Count == 1 ? ArrangeToolsWords.SpotName(picked[0].SourceName) : ArrangeToolsWords.LayoutName(scene.Name));
         var intro = ArrangeToolsWords.NamingIntro(picked.Count, scene.Name, picked.Count > 0 ? picked[0].SourceName : null);
         Apply(s => s with { Renaming = null, NamingIntro = intro, NamingInitial = initial, Naming = true });
     }
@@ -724,45 +706,10 @@ public sealed class ArrangeToolsModel : IDisposable
 
     public void CloseNaming() => Apply(s => s with { Naming = false, Renaming = null });
 
-    /// <summary>A name she doesn't have yet, so saving never replaces a layout by surprise.</summary>
-    private string UniqueName(string name)
-    {
-        var start = SavedLayoutMath.CleanName(name);
-        if (start.Length > SavedLayoutMath.MaxNameLength - 4) start = start[..(SavedLayoutMath.MaxNameLength - 4)].TrimEnd();
-        if (!_library.NameExists(start)) return start;
-        for (var n = 2; n < 1000; n++)
-        {
-            var candidate = $"{start} {n}";
-            if (!_library.NameExists(candidate)) return candidate;
-        }
+    public string? ValidateName(string name) => _names.Check(name, State.Renaming?.Id);
 
-        return start;
-    }
-
-    public string? ValidateName(string name)
-    {
-        var trimmed = (name ?? "").Trim();
-        if (trimmed.Length == 0) return ArrangeToolsWords.GiveItAName;
-        if (trimmed.Length > SavedLayoutMath.MaxNameLength) return ArrangeToolsWords.NameTooLong;
-        var clean = SavedLayoutMath.CleanName(trimmed);
-        if (State.Renaming is { } layout)
-        {
-            return _library.Layouts.Any(l => l.Id != layout.Id && string.Equals(l.Name, clean, StringComparison.OrdinalIgnoreCase))
-                ? ArrangeToolsWords.NameTaken
-                : null;
-        }
-
-        return _library.IsFull && !_library.NameExists(clean) ? ArrangeToolsWords.LayoutsFull(_library.Layouts.Count) : null;
-    }
-
-    public string? NameNote(string name)
-    {
-        if (State.Renaming is not null || name.Length == 0) return null;
-        var clean = SavedLayoutMath.CleanName(name);
-        return _library.Layouts.FirstOrDefault(l => string.Equals(l.Name, clean, StringComparison.OrdinalIgnoreCase)) is { } existing
-            ? ArrangeToolsWords.Replaces(existing.Name)
-            : null;
-    }
+    public string? NameNote(string name) =>
+        State.Renaming is null && name.Length > 0 && _names.Replaced(name) is { } existing ? ArrangeToolsWords.Replaces(existing.Name) : null;
 
     /// <summary>Saves or renames, by what the dialog was opened for. Returns what to tell her when it didn't work, else null.</summary>
     public Task<string?> SubmitNameAsync(string name) => Task.FromResult(State.Renaming is { } layout ? RenameLayout(layout, name) : SaveLayout(name));
@@ -799,7 +746,7 @@ public sealed class ArrangeToolsModel : IDisposable
         if (_library.Layouts.All(l => l.Id != layout.Id)) return ArrangeToolsWords.LayoutGone;
         try
         {
-            if (!_libraryChanges.Rename(layout, name)) return ArrangeToolsWords.NameTaken;
+            if (!_libraryChanges.Rename(layout.Id, name)) return ArrangeToolsWords.NameTaken;
         }
         catch (Exception ex)
         {
@@ -815,32 +762,12 @@ public sealed class ArrangeToolsModel : IDisposable
 
     private void Apply(Func<ArrangeToolsState, ArrangeToolsState> change, bool notify = true)
     {
-        var changed = false;
-        lock (_lock)
-        {
-            var next = change(_state);
-            if (!Equals(next, _state))
-            {
-                _state = next;
-                changed = true;
-            }
-        }
-
-        if (changed && notify) RaiseChanged();
-    }
-
-    private void RaiseChanged()
-    {
-        if (!_disposed) Changed?.Invoke(this, EventArgs.Empty);
+        if (UpdateQuietly(change) && notify) RaiseChanged();
     }
 
     public void Dispose()
     {
-        lock (_lock)
-        {
-            if (_disposed) return;
-            _disposed = true;
-        }
+        if (!Close()) return;
 
         _obs.StateChanged -= OnStudioChanged;
         _tikTok.Changed -= OnStudioChanged;

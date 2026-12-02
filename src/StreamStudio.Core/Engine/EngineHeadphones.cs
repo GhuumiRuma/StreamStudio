@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using StreamStudio.Core.Obs;
 using StreamStudio.Engine.Contracts.Ipc;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Engine;
 
@@ -16,12 +17,23 @@ public sealed record HeadphonesChoice(IReadOnlyList<ObsListItem> Devices, string
     public const string DefaultName = "Windows default";
 }
 
+/// <summary>The headphones the engine now plays through, after any successful switch (a pick, an undo or a redo).</summary>
+public sealed class HeadphonesChangedEventArgs(string deviceId, string deviceName) : EventArgs
+{
+    public string DeviceId { get; } = deviceId;
+
+    public string DeviceName { get; } = deviceName;
+}
+
 /// <summary>
 /// Where the built-in engine plays "Hear it in my headphones" (OBS's monitoring device). The engine remembers the
 /// choice. With her own OBS, OBS's Settings pick it instead.
 /// </summary>
 public interface IEngineHeadphones
 {
+    /// <summary>Raised (on any thread) after <see cref="SetAsync"/> worked, whoever asked for it.</summary>
+    event EventHandler<HeadphonesChangedEventArgs>? Changed;
+
     /// <exception cref="ObsException">The engine isn't running or couldn't list them; the message says why.</exception>
     Task<HeadphonesChoice> GetAsync(CancellationToken cancellationToken = default);
 
@@ -31,6 +43,8 @@ public interface IEngineHeadphones
 
 internal sealed class EngineHeadphones(IEngineSupervisor supervisor) : IEngineHeadphones
 {
+    public event EventHandler<HeadphonesChangedEventArgs>? Changed;
+
     private static readonly TimeSpan StartWait = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
@@ -53,6 +67,9 @@ internal sealed class EngineHeadphones(IEngineSupervisor supervisor) : IEngineHe
         };
         var channel = await ChannelAsync(cancellationToken).ConfigureAwait(false);
         await RequestAsync(channel, EngineProtocol.SetMonitoringDevice, data, cancellationToken).ConfigureAwait(false);
+        Changed?.Invoke(this, new HeadphonesChangedEventArgs(
+            isDefault ? HeadphonesChoice.DefaultId : deviceId,
+            isDefault ? HeadphonesChoice.DefaultName : string.IsNullOrWhiteSpace(deviceName) ? deviceId : deviceName));
     }
 
     /// <summary>The engine's answers in her words: Windows' default first, each device once, and the current one as listed.</summary>
@@ -64,20 +81,20 @@ internal sealed class EngineHeadphones(IEngineSupervisor supervisor) : IEngineHe
         {
             foreach (var item in array.EnumerateArray())
             {
-                if (ReadString(item, "id") is { } id && seen.Add(id))
+                if (JsonRead.NonBlankString(item, "id") is { } id && seen.Add(id))
                 {
-                    devices.Add(new ObsListItem(ReadString(item, "name") ?? id, id, true));
+                    devices.Add(new ObsListItem(JsonRead.NonBlankString(item, "name") ?? id, id, true));
                 }
             }
         }
 
-        var currentId = ReadString(current, "deviceId") ?? HeadphonesChoice.DefaultId;
+        var currentId = JsonRead.NonBlankString(current, "deviceId") ?? HeadphonesChoice.DefaultId;
         if (devices.Find(d => string.Equals(d.Value, currentId, StringComparison.OrdinalIgnoreCase)) is { } listed)
         {
             return new HeadphonesChoice(devices, listed.Value, listed.Name);
         }
 
-        return new HeadphonesChoice(devices, currentId, ReadString(current, "deviceName") ?? currentId);
+        return new HeadphonesChoice(devices, currentId, JsonRead.NonBlankString(current, "deviceName") ?? currentId);
     }
 
     private async Task<EngineChannel> ChannelAsync(CancellationToken cancellationToken)
@@ -114,10 +131,4 @@ internal sealed class EngineHeadphones(IEngineSupervisor supervisor) : IEngineHe
             throw new ObsException("The video engine stopped for a moment. Try again when it's back.", ex);
         }
     }
-
-    private static string? ReadString(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            && value.GetString() is { Length: > 0 } text && !string.IsNullOrWhiteSpace(text)
-            ? text
-            : null;
 }

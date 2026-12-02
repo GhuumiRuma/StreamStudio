@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Security;
@@ -10,7 +11,7 @@ namespace StreamStudio.Core.Security;
 internal sealed class SecretStore : ISecretStore, IDisposable
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("StreamStudio.v1");
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly AppPaths _paths;
     private readonly ISecretRegistry _registry;
     private readonly ILogger<SecretStore> _logger;
@@ -161,24 +162,6 @@ internal sealed class SecretStore : ISecretStore, IDisposable
         AtomicFile.WriteDurably(_paths.SecretsFile, protectedBytes);
     }
 
-    private static byte[] ReadAllBytesWithRetry(string path)
-    {
-        for (var attempt = 0; attempt < 5; attempt++)
-        {
-            try
-            {
-                return File.ReadAllBytes(path);
-            }
-            catch (IOException) when (attempt < 4)
-            {
-                Thread.Sleep(200);
-            }
-            catch (UnauthorizedAccessException) when (attempt < 4)
-            {
-                Thread.Sleep(200);
-            }
-        }
-
-        return File.ReadAllBytes(path);
-    }
+    private static byte[] ReadAllBytesWithRetry(string path) =>
+        IoRetry.Run(() => File.ReadAllBytes(path), attempts: 5, TimeSpan.FromMilliseconds(200), static ex => ex is IOException or UnauthorizedAccessException);
 }

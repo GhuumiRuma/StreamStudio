@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Obs.Requests;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -78,19 +80,18 @@ internal sealed partial class ObsStudioService
                     var recipe = await CaptureItemSettingsAsync(new ObsItemRecipe(scene, other, item.Index, item.Enabled, item.Locked, item.Transform, null), item.Id, cancellationToken).ConfigureAwait(false);
 
                     // The new item goes in hidden and in place first, so viewers never see a gap or a jump.
-                    var created = await _obs.RequestAsync("CreateSceneItem", new JsonObject { ["sceneName"] = scene, ["sourceName"] = keep, ["sceneItemEnabled"] = false }, cancellationToken).ConfigureAwait(false);
-                    var newId = ObsSources.ReadInt(created, "sceneItemId") ?? throw new ObsException("OBS didn't say where it put the source.");
+                    var newId = await _obs.SendAsync(new CreateSceneItem(scene, keep, false), cancellationToken).ConfigureAwait(false) ?? throw new ObsException("OBS didn't say where it put the source.");
                     added.Add((scene, newId));
                     await ApplyItemSettingsAsync(recipe with { SourceName = keep }, newId, cancellationToken).ConfigureAwait(false);
-                    await _obs.RequestAsync("SetSceneItemTransform", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = newId, ["sceneItemTransform"] = item.Transform.ToRequestJson() }, cancellationToken).ConfigureAwait(false);
-                    await _obs.RequestAsync("SetSceneItemIndex", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = newId, ["sceneItemIndex"] = item.Index }, cancellationToken).ConfigureAwait(false);
-                    if (item.Locked) await _obs.RequestAsync("SetSceneItemLocked", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = newId, ["sceneItemLocked"] = true }, cancellationToken).ConfigureAwait(false);
-                    if (item.Enabled) await _obs.RequestAsync("SetSceneItemEnabled", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = newId, ["sceneItemEnabled"] = true }, cancellationToken).ConfigureAwait(false);
+                    await _obs.SendAsync(new SetSceneItemTransform(scene, newId, item.Transform.ToRequestJson()), cancellationToken).ConfigureAwait(false);
+                    await _obs.SendAsync(new SetSceneItemIndex(scene, newId, item.Index), cancellationToken).ConfigureAwait(false);
+                    if (item.Locked) await _obs.SendAsync(new SetSceneItemLocked(scene, newId, true), cancellationToken).ConfigureAwait(false);
+                    if (item.Enabled) await _obs.SendAsync(new SetSceneItemEnabled(scene, newId, true), cancellationToken).ConfigureAwait(false);
 
                     // The last item of a copy takes the copy itself with it, so keep enough to bring it back.
                     // The last item of a copy takes the copy itself with it; OBS is asked, not the local picture.
                     var captured = (await CaptureInputsAsync([other], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(other);
-                    await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = item.Id }, cancellationToken).ConfigureAwait(false);
+                    await _obs.SendAsync(new RemoveSceneItem(scene, item.Id), cancellationToken).ConfigureAwait(false);
                     recipe = recipe with { Backup = captured, Input = captured is not null && await IsGoneAsync(other, cancellationToken).ConfigureAwait(false) ? captured : null };
                     removed.Add(recipe);
                     oldIds.Add(item.Id);
@@ -139,7 +140,7 @@ internal sealed partial class ObsStudioService
             var (scene, id) = share.Added[a];
             try
             {
-                await _obs.RequestAsync("RemoveSceneItem", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = id }, cancellationToken).ConfigureAwait(false);
+                await _obs.SendAsync(new RemoveSceneItem(scene, id), cancellationToken).ConfigureAwait(false);
                 share.AddedTakenOut[a] = true;
             }
             catch (ObsRequestException ex) when (ex.Code == ObsRequestException.ResourceNotFound)
@@ -165,12 +166,12 @@ internal sealed partial class ObsStudioService
         {
             try
             {
-                var response = await _obs.RequestAsync("GetGroupSceneItemList", new JsonObject { ["sceneName"] = group }, cancellationToken).ConfigureAwait(false);
+                var response = await _obs.SendAsync(new GetGroupSceneItemList(group), cancellationToken).ConfigureAwait(false);
                 if (response.ValueKind == JsonValueKind.Object && response.TryGetProperty("sceneItems", out var items) && items.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var item in items.EnumerateArray())
                     {
-                        if (ObsSources.ReadString(item, "sourceName") is { } name) used.Add(name);
+                        if (JsonRead.Text(item, "sourceName") is { } name) used.Add(name);
                     }
                 }
             }
@@ -197,8 +198,8 @@ internal sealed partial class ObsStudioService
             {
                 try
                 {
-                    var response = await _obs.RequestAsync("GetInputAudioSyncOffset", new JsonObject { ["inputName"] = name }, cancellationToken).ConfigureAwait(false);
-                    offset = ObsSources.ReadInt(response, "inputAudioSyncOffset")?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                    var response = await _obs.SendAsync(new GetInputAudioSyncOffset(name), cancellationToken).ConfigureAwait(false);
+                    offset = JsonRead.RoundedInt(response, "inputAudioSyncOffset")?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
                 }
                 catch (ObsRequestException)
                 {

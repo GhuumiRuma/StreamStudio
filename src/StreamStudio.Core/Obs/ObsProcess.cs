@@ -1,9 +1,12 @@
 using System.Net;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
+using StreamStudio.Core.Obs.Requests;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -191,7 +194,7 @@ internal sealed class ObsProcessManager : IObsProcess
     private readonly IObsOwnership _ownership;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _statusLock = new();
-    private ObsProcessStatus _status = ObsProcessStatus.Unknown;
+    private readonly ObservableState<ObsProcessStatus> _status;
     private string? _activity;
     private ITimer? _watchTimer;
     private int _watchers;
@@ -208,6 +211,8 @@ internal sealed class ObsProcessManager : IObsProcess
         _logger = logger;
         _visibility = visibility ?? new AlwaysVisible();
         _ownership = ownership ?? new InMemoryObsOwnership();
+        // The watchers share the status's lock.
+        _status = new ObservableState<ObsProcessStatus>(ObsProcessStatus.Unknown, this, listenerFailed: ex => _logger.LogDebug(ex, "An OBS status listener failed."), gate: _statusLock);
     }
 
     /// <summary>How often <see cref="Watch"/> checks whether OBS is open.</summary>
@@ -225,9 +230,13 @@ internal sealed class ObsProcessManager : IObsProcess
     /// <summary>Quitting right after "End stream and quit": how long OBS gets to finish stopping its stream.</summary>
     internal static TimeSpan QuitStreamSettle { get; set; } = TimeSpan.FromSeconds(2);
 
-    public ObsProcessStatus Status { get { lock (_statusLock) return _status; } }
+    public ObsProcessStatus Status => _status.Current;
 
-    public event EventHandler? StatusChanged;
+    public event EventHandler? StatusChanged
+    {
+        add => _status.Changed += value;
+        remove => _status.Changed -= value;
+    }
 
     /// <summary>
     /// Finds OBS: the folder chosen in Settings, else the installer's registry entry, else Program Files.
@@ -322,14 +331,7 @@ internal sealed class ObsProcessManager : IObsProcess
             next = Status with { Activity = _activity };
         }
 
-        bool changed;
-        lock (_statusLock)
-        {
-            changed = _status != next;
-            _status = next;
-        }
-
-        if (changed) RaiseStatusChanged();
+        _status.Update(_ => next);
         return next;
     }
 
@@ -524,7 +526,7 @@ internal sealed class ObsProcessManager : IObsProcess
         try
         {
             results = await _obs.RequestBatchAsync(
-                [new("GetStreamStatus", null), new("GetRecordStatus", null), new("GetReplayBufferStatus", null), new("GetVirtualCamStatus", null)],
+                [new GetStreamStatus(), new GetRecordStatus(), new GetReplayBufferStatus(), new GetVirtualCamStatus()],
                 false,
                 cancellationToken).ConfigureAwait(false);
         }
@@ -541,7 +543,7 @@ internal sealed class ObsProcessManager : IObsProcess
         if (Active(3)) return ObsOutputs.VirtualCamera;
         return ObsOutputs.Idle;
 
-        bool Active(int index) => index < results.Count && results[index].Success && ObsSources.ReadBool(results[index].ResponseData, "outputActive") == true;
+        bool Active(int index) => index < results.Count && results[index].Success && JsonRead.Bool(results[index].ResponseData, "outputActive") == true;
     }
 
     public async Task<ObsActionResult> RestartAsync(CancellationToken cancellationToken = default)
@@ -901,25 +903,6 @@ internal sealed class ObsProcessManager : IObsProcess
     private void SetActivity(string? activity)
     {
         _activity = activity;
-        bool changed;
-        lock (_statusLock)
-        {
-            changed = _status.Activity != activity;
-            _status = _status with { Activity = activity };
-        }
-
-        if (changed) RaiseStatusChanged();
-    }
-
-    private void RaiseStatusChanged()
-    {
-        try
-        {
-            StatusChanged?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "An OBS status listener failed.");
-        }
+        _status.Update(s => s with { Activity = activity });
     }
 }

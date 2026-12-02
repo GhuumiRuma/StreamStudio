@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Recording;
@@ -93,17 +94,17 @@ public sealed class ShallotServiceTests : IDisposable
     }
 
     [Fact]
-    public void Defaults_network_bug_to_news()
+    public void Defaults_network_bug_to_glomerulus()
     {
         var state = ShallotState.CreateDefault();
 
-        Assert.Equal("NEWS", state.Graphics.NetworkBug);
+        Assert.Equal(ShallotGraphics.DefaultNetworkBug, state.Graphics.NetworkBug);
     }
 
     [Theory]
-    [InlineData(null, "NEWS")]
-    [InlineData("", "NEWS")]
-    [InlineData("   ", "NEWS")]
+    [InlineData(null, ShallotGraphics.DefaultNetworkBug)]
+    [InlineData("", ShallotGraphics.DefaultNetworkBug)]
+    [InlineData("   ", ShallotGraphics.DefaultNetworkBug)]
     [InlineData("  SHALLOT 24  ", "SHALLOT 24")]
     public void Normalizes_network_bug_fallback_without_replacing_custom_names(string? value, string expected)
     {
@@ -190,5 +191,257 @@ public sealed class ShallotServiceTests : IDisposable
 
         Assert.Null(normalized.RecordingRundownId);
         Assert.Null(normalized.RecordingFilePath);
+    }
+
+    [Fact]
+    public void Normalizes_the_theme_the_slogan_and_which_theme_each_graphic_took_on()
+    {
+        var state = new ShallotState
+        {
+            Graphics = new ShallotGraphics
+            {
+                Theme = "neon",
+                Slogan = "  " + new string('T', 90) + "  ",
+                NetworkBugStyledWith = ShallotThemes.ClassicId,
+                LowerThirdStyledWith = "neon",
+                TickerStyledWith = null,
+            },
+        };
+
+        var normalized = ShallotService.Normalize(state).Graphics;
+
+        Assert.Equal(ShallotThemes.GlomerulusId, normalized.Theme);
+        Assert.Equal(new string('T', 80), normalized.Slogan);
+        Assert.Equal(ShallotThemes.ClassicId, normalized.NetworkBugStyledWith);
+        Assert.Null(normalized.LowerThirdStyledWith);
+        Assert.Null(normalized.TickerStyledWith);
+
+        state.Graphics.Theme = ShallotThemes.ClassicId;
+        state.Graphics.Slogan = null!;
+        normalized = ShallotService.Normalize(state).Graphics;
+        Assert.Equal((ShallotThemes.ClassicId, ""), (normalized.Theme, normalized.Slogan));
+    }
+
+    [Fact]
+    public void An_old_rundown_opens_as_The_Glomerulus_and_keeps_everything_she_typed()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        File.WriteAllText(paths.ShallotFile, """
+            {
+              "schemaVersion": 1,
+              "broadcastName": "Made-up edition",
+              "rundown": [ { "id": "a", "slug": "Lead", "script": "PRIVATE SCRIPT" } ],
+              "graphics": {
+                "networkBug": "SHALLOT",
+                "tickerLabel": "HEADLINES",
+                "tickerLines": [ "Sample headline — replace before taking", "Second sample update" ],
+                "networkBugTextId": "bug"
+              }
+            }
+            """);
+
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+
+        var graphics = service.Current.Graphics;
+        Assert.Equal(("THE GLOMERULUS", "Your filter to the TRUTH", "TRUTH ALERT"), (graphics.NetworkBug, graphics.Slogan, graphics.TickerLabel));
+        Assert.Equal(ShallotGraphics.DefaultTickerLines(), graphics.TickerLines);
+        Assert.Equal(ShallotThemes.GlomerulusId, graphics.Theme);
+        Assert.Null(graphics.NetworkBugStyledWith);
+        Assert.Equal(("Made-up edition", "PRIVATE SCRIPT"), (service.Current.BroadcastName, service.Current.Rundown.Single().Script));
+    }
+
+    [Fact]
+    public void An_old_rundown_she_had_named_THE_GLOMERULUS_herself_keeps_its_classic_look_and_no_slogan()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        File.WriteAllText(paths.ShallotFile, """
+            {
+              "schemaVersion": 1,
+              "rundown": [ { "id": "a", "slug": "Lead" } ],
+              "graphics": {
+                "networkBug": "THE GLOMERULUS",
+                "tickerLabel": "LATEST",
+                "tickerLines": [ "Made-up update" ]
+              }
+            }
+            """);
+
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+
+        var graphics = service.Current.Graphics;
+        Assert.Equal(("THE GLOMERULUS", ShallotThemes.ClassicId, ""), (graphics.NetworkBug, graphics.Theme, graphics.Slogan));
+        Assert.Equal(("LATEST", "Made-up update"), (graphics.TickerLabel, Assert.Single(graphics.TickerLines)));
+    }
+
+    [Fact]
+    public async Task A_new_show_is_still_The_Glomerulus_when_it_is_opened_again()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        using (var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance))
+        {
+            service.Update(state => state.BroadcastName = "Made-up edition");
+            await service.FlushAsync();
+        }
+
+        using var reloaded = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+
+        var graphics = reloaded.Current.Graphics;
+        Assert.Equal(("THE GLOMERULUS", ShallotThemes.GlomerulusId, "Your filter to the TRUTH"), (graphics.NetworkBug, graphics.Theme, graphics.Slogan));
+    }
+
+    [Theory]
+    [InlineData("SHALLOT", "THE GLOMERULUS", ShallotThemes.GlomerulusId, ShallotGraphics.DefaultSlogan)]
+    [InlineData("NEWS", "THE GLOMERULUS", ShallotThemes.GlomerulusId, ShallotGraphics.DefaultSlogan)]
+    [InlineData("SHALLOT 24", "SHALLOT 24", ShallotThemes.ClassicId, "")]
+    [InlineData("Shallot", "Shallot", ShallotThemes.ClassicId, "")]
+    [InlineData("MY NEWS", "MY NEWS", ShallotThemes.ClassicId, "")]
+    public void Only_the_old_sample_name_becomes_The_Glomerulus_and_a_network_she_named_keeps_its_look(string saved, string name, string theme, string slogan)
+    {
+        var state = new ShallotState { Graphics = new ShallotGraphics { NetworkBug = saved, GlomerulusApplied = false } };
+
+        var graphics = ShallotService.Normalize(state).Graphics;
+
+        Assert.Equal((name, theme, slogan), (graphics.NetworkBug, graphics.Theme, graphics.Slogan));
+        Assert.True(graphics.GlomerulusApplied);
+
+        // It happens once: the old name typed again, or a theme picked, stays hers.
+        graphics.NetworkBug = "SHALLOT";
+        graphics.Theme = ShallotThemes.GlomerulusId;
+        Assert.Equal(("SHALLOT", ShallotThemes.GlomerulusId), (ShallotService.Normalize(state).Graphics.NetworkBug, state.Graphics.Theme));
+    }
+
+    [Fact]
+    public void The_old_sample_ticker_switches_only_with_the_sample_name_and_only_when_she_never_changed_it()
+    {
+        string[] oldLines = ["Sample headline — replace before taking", "Second sample update"];
+        var untouched = new ShallotGraphics { NetworkBug = "SHALLOT", TickerLabel = "HEADLINES", TickerLines = [.. oldLines] };
+        var ownLines = new ShallotGraphics { NetworkBug = "SHALLOT", TickerLabel = "HEADLINES", TickerLines = [oldLines[0], "Her own update"] };
+        var ownLabel = new ShallotGraphics { NetworkBug = "SHALLOT", TickerLabel = "LATEST", TickerLines = [.. oldLines] };
+        var ownName = new ShallotGraphics { NetworkBug = "MY NEWS", TickerLabel = "HEADLINES", TickerLines = [.. oldLines] };
+
+        Assert.Equal(("TRUTH ALERT", Lines(ShallotGraphics.DefaultTickerLines())), Ticker(untouched));
+        Assert.Equal(("HEADLINES", Lines(ownLines.TickerLines)), Ticker(ownLines));
+        Assert.Equal(("LATEST", Lines(oldLines)), Ticker(ownLabel));
+        Assert.Equal(("HEADLINES", Lines(oldLines)), Ticker(ownName));
+
+        static string Lines(IEnumerable<string> lines) => string.Join(" | ", lines);
+
+        static (string, string) Ticker(ShallotGraphics graphics)
+        {
+            graphics.GlomerulusApplied = false;
+            var normalized = ShallotService.Normalize(new ShallotState { Graphics = graphics }).Graphics;
+            return (normalized.TickerLabel, Lines(normalized.TickerLines));
+        }
+    }
+
+    [Fact]
+    public async Task A_burst_of_changes_is_saved_once_half_a_second_after_the_last_one()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        var time = new FakeTimeProvider();
+        using var service = new ShallotService(paths, time, NullLogger<ShallotService>.Instance);
+
+        service.Update(state => state.BroadcastName = "First news");
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        service.Edit(state => state.BroadcastName = "Evening news");
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        Assert.False(File.Exists(paths.ShallotFile));
+
+        time.Advance(TimeSpan.FromMilliseconds(101));
+        await WaitUntilAsync(() => File.Exists(paths.ShallotFile));
+        Assert.Contains("Evening news", File.ReadAllText(paths.ShallotFile));
+    }
+
+    [Fact]
+    public void Each_change_is_published_before_listeners_hear_about_it()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+        var seen = new List<string>();
+        service.Changed += (sender, _) =>
+        {
+            Assert.Same(service, sender);
+            seen.Add(service.Current.BroadcastName);
+        };
+
+        var updated = service.Update(state => state.BroadcastName = "One");
+        service.Edit(state => state.BroadcastName = "Two");
+
+        Assert.Equal(["One", "Two"], seen);
+        Assert.Equal("One", updated.BroadcastName);
+    }
+
+    [Fact]
+    public void Closing_writes_a_change_that_was_still_waiting_and_refuses_later_ones()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+        service.Update(state => state.BroadcastName = "Late news");
+
+        service.Dispose();
+
+        Assert.Contains("Late news", File.ReadAllText(paths.ShallotFile));
+        Assert.Throws<ObjectDisposedException>(() => service.Update(state => state.BroadcastName = "Too late"));
+    }
+
+    [Fact]
+    public async Task A_save_that_fails_is_kept_and_written_by_the_next_flush()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        Directory.CreateDirectory(paths.ShallotFile);
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+        service.Update(state => state.BroadcastName = "Kept news");
+
+        await service.FlushAsync();
+        Directory.Delete(paths.ShallotFile);
+        await service.FlushAsync();
+
+        Assert.Contains("Kept news", File.ReadAllText(paths.ShallotFile));
+    }
+
+    [Fact]
+    public void A_damaged_file_is_restored_from_its_backup_and_says_so()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        JsonFile.Save(paths.ShallotFile, new ShallotState { BroadcastName = "Saved news" });
+        File.Copy(paths.ShallotFile, paths.ShallotFile + ".bak");
+        File.WriteAllText(paths.ShallotFile, "{ not json");
+
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+
+        Assert.Equal("Saved news", service.Current.BroadcastName);
+        Assert.Equal("Your News file was damaged, so Stream Studio restored the last good copy.", service.LoadWarning);
+    }
+
+    [Fact]
+    public async Task Flush_waits_for_a_save_that_is_already_writing_so_quitting_cannot_beat_it()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        using var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+        var gate = (SemaphoreSlim)typeof(JsonStateStore<ShallotState>).GetField("_saveGate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!;
+        await gate.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Nothing is waiting, but a save may be writing: flushing waits for it.
+        var flush = service.FlushAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(flush.IsCompleted);
+
+        gate.Release();
+        await flush.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> done)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!done() && DateTime.UtcNow < until) await Task.Delay(20);
     }
 }

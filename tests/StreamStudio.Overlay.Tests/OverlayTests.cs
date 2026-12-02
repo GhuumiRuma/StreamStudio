@@ -16,6 +16,7 @@ using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Overlay.Tests;
 
@@ -412,6 +413,30 @@ public sealed class OverlayEndpointTests
     }
 
     [Fact]
+    public async Task TriggerHidesWhatItShowedAfterItsTimeUnlessItWasShownAgain()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Stickers, s =>
+        {
+            s.Stickers.Add(new Sticker { Id = "again" });
+            s.Stickers.Add(new Sticker { Id = "once" });
+        });
+        fx.Events.TriggerStickers(new StickerTrigger { StickerIds = ["again", "once"], HideAfterSeconds = 3 });
+        await fx.Hub.WhenIdleAsync();
+        Assert.All(fx.Studio.Current.Stickers, s => Assert.True(s.Visible));
+
+        fx.Time.Advance(TimeSpan.FromSeconds(1));
+        var later = fx.Time.GetUtcNow();
+        fx.Studio.Update(StudioAreas.Stickers, s => StudioActions.ShowSticker(s, "again", later));
+        await fx.Hub.WhenIdleAsync();
+        fx.Time.Advance(TimeSpan.FromSeconds(2));
+        await SpinWaitAsync(() => !fx.Studio.Current.Stickers.Single(s => s.Id == "once").Visible);
+        await fx.Hub.WhenIdleAsync();
+
+        Assert.True(fx.Studio.Current.Stickers.Single(s => s.Id == "again").Visible);
+    }
+
+    [Fact]
     public async Task TimerEndSoundRoutesOncePerTransitionAndNotForStartupFinishedTimers()
     {
         var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -636,9 +661,9 @@ internal sealed class OverlayFixture : IDisposable
     public OverlayFixture(Action<StudioState>? configureInitialState = null)
     {
         Time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        Settings = new FakeSettingsService();
+        Settings = new InMemorySettings(new AppSettings { Overlay = new OverlaySettings { Port = 17645 } });
         Secrets = new FakeSecretStore();
-        Studio = new FakeStudioService();
+        Studio = new InMemoryStudio();
         configureInitialState?.Invoke(Studio.Current);
         Runtime = new FakeRuntimeInfo();
         LiveScene = new FakeLiveScene();
@@ -679,9 +704,9 @@ internal sealed class OverlayFixture : IDisposable
     public IOverlayFeed Feed { get; }
     public IStudioEvents Events { get; }
     public FakeTimeProvider Time { get; }
-    public FakeSettingsService Settings { get; }
+    public InMemorySettings Settings { get; }
     public FakeSecretStore Secrets { get; }
-    public FakeStudioService Studio { get; }
+    public InMemoryStudio Studio { get; }
     public FakeRuntimeInfo Runtime { get; }
     public FakeLiveScene LiveScene { get; }
     public FakeChatFeed Chat { get; }
@@ -787,21 +812,6 @@ internal sealed class TestWebSocket(int? blockAfterSends = null) : WebSocket, IA
     }
 }
 
-internal sealed class FakeSettingsService : ISettingsService
-{
-    public AppSettings Current { get; private set; } = new() { Overlay = new OverlaySettings { Port = 17645 } };
-    public string? LoadWarning => null;
-    public event EventHandler? Changed;
-    public AppSettings Update(Action<AppSettings> mutate)
-    {
-        var clone = StudioJson.DeepClone(Current);
-        mutate(clone);
-        Current = clone;
-        Changed?.Invoke(this, EventArgs.Empty);
-        return Current;
-    }
-}
-
 internal sealed class FakeSecretStore : ISecretStore
 {
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
@@ -815,24 +825,6 @@ internal sealed class FakeSecretStore : ISecretStore
         else { _values[name] = value; }
         Changed?.Invoke(this, name);
     }
-}
-
-internal sealed class FakeStudioService : IStudioService
-{
-    public Task<bool> FlushAndConfirmAsync() => Task.FromResult(false);
-    public StudioState Current { get; private set; } = StudioState.CreateDefault();
-    public string? LoadWarning => null;
-    public event EventHandler<StudioChangedEventArgs>? Changed;
-    public StudioState Update(string area, Action<StudioState> mutate)
-    {
-        var clone = StudioJson.DeepClone(Current);
-        mutate(clone);
-        Current = clone;
-        RaiseChanged(area);
-        return Current;
-    }
-
-    public void RaiseChanged(string area) => Changed?.Invoke(this, new StudioChangedEventArgs(area));
 }
 
 internal sealed class FakeRuntimeInfo : IStreamRuntimeInfo

@@ -14,6 +14,7 @@ using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Obs;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Presentation.GoLive;
 
@@ -67,6 +68,24 @@ public sealed class GoLiveModelTests
         rig.RecordingStub.Raise("Changed");
         Assert.Equal(2, raised);
         Assert.True(rig.Model.OfflineBusy);
+    }
+
+    [Fact]
+    public async Task Every_change_to_its_own_state_redraws_even_when_nothing_on_the_page_changed()
+    {
+        var rig = new Rig();
+        var raised = 0;
+        rig.Model.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Model, sender);
+            raised++;
+        };
+
+        await rig.Model.ApplyNowAsync(DestinationSettings.TikTokId);
+        await rig.Model.ApplyNowAsync(DestinationSettings.TikTokId);
+
+        Assert.Equal(2, raised);
+        Assert.Null(rig.Model.Problem);
     }
 
     [Fact]
@@ -180,7 +199,7 @@ public sealed class GoLiveModelTests
     {
         public Rig()
         {
-            Settings = new RecordingSettings();
+            Settings = new InMemorySettings(new AppSettings { FirstRunCompleted = true });
             Secrets = new TestSecrets();
             Time = new FakeTimeProvider(DateTimeOffset.Parse("2030-01-01T12:00:00Z"));
             History = new UndoHistory(Time, NullLogger<UndoHistory>.Instance);
@@ -207,7 +226,7 @@ public sealed class GoLiveModelTests
                 Time, NullLogger<GoLiveModel>.Instance);
         }
 
-        public RecordingSettings Settings { get; }
+        public InMemorySettings Settings { get; }
         public TestSecrets Secrets { get; }
         public FakeTimeProvider Time { get; }
         public UndoHistory History { get; }

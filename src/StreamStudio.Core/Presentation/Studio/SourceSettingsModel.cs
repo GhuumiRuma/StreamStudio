@@ -5,6 +5,7 @@ using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Presentation.Studio;
 
@@ -61,9 +62,9 @@ public sealed record SourceSettingsState(
 
     public bool DeviceChanged => Form is { } form && Before is { } before && !string.Equals(form.Device, before.Device, StringComparison.Ordinal);
 
-    public bool ReadsFromFile => ObsSources.ReadBool(Current, "read_from_file") == true;
+    public bool ReadsFromFile => JsonRead.Bool(Current, "read_from_file") == true;
 
-    public string FileTextNote => SourceSettingsWords.FileTextNote(ObsSources.ReadString(Current, "file"));
+    public string FileTextNote => SourceSettingsWords.FileTextNote(JsonRead.Text(Current, "file"));
 
     public bool PrivateLinkHidden => !string.IsNullOrWhiteSpace(PrivateUrlLabel) || !string.IsNullOrWhiteSpace(PrivateUrlError);
 
@@ -155,9 +156,9 @@ public sealed record SourceSettingsState(
 
 /// <summary>
 /// A source's settings window's logic: loading the form from the engine, the device lists, the edits and saving them as
-/// one undoable change. The window only draws it. <see cref="Changed"/> can arrive on any thread.
+/// one undoable change. The window only draws it, and draws again after every change that makes a new state.
 /// </summary>
-public sealed class SourceSettingsModel : IDisposable
+public sealed class SourceSettingsModel : PageModel<SourceSettingsState>, IDisposable
 {
     private readonly IObsStudio _obs;
     private readonly IObsProcess _process;
@@ -166,10 +167,7 @@ public sealed class SourceSettingsModel : IDisposable
     private readonly EngineChanges _changes;
     private readonly ISettingsService _settings;
     private readonly ILogger<SourceSettingsModel> _logger;
-    private readonly object _lock = new();
-    private SourceSettingsState _state = SourceSettingsState.Initial;
     private bool _subscribed;
-    private bool _disposed;
 
     public SourceSettingsModel(
         IObsStudio obs,
@@ -179,6 +177,7 @@ public sealed class SourceSettingsModel : IDisposable
         EngineChanges changes,
         ISettingsService settings,
         ILogger<SourceSettingsModel> logger)
+        : base(SourceSettingsState.Initial, ReferenceEqualityComparer.Instance)
     {
         _obs = obs;
         _process = process;
@@ -187,17 +186,6 @@ public sealed class SourceSettingsModel : IDisposable
         _changes = changes;
         _settings = settings;
         _logger = logger;
-    }
-
-    /// <summary>Raised after the state changed, on any thread.</summary>
-    public event EventHandler? Changed;
-
-    public SourceSettingsState State
-    {
-        get
-        {
-            lock (_lock) return _state;
-        }
     }
 
     private bool BuiltIn => _settings.Current.UsesBuiltInEngine();
@@ -223,10 +211,10 @@ public sealed class SourceSettingsModel : IDisposable
 
     public void Dispose()
     {
-        lock (_lock)
+        lock (Gate)
         {
-            _disposed = true;
-            _state = _state with { LoadVersion = _state.LoadVersion + 1 };
+            Close();
+            UpdateQuietly(s => s with { LoadVersion = s.LoadVersion + 1 });
         }
 
         Unsubscribe();
@@ -244,9 +232,9 @@ public sealed class SourceSettingsModel : IDisposable
 
     private void Subscribe()
     {
-        lock (_lock)
+        lock (Gate)
         {
-            if (_subscribed || _disposed)
+            if (_subscribed || IsClosed)
             {
                 return;
             }
@@ -259,7 +247,7 @@ public sealed class SourceSettingsModel : IDisposable
 
     private void Unsubscribe()
     {
-        lock (_lock)
+        lock (Gate)
         {
             if (!_subscribed)
             {
@@ -293,7 +281,7 @@ public sealed class SourceSettingsModel : IDisposable
             return next;
         });
 
-        if (load && !_disposed)
+        if (load && !IsClosed)
         {
             await LoadAsync();
         }
@@ -307,7 +295,7 @@ public sealed class SourceSettingsModel : IDisposable
         var version = 0;
         Update(s =>
         {
-            if (!s.IsOpen || _disposed || s.InputName is not { } inputName || !s.HasForm || !s.Studio.Connected)
+            if (!s.IsOpen || IsClosed || s.InputName is not { } inputName || !s.HasForm || !s.Studio.Connected)
             {
                 return s;
             }
@@ -331,14 +319,14 @@ public sealed class SourceSettingsModel : IDisposable
         {
             _logger.LogInformation(ex, "A source's settings could not be read.");
             var message = SourceSettingsWords.CouldntGetSettings + Describe(ex);
-            Update(s => s.LoadVersion == version && !_disposed ? s with { Loading = false, LoadError = message } : s);
+            Update(s => s.LoadVersion == version && !IsClosed ? s with { Loading = false, LoadError = message } : s);
             return;
         }
 
         var hasDevices = false;
         Update(s =>
         {
-            if (s.LoadVersion != version || _disposed)
+            if (s.LoadVersion != version || IsClosed)
             {
                 return s;
             }
@@ -349,8 +337,8 @@ public sealed class SourceSettingsModel : IDisposable
                 Current = current,
                 Before = before,
                 Form = before,
-                PrivateUrlLabel = ObsSources.ReadString(current, "ss_url_label"),
-                PrivateUrlError = ObsSources.ReadString(current, "ss_url_error"),
+                PrivateUrlLabel = JsonRead.Text(current, "ss_url_label"),
+                PrivateUrlError = JsonRead.Text(current, "ss_url_error"),
                 ChangingPrivateLink = false,
                 PictureMediaId = null,
                 AutoPicked = null,
@@ -455,7 +443,7 @@ public sealed class SourceSettingsModel : IDisposable
 
         Update(s =>
         {
-            if (s.LoadVersion != version || _disposed || !s.IsOpen)
+            if (s.LoadVersion != version || IsClosed || !s.IsOpen)
             {
                 return s;
             }
@@ -511,40 +499,16 @@ public sealed class SourceSettingsModel : IDisposable
     private void EditForm(Func<ObsSourceForm, ObsSourceForm> change) =>
         Update(s => s.Form is { } form ? Edit(s, change(form)) : s);
 
-    private void EditDShow(Func<ObsDShowSettings, ObsDShowSettings> change) =>
-        Update(s => s.Form is { DShow: { } dshow } form ? Edit(s, form with { DShow = change(dshow) }) : s);
 
     public void SetDevice(string value) =>
         Update(s => s.Form is { } form ? Edit(s, form with { Device = value }) with { AutoPicked = null } : s);
 
     public void SetSize(string value) => EditForm(f => f with { Resolution = value });
 
-    public void SetDShowAudioMode(bool custom) => EditDShow(d => d with { UseCustomAudioDevice = custom });
-
-    public void SetDShowAudioDevice(string value) => EditDShow(d => d with { AudioDeviceId = value });
-
-    public void SetDShowFrameRate(string value)
+    public void SetDShow(CameraField field, object? value)
     {
-        if (long.TryParse(value, out var parsed)) EditDShow(d => d with { FrameInterval = parsed });
+        if (field.Change(value) is { } change) Update(s => s.Form is { DShow: { } dshow } form ? Edit(s, form with { DShow = change(dshow) }) : s);
     }
-
-    public void SetDShowVideoFormat(string value)
-    {
-        if (int.TryParse(value, out var parsed)) EditDShow(d => d with { VideoFormat = parsed });
-    }
-
-    public void SetDShowBuffering(string? value)
-    {
-        if (int.TryParse(value, out var parsed)) EditDShow(d => d with { Buffering = parsed });
-    }
-
-    public void SetDShowKeepRunning(bool on) => EditDShow(d => d with { KeepRunningWhenHidden = on });
-
-    public void SetDShowFlip(bool on) => EditDShow(d => d with { FlipVertically = on });
-
-    public void SetDShowColorSpace(string? value) => EditDShow(d => d with { ColorSpace = value ?? "default" });
-
-    public void SetDShowColorRange(string? value) => EditDShow(d => d with { ColorRange = value ?? "default" });
 
     public void PicturePicked(string? mediaId, string? filePath) =>
         Update(s => s.Form is { } form
@@ -730,23 +694,4 @@ public sealed class SourceSettingsModel : IDisposable
     // ---------- Helpers ----------
 
     private string Describe(Exception ex) => ObsErrors.Describe(ex, BuiltIn);
-
-    private SourceSettingsState Update(Func<SourceSettingsState, SourceSettingsState> change)
-    {
-        SourceSettingsState next;
-        bool changed;
-        lock (_lock)
-        {
-            next = change(_state);
-            changed = !ReferenceEquals(next, _state);
-            _state = next;
-        }
-
-        if (changed && !_disposed)
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-
-        return next;
-    }
 }

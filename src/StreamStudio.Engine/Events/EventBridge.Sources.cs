@@ -333,15 +333,8 @@ internal sealed unsafe partial class EventBridge
     /// <summary>A filter's position in the order filters are applied (obs-websocket's GetSourceFilterIndex).</summary>
     private static int FilterIndex(nint parent, nint filter)
     {
-        var filters = ObsEnum.Filters(parent);
-        try
-        {
-            return filters.FindIndex(f => f.Handle == filter);
-        }
-        finally
-        {
-            ObsEnum.DisposeAll(filters);
-        }
+        using var filters = ObsEnum.Filters(parent);
+        return filters.FindIndex(f => f.Handle == filter);
     }
 
     // --- Each filter's own signals ----------------------------------------------------------------------------

@@ -33,14 +33,14 @@ node --test (Get-ChildItem tests -Recurse -Filter *.test.mjs | Where-Object Full
 
 | Folder | What's in it |
 |---|---|
-| `src\StreamStudio.App` | The Windows app: the WPF window, tray icon, hotkeys and the Blazor pages you see. |
+| `src\StreamStudio.App` | The Windows app: the WPF window, tray icon, hotkeys and the Blazor pages you see. A page drawn from a page model derives from `ModelComponent<TModel>`, and copies `Model.State` once at the start of each render. Another component that listens to services derives from `SubscribingComponent`: `Watch` draws it again on a change, `Listen` runs other work, and both stop when it goes. `JsModule` loads a page script, calls it while the component is on the page and lets it go; its Try calls, like letting go, don't throw when the page has gone, and once it's let go of no call reaches the page. |
 | `src\StreamStudio.Core` | The brains: settings, secrets, Twitch, alerts, chat, the relay, tool downloads and more. See the table below. |
-| `src\StreamStudio.Engine` | The built-in video engine: a windowless process that runs libobs. |
-| `src\StreamStudio.Engine.Contracts` | What the app and the engine share (their pipe protocol, for example). |
+| `src\StreamStudio.Engine` | The built-in video engine: a windowless process that runs libobs. `Frontend\ObsRef.cs` has `ObsRef<TKind>`, one libobs reference it owns (`SourceRef`, `SceneRef`, `DataRef` and the rest are its names), and `RefList<T>`, a list of them that `ObsEnum` returns: dispose it with `using`. In `Runtime\`, the stream and the recording derive from `ObsOutputBase` (signals, `EncoderSet`, letting go in order), and the preview and the camera window from `MainRenderedHook`, copying their picture through a `StagingRing`. |
+| `src\StreamStudio.Engine.Contracts` | What the app and the engine share (their pipe protocol, for example). `Json\JsonRead` reads one field of a JSON object without throwing; each reader is named for what it gives back for a missing or odd value. |
 | `src\StreamStudio.Overlay` | The overlay server and renderer that show up on stream. |
 | `tests\StreamStudio.Core.Tests` | Fast unit tests. Its folders mirror `StreamStudio.Core`. |
 | `tests\StreamStudio.Overlay.Tests`, `tests\StreamStudio.Engine.Tests` | More unit tests. |
-| `tests\StreamStudio.IntegrationTests` | The slow end-to-end tests (off by default) and the Node page-script tests. |
+| `tests\StreamStudio.IntegrationTests` | The slow end-to-end tests (off by default), the Node page-script tests, and always-on tests of two app types it links in (`ReconcilingWindowHost` and `JsModule`). |
 | `tests\StreamStudio.TestGame`, `tests\StreamStudio.VelopackUpdateTestApp` | Small helper apps used by some tests. |
 | `build\` | `package.ps1` builds the installer (see "Packaging" in the README). `reelforge.ps1` builds the bundled video editor. `github-security.ps1` checks the repository's GitHub security settings (the owner runs it). `make-icon.ps1` makes the app icon. |
 | `.github\` | The CI, release and code-scanning workflows, the issue forms and the pull request template. Pin every action to a full commit hash with its version in a comment, like the ones already there (Dependabot keeps them current). |
@@ -49,32 +49,62 @@ Inside `src\StreamStudio.Core`, a folder and its namespace match (`History\` is 
 
 | Folder | What's in it |
 |---|---|
+| `Common\` | Building blocks the other folders share: `INotifyChanged` (every service and page model with a `Changed` event), `ObservableState<T>` (a value changed whole under one lock, with `Changed` raised after the lock), `SafeEvents` (raising an event so a listener that throws can't break the code that raised it), `BackoffSchedule`, `IoRetry`, `FileHash`, `SafeFile`, `UniqueNames`, and `ServiceForwarding` (`AddSingletonAs`). |
 | `Alerts\`, `Chat\`, `Sounds\`, `Camera\`, `FaceLooks\` | Alerts, the chat feed, the soundboard (`Sounds\Recorder\` is the voice recorder), the camera window and face looks. |
 | `Audio\` | Small sound-file helpers: `WavFile`, `AudioResampler`, `Waveform`. |
-| `Platforms\Twitch\` | Twitch: `TwitchAccount` (one class in partial files: `.Connect`, `.Session`), its API, and `Chat\` for Twitch chat. |
-| `Engine\`, `Obs\` | The built-in engine's client side, and the OBS side. `Engine\Import\` brings scenes over from OBS or Streamlabs (`SceneImportComparer` is split into named steps). |
+| `Platforms\Twitch\` | Twitch: `TwitchAccount` (one class in partial files: `.Connect`, `.Session`), its API, and `Chat\` for Twitch chat. `TwitchRetry.UntilSettledAsync` asks Twitch again until an answer settles it. |
+| `Engine\`, `Obs\` | The built-in engine's client side, and the OBS side. `Obs\Requests\` has one small record per OBS request, sent with `SendAsync` (a record also goes in a batch); `ObsFilterCommands` lists, makes, switches, moves and removes filters. `Engine\Import\` brings scenes over from OBS or Streamlabs (`SceneImportComparer` is split into named steps). |
 | `Studio\`, `Layouts\`, `Hotkeys\` | The studio's scenes and items, saved layouts, and keyboard shortcuts. |
-| `History\` | The one undo history: every user action records its undo here. What the Recent changes list says lives in `Presentation\Changes\HistoryWords.cs`. |
-| `Presentation\` | The words and page models for each screen, in one folder per screen (`Presentation\Studio\`, `Presentation\Settings\`, `Presentation\GoLive\`, and so on). Page models such as `AddSourceModel` and `ArrangeToolsModel` hold a page's state; the Razor pages only draw it. |
+| `History\` | The one undo history: every user action records its undo here. What the Recent changes list says lives in `Presentation\Changes\HistoryWords.cs`. `SavedLibraryChanges<TItem>` records saving, renaming and deleting in My layouts and My looks. |
+| `Presentation\` | The words and page models for each screen, in one folder per screen (`Presentation\Studio\`, `Presentation\Settings\`, `Presentation\GoLive\`, and so on). Page models such as `AddSourceModel` and `ArrangeToolsModel` derive from `PageModel<TState>` and hold a page's state; the Razor pages only draw it. Pages share `FormValues` (reading what a field sent, with numbers read the way the browser sends them on every PC), `Tools\StageItemList<T>` (adding, picking, copying and deleting goals, timers, texts, stickers, screens and sounds) and `Studio\SavedLibraryModel<TItem>` (the menus and names of My layouts and My looks). |
 | `Recording\` | The recordings library: `RecordingLibrary` (the face), `RecordingIndexStore` and `RecordingImporter`, plus clips and the recorders. |
 | `Tools\` | Downloading and installing the helper programs: `ToolsManager` (the face), `ToolDownloader`, `ToolInstaller`, `ToolVerifier` and `ToolStatusTracker`. |
 | `Relay\` | Sending the stream on to other places (MediaMTX, FFmpeg, LAN ingest). |
-| `Settings\`, `Security\`, `Storage\` | Saved settings, secrets and masking, and file helpers (`AtomicFile`, `PathGuard`, `JsonFile`, `AppPaths`). |
-| `Logging\`, `Processes\`, `Shell\` | Logs and crash reports, helper-process tracking, and quit, window-placement and page-safety logic that doesn't need Windows. |
+| `Settings\`, `Security\`, `Storage\` | Saved settings, secrets and masking, and file helpers (`AtomicFile`, `PathGuard`, `JsonFile`, `AppPaths`). `Storage\` also holds what every saved file is built on: `JsonStateStore<TState>` for a whole state in one file (settings, the studio, ShallotStudio) and `NamedItemLibrary<TItem>` (`INamedItemLibrary<TItem>`) for things saved by name ("My layouts", "My looks"). |
+| `Logging\`, `Processes\`, `Shell\` | Logs and crash reports, helper programs (`HelperProcesses` ties them to the app, `IToolRunner` runs one and waits, `ProcessKill` ends one), and quit, window-placement and page-safety logic that doesn't need Windows. `Shell\` also has `PopOutWindowController<TState>`, the base of the chat window's, the soundboard's and the camera window's controllers, each listed with `AddRestorableWindow` so it opens again at start and closes for quit; in the app, their windows are shown by a `ReconcilingWindowHost<TWindow, TState>`, and the chat window and soundboard derive from `OverlayGameWindow`. |
 
-Each folder with services has a `*Registration.cs` that adds them to the app's service list (for example `src\StreamStudio.Core\History\UndoRegistration.cs`). `src\StreamStudio.App\Hosting\ShellRegistration.cs` adds the Windows parts, and `src\StreamStudio.Overlay\OverlayRegistration.cs` adds the overlay server. `OverlayHub` is split into partial files by concern (`OverlayHub.Sounds.cs`, `OverlayHub.Shows.cs`, `OverlayHub.GoalsAndTimers.cs`, `OverlayHub.Broadcast.cs`).
+Each folder with services has a `*Registration.cs` that adds them to the app's service list (for example `src\StreamStudio.Core\History\UndoRegistration.cs`). A singleton that serves several interfaces is registered once and forwarded with `AddSingletonAs<Implementation, IService>()`. `src\StreamStudio.App\Hosting\ShellRegistration.cs` adds the Windows parts, and `src\StreamStudio.Overlay\OverlayRegistration.cs` adds the overlay server. `OverlayHub` is split into partial files by concern (`OverlayHub.Sounds.cs`, `OverlayHub.Shows.cs`, `OverlayHub.GoalsAndTimers.cs`, `OverlayHub.Broadcast.cs`); its in-app previews and their sound player are each a `SubscriberSet<T>`.
+
+## Shared building blocks
+
+A new feature builds on the same types as the ones already there, so they all behave alike and a fix in one reaches the rest.
+
+| When a feature... | ...it uses |
+|---|---|
+| saves its state in one file | `JsonStateStore<TState>`, which the rest of the code reads through `IStateSource<TState>` |
+| saves things by name ("My layouts") | `NamedItemLibrary<TItem>`, with `SavedLibraryChanges<TItem>` for undo and `SavedLibraryModel<TItem>` for its menus |
+| has a value that changes on more than one thread | `ObservableState<T>`, shown to others as `INotifyChanged`, with its events raised through `SafeEvents` |
+| has a page | a `PageModel<TState>`, drawn by a `ModelComponent<TModel>`; another component that listens to services derives from `SubscribingComponent` |
+| talks to a page script | `JsModule`: its Try calls while the component is on the page, `ReleaseAsync` (with its last call, such as "detach") when it goes |
+| reads form fields | `FormValues` |
+| keeps a list of studio things | `StudioItemList<T>`, or `StageItemList<T>` for things on the stage (`IStageItem`) |
+| opens a window of its own | `PopOutWindowController<TState>`, listed with `AddRestorableWindow` and shown by a `ReconcilingWindowHost<TWindow, TState>`; a window over a game derives from `OverlayGameWindow`, and Windows calls for it go through `User32` |
+| asks OBS for something | a record in `Obs\Requests\` (an `IObsRequest<TResponse>`), sent with `SendAsync`; filters go through `ObsFilterCommands` |
+| reads a JSON field | `JsonRead` |
+| asks Twitch until an answer settles it | `TwitchRetry.UntilSettledAsync` |
+| holds libobs objects (in the engine) | `ObsRef<TKind>` and `RefList<T>`; an output derives from `ObsOutputBase`, and a picture copied off the GPU goes through `MainRenderedHook` and a `StagingRing` |
+| feeds the overlay's in-app previews | `SubscriberSet<T>` |
+
+The rules that go with them:
+
+- A change that depends on the current state goes through `Update(s => s with { ... })` (on an `ObservableState<T>` or a `PageModel<TState>`): never read the state and write a copy in a second step, so two changes can't undo each other. `Changed` is raised after the lock is let go.
+- A page copies `Model.State` once, at the start of each render (`@{ _snapshot = Model.State; }`), and draws that copy. `RazorSnapshotGuardTests` checks this.
+- Never use `ConfigureAwait(false)` in `StreamStudio.Engine`: its code runs on the engine's one thread (`EngineDispatcher`) and has to come back to it.
+- C# doesn't allow an `[UnmanagedCallersOnly]` method in a generic type, so libobs's callbacks stay in classes that aren't generic (`ObsEnum`, `ObsOutputBase`, `MainRenderedHook`), even when the code around them is.
 
 ## Code and test style
 
-There is no `.editorconfig` and no extra analyzer package, so the simple rule is: **match the code around you.** This is what the code does today:
+The `.editorconfig` at the root writes the main rules down for your editor. They're only suggestions: none of them warns or fails a build, and there's no extra analyzer package. So the simple rule is still: **match the code around you.** This is what the code does today:
 
-- C# with nullable reference types on, **file-scoped namespaces**, 4 spaces (no tabs) and braces on their own line.
-- PascalCase names. Async methods end in `Async`. Classes are `sealed` (and `internal` unless they need to be public). Services are interfaces, like `ISecretStore`, so tests can swap in fakes.
+- C# with nullable reference types on, **file-scoped namespaces**, 4 spaces (no tabs), braces on their own line, and a newline at the end of the file (a few older files are missing it; your editor adds it when you save one). A short statement can sit on its line without braces (`if (x) return;`).
+- PascalCase names, and private fields are `_camelCase`. Async methods end in `Async` (an `async void` event handler keeps its `On...` name). Classes are `sealed` (and `internal` unless they need to be public). Services are interfaces, like `ISecretStore`, so tests can swap in fakes.
 - Package versions live in one place, `Directory.Packages.props`. Add a new package's version there, not in the project file.
 - Add a short `///` comment only where something isn't obvious. Try not to add compiler warnings.
+- A lock is a `System.Threading.Lock`, used only in `lock` statements. It stays an `object` only where it's handed on as one (to `ObservableState<T>`, say) or used with `Monitor`.
+- Events are `EventHandler` or `EventHandler<T>`. The exceptions can't use one or don't need a sender: `IAudioInput.Packet` hands over a `ReadOnlySpan<byte>` (its own `AudioPacketHandler`), and `EngineChannel`'s events and a few callbacks inside the engine and the overlay are `Action`. An `async void` event handler catches and logs everything, because an exception that escapes it shows an error or closes the app (ReelForge's editor window is the exception: its message, Open and Closing handlers catch only the failures they expect).
 - Words on screen are plain, friendly and in the second person ("you"): say what happened and what to do next (see [PRODUCT.md](PRODUCT.md)). Text shown with the built-in video engine must not say "OBS"; `BuiltInObsWordingGuardTests` checks that.
 - Tests use **xUnit v3** (`[Fact]`, and `[Theory]` with `[InlineData]`). A test class is named `SomethingTests` and sits in a folder that matches the code it tests. A test name reads like a sentence about what should happen, for example `RoundTripsEncryptedSecretsAndRaisesChanged`.
-- Tests stay on your own PC: use a temp folder (`AppPaths.ForRoot(...)`, cleaned up afterwards), `FakeTimeProvider` instead of the real clock, and the fakes that already exist (such as `FakeObsServer`) instead of the internet or a real Twitch account.
+- Tests stay on your own PC: use a temp folder (`AppPaths.ForRoot(...)`, cleaned up afterwards), `FakeTimeProvider` instead of the real clock, and the fakes that already exist (such as `FakeObsServer`, or `InMemorySettings` and `InMemoryStudio` for settings and the studio) instead of the internet or a real Twitch account.
 - The app's page is served with a browser sandbox (`PageSandbox`) that doesn't allow new windows, popups, `alert`, `confirm`, `prompt`, printing or downloads, so none of those work on a page. A link that leaves the app has to go through `IShellService.OpenExternal`, which checks it first. If a change really needs one of them, say so in your pull request instead of just adding it to the sandbox.
 
 ## Making a change

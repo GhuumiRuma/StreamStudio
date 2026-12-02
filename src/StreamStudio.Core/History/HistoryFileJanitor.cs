@@ -16,7 +16,7 @@ internal sealed class HistoryFileJanitor : IHostedService
     private readonly IStudioService _studio;
     private readonly IMediaLibrary _media;
     private readonly ILogger<HistoryFileJanitor> _logger;
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
     private bool _running;
     private bool _again;

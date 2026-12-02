@@ -49,6 +49,27 @@ public sealed class TwitchChannelTests
     }
 
     [Fact]
+    public async Task A_listener_that_throws_is_logged_and_skips_the_listeners_after_it()
+    {
+        using var rig = await ConnectedAsync();
+        rig.Fake.StreamListed = true;
+        var later = 0;
+        rig.Channel.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Channel, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        rig.Channel.Changed += (_, _) => Interlocked.Increment(ref later);
+
+        rig.Keys.GoLive();
+        await rig.ExpectDueAsync(60, 3600);
+
+        Assert.Equal(ViewerCount.Of(12), rig.Channel.Status.Viewers);
+        Assert.Equal(0, Volatile.Read(ref later));
+        Assert.Contains(rig.Log.Lines, line => line.StartsWith("Debug: Something that shows the Twitch viewer count couldn't update.", StringComparison.Ordinal) && line.Contains("The page broke.", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Until_Twitch_lists_her_new_stream_it_says_starting_and_asks_every_30_seconds()
     {
         using var rig = await ConnectedAsync();

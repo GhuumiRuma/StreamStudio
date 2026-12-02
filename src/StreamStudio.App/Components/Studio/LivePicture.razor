@@ -1,7 +1,7 @@
 @* "What viewers see": OBS's live picture with an honest LIVE badge. When another scene is being edited it
    says clearly that viewers don't see it yet. ChildContent is drawn on top of the picture (the arrange layer).
    With TikTokScene set it shows TikTok's tall picture of that scene instead (the built-in engine draws it). *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsPreview Preview
 @inject IObsStudio ObsStudio
 @inject IRelayEngine Relay
@@ -103,9 +103,9 @@
         var fps = Math.Clamp(Fps ?? (Compact ? 2 : 3), 1, 5);
         _source = SceneName;
         _feed = Preview.OpenFeed(new ObsPreviewOptions(SceneName, Compact ? 640 : 960, fps, 70));
-        ObsStudio.StateChanged += OnStudioChanged;
-        Relay.StatusChanged += OnRelayChanged;
-        EnginePreview.Changed += OnEnginePreviewChanged;
+        Watch(h => ObsStudio.StateChanged += h, h => ObsStudio.StateChanged -= h, () => ReadStudio() | ChoosePicture());
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h, OnRelayChanged);
+        Watch(EnginePreview, OnEnginePreviewChanged);
         ReadStudio();
         ChoosePicture();
         _badge = StudioPresenter.LiveBadge(Relay.Status, Settings.Current.UsesBuiltInEngine());
@@ -155,38 +155,24 @@
         return changed;
     }
 
-    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (ReadStudio() | ChoosePicture())
-        {
-            StateHasChanged();
-        }
-    });
+    // TikTok's picture always uses the canvas, but its waiting text depends on the engine.
+    private bool OnEnginePreviewChanged() => ChoosePicture() || Vertical;
 
-    private void OnEnginePreviewChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        // TikTok's picture always uses the canvas, but its waiting text depends on the engine.
-        if (ChoosePicture() || Vertical)
-        {
-            StateHasChanged();
-        }
-    });
-
-    private void OnRelayChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool OnRelayChanged()
     {
         var badge = StudioPresenter.LiveBadge(Relay.Status, Settings.Current.UsesBuiltInEngine());
         if (badge != _badge)
         {
             _badge = badge;
-            StateHasChanged();
+            return true;
         }
-    });
 
-    public void Dispose()
+        return false;
+    }
+
+    protected override void Dispose(bool disposing)
     {
-        ObsStudio.StateChanged -= OnStudioChanged;
-        Relay.StatusChanged -= OnRelayChanged;
-        EnginePreview.Changed -= OnEnginePreviewChanged;
-        _feed?.Dispose();
+        if (disposing) _feed?.Dispose();
+        base.Dispose(disposing);
     }
 }

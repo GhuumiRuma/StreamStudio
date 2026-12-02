@@ -17,7 +17,7 @@ public sealed class RewardChanges(IUndoHistory history, ITwitchSoundRewards rewa
         var currentId = deleted.Id;
         var attempted = false;
         string? madeId = null;
-        history.Record(new DelegateEntry(HistoryWords.DeletedReward(deleted.Name), "rewards",
+        history.Record(new DelegateEntry(HistoryWords.DeletedReward(deleted.Name), HistoryAreas.Rewards,
             async ct =>
             {
                 // Look first: an earlier press may have made it and then lost the answer, and Twitch refuses two with one title.

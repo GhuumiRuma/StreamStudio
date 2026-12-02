@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using StreamStudio.Core.Common;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using StreamStudio.Core.Platforms.Twitch.Chat;
 using StreamStudio.Core.Platforms.Kick;
@@ -17,7 +18,7 @@ public static class ChatRegistration
         services.AddSingleton<ChatFeedOptions>();
         services.AddSingleton(_ => TwitchChatOptions.ForEnvironment(Environment.GetEnvironmentVariable));
         services.AddSingleton<TwitchChatSource>();
-        services.AddSingleton<IChatSource>(sp => sp.GetRequiredService<TwitchChatSource>());
+        services.AddSingletonAs<TwitchChatSource, IChatSource>();
         services.AddSingleton<KickChatSettings>();
         services.AddSingleton<IKickChatSettings>(sp => sp.GetRequiredService<KickChatSettings>());
         services.AddSingleton<IKickChatTransport, KickChatTransport>();
@@ -29,7 +30,7 @@ public static class ChatRegistration
         services.AddSingleton<YouTubeChatSource>();
         services.AddSingleton<IChatSource>(sp => sp.GetRequiredService<YouTubeChatSource>());
         services.AddSingleton<ChatFeed>();
-        services.AddSingleton<IChatFeed>(sp => sp.GetRequiredService<ChatFeed>());
+        services.AddSingletonAs<ChatFeed, IChatFeed>();
         services.AddHostedService<ChatHostedService>();
         return services;
     }

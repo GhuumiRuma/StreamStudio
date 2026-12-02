@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Studio;
@@ -16,13 +17,12 @@ public static class RelayRegistration
         services.TryAddSingleton<ISecureConnectionCheck, WindowsSecureConnectionCheck>();
         services.TryAddSingleton<ITrustedRootsFile, WindowsTrustedRootsFile>();
         services.AddSingleton<StreamRecording>();
-        services.AddSingleton<IStreamRecording>(static sp => sp.GetRequiredService<StreamRecording>());
+        services.AddSingletonAs<StreamRecording, IStreamRecording>();
         services.AddSingleton<IOfflineRecording, OfflineRecording>();
         services.AddSingleton<ICommentaryEditPlanner, CommentaryEditPlanner>();
         services.AddSingleton<RelayEngine>();
-        services.AddSingleton<IRelayEngine>(static sp => sp.GetRequiredService<RelayEngine>());
-        services.AddSingleton<IStreamRuntimeInfo>(static sp => sp.GetRequiredService<RelayEngine>());
-        services.AddHostedService(static sp => sp.GetRequiredService<RelayEngine>());
+        services.AddSingletonAs<RelayEngine, IRelayEngine, IStreamRuntimeInfo>();
+        services.AddHostedServiceAs<RelayEngine>();
         return services;
     }
 }

@@ -12,7 +12,7 @@ namespace StreamStudio.App.Recording;
 /// </summary>
 internal sealed class SoundPlayerOutput(ILogger<SoundPlayerOutput> logger) : IRecordingOutput, IDisposable
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private SoundPlayer? _player;
     private MemoryStream? _data;
 

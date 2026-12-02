@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Tests.Engine;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -157,6 +158,31 @@ public sealed class ObsPreviewServiceTests
         await studio.SwitchToSceneAsync("Other", TestContext.Current.CancellationToken);
         await EventuallyAsync(() => feed.Image is not null && feed.Problem is null);
         Assert.Contains(server.Payloads("GetSourceScreenshot"), p => p.GetProperty("sourceName").GetString() == "Other");
+    }
+
+    [Fact]
+    public async Task A_picture_listener_that_throws_is_logged_and_skips_the_listeners_after_it()
+    {
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+        var visibility = new TestVisibility(false);
+        var log = new CaptureLogger<ObsPreviewService>();
+        using var preview = new ObsPreviewService(controller, studio, visibility, TimeProvider.System, log);
+        using var feed = preview.OpenFeed(new ObsPreviewOptions(Fps: 1));
+        var later = 0;
+        feed.Changed += (sender, _) =>
+        {
+            Assert.Same(feed, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        feed.Changed += (_, _) => Interlocked.Increment(ref later);
+
+        visibility.SetVisible(true);
+
+        await EventuallyAsync(() => feed.Image is not null && log.Messages.Any(m => m.StartsWith("Debug: A preview listener failed while a picture was updated", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal)));
+        Assert.Equal(0, Volatile.Read(ref later));
     }
 
     private static ObsStudioService CreateStudio(IObsConnection connection) =>

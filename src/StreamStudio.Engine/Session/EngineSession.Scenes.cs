@@ -45,20 +45,13 @@ internal sealed partial class EngineSession
     private JsonNode? GetGroupList(RequestArgs args)
     {
         var groups = new JsonArray();
-        var scenes = ObsEnum.Scenes();
-        try
+        using var scenes = ObsEnum.Scenes();
+        foreach (var scene in scenes)
         {
-            foreach (var scene in scenes)
+            if (Obs.obs_source_is_group(scene))
             {
-                if (Obs.obs_source_is_group(scene))
-                {
-                    groups.Add((JsonNode?)ObsObjects.Name(scene));
-                }
+                groups.Add((JsonNode?)ObsObjects.Name(scene));
             }
-        }
-        finally
-        {
-            ObsEnum.DisposeAll(scenes);
         }
 
         return new JsonObject { ["groups"] = groups };

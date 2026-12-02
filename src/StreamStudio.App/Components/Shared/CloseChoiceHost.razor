@@ -1,7 +1,7 @@
 @* What the window's X does: asked once after the update (quit, or keep running in the tray), and every time
    while live. Rendered once, in MainLayout; MainWindow asks through CloseQuestions. *@
 @using StreamStudio.Core.Shell
-@implements IDisposable
+@inherits SubscribingComponent
 @inject CloseQuestions Questions
 @inject ISettingsService Settings
 @inject IUiInterop Ui
@@ -56,17 +56,17 @@
 
     protected override void OnInitialized()
     {
-        Questions.Changed += OnChanged;
+        Watch(Questions, OnChanged);
         _lease = Questions.AttachHost();
         Show(Questions.Current);
     }
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool OnChanged()
     {
         Logger.LogDebug("The close question host was told the question changed.");
         Show(Questions.Current);
-        StateHasChanged();
-    });
+        return true;
+    }
 
     private void Show(CloseQuestion? question)
     {
@@ -114,9 +114,9 @@
 
     private void Cancel() => Questions.Answer(CloseButtonAnswer.Cancel, remember: false);
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        Questions.Changed -= OnChanged;
-        _lease?.Dispose();
+        if (disposing) _lease?.Dispose();
+        base.Dispose(disposing);
     }
 }

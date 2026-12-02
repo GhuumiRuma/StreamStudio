@@ -38,7 +38,7 @@ internal sealed partial class WindowsTrustedRootsFile : ITrustedRootsFile
     private readonly AppPaths _paths;
     private readonly ILogger<WindowsTrustedRootsFile> _logger;
     private readonly Func<DateTime, IReadOnlyList<byte[]>> _readRoots;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private string? _lastProblem;
 
     public WindowsTrustedRootsFile(AppPaths paths, ILogger<WindowsTrustedRootsFile> logger)

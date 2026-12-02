@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Engine.Contracts.Ipc;
+using StreamStudio.Engine.Contracts.Json;
 using StreamStudio.Engine.Contracts.Secrets;
 
 namespace StreamStudio.Core.Engine.Import.Streamlabs;
@@ -47,25 +49,25 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
             return [];
         }
 
-        var activeId = Text(manifest, "activeId");
+        var activeId = JsonRead.String(manifest, "activeId");
         var list = new List<StreamlabsCollectionInfo>();
         if (manifest["collections"] is JsonArray collections)
         {
             foreach (var entry in collections.OfType<JsonObject>())
             {
-                if (Bool(entry, "deleted") == true)
+                if (JsonRead.Bool(entry, "deleted") == true)
                 {
                     continue;
                 }
 
-                var id = Text(entry, "id");
+                var id = JsonRead.String(entry, "id");
                 if (string.IsNullOrWhiteSpace(id))
                 {
                     continue;
                 }
 
-                var name = Text(entry, "name") is { Length: > 0 } n ? n : "Scenes";
-                var modified = DateTimeOffset.TryParse(Text(entry, "modified"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var when) ? when : (DateTimeOffset?)null;
+                var name = JsonRead.String(entry, "name") is { Length: > 0 } n ? n : "Scenes";
+                var modified = DateTimeOffset.TryParse(JsonRead.String(entry, "modified"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var when) ? when : (DateTimeOffset?)null;
                 list.Add(new StreamlabsCollectionInfo(id, name, modified, string.Equals(id, activeId, StringComparison.Ordinal)));
             }
         }
@@ -208,26 +210,17 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
         }
     }
 
-    private JsonObject ReadJsonWithRetry(string path)
-    {
-        Exception? last = null;
-        for (var attempt = 0; attempt < 5; attempt++)
+    private JsonObject ReadJsonWithRetry(string path) => IoRetry.Run(
+        () =>
         {
-            try
-            {
-                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
-                return JsonNode.Parse(stream, null, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })?.AsObject()
-                    ?? throw new JsonException("The Streamlabs file was empty.");
-            }
-            catch (Exception ex) when (ex is IOException or JsonException && attempt < 4)
-            {
-                last = ex;
-                _options.Sleep?.Invoke(TimeSpan.FromMilliseconds(120));
-            }
-        }
-
-        throw last ?? new IOException("The Streamlabs file couldn't be read.");
-    }
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
+            return JsonNode.Parse(stream, null, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })?.AsObject()
+                ?? throw new JsonException("The Streamlabs file was empty.");
+        },
+        attempts: 5,
+        TimeSpan.FromMilliseconds(120),
+        static ex => ex is IOException or JsonException,
+        delay => _options.Sleep?.Invoke(delay));
 
     private sealed class Converter
     {
@@ -305,12 +298,12 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
             var sceneSources = new List<JsonObject>();
             foreach (var scene in SceneItems())
             {
-                if (Text(scene, "id") is not { Length: > 0 } id)
+                if (JsonRead.String(scene, "id") is not { Length: > 0 } id)
                 {
                     continue;
                 }
 
-                var name = _names.Unique(Text(scene, "name") is { Length: > 0 } n ? n : "Scene");
+                var name = _names.Unique(JsonRead.String(scene, "name") is { Length: > 0 } n ? n : "Scene");
                 _namesById[id] = name;
                 sceneSources.Add(new JsonObject
                 {
@@ -325,14 +318,14 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
 
             foreach (var source in SourceItems())
             {
-                if (Text(source, "id") is not { Length: > 0 } id || Int(source, "channel") is >= 1 and <= 6)
+                if (JsonRead.String(source, "id") is not { Length: > 0 } id || JsonRead.Int(source, "channel") is >= 1 and <= 6)
                 {
                     continue;
                 }
 
                 if (ConvertSource(source) is { } obs)
                 {
-                    _namesById[id] = Text(obs, "name")!;
+                    _namesById[id] = JsonRead.String(obs, "name")!;
                     obsSources.Add(obs);
                 }
                 else
@@ -343,7 +336,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
 
             foreach (var scene in sceneSources)
             {
-                var slobsScene = _scenesById.FirstOrDefault(p => string.Equals(_namesById.GetValueOrDefault(p.Key), Text(scene, "name"), StringComparison.Ordinal)).Value;
+                var slobsScene = _scenesById.FirstOrDefault(p => string.Equals(_namesById.GetValueOrDefault(p.Key), JsonRead.String(scene, "name"), StringComparison.Ordinal)).Value;
                 if (slobsScene is not null)
                 {
                     scene["settings"]!["items"] = ConvertSceneItems(slobsScene);
@@ -353,7 +346,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
 
             foreach (var source in SourceItems())
             {
-                var channel = Int(source, "channel");
+                var channel = JsonRead.Int(source, "channel");
                 if (channel is >= 1 and <= 6 && ConvertSource(source, globalAudio: true) is { } audio)
                 {
                     root[GlobalAudioKeys[channel.GetValueOrDefault() - 1]] = audio;
@@ -363,7 +356,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
             var firstScene = sceneSources.FirstOrDefault();
             if (firstScene is not null)
             {
-                var firstName = Text(firstScene, "name");
+                var firstName = JsonRead.String(firstScene, "name");
                 root["current_scene"] = firstName;
                 root["current_program_scene"] = firstName;
             }
@@ -377,7 +370,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
         {
             foreach (var source in SourceItems())
             {
-                if (Text(source, "id") is { Length: > 0 } id)
+                if (JsonRead.String(source, "id") is { Length: > 0 } id)
                 {
                     _sourcesById[id] = source;
                 }
@@ -385,7 +378,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
 
             foreach (var scene in SceneItems())
             {
-                if (Text(scene, "id") is { Length: > 0 } id)
+                if (JsonRead.String(scene, "id") is { Length: > 0 } id)
                 {
                     _scenesById[id] = scene;
                 }
@@ -394,9 +387,9 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
 
         private JsonObject? ConvertSource(JsonObject source, bool globalAudio = false)
         {
-            var displayKind = Text(source, "type") ?? string.Empty;
+            var displayKind = JsonRead.String(source, "type") ?? string.Empty;
             var kind = Unversioned(displayKind);
-            var name = _names.Unique(Text(source, "name") is { Length: > 0 } n ? n : kind);
+            var name = _names.Unique(JsonRead.String(source, "name") is { Length: > 0 } n ? n : kind);
             var settings = source["settings"] as JsonObject;
             var obsSettings = settings is null ? new JsonObject() : (JsonObject)settings.DeepClone();
             if (kind == "screen_capture")
@@ -417,12 +410,12 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
                 return null;
             }
 
-            if (string.Equals(kind, "dshow_input", StringComparison.Ordinal) && Text(obsSettings, "video_device_id") is { Length: > 0 } camera)
+            if (string.Equals(kind, "dshow_input", StringComparison.Ordinal) && JsonRead.String(obsSettings, "video_device_id") is { Length: > 0 } camera)
             {
                 TurnOffCaptureCardBuffering(obsSettings, camera);
             }
 
-            if (string.Equals(kind, "text_gdiplus", StringComparison.Ordinal) && string.Equals(Text(source, "propertiesManager"), "streamlabels", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(kind, "text_gdiplus", StringComparison.Ordinal) && string.Equals(JsonRead.String(source, "propertiesManager"), "streamlabels", StringComparison.OrdinalIgnoreCase))
             {
                 _notes.Add(ObsImportNoteKind.Action, $"“{name}” is Streamlabs text. It won't update unless Streamlabs is running.");
             }
@@ -439,14 +432,14 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
             CopyBool(source, obs, "muted", "muted");
             CopyNumber(source, obs, "monitoringType", "monitoring_type");
             CopyNumber(source, obs, "audioMixers", "mixers");
-            if (Bool(source, "forceMono") == true)
+            if (JsonRead.Bool(source, "forceMono") == true)
             {
                 obs["flags"] = 4;
             }
             if (source["syncOffset"] is JsonObject sync)
             {
-                var sec = Long(sync, "sec") ?? 0;
-                var nsec = Long(sync, "nsec") ?? 0;
+                var sec = JsonRead.Long(sync, "sec") ?? 0;
+                var nsec = JsonRead.Long(sync, "nsec") ?? 0;
                 obs["sync"] = sec * 1_000_000_000L + nsec;
             }
             CopyAny(source, obs, "deinterlaceMode", "deinterlace_mode");
@@ -460,7 +453,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
 
         private string? ConvertScreenCapture(JsonObject settings, string name)
         {
-            var capture = Text(settings, "capture_source_list") ?? "unset:0";
+            var capture = JsonRead.String(settings, "capture_source_list") ?? "unset:0";
             settings.Remove("capture_source_list");
             if (capture.StartsWith("game:", StringComparison.OrdinalIgnoreCase))
             {
@@ -481,7 +474,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
             }
             if (capture.StartsWith("window:", StringComparison.OrdinalIgnoreCase))
             {
-                var window = Text(settings, "capture_window_line");
+                var window = JsonRead.String(settings, "capture_window_line");
                 if (!string.IsNullOrWhiteSpace(window))
                 {
                     settings["window"] = window;
@@ -489,7 +482,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
                 var exe = WindowExe(window);
                 if (EverydayApp(exe))
                 {
-                    settings["cursor"] = Bool(settings, "capture_cursor") ?? true;
+                    settings["cursor"] = JsonRead.Bool(settings, "capture_cursor") ?? true;
                     return "window_capture";
                 }
                 settings["capture_mode"] = "window";
@@ -503,7 +496,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
 
         private void ConvertGameCaptureSettings(JsonObject settings, string name)
         {
-            var mode = Text(settings, "capture_mode");
+            var mode = JsonRead.String(settings, "capture_mode");
             if (string.Equals(mode, "auto", StringComparison.Ordinal) || string.Equals(mode, "hotkey", StringComparison.Ordinal))
             {
                 settings["capture_mode"] = "any_fullscreen";
@@ -520,9 +513,9 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
             }
             foreach (var filter in filters.OfType<JsonObject>())
             {
-                var displayKind = Text(filter, "type") ?? string.Empty;
+                var displayKind = JsonRead.String(filter, "type") ?? string.Empty;
                 var kind = Unversioned(displayKind);
-                var name = Text(filter, "name") is { Length: > 0 } n ? n : FriendlyKind(kind);
+                var name = JsonRead.String(filter, "name") is { Length: > 0 } n ? n : FriendlyKind(kind);
                 if (!ImportableFilters.Contains(displayKind))
                 {
                     _notes.Add(ObsImportNoteKind.NotImported, $"The “{name}” filter on “{sourceName}” needs {FriendlyKind(kind)}, which Stream Studio doesn't include, so it's skipped.");
@@ -533,7 +526,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
                     ["id"] = displayKind,
                     ["versioned_id"] = displayKind,
                     ["name"] = name,
-                    ["enabled"] = Bool(filter, "enabled") ?? true,
+                    ["enabled"] = JsonRead.Bool(filter, "enabled") ?? true,
                     ["settings"] = filter["settings"]?.DeepClone() ?? new JsonObject(),
                 });
             }
@@ -546,7 +539,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
         {
             var result = new JsonArray();
             var nodes = (scene["sceneItems"]?["items"] as JsonArray ?? []).OfType<JsonObject>().ToList();
-            var tree = new SceneNodes(nodes, NodeMapFor(Text(scene, "id")));
+            var tree = new SceneNodes(nodes, NodeMapFor(JsonRead.String(scene, "id")));
             var arrangements = TikTokArrangements(nodes, tree);
             foreach (var node in nodes)
             {
@@ -582,7 +575,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
         }
 
         private string? ImportedName(JsonObject node) =>
-            Text(node, "sourceId") is { Length: > 0 } sourceId && !_unsupportedIds.Contains(sourceId) && _namesById.TryGetValue(sourceId, out var name) ? name : null;
+            JsonRead.String(node, "sourceId") is { Length: > 0 } sourceId && !_unsupportedIds.Contains(sourceId) && _namesById.TryGetValue(sourceId, out var name) ? name : null;
 
         /// <summary>A scene's horizontal node id → vertical node id, from either shape Streamlabs has saved it in.</summary>
         private Dictionary<string, string> NodeMapFor(string? sceneId)
@@ -622,7 +615,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
             foreach (var vertical in verticals)
             {
                 if (tree.HorizontalTwin(vertical) is { } mapped && copied.Contains(mapped)
-                    && string.Equals(Text(mapped, "sourceId"), Text(vertical, "sourceId"), StringComparison.Ordinal) && taken.Add(mapped))
+                    && string.Equals(JsonRead.String(mapped, "sourceId"), JsonRead.String(vertical, "sourceId"), StringComparison.Ordinal) && taken.Add(mapped))
                 {
                     twins[vertical] = mapped;
                 }
@@ -635,8 +628,8 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
                     continue;
                 }
 
-                var sourceId = Text(vertical, "sourceId");
-                if (horizontals.FirstOrDefault(h => !taken.Contains(h) && string.Equals(Text(h, "sourceId"), sourceId, StringComparison.Ordinal)) is { } same)
+                var sourceId = JsonRead.String(vertical, "sourceId");
+                if (horizontals.FirstOrDefault(h => !taken.Contains(h) && string.Equals(JsonRead.String(h, "sourceId"), sourceId, StringComparison.Ordinal)) is { } same)
                 {
                     taken.Add(same);
                     twins[vertical] = same;
@@ -669,7 +662,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
                 }
 
                 JsonObject? transform = null;
-                if (_scenesById.ContainsKey(Text(vertical, "sourceId")!))
+                if (_scenesById.ContainsKey(JsonRead.String(vertical, "sourceId")!))
                 {
                     // A scene inside a scene draws its own (Twitch) picture, so its phone placement wouldn't fit it.
                     _nestedOnTikTok |= shown;
@@ -714,7 +707,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
 
         // Streamlabs' chat box, known by its widget number or its web address, never by its name.
         private bool IsChatBox(JsonObject node) =>
-            Text(node, "sourceId") is { } sourceId && _sourcesById.TryGetValue(sourceId, out var source) && IsChatBoxSource(source);
+            JsonRead.String(node, "sourceId") is { } sourceId && _sourcesById.TryGetValue(sourceId, out var source) && IsChatBoxSource(source);
 
         private void NoteChatOffTikTok(JsonObject node)
         {
@@ -755,7 +748,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
         {
             // A scene inside a scene is already the new canvas size, so it keeps its own scale. Its crop is in that
             // scene's pixels, which shrank (and gained side bars if the shape changed) with the canvas.
-            var nested = _scenesById.ContainsKey(Text(node, "sourceId") ?? string.Empty);
+            var nested = _scenesById.ContainsKey(JsonRead.String(node, "sourceId") ?? string.Empty);
             var itemScale = nested ? 1 : _scale;
             var crop = CropOf(node);
             if (nested)
@@ -855,8 +848,8 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
         private (int Width, int Height) VerticalCanvas()
         {
             var vertical = _slobs["baseResolutions"]?["vertical"] as JsonObject;
-            var width = Int(vertical, "baseWidth") ?? Int(vertical, "width") ?? 720;
-            var height = Int(vertical, "baseHeight") ?? Int(vertical, "height") ?? 1280;
+            var width = JsonRead.Int(vertical, "baseWidth") ?? JsonRead.Int(vertical, "width") ?? 720;
+            var height = JsonRead.Int(vertical, "baseHeight") ?? JsonRead.Int(vertical, "height") ?? 1280;
             return (Math.Max(1, width), Math.Max(1, height));
         }
 
@@ -867,8 +860,8 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
             var horizontal = _slobs["baseResolutions"]?["horizontal"] as JsonObject;
             var baseResolution = _slobs["baseResolution"] as JsonObject;
             var src = horizontal ?? baseResolution;
-            var width = Int(src, "baseWidth") ?? Int(src, "width") ?? 1920;
-            var height = Int(src, "baseHeight") ?? Int(src, "height") ?? 1080;
+            var width = JsonRead.Int(src, "baseWidth") ?? JsonRead.Int(src, "width") ?? 1920;
+            var height = JsonRead.Int(src, "baseHeight") ?? JsonRead.Int(src, "height") ?? 1080;
             return (Math.Max(1, width), Math.Max(1, height));
         }
 
@@ -890,7 +883,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
         {
             foreach (var node in nodes)
             {
-                if (Text(node, "id") is { Length: > 0 } id)
+                if (JsonRead.String(node, "id") is { Length: > 0 } id)
                 {
                     _byId.TryAdd(id, node);
                 }
@@ -898,7 +891,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
 
             foreach (var folder in nodes.Where(IsFolder))
             {
-                if (Text(folder, "id") is not { Length: > 0 } folderId || folder["childrenIds"] is not JsonArray children)
+                if (JsonRead.String(folder, "id") is not { Length: > 0 } folderId || folder["childrenIds"] is not JsonArray children)
                 {
                     continue;
                 }
@@ -914,7 +907,7 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
 
             foreach (var node in nodes)
             {
-                if (Text(node, "id") is { Length: > 0 } id && Text(node, "parentId") is { Length: > 0 } parentId && parentId != id)
+                if (JsonRead.String(node, "id") is { Length: > 0 } id && JsonRead.String(node, "parentId") is { Length: > 0 } parentId && parentId != id)
                 {
                     _parents.TryAdd(id, parentId);
                 }
@@ -926,23 +919,23 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
             }
         }
 
-        public static bool IsFolder(JsonObject node) => string.Equals(Text(node, "sceneNodeType"), "folder", StringComparison.Ordinal);
+        public static bool IsFolder(JsonObject node) => string.Equals(JsonRead.String(node, "sceneNodeType"), "folder", StringComparison.Ordinal);
 
-        public bool IsVertical(JsonObject node) => Text(node, "display") is { } display
+        public bool IsVertical(JsonObject node) => JsonRead.String(node, "display") is { } display
             ? display.Equals("vertical", StringComparison.OrdinalIgnoreCase)
-            : Text(node, "id") is { } id && _horizontalOf.ContainsKey(id);
+            : JsonRead.String(node, "id") is { } id && _horizontalOf.ContainsKey(id);
 
         public JsonObject? HorizontalTwin(JsonObject vertical) =>
-            Text(vertical, "id") is { } id && _horizontalOf.TryGetValue(id, out var twinId) && _byId.TryGetValue(twinId, out var twin) ? twin : null;
+            JsonRead.String(vertical, "id") is { } id && _horizontalOf.TryGetValue(id, out var twinId) && _byId.TryGetValue(twinId, out var twin) ? twin : null;
 
-        public bool Visible(JsonObject node) => (Bool(node, "visible") ?? true) && Folders(node).All(f => Bool(f, "visible") ?? true);
+        public bool Visible(JsonObject node) => (JsonRead.Bool(node, "visible") ?? true) && Folders(node).All(f => JsonRead.Bool(f, "visible") ?? true);
 
-        public bool Locked(JsonObject node) => (Bool(node, "locked") ?? false) || Folders(node).Any(f => Bool(f, "locked") ?? false);
+        public bool Locked(JsonObject node) => (JsonRead.Bool(node, "locked") ?? false) || Folders(node).Any(f => JsonRead.Bool(f, "locked") ?? false);
 
         private IEnumerable<JsonObject> Folders(JsonObject node)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            var id = Text(node, "id");
+            var id = JsonRead.String(node, "id");
             while (id is not null && seen.Add(id) && _parents.TryGetValue(id, out var parentId) && _byId.TryGetValue(parentId, out var parent) && IsFolder(parent))
             {
                 yield return parent;
@@ -951,19 +944,16 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
         }
     }
 
+    /// <summary>Hands out each name once, whatever its case: a name that's taken gets the first free number, "Cam (2)".</summary>
     private sealed class NameDeduper
     {
-        private readonly Dictionary<string, int> _seen = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _taken = new(StringComparer.OrdinalIgnoreCase);
+
         public string Unique(string name)
         {
-            if (!_seen.TryGetValue(name, out var count))
-            {
-                _seen[name] = 1;
-                return name;
-            }
-            count++;
-            _seen[name] = count;
-            return $"{name} ({count.ToString(CultureInfo.InvariantCulture)})";
+            var unique = UniqueNames.Find(name, _taken.Contains, number => UniqueNames.Bracketed(name, number));
+            _taken.Add(unique);
+            return unique;
         }
     }
 
@@ -978,13 +968,9 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
         }
     }
 
-    private static string? Text(JsonObject? obj, string name) => obj?[name] is JsonValue value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
-    private static bool? Bool(JsonObject? obj, string name) => obj?[name] is JsonValue value ? value.GetValueKind() switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => null } : null;
-    private static int? Int(JsonObject? obj, string name) => obj?[name] is JsonValue value && value.TryGetValue<int>(out var i) ? i : null;
-    private static long? Long(JsonObject? obj, string name) => obj?[name] is JsonValue value && value.TryGetValue<long>(out var i) ? i : null;
-    private static double Num(JsonObject? obj, string name, double fallback = 0) => obj?[name] is JsonValue value && value.TryGetValue<double>(out var d) ? d : fallback;
+    private static double Num(JsonObject? obj, string name, double fallback = 0) => JsonRead.Double(obj, name) ?? fallback;
     private static string? EnumString(JsonObject? obj, string name, string[] values) =>
-        Int(obj, name) is { } index && index >= 0 && index < values.Length ? values[index] : null;
+        JsonRead.Int(obj, name) is { } index && index >= 0 && index < values.Length ? values[index] : null;
     private static (int Left, int Top, int Right, int Bottom) CropOf(JsonObject node)
     {
         var crop = node["crop"] as JsonObject;
@@ -996,16 +982,16 @@ internal sealed class StreamlabsScenes : IStreamlabsScenes
     // A widget saves its number, sometimes as text; a plain web page can show the chat box too.
     private static bool IsChatBoxSource(JsonObject source)
     {
-        if (!string.Equals(Unversioned(Text(source, "type") ?? string.Empty), "browser_source", StringComparison.Ordinal))
+        if (!string.Equals(Unversioned(JsonRead.String(source, "type") ?? string.Empty), "browser_source", StringComparison.Ordinal))
         {
             return false;
         }
 
-        var manager = Text(source, "propertiesManager");
+        var manager = JsonRead.String(source, "propertiesManager");
         var widgetSettings = source["propertiesManagerSettings"] as JsonObject;
-        var widget = Int(widgetSettings, "widgetType") ?? (Text(widgetSettings, "widgetType") is { } text ? IntFromText(text.Trim()) : null);
+        var widget = JsonRead.Int(widgetSettings, "widgetType") ?? (JsonRead.String(widgetSettings, "widgetType") is { } text ? IntFromText(text.Trim()) : null);
         return ((manager is null || manager.Equals("widget", StringComparison.OrdinalIgnoreCase)) && widget == ChatBoxWidget)
-            || WebAddressSecrets.IsStreamlabsChatBox(Text(source["settings"] as JsonObject, "url"));
+            || WebAddressSecrets.IsStreamlabsChatBox(JsonRead.String(source["settings"] as JsonObject, "url"));
     }
 
     private static void CopyNumber(JsonObject from, JsonObject to, string source, string target) { if (from[source] is JsonValue value && value.GetValueKind() == JsonValueKind.Number) to[target] = value.DeepClone(); }

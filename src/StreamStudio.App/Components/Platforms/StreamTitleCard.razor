@@ -1,7 +1,7 @@
 @* "Stream title" on Go Live: her title on each platform Stream Studio can change it on, and
    one short line for each platform she has turned on that it can't. Another platform is another IChannelPlatform: this
    card doesn't change. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IEnumerable<IChannelPlatform> Channels
 @inject ISettingsService Settings
 
@@ -33,8 +33,8 @@
     {
         _channels = [.. Channels];
         _connections = [.. _channels.Select(static c => c.Status.Connection)];
-        foreach (var channel in _channels) channel.Changed += OnChannelChanged;
-        Settings.Changed += OnSettingsChanged;
+        foreach (var channel in _channels) Watch(channel, ConnectionChanged);
+        Watch(Settings);
     }
 
     /// <summary>The platforms she has turned on, and any she has connected (changing the title works with it turned off too).</summary>
@@ -45,7 +45,7 @@
     }
 
     // The viewer count changes about once a minute while she's live: only a change of connection matters here.
-    private void OnChannelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool ConnectionChanged()
     {
         var changed = false;
         for (var i = 0; i < _channels.Length; i++)
@@ -56,14 +56,6 @@
             changed = true;
         }
 
-        if (changed) StateHasChanged();
-    });
-
-    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose()
-    {
-        foreach (var channel in _channels) channel.Changed -= OnChannelChanged;
-        Settings.Changed -= OnSettingsChanged;
+        return changed;
     }
 }

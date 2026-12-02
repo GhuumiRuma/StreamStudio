@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
@@ -121,7 +122,7 @@ public sealed class ToolDataMigrationTests : IDisposable
         var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
         var manager = new ToolsManager(paths, settings, new HttpClient(new EmptyHandler()), TimeProvider.System, NullLogger<ToolsManager>.Instance, _manifest, new FakeRunner());
 
-        await manager.RefreshFromDisk(checkHashes: true);
+        await manager.RefreshFromDiskAsync(checkHashes: true);
 
         Assert.False(manager.IsReady);
         Assert.Null(manager.MediaMtxPath);
@@ -586,9 +587,9 @@ public sealed class ToolDataMigrationTests : IDisposable
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 
-    private sealed class FakeRunner : IToolProcessRunner
+    private sealed class FakeRunner : IToolRunner
     {
-        public Task<ToolProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken cancellationToken) =>
-            Task.FromResult(new ToolProcessResult(0, "v1.0.0"));
+        public Task<ToolRunResult> RunAsync(ToolRun run, CancellationToken cancellationToken) =>
+            Task.FromResult(new ToolRunResult(0, "v1.0.0", ""));
     }
 }

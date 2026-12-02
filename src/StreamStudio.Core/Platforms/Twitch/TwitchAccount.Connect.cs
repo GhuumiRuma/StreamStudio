@@ -51,8 +51,7 @@ internal sealed partial class TwitchAccount
     {
         TwitchReplyKind.Offline => TwitchConnectProblem.NoInternet,
         TwitchReplyKind.RateLimited or TwitchReplyKind.ServerError => TwitchConnectProblem.TwitchBusy,
-        TwitchReplyKind.BadRequest or TwitchReplyKind.Unauthorized or TwitchReplyKind.Forbidden or TwitchReplyKind.NotFound =>
-            reply.Says("secret") ? TwitchConnectProblem.ConfidentialApp : TwitchConnectProblem.ClientIdRefused,
+        var refused when refused.IsRefusal() => reply.Says("secret") ? TwitchConnectProblem.ConfidentialApp : TwitchConnectProblem.ClientIdRefused,
         _ => TwitchConnectProblem.TwitchSaidNo,
     };
 
@@ -63,33 +62,19 @@ internal sealed partial class TwitchAccount
             : problem;
 
     /// <summary>Asks Twitch at the pace it gave until she approves, declines, or the code runs out. Null: it stopped (and said why).</summary>
-    private async Task<TwitchTokens?> WaitForApprovalAsync(string clientId, string scopes, TwitchDeviceCode device, DateTimeOffset expiresAt, int round, CancellationToken cancellationToken)
+    private Task<TwitchTokens?> WaitForApprovalAsync(string clientId, string scopes, TwitchDeviceCode device, DateTimeOffset expiresAt, int round, CancellationToken cancellationToken)
     {
         var interval = device.Interval < MinInterval ? MinInterval : device.Interval > MaxInterval ? MaxInterval : device.Interval;
-        var wait = interval;
         var unknown = 0;
-        while (true)
+        return TwitchRetry.UntilSettledAsync<TwitchTokens?>(async _ =>
         {
-            var left = expiresAt - _time.GetUtcNow();
-            if (left <= TimeSpan.Zero)
-            {
-                Fail(round, TwitchConnectProblem.Expired);
-                return null;
-            }
-
-            await Task.Delay(wait < left ? wait : left, _time, cancellationToken).ConfigureAwait(false);
-            if (_time.GetUtcNow() >= expiresAt)
-            {
-                Fail(round, TwitchConnectProblem.Expired);
-                return null;
-            }
-
+            if (_time.GetUtcNow() >= expiresAt) return Expired();
             var poll = await _api.PollDeviceTokenAsync(clientId, device.DeviceCode, scopes, cancellationToken).ConfigureAwait(false);
             if (poll.Ok) return poll.Value;
-            wait = interval;
+            var wait = interval;
             switch (poll.Kind)
             {
-                case TwitchReplyKind.BadRequest or TwitchReplyKind.Unauthorized or TwitchReplyKind.Forbidden or TwitchReplyKind.NotFound:
+                case var refused when refused.IsRefusal():
                     if (poll.Says("pending")) break;
                     if (poll.Says("slow_down") || poll.Says("slow down"))
                     {
@@ -118,30 +103,39 @@ internal sealed partial class TwitchAccount
                     wait = interval + interval > MaxInterval ? MaxInterval : interval + interval;
                     break;
             }
+
+            return Next(wait);
+        }, _time, cancellationToken, before: Next(interval));
+
+        // The next ask is never after the code runs out.
+        TwitchTry<TwitchTokens?> Next(TimeSpan wait)
+        {
+            var left = expiresAt - _time.GetUtcNow();
+            return left <= TimeSpan.Zero ? Expired() : TwitchRetry.After(wait < left ? wait : left);
+        }
+
+        TwitchTry<TwitchTokens?> Expired()
+        {
+            Fail(round, TwitchConnectProblem.Expired);
+            return null;
         }
     }
 
     /// <summary>Asks Twitch who the new sign-in is for. Null: it couldn't (and said why); the tokens aren't kept.</summary>
-    private async Task<TwitchTokenInfo?> CheckNewSignInAsync(TwitchTokens tokens, int round, CancellationToken cancellationToken)
-    {
-        for (var attempt = 1; ; attempt++)
+    private Task<TwitchTokenInfo?> CheckNewSignInAsync(TwitchTokens tokens, int round, CancellationToken cancellationToken) =>
+        TwitchRetry.UntilSettledAsync<TwitchTokenInfo?>(async attempt =>
         {
             var check = await _api.ValidateAsync(tokens.AccessToken, cancellationToken).ConfigureAwait(false);
             if (check.Ok) return check.Value;
-            if (attempt >= ValidateTries || check.Kind is TwitchReplyKind.BadRequest or TwitchReplyKind.Unauthorized or TwitchReplyKind.Forbidden or TwitchReplyKind.NotFound)
+            if (attempt < ValidateTries && !check.Kind.IsRefusal()) return TwitchRetry.After(ValidateRetry);
+            Fail(round, check.Kind switch
             {
-                Fail(round, check.Kind switch
-                {
-                    TwitchReplyKind.Offline => TwitchConnectProblem.NoInternet,
-                    TwitchReplyKind.RateLimited or TwitchReplyKind.ServerError => TwitchConnectProblem.TwitchBusy,
-                    _ => TwitchConnectProblem.TwitchSaidNo,
-                });
-                return null;
-            }
-
-            await Task.Delay(ValidateRetry, _time, cancellationToken).ConfigureAwait(false);
-        }
-    }
+                TwitchReplyKind.Offline => TwitchConnectProblem.NoInternet,
+                TwitchReplyKind.RateLimited or TwitchReplyKind.ServerError => TwitchConnectProblem.TwitchBusy,
+                _ => TwitchConnectProblem.TwitchSaidNo,
+            });
+            return null;
+        }, _time, cancellationToken);
 
     private async Task FinishAsync(int round, string clientId, TwitchTokenInfo info, TwitchTokens tokens)
     {

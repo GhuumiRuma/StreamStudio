@@ -6,7 +6,8 @@ namespace StreamStudio.Core.History;
 internal interface IPropertyStore
 {
     /// <summary>Applies the changes (undo or redo) and saves. <paramref name="leftAlone"/> counts properties that had changed since and were skipped.</summary>
-    void ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone);
+    /// <param name="refreshed">The changes with any list item taken out now swapped for the copy it has at this moment (see <see cref="PropertyChanges.Apply{T}(T, IReadOnlyList{PropertyChange}, bool, out int, out IReadOnlyList{PropertyChange})"/>).</param>
+    void ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone, out IReadOnlyList<PropertyChange> refreshed);
 }
 
 /// <summary>
@@ -63,7 +64,8 @@ internal sealed class PropertyEntry : HistoryEntry
 
     private HistoryStep Replay(bool undo)
     {
-        _store.ReplayChanges(_storeArea, _changes, undo, out var leftAlone);
+        _store.ReplayChanges(_storeArea, _changes, undo, out var leftAlone, out var refreshed);
+        _changes = [.. refreshed];
         return leftAlone == 0
             ? HistoryStep.Done
             : new HistoryStep(HistoryOutcome.Applied, "Some things had changed again since, so they were left as they are.");

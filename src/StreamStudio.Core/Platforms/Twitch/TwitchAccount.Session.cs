@@ -139,7 +139,7 @@ internal sealed partial class TwitchAccount
                 return TwitchReplyKind.Ok;
             }
 
-            if (reply.Kind is TwitchReplyKind.BadRequest or TwitchReplyKind.Unauthorized or TwitchReplyKind.Forbidden or TwitchReplyKind.NotFound)
+            if (reply.Kind.IsRefusal())
             {
                 _logger.LogWarning("Twitch: the sign-in couldn't be renewed (Twitch answered {Status}), so Twitch needs connecting again.", reply.Status);
                 lost = Lose(current);

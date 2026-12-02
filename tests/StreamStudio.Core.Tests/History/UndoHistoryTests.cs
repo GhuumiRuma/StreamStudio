@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
+using StreamStudio.Core.Tests.Engine;
 
 namespace StreamStudio.Core.Tests.History;
 
@@ -14,6 +15,29 @@ public sealed class UndoHistoryTests
 
     private static DelegateEntry Entry(string name, string area, List<string> log, IReadOnlyCollection<string>? files = null) =>
         new(name, area, _ => { log.Add("undo " + name); return Task.CompletedTask; }, _ => { log.Add("redo " + name); return Task.CompletedTask; }, files);
+
+    [Fact]
+    public void A_listener_that_throws_is_logged_and_skips_the_listeners_after_it()
+    {
+        var log = new CaptureLogger<UndoHistory>();
+        using var history = new UndoHistory(_time, log, () => Volatile.Read(ref _session));
+        var later = 0;
+        history.Changed += (sender, _) =>
+        {
+            Assert.Same(history, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        history.Changed += (_, _) => later++;
+        history.FilesReleased += (_, _) => throw new InvalidOperationException("The clean-up broke.");
+
+        history.Record(Entry("Move camera", "layout", []));
+        history.ReleaseFiles(["media-1"]);
+
+        Assert.Single(history.UndoItems);
+        Assert.Equal(0, later);
+        Assert.Contains(log.Messages, m => m.StartsWith("Warning: A history listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal));
+        Assert.Contains(log.Messages, m => m.StartsWith("Warning: File clean-up after a change could not start.", StringComparison.Ordinal) && m.Contains("The clean-up broke.", StringComparison.Ordinal));
+    }
 
     [Fact]
     public async Task Changes_in_different_areas_are_undone_one_at_a_time_in_the_order_they_happened()

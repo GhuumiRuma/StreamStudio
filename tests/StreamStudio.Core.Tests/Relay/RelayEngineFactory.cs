@@ -3,6 +3,7 @@ using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Tests.Storage;
 using StreamStudio.Core.Tools;
 
 namespace StreamStudio.Core.Tests.Relay;
@@ -12,20 +13,7 @@ internal static class RelayEngineFactory
     public static RelayEngine Create(AppSettings settings)
     {
         var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "ss-relay-engine-" + Guid.NewGuid().ToString("N"));
-        return new RelayEngine(new FakeSettings(settings), new FakeSecrets(), new FakeTools(), new SecretMasker(), new SecretMasker(), AppPaths.ForRoot(root), TimeProvider.System, NullLogger<RelayEngine>.Instance);
-    }
-
-    private sealed class FakeSettings(AppSettings current) : ISettingsService
-    {
-        public AppSettings Current { get; private set; } = current;
-        public string? LoadWarning => null;
-        public event EventHandler? Changed;
-        public AppSettings Update(Action<AppSettings> mutate)
-        {
-            mutate(Current);
-            Changed?.Invoke(this, EventArgs.Empty);
-            return Current;
-        }
+        return new RelayEngine(new InMemorySettings(settings), new FakeSecrets(), new FakeTools(), new SecretMasker(), new SecretMasker(), AppPaths.ForRoot(root), TimeProvider.System, NullLogger<RelayEngine>.Instance);
     }
 
     private sealed class FakeSecrets : ISecretStore

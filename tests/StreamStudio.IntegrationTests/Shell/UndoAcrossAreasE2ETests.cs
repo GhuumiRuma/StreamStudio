@@ -329,7 +329,8 @@ public sealed class UndoAcrossAreasE2ETests : StudioAppTestBase
             await WaitForAsync($"() => ({Cards})() === 2", TimeSpan.FromSeconds(15), "two goals", ct);
             Assert.Equal("Follower goal", await Page.EvaluateAsync<string>(FirstTitle));
 
-            // Alt+Up on the focused second card moves it up; one entry.
+            // Alt+Up on the focused second card moves it up; one entry. Its keys are wired a moment after it appears.
+            await WaitForAsync("() => !!document.querySelectorAll('article[data-item-id]')[1]?.hasAttribute('data-item-keys')", TimeSpan.FromSeconds(15), "the second goal's keys", ct);
             await Page.EvaluateAsync("() => document.querySelectorAll('article[data-item-id]')[1].focus()");
             await Page.Keyboard.PressAsync("Alt+ArrowUp");
             await ExpectTitle(UndoTitle, "Undo: Moved “Sub goal” up (Ctrl+Z)", "the move in the Undo button");

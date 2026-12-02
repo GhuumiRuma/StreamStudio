@@ -125,19 +125,13 @@ internal sealed class TrayIconService(
         _brbItem = new Forms.ToolStripMenuItem("Show \"Be right back\"", null, (_, _) => ToggleBrb()) { CheckOnClick = false };
         menu.Items.Add(_brbItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        _chatItem = new Forms.ToolStripMenuItem(ChatWindowPresenter.OpenLabel, null, (_, _) => ToggleChatWindow());
+        _chatItem = new Forms.ToolStripMenuItem(ChatWindowPresenter.OpenLabel, null, (_, _) => chatWindow.Toggle());
         menu.Items.Add(_chatItem);
         _chatLockItem = new Forms.ToolStripMenuItem(ChatWindowPresenter.UnlockLabel, null, (_, _) => chatWindow.SetLocked(!chatWindow.IsLocked)) { Visible = false };
         menu.Items.Add(_chatLockItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => shell.RequestQuit());
         return menu;
-    }
-
-    private void ToggleChatWindow()
-    {
-        if (chatWindow.IsOpen) chatWindow.Close();
-        else chatWindow.Open();
     }
 
     private void UpdateChatItems()

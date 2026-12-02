@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Recording;
 
 namespace StreamStudio.Core.Tests.Recording;
@@ -245,7 +246,7 @@ public sealed class RecordingFilesTests : IDisposable
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(data)), hash);
         Assert.True(RecordingFiles.IsValidHash(hash));
         Assert.Equal(data, File.ReadAllBytes(destination));
-        Assert.Equal(hash, RecordingFiles.HashOf(destination));
+        Assert.Equal(hash, FileHash.Sha256(destination));
     }
 
     [Fact]

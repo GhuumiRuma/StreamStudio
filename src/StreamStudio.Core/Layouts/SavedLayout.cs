@@ -1,4 +1,5 @@
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Layouts;
@@ -17,7 +18,7 @@ public sealed record LayoutLibraryState
 /// One of "My layouts": where a set of things sat in a scene, saved by name so it can be put back in any scene.
 /// Sizes are in the canvas pixels of <see cref="CanvasWidth"/> x <see cref="CanvasHeight"/> and scale with the canvas.
 /// </summary>
-public sealed record SavedLayout
+public sealed record SavedLayout : INamedItem
 {
     public string Id { get; init; } = StudioIds.New();
     public string Name { get; init; } = "";

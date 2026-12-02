@@ -1,4 +1,4 @@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IRelayEngine Relay
 @inject IMagicMirrorWindow MagicMirror
 @inject IObsController Obs
@@ -30,7 +30,7 @@
         <FluentNavLink Href="/" Match="NavLinkMatch.All" Icon="@(new Icons.Regular.Size20.Live())">Go Live</FluentNavLink>
         <FluentNavLink Href="/record" Icon="@(new Icons.Regular.Size20.Record())">Record</FluentNavLink>
         <FluentNavLink Href="/studio" Icon="@(new Icons.Regular.Size20.Video())">Studio</FluentNavLink>
-        <FluentNavLink Href="/shallot" Icon="@(new Icons.Regular.Size20.Video())">News</FluentNavLink>
+        <FluentNavLink Href="/shallot" Icon="@(new Icons.Regular.Size20.News())">@NewsWords.PageName</FluentNavLink>
         <FluentNavLink Href="/camera-window" Icon="@(new Icons.Regular.Size20.Camera())">Camera window</FluentNavLink>
         <FluentNavLink Href="@("#")" OnClick="OpenMagicMirror" Icon="@(new Icons.Regular.Size20.Sparkle())">@MagicMirrorWords.SidebarLabel</FluentNavLink>
         <FluentNavLink Href="/recordings" Icon="@(new Icons.Regular.Size20.Video())">Recordings &amp; clips</FluentNavLink>
@@ -79,39 +79,30 @@
 
     protected override void OnInitialized()
     {
-        Relay.StatusChanged += OnChanged;
-        Obs.StatusChanged += OnChanged;
-        Tools.Changed += OnChanged;
-        Engine.StatusChanged += OnChanged;
-        Settings.Changed += OnChanged;
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h, UpdateLiveTimer);
+        Watch(h => Obs.StatusChanged += h, h => Obs.StatusChanged -= h, UpdateLiveTimer);
+        Watch(Tools, UpdateLiveTimer);
+        Watch(h => Engine.StatusChanged += h, h => Engine.StatusChanged -= h, UpdateLiveTimer);
+        Watch(Settings, UpdateLiveTimer);
         UpdateLiveTimer();
     }
 
-    private void OnChanged(object? sender, EventArgs e)
-    {
-        UpdateLiveTimer();
-        _ = InvokeAsync(StateHasChanged);
-    }
-
-    private void UpdateLiveTimer()
+    private bool UpdateLiveTimer()
     {
         if (Pill.Uptime is not null)
         {
-            _liveTimer ??= new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-            return;
+            _liveTimer ??= new System.Threading.Timer(_ => Redraw(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+            return true;
         }
 
         _liveTimer?.Dispose();
         _liveTimer = null;
+        return true;
     }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        Relay.StatusChanged -= OnChanged;
-        Obs.StatusChanged -= OnChanged;
-        Tools.Changed -= OnChanged;
-        Engine.StatusChanged -= OnChanged;
-        Settings.Changed -= OnChanged;
-        _liveTimer?.Dispose();
+        if (disposing) _liveTimer?.Dispose();
+        base.Dispose(disposing);
     }
 }

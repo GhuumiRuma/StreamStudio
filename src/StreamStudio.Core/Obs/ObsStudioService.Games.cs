@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Obs.Requests;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -42,7 +44,7 @@ internal sealed partial class ObsStudioService
         }
         else
         {
-            settings = new JsonObject { ["capture_cursor"] = ObsSources.ReadBool(gameSettings, "capture_cursor") ?? true };
+            settings = new JsonObject { ["capture_cursor"] = JsonRead.Bool(gameSettings, "capture_cursor") ?? true };
             baseName = $"{shortName} (whole screen)";
         }
 
@@ -53,15 +55,7 @@ internal sealed partial class ObsStudioService
         var name = ObsSources.UniqueName(baseName, AllNames(State));
 
         // Made hidden in the first scene that has the game; nothing shows until it's in the game's spot.
-        var created = await _obs.RequestAsync("CreateInput", new JsonObject
-        {
-            ["sceneName"] = games[0].Scene,
-            ["inputName"] = name,
-            ["inputKind"] = kind,
-            ["inputSettings"] = settings,
-            ["sceneItemEnabled"] = false,
-        }, cancellationToken).ConfigureAwait(false);
-        var firstId = ObsSources.ReadInt(created, "sceneItemId") ?? 0;
+        var firstId = await _obs.SendAsync(new CreateInput(games[0].Scene, name, kind, settings, false), cancellationToken).ConfigureAwait(false) ?? 0;
         var places = new List<ObsGameFallbackPlace>();
         if (firstId > 0)
         {
@@ -80,24 +74,19 @@ internal sealed partial class ObsStudioService
                 // Display capture starts on no screen at all, so the main one is picked for it.
                 var monitors = await GetListItemsAsync(name, "monitor_id", cancellationToken).ConfigureAwait(false);
                 var monitor = ObsSources.PrimaryMonitor(monitors) ?? throw new InvalidOperationException("Couldn't find a screen to show.");
-                await _obs.RequestAsync("SetInputSettings", new JsonObject
-                {
-                    ["inputName"] = name,
-                    ["inputSettings"] = new JsonObject { ["monitor_id"] = monitor.Value },
-                    ["overlay"] = true,
-                }, cancellationToken).ConfigureAwait(false);
+                await _obs.SendAsync(new SetInputSettings(name, new JsonObject { ["monitor_id"] = monitor.Value }, true), cancellationToken).ConfigureAwait(false);
             }
 
             var others = games.Skip(1).ToArray();
             if (others.Length > 0)
             {
                 var results = await _obs.RequestBatchAsync(
-                    others.Select(g => new ObsBatchRequest("CreateSceneItem", new JsonObject { ["sceneName"] = g.Scene, ["sourceName"] = name, ["sceneItemEnabled"] = false })).ToArray(),
+                    others.Select(g => new ObsBatchRequest(new CreateSceneItem(g.Scene, name, false))).ToArray(),
                     false,
                     cancellationToken).ConfigureAwait(false);
                 for (var i = 0; i < others.Length && i < results.Count; i++)
                 {
-                    if (results[i].Success && ObsSources.ReadInt(results[i].ResponseData, "sceneItemId") is { } id && id > 0)
+                    if (results[i].Success && JsonRead.RoundedInt(results[i].ResponseData, "sceneItemId") is { } id && id > 0)
                     {
                         places.Add(new ObsGameFallbackPlace(others[i].Scene, others[i].Item.Id, others[i].Item.Enabled, id));
                     }
@@ -117,8 +106,8 @@ internal sealed partial class ObsStudioService
             // Shown before the game is hidden, so viewers never see a gap.
             var swaps = places.Where(p => p.GameWasEnabled).SelectMany(p => new[]
             {
-                new ObsBatchRequest("SetSceneItemEnabled", new JsonObject { ["sceneName"] = p.SceneName, ["sceneItemId"] = p.NewItemId, ["sceneItemEnabled"] = true }),
-                new ObsBatchRequest("SetSceneItemEnabled", new JsonObject { ["sceneName"] = p.SceneName, ["sceneItemId"] = p.GameItemId, ["sceneItemEnabled"] = false }),
+                new ObsBatchRequest(new SetSceneItemEnabled(p.SceneName, p.NewItemId, true)),
+                new ObsBatchRequest(new SetSceneItemEnabled(p.SceneName, p.GameItemId, false)),
             }).ToArray();
             if (swaps.Length > 0)
             {
@@ -164,7 +153,7 @@ internal sealed partial class ObsStudioService
         ArgumentNullException.ThrowIfNull(fallback);
         RequireConnected();
         var show = fallback.Places.Where(p => p.GameWasEnabled)
-            .Select(p => new ObsBatchRequest("SetSceneItemEnabled", new JsonObject { ["sceneName"] = p.SceneName, ["sceneItemId"] = p.GameItemId, ["sceneItemEnabled"] = true }))
+            .Select(p => new ObsBatchRequest(new SetSceneItemEnabled(p.SceneName, p.GameItemId, true)))
             .ToArray();
         if (show.Length > 0)
         {
@@ -173,7 +162,7 @@ internal sealed partial class ObsStudioService
 
         // By item, so it still works if the stand-in was renamed meanwhile. Taking out its last item deletes it.
         var remove = fallback.Places
-            .Select(p => new ObsBatchRequest("RemoveSceneItem", new JsonObject { ["sceneName"] = p.SceneName, ["sceneItemId"] = p.NewItemId }))
+            .Select(p => new ObsBatchRequest(new RemoveSceneItem(p.SceneName, p.NewItemId)))
             .ToArray();
         if (remove.Length > 0)
         {
@@ -195,12 +184,7 @@ internal sealed partial class ObsStudioService
         try
         {
             var spot = await GetItemTransformAsync(place.SceneName, place.GameItemId, cancellationToken).ConfigureAwait(false);
-            await _obs.RequestAsync("SetSceneItemTransform", new JsonObject
-            {
-                ["sceneName"] = place.SceneName,
-                ["sceneItemId"] = place.NewItemId,
-                ["sceneItemTransform"] = spot.ToRequestJson(),
-            }, cancellationToken).ConfigureAwait(false);
+            await _obs.SendAsync(new SetSceneItemTransform(place.SceneName, place.NewItemId, spot.ToRequestJson()), cancellationToken).ConfigureAwait(false);
             // Its picture for TikTok (placement, or hidden there) goes along, so that picture doesn't change.
             var gameItem = State.FindScene(place.SceneName)?.Items.FirstOrDefault(i => i.Id == place.GameItemId);
             if (gameItem is not null)
@@ -215,7 +199,7 @@ internal sealed partial class ObsStudioService
         }
 
         // Read fresh: the stand-in isn't in the state yet, and the engine's order is what counts.
-        var list = await _obs.RequestAsync("GetSceneItemList", new JsonObject { ["sceneName"] = place.SceneName }, cancellationToken).ConfigureAwait(false);
+        var list = await _obs.SendAsync(new GetSceneItemList(place.SceneName), cancellationToken).ConfigureAwait(false);
         var items = ParseItems(list, State.OverlaySourceName);
         var game = items.FirstOrDefault(i => i.Id == place.GameItemId);
         var standIn = items.FirstOrDefault(i => i.Id == place.NewItemId);
@@ -228,12 +212,7 @@ internal sealed partial class ObsStudioService
         var target = standIn.Index > game.Index ? game.Index + 1 : game.Index;
         if (target != standIn.Index)
         {
-            await _obs.RequestAsync("SetSceneItemIndex", new JsonObject
-            {
-                ["sceneName"] = place.SceneName,
-                ["sceneItemId"] = place.NewItemId,
-                ["sceneItemIndex"] = target,
-            }, cancellationToken).ConfigureAwait(false);
+            await _obs.SendAsync(new SetSceneItemIndex(place.SceneName, place.NewItemId, target), cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -242,14 +221,14 @@ internal sealed partial class ObsStudioService
         try
         {
             var show = places.Where(p => p.GameWasEnabled)
-                .Select(p => new ObsBatchRequest("SetSceneItemEnabled", new JsonObject { ["sceneName"] = p.SceneName, ["sceneItemId"] = p.GameItemId, ["sceneItemEnabled"] = true }))
+                .Select(p => new ObsBatchRequest(new SetSceneItemEnabled(p.SceneName, p.GameItemId, true)))
                 .ToArray();
             if (show.Length > 0)
             {
                 await _obs.RequestBatchAsync(show, false, CancellationToken.None).ConfigureAwait(false);
             }
 
-            await _obs.RequestAsync("RemoveInput", new JsonObject { ["inputName"] = name }, CancellationToken.None).ConfigureAwait(false);
+            await _obs.SendAsync(new RemoveInput(name), CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is ObsException or ObsRequestException or InvalidOperationException or OperationCanceledException or ObjectDisposedException)
         {

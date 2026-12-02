@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Obs;
 using StreamStudio.Engine.Contracts.Ipc;
@@ -18,7 +19,7 @@ public sealed class TikTokLayoutService : ITikTokLayout, IDisposable
     private readonly IEngineSupervisor _supervisor;
     private readonly IObsStudio _studio;
     private readonly ILogger<TikTokLayoutService> _logger;
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
     private readonly SemaphoreSlim _previewGate = new(1, 1);
     private EngineChannel? _listening;
     private string? _editing;
@@ -432,15 +433,5 @@ public sealed class TikTokLayoutService : ITikTokLayout, IDisposable
         QueueRefresh();
     }
 
-    private void RaiseChanged()
-    {
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "A TikTok picture listener failed.");
-        }
-    }
+    private void RaiseChanged() => SafeEvents.Raise(Changed, this, _logger, LogLevel.Warning, "A TikTok picture listener failed.");
 }

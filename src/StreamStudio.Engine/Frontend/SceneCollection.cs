@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StreamStudio.Engine.Contracts.Json;
 using StreamStudio.Engine.Contracts.Secrets;
 using StreamStudio.Engine.Interop;
 using StreamStudio.Engine.Runtime;
@@ -152,7 +153,7 @@ internal sealed unsafe class SceneCollection : IDisposable
         WebAddressSecrets.RegisterPrivateUrls(root, EngineLog.Current.Masker.Register);
         Clear();
 
-        Name = ObsJson.ReadString(root, "name") is { Length: > 0 } name ? name : DefaultName;
+        Name = JsonRead.String(root, "name") is { Length: > 0 } name ? name : DefaultName;
         Absolute = UsesAbsoluteCoordinates(root, canvasWidth, canvasHeight);
         _extras = new JsonObject();
         foreach (var (key, value) in root)
@@ -215,7 +216,7 @@ internal sealed unsafe class SceneCollection : IDisposable
             createdDefault = true;
         }
 
-        var current = FindScene(ObsJson.ReadString(root, "current_scene"));
+        var current = FindScene(JsonRead.String(root, "current_scene"));
         if (current == 0)
         {
             current = _scenes[0];
@@ -224,7 +225,7 @@ internal sealed unsafe class SceneCollection : IDisposable
         StudioMode = studioMode;
         if (studioMode)
         {
-            var program = FindScene(ObsJson.ReadString(root, "current_program_scene"));
+            var program = FindScene(JsonRead.String(root, "current_program_scene"));
             _program = program != 0 ? program : current;
             _preview = current;
         }
@@ -234,7 +235,7 @@ internal sealed unsafe class SceneCollection : IDisposable
             _preview = 0;
         }
 
-        var transitionName = ObsJson.ReadString(root, "current_transition");
+        var transitionName = JsonRead.String(root, "current_transition");
         if (!TryGetTransition(transitionName, out var transition, out var canonicalName))
         {
             SelectFallbackTransition();
@@ -245,7 +246,7 @@ internal sealed unsafe class SceneCollection : IDisposable
             _transitionName = canonicalName;
         }
 
-        var duration = ObsJson.ReadLong(root, "transition_duration") ?? 0;
+        var duration = JsonRead.WholeLong(root, "transition_duration") ?? 0;
         TransitionDurationMs = duration is > 0 and <= int.MaxValue ? (int)duration : DefaultTransitionMs;
 
         Show(_program, force: true);
@@ -660,15 +661,15 @@ internal sealed unsafe class SceneCollection : IDisposable
     /// </summary>
     internal static bool UsesAbsoluteCoordinates(JsonObject root, uint canvasWidth, uint canvasHeight)
     {
-        var version = ObsJson.ReadLong(root, "version") ?? 0;
+        var version = JsonRead.WholeLong(root, "version") ?? 0;
         if (version >= 2)
         {
             return false;
         }
 
         var resolution = root["resolution"] as JsonObject;
-        var width = ObsJson.ReadLong(resolution, "x") ?? 0;
-        var height = ObsJson.ReadLong(resolution, "y") ?? 0;
+        var width = JsonRead.WholeLong(resolution, "x") ?? 0;
+        var height = JsonRead.WholeLong(resolution, "y") ?? 0;
         return width > 0 && height > 0 && (width != canvasWidth || height != canvasHeight);
     }
 
@@ -680,7 +681,7 @@ internal sealed unsafe class SceneCollection : IDisposable
         {
             foreach (var entry in order)
             {
-                if (ObsJson.ReadString(entry as JsonObject, "name") is { Length: > 0 } name)
+                if (JsonRead.String(entry as JsonObject, "name") is { Length: > 0 } name)
                 {
                     names.Add(name);
                 }

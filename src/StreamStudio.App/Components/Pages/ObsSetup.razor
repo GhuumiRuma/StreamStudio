@@ -2,7 +2,7 @@
 @using StreamStudio.App.Components.Obs
 @using StreamStudio.Core.Presentation.GoLive
 @using StreamStudio.Core.Presentation.Obs
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsController Obs
 @inject IDialogService Dialogs
 @inject ISettingsService Settings
@@ -329,10 +329,10 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        Obs.StatusChanged += OnServiceChanged;
-        Overlay.Changed += OnServiceChanged;
-        Settings.Changed += OnServiceChanged;
-        Relay.StatusChanged += OnRelayChanged;
+        Watch(h => Obs.StatusChanged += h, h => Obs.StatusChanged -= h, Reload);
+        Watch(Overlay, Reload);
+        Watch(Settings, Reload);
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h, LanChanged);
         _lan = Relay.LanStatus;
         LoadSettings();
         _password = Secrets.Get(SecretNames.ObsPassword);
@@ -358,13 +358,19 @@ else
         _statusLine = ObsPagePresenter.StatusLine(_status);
     }
 
-    private void OnServiceChanged(object? sender, EventArgs e) => _ = InvokeAsync(() => { LoadSettings(); UpdateStatus(); StateHasChanged(); });
+    private bool Reload()
+    {
+        LoadSettings();
+        UpdateStatus();
+        return true;
+    }
 
     /// <summary>Only the "OBS on another PC" address matters here, so the page redraws only when it changes.</summary>
-    private void OnRelayChanged(object? sender, EventArgs e)
+    private bool LanChanged()
     {
-        if (Relay.LanStatus == _lan) return;
-        _ = InvokeAsync(() => { _lan = Relay.LanStatus; StateHasChanged(); });
+        if (Relay.LanStatus == _lan) return false;
+        _lan = Relay.LanStatus;
+        return true;
     }
 
     private void HostChanged(ChangeEventArgs e) => _host = e.Value?.ToString() ?? "127.0.0.1";
@@ -510,13 +516,5 @@ else
         ObsPageChipKind.Error => ChipKind.Error,
         _ => ChipKind.Neutral,
     };
-
-    public void Dispose()
-    {
-        Obs.StatusChanged -= OnServiceChanged;
-        Overlay.Changed -= OnServiceChanged;
-        Settings.Changed -= OnServiceChanged;
-        Relay.StatusChanged -= OnRelayChanged;
-    }
 }
 

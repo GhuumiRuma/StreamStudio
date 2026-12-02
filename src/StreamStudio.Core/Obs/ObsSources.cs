@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using StreamStudio.Core.Common;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -209,14 +211,8 @@ public static partial class ObsSources
     {
         var trimmed = string.IsNullOrWhiteSpace(baseName) ? "Source" : baseName.Trim();
         var taken = new HashSet<string>(existingNames, StringComparer.Ordinal);
-        if (!taken.Contains(trimmed)) return trimmed;
-        for (var i = 2; i < 10_000; i++)
-        {
-            var candidate = $"{trimmed} {i.ToString(CultureInfo.InvariantCulture)}";
-            if (!taken.Contains(candidate)) return candidate;
-        }
-
-        return $"{trimmed} {Guid.NewGuid():N}";
+        return UniqueNames.Find(trimmed, taken.Contains, number => UniqueNames.Spaced(trimmed, number), below: 10_000)
+            ?? $"{trimmed} {Guid.NewGuid():N}";
     }
 
     /// <summary>Plain-language problem with a name, or null when it's fine to use.</summary>
@@ -338,23 +334,23 @@ public static partial class ObsSources
     /// <summary>Reads a text style back from OBS settings (merged with OBS's defaults first).</summary>
     public static ObsTextStyle ReadTextStyle(JsonElement settings)
     {
-        var text = ReadString(settings, "text") ?? string.Empty;
+        var text = JsonRead.Text(settings, "text") ?? string.Empty;
         var face = "Arial";
         var size = 256;
         if (settings.ValueKind == JsonValueKind.Object && settings.TryGetProperty("font", out var font) && font.ValueKind == JsonValueKind.Object)
         {
-            face = ReadString(font, "face") ?? face;
-            size = ReadInt(font, "size") ?? size;
+            face = JsonRead.Text(font, "face") ?? face;
+            size = JsonRead.RoundedInt(font, "size") ?? size;
         }
 
         return new ObsTextStyle(
             text,
             face,
             size,
-            ObsColorToHex(ReadLong(settings, "color") ?? 0xFFFFFFFF),
-            ReadBool(settings, "outline") ?? false,
-            ReadInt(settings, "outline_size") ?? 2,
-            ObsColorToHex(ReadLong(settings, "outline_color") ?? 0xFF000000));
+            ObsColorToHex(JsonRead.Long(settings, "color") ?? 0xFFFFFFFF),
+            JsonRead.Bool(settings, "outline") ?? false,
+            JsonRead.RoundedInt(settings, "outline_size") ?? 2,
+            ObsColorToHex(JsonRead.Long(settings, "outline_color") ?? 0xFF000000));
     }
 
     /// <summary>"#RRGGBB" → 0xFFBBGGRR (OBS's ABGR). Invalid input gives white.</summary>
@@ -393,36 +389,6 @@ public static partial class ObsSources
         return JsonSerializer.SerializeToElement(merged);
     }
 
-    public static string? ReadString(JsonElement element, string property) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value)
-            ? value.ValueKind switch
-            {
-                JsonValueKind.String => value.GetString(),
-                JsonValueKind.Null or JsonValueKind.Undefined => null,
-                _ => value.GetRawText(),
-            }
-            : null;
-
-    public static int? ReadInt(JsonElement element, string property) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var d) && double.IsFinite(d)
-            ? (int)Math.Round(Math.Clamp(d, int.MinValue, int.MaxValue))
-            : null;
-
-    public static long? ReadLong(JsonElement element, string property) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var l)
-            ? l
-            : null;
-
-    public static double? ReadDouble(JsonElement element, string property) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var d) && double.IsFinite(d)
-            ? d
-            : null;
-
-    public static bool? ReadBool(JsonElement element, string property) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? value.GetBoolean()
-            : null;
-
     /// <summary>A list value as text (OBS list items can hold strings, integers or numbers).</summary>
     public static string ListValue(JsonElement value) => value.ValueKind switch
     {
@@ -437,8 +403,8 @@ public static partial class ObsSources
     /// <summary>The window a game source is set to, or null when it shows any full-screen game.</summary>
     public static string? GameWindowTarget(JsonElement gameSettings)
     {
-        var window = ReadString(gameSettings, "window");
-        return string.Equals(ReadString(gameSettings, "capture_mode"), "window", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(window)
+        var window = JsonRead.Text(gameSettings, "window");
+        return string.Equals(JsonRead.Text(gameSettings, "capture_mode"), "window", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(window)
             ? window
             : null;
     }
@@ -453,10 +419,10 @@ public static partial class ObsSources
         return new JsonObject
         {
             ["window"] = window,
-            ["priority"] = ReadInt(gameSettings, "priority") ?? 2,
+            ["priority"] = JsonRead.RoundedInt(gameSettings, "priority") ?? 2,
             ["method"] = WindowCaptureMethodWgc,
-            ["cursor"] = ReadBool(gameSettings, "capture_cursor") ?? true,
-            ["capture_audio"] = ReadBool(gameSettings, "capture_audio") ?? false,
+            ["cursor"] = JsonRead.Bool(gameSettings, "capture_cursor") ?? true,
+            ["capture_audio"] = JsonRead.Bool(gameSettings, "capture_audio") ?? false,
         };
     }
 

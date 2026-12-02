@@ -1,3 +1,5 @@
+using StreamStudio.Core.Common;
+
 namespace StreamStudio.Core.Recording;
 
 /// <summary>
@@ -39,25 +41,7 @@ public sealed class RecordedSound
     /// </summary>
     public void Discard()
     {
-        try
-        {
-            File.Delete(FilePath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-
-        if (_ownedFolder is null)
-        {
-            return;
-        }
-
-        try
-        {
-            Directory.Delete(_ownedFolder, recursive: false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
+        SafeFile.TryDelete(FilePath);
+        if (_ownedFolder is not null) SafeFile.TryDeleteFolder(_ownedFolder, recursive: false);
     }
 }

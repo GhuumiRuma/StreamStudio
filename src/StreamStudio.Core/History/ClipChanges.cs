@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Presentation.Changes;
 
 namespace StreamStudio.Core.History;
@@ -9,7 +10,7 @@ namespace StreamStudio.Core.History;
 /// </summary>
 public sealed class ClipChanges(IUndoHistory history, ILogger<ClipChanges> logger, string? clipsFolder = null)
 {
-    public const string Area = "clips";
+    public const string Area = HistoryAreas.Clips;
     public const string FilePrefix = "clip:";
     public const string TrashFolderName = ".trash";
 
@@ -19,14 +20,10 @@ public sealed class ClipChanges(IUndoHistory history, ILogger<ClipChanges> logge
     private static bool EmptyTrash(string? folder, ILogger logger)
     {
         if (folder is null) return false;
-        try
+        var trash = Path.Combine(folder, TrashFolderName);
+        if (Directory.Exists(trash) && !SafeFile.TryDeleteFolder(trash, recursive: true, out var problem))
         {
-            var trash = Path.Combine(folder, TrashFolderName);
-            if (Directory.Exists(trash)) Directory.Delete(trash, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            logger.LogWarning(ex, "The clips trash couldn't be emptied.");
+            logger.LogWarning(problem, "The clips trash couldn't be emptied.");
         }
 
         return true;
@@ -88,10 +85,9 @@ public sealed class ClipChanges(IUndoHistory history, ILogger<ClipChanges> logge
     private void Discard(string trashId, string trashPath)
     {
         if (history.IsFileReferenced(FilePrefix + trashId)) return;
-        try { File.Delete(trashPath); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        if (!SafeFile.TryDelete(trashPath, out var problem))
         {
-            logger.LogDebug(ex, "A deleted clip is still in the trash folder; it is removed later.");
+            logger.LogDebug(problem, "A deleted clip is still in the trash folder; it is removed later.");
         }
     }
 }

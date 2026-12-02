@@ -13,7 +13,7 @@ internal sealed class SessionRig : IDisposable
 {
     public const int Rate = RecordingTimeline.Rate;
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<RecorderSettings> _remembered = [];
     private long _recordStart;
 

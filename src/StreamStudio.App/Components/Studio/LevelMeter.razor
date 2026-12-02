@@ -1,6 +1,6 @@
 @* A live sound level bar for one source. It redraws only itself (at most about 12 times a second), never the mixer
    around it. When the source is muted it shows, in grey, the sound it's picking up that viewers don't hear. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsAudio Audio
 
 <div class="level-meter @(Muted ? "is-muted" : null) @(Compact ? "is-compact" : null)" aria-hidden="true">
@@ -19,7 +19,7 @@
 
     [Parameter] public bool Compact { get; set; }
 
-    protected override void OnInitialized() => Audio.LevelsChanged += OnLevels;
+    protected override void OnInitialized() => Watch(h => Audio.LevelsChanged += h, h => Audio.LevelsChanged -= h, Read);
 
     protected override void OnParametersSet() => Read();
 
@@ -37,14 +37,4 @@
         _style = FormattableString.Invariant($"clip-path:inset(0 {100 - percent}% 0 0)");
         return true;
     }
-
-    private void OnLevels(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (Read())
-        {
-            StateHasChanged();
-        }
-    });
-
-    public void Dispose() => Audio.LevelsChanged -= OnLevels;
 }

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Relay;
 
@@ -24,13 +25,13 @@ public sealed record SoundKeysState(bool Live, DateTimeOffset? GraceEndsAt, Date
     public bool On => Live || InGrace || Testing;
 }
 
-/// <summary>Turns her sounds' keys on while she's live, or while she's testing them (see <see cref="SoundKeysState"/>).</summary>
-public interface ISoundKeys
+/// <summary>
+/// Turns her sounds' keys on while she's live, or while she's testing them (see <see cref="SoundKeysState"/>).
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when <see cref="State"/> changes.
+/// </summary>
+public interface ISoundKeys : INotifyChanged
 {
     SoundKeysState State { get; }
-
-    /// <summary>Raised on any thread when <see cref="State"/> changes.</summary>
-    event EventHandler? Changed;
 
     /// <summary>
     /// She turned on "Test keys": her sounds' keys work for <see cref="SoundKeys.TestLength"/> (or until she stops it),
@@ -58,7 +59,7 @@ public sealed class SoundKeys : ISoundKeys, IDisposable
     private readonly IRelayEngine _relay;
     private readonly TimeProvider _time;
     private readonly ILogger<SoundKeys> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private SoundKeysState _state = SoundKeysState.Off;
     private ITimer? _graceTimer;
     private ITimer? _testTimer;

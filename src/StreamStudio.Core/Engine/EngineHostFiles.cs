@@ -1,3 +1,4 @@
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Engine;
@@ -76,7 +77,7 @@ internal sealed class EngineHostFiles(string sourceDirectory) : IEngineHostFiles
             var previous = ReadManifest(manifest);
             foreach (var stale in previous.Where(n => !names.Contains(n)))
             {
-                AtomicFile.TryDelete(Path.Combine(bin, stale));
+                SafeFile.TryDelete(Path.Combine(bin, stale));
             }
 
             if (!previous.SetEquals(names))
@@ -135,7 +136,7 @@ internal sealed class EngineHostFiles(string sourceDirectory) : IEngineHostFiles
         }
         finally
         {
-            AtomicFile.TryDelete(temp);
+            SafeFile.TryDelete(temp);
         }
     }
 
@@ -174,7 +175,7 @@ internal sealed class EngineHostFiles(string sourceDirectory) : IEngineHostFiles
             var name = Path.GetFileName(file);
             if (name.Contains(OldSuffix, StringComparison.OrdinalIgnoreCase) || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
             {
-                AtomicFile.TryDelete(file);
+                SafeFile.TryDelete(file);
             }
         }
     }

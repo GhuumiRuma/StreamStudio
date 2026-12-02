@@ -1,7 +1,9 @@
+using StreamStudio.Core.Common;
+
 namespace StreamStudio.Core.Tools;
 
 /// <summary>Where the streaming tools (MediaMTX, FFmpeg) are. Paths are null until installed.</summary>
-public interface IToolLocator
+public interface IToolLocator : INotifyChanged
 {
     string? MediaMtxPath { get; }
     string? FfmpegPath { get; }
@@ -9,19 +11,15 @@ public interface IToolLocator
 
     /// <summary>True when MediaMTX and FFmpeg are both installed and verified.</summary>
     bool IsReady { get; }
-
-    event EventHandler? Changed;
 }
 
 public enum ToolsState { NotInstalled, Installing, Ready, Failed }
 
 /// <summary>Where the built-in video engine's OBS runtime is (the folder holding bin\64bit, data and obs-plugins).</summary>
-public interface IEngineRuntimeLocator
+public interface IEngineRuntimeLocator : INotifyChanged
 {
     /// <summary>Null until the pinned OBS runtime is installed and checked.</summary>
     string? EngineRuntimeDirectory { get; }
-
-    event EventHandler? Changed;
 }
 
 /// <param name="State">MediaMTX and FFmpeg (the relay). The built-in engine has its own <see cref="EngineState"/>.</param>
@@ -54,13 +52,13 @@ public sealed record CustomFfmpegCheck(bool Ok, string? Version, IReadOnlyList<s
 
 public sealed record ToolLicense(string Name, string Version, string LicenseName, string? LicenseFilePath, string SourceUrl, string HomepageUrl);
 
-/// <summary>Downloads (pinned version + SHA-256), verifies, installs and reports the streaming tools.</summary>
+/// <summary>
+/// Downloads (pinned version + SHA-256), verifies, installs and reports the streaming tools.
+/// <see cref="INotifyChanged.Changed"/> is raised when anything in <see cref="Status"/> or the tool paths changes.
+/// </summary>
 public interface IToolsManager : IToolLocator, IEngineRuntimeLocator
 {
     ToolsStatus Status { get; }
-
-    /// <summary>Raised when anything in <see cref="Status"/> or the tool paths changes.</summary>
-    new event EventHandler? Changed;
 
     /// <summary>
     /// Downloads and installs whatever is missing: MediaMTX and FFmpeg, plus the built-in video engine when that's the

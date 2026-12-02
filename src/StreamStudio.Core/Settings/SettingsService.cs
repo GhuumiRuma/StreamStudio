@@ -7,106 +7,43 @@ using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Settings;
 
-internal sealed class SettingsService : ISettingsService, IPropertyStore
+/// <summary>settings.json: each change is written straight away, before listeners hear about it.</summary>
+internal sealed class SettingsService : JsonStateStore<AppSettings>, ISettingsService
 {
-    private readonly object _gate = new();
-    private readonly AppPaths _paths;
-    private readonly ILogger<SettingsService> _logger;
-    private AppSettings _current;
-
     private static readonly HashSet<string> Recorded = new(StringComparer.Ordinal) { "theme", "closeWindow", "closeToTray", "startWithWindows", "hotkeys", "editor", "sceneGroups", "streamRecording", "chatPanel", "relay", "destinations", "videoEngine", "recorder", "problems" };
 
     /// <summary>Choices that restart the relay or the video engine when they change, so undo and redo wait until the stream is over.</summary>
     private static readonly string[][] Restarting = [["videoEngine"], ["relay", "ingestPort"], ["relay", "allowLanIngest"]];
     private readonly Func<StudioBusy>? _busy;
-    private readonly IUndoHistory? _history;
 
     public SettingsService(AppPaths paths, ILogger<SettingsService> logger, IUndoHistory? history = null, Func<StudioBusy>? busy = null)
+        : base(new StateFile<AppSettings>(paths.SettingsFile, "settings", AppSettings.CurrentSchemaVersion, CreateDefaultSettings, Normalize), SavePolicy.Immediate, logger, history)
     {
-        _history = history;
         _busy = busy;
-        _paths = paths;
-        _logger = logger;
-        var result = JsonFile.Load(paths.SettingsFile, CreateDefaultSettings, AppSettings.CurrentSchemaVersion, "settings", logger);
-        _current = Normalize(result.Value);
-        LoadWarning = result.Warning;
     }
 
-    public AppSettings Current => _current;
-
-    public string? LoadWarning { get; }
-
-    public event EventHandler? Changed;
-
-    public AppSettings Update(Action<AppSettings> mutate) => Update(mutate, null);
+    public override AppSettings Update(Action<AppSettings> mutate) => Update(mutate, null);
 
     public AppSettings Update(Action<AppSettings> mutate, string? description, string? mergeKey = null)
     {
         ArgumentNullException.ThrowIfNull(mutate);
-        return Commit(settings =>
-        {
-            mutate(settings);
-            return settings;
-        }, description, mergeKey);
+        return Commit(HistoryAreas.Settings, mutate, StoreRecording.WhenDescribed, description, mergeKey);
     }
 
     /// <summary>Only settings the user picked on purpose are recorded: never window spots, dismissed notes or account details.</summary>
     internal static bool IsRecorded(IReadOnlyList<string> path) =>
         path.Count > 0 && (Recorded.Contains(path[0]) || (path.Count > 1 && path[0] == "obs" && path[1] == "micInputName")) && !path.Any(s => s.StartsWith("dismissed", StringComparison.OrdinalIgnoreCase) || s.StartsWith("placement", StringComparison.OrdinalIgnoreCase));
 
-    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone)
+    protected override void CheckCanReplay(IReadOnlyList<PropertyChange> changes)
     {
         var busy = _busy?.Invoke() ?? StudioBusy.Nothing;
         if (busy != StudioBusy.Nothing && changes.Any(c => Restarting.Any(r => c.Path.Count >= r.Length && r.Zip(c.Path).All(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase)))))
         {
             throw new HistoryBlockedException(busy == StudioBusy.Recording ? HistoryWords.StopTheRecordingFirst : HistoryWords.StopTheStreamFirst);
         }
-
-        var skipped = 0;
-        Commit(settings => PropertyChanges.Apply(settings, changes, undo, out skipped), null, null);
-        leftAlone = skipped;
     }
 
-    private AppSettings Commit(Func<AppSettings, AppSettings> transform, string? description, string? mergeKey)
-    {
-        AppSettings previous, next;
-        var hold = _history?.HoldFiles();
-        try
-        {
-            lock (_gate)
-            {
-                previous = _current;
-                next = Normalize(transform(StudioJson.DeepClone(_current)));
-                _current = next;
-                try
-                {
-                    JsonFile.Save(_paths.SettingsFile, next);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Could not save settings.json. Stream Studio will try again after the next settings change.");
-                }
-            }
-
-            if (_history is { } history && history.WouldRecord(description is not null))
-            {
-                var changes = PropertyChanges.Diff(previous, next, IsRecorded);
-                if (changes.Count > 0) history.Record(new PropertyEntry(this, "settings", description ?? "", changes) { MergeKey = mergeKey });
-            }
-        }
-        finally
-        {
-            hold?.Dispose();
-        }
-
-        // Listeners run outside the action group: what they start, and the changes they make, are not part of it.
-        using (_history?.SuppressGroup())
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-
-        return next;
-    }
+    protected override IReadOnlyList<PropertyChange> Diff(AppSettings before, AppSettings after) => PropertyChanges.Diff(before, after, IsRecorded);
 
     private static AppSettings CreateDefaultSettings() => new() { VideoEngine = VideoEngineKind.BuiltIn };
 
@@ -212,19 +149,29 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
         window ??= new ChatWindowSettings();
         window.Background = Limit(window.Background, ChatWindowSettings.MinBackground, ChatWindowSettings.MaxBackground, ChatWindowSettings.DefaultBackground);
         window.TextSize = Limit(window.TextSize, ChatWindowSettings.MinTextSize, ChatWindowSettings.MaxTextSize, ChatWindowSettings.DefaultTextSize);
-        if (window.Placement is { } placement)
+        KeepPlacementOnADesktop(window);
+        return window;
+    }
+
+    /// <summary>
+    /// A pop-out window's spot or size that isn't a number on a real desktop is dropped, so it opens in its default spot.
+    /// A spot that is one is never maximized.
+    /// </summary>
+    private static void KeepPlacementOnADesktop(IPopOutWindowSettings window)
+    {
+        if (window.Placement is not { } placement)
         {
-            if (IsCoordinate(placement.Left) && IsCoordinate(placement.Top) && IsSize(placement.Width) && IsSize(placement.Height))
-            {
-                placement.Maximized = false;
-            }
-            else
-            {
-                window.Placement = null;
-            }
+            return;
         }
 
-        return window;
+        if (IsCoordinate(placement.Left) && IsCoordinate(placement.Top) && IsSize(placement.Width) && IsSize(placement.Height))
+        {
+            placement.Maximized = false;
+        }
+        else
+        {
+            window.Placement = null;
+        }
     }
 
     /// <summary>
@@ -273,33 +220,21 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
 
     /// <summary>
     /// The pop-out soundboard's settings, so a damaged or hand-edited file can't lose it or point it at nonsense: a
-    /// spot or size that isn't a number on a real desktop is dropped (it opens in its default spot), and a board id that
-    /// can't be one is dropped (it shows the first board).
+    /// damaged spot is dropped (it opens in its default spot), and a board id that can't be one is dropped (it shows the
+    /// first board).
     /// </summary>
     private static SoundboardWindowSettings NormalizeSoundboardWindow(SoundboardWindowSettings? window)
     {
         window ??= new SoundboardWindowSettings();
         var board = window.BoardId?.Trim();
         window.BoardId = string.IsNullOrEmpty(board) || board.Length > SoundboardWindowSettings.MaxBoardIdLength || board.Any(char.IsControl) ? null : board;
-        if (window.Placement is { } placement)
-        {
-            if (IsCoordinate(placement.Left) && IsCoordinate(placement.Top) && IsSize(placement.Width) && IsSize(placement.Height))
-            {
-                placement.Maximized = false;
-            }
-            else
-            {
-                window.Placement = null;
-            }
-        }
-
+        KeepPlacementOnADesktop(window);
         return window;
     }
 
     /// <summary>
-    /// The camera window's settings, so a damaged or hand-edited file can't lose it: a spot or size that isn't a number
-    /// on a real desktop is dropped (it opens in its default spot), and a camera name that can't be one is dropped (it
-    /// shows her first camera).
+    /// The camera window's settings, so a damaged or hand-edited file can't lose it: a damaged spot is dropped (it opens
+    /// in its default spot), and a camera name that can't be one is dropped (it shows her first camera).
     /// </summary>
     private static CameraWindowSettings NormalizeCameraWindow(CameraWindowSettings? window)
     {
@@ -309,18 +244,7 @@ internal sealed class SettingsService : ISettingsService, IPropertyStore
             window.Camera = null;
         }
 
-        if (window.Placement is { } placement)
-        {
-            if (IsCoordinate(placement.Left) && IsCoordinate(placement.Top) && IsSize(placement.Width) && IsSize(placement.Height))
-            {
-                placement.Maximized = false;
-            }
-            else
-            {
-                window.Placement = null;
-            }
-        }
-
+        KeepPlacementOnADesktop(window);
         return window;
     }
 

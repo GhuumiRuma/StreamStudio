@@ -23,6 +23,20 @@ public static class StudioIds
     public static string New() => Guid.NewGuid().ToString("N")[..12];
 }
 
+/// <summary>Something kept in the studio under an id that stays the same when it's renamed, moved or copied.</summary>
+public interface IStudioItem
+{
+    string Id { get; set; }
+}
+
+/// <summary>Something with a place of its own on the stage.</summary>
+public interface IStageItem : IStudioItem
+{
+    LayoutBox Box { get; set; }
+
+    bool Visible { get; set; }
+}
+
 /// <summary>Where an item sits on the 1920x1080 stage. X/Y are the top-left corner before rotation (degrees, clockwise).</summary>
 public sealed class LayoutBox
 {
@@ -168,7 +182,7 @@ public sealed class StudioState
     };
 }
 
-public sealed class Soundboard
+public sealed class Soundboard : IStudioItem
 {
     public string Id { get; set; } = StudioIds.New();
     public string Name { get; set; } = "Soundboard";
@@ -176,14 +190,14 @@ public sealed class Soundboard
     public List<SoundItem> Sounds { get; set; } = [];
 }
 
-public sealed class SoundGroup
+public sealed class SoundGroup : IStudioItem
 {
     public string Id { get; set; } = StudioIds.New();
     public string Name { get; set; } = "New group";
     public string Color { get; set; } = "#7C3AED";
 }
 
-public sealed class SoundItem
+public sealed class SoundItem : IStudioItem
 {
     public string Id { get; set; } = StudioIds.New();
     public string Name { get; set; } = "";
@@ -205,7 +219,7 @@ public sealed class SoundItem
     public StickerTrigger? Stickers { get; set; }
 }
 
-public sealed class Sticker
+public sealed class Sticker : IStageItem
 {
     public string Id { get; set; } = StudioIds.New();
     public string Name { get; set; } = "";
@@ -228,7 +242,7 @@ public sealed class Sticker
 }
 
 /// <summary>A set of stickers shown/hidden together ("preset").</summary>
-public sealed class StickerGroup
+public sealed class StickerGroup : IStudioItem
 {
     public string Id { get; set; } = StudioIds.New();
     public string Name { get; set; } = "";
@@ -277,7 +291,7 @@ public enum GoalStyle { Bar, Ring, Text }
 /// <summary>Where a goal's number comes from. Only Manual exists today; automatic sources (e.g. Twitch EventSub) come later.</summary>
 public enum GoalSource { Manual }
 
-public sealed class Goal
+public sealed class Goal : IStageItem
 {
     public string Id { get; set; } = StudioIds.New();
     public string Title { get; set; } = "";
@@ -315,7 +329,7 @@ public enum TimerRunState { Stopped, Running, Paused }
 /// Countdown remaining = DurationMs + AddedMs - elapsed. CountdownTo remaining = TargetTime - now.
 /// StreamUptime = now - live start (from the relay).
 /// </summary>
-public sealed class StreamTimer
+public sealed class StreamTimer : IStageItem
 {
     public string Id { get; set; } = StudioIds.New();
     public string Name { get; set; } = "";
@@ -346,7 +360,7 @@ public enum TextKind { Banner, Ticker, LowerThird, Socials }
 public enum SocialLayout { Scroll, Static }
 
 /// <summary>One of the viewer's social media accounts, kept once and shown in any social media bar.</summary>
-public sealed class SocialLink
+public sealed class SocialLink : IStudioItem
 {
     public string Id { get; set; } = StudioIds.New();
 
@@ -358,7 +372,7 @@ public sealed class SocialLink
     public bool Enabled { get; set; } = true;
 }
 
-public sealed class TextItem
+public sealed class TextItem : IStageItem
 {
     public string Id { get; set; } = StudioIds.New();
     public string Name { get; set; } = "";
@@ -412,7 +426,7 @@ public sealed class ScreenBackground
 }
 
 /// <summary>A full-screen cover (Starting soon, BRB, Ending) shown over everything while active.</summary>
-public sealed class Screen
+public sealed class Screen : IStudioItem
 {
     public string Id { get; set; } = StudioIds.New();
     public string Name { get; set; } = "";

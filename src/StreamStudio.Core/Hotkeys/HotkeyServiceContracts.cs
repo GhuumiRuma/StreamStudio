@@ -1,3 +1,4 @@
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
@@ -28,10 +29,9 @@ public sealed record HotkeyBinding(string Id, string Name, HotkeyGesture Gesture
 
 public sealed record HotkeyBindingStatus(HotkeyBinding Binding, HotkeyCheckResult Status);
 
-public interface IHotkeyService : IDisposable
+public interface IHotkeyService : IDisposable, INotifyChanged
 {
     IReadOnlyList<HotkeyBindingStatus> Current { get; }
-    event EventHandler? Changed;
     HotkeyCheckResult Check(HotkeyGesture? gesture, string? ignoreBindingId = null);
     IDisposable SuspendAll();
 }

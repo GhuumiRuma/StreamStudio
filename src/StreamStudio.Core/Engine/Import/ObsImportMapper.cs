@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using StreamStudio.Core.Obs;
+using StreamStudio.Engine.Contracts.Json;
 using StreamStudio.Engine.Contracts.Sources;
 
 namespace StreamStudio.Core.Engine.Import;
@@ -74,8 +75,8 @@ internal static class ObsImportMapper
 
         foreach (var source in AllSources(root))
         {
-            var kind = Text(source, "id") ?? string.Empty;
-            var name = Text(source, "name") ?? kind;
+            var kind = JsonRead.String(source, "id") ?? string.Empty;
+            var name = JsonRead.String(source, "name") ?? kind;
             hotkeys |= HasBindings(source["hotkeys"]);
             LeaveOutNetworkFilterPictures(source, name, notes);
             if (kind is "scene" or "group")
@@ -119,7 +120,7 @@ internal static class ObsImportMapper
                 case "text_ft2_source" when Flag(settings, "from_file", false):
                     CheckFiles(name, "text file", [Setting(settings, "text_file")], input.PathExists, notes);
                     break;
-                case "dshow_input" when Text(settings, "video_device_id") is { Length: > 0 } camera:
+                case "dshow_input" when JsonRead.String(settings, "video_device_id") is { Length: > 0 } camera:
                     TurnOffCaptureCardBuffering(settings, camera, notes);
                     devices.Add(new ObsImportDevice(name, ObsImportDeviceKind.Camera, camera));
                     break;
@@ -160,7 +161,7 @@ internal static class ObsImportMapper
         var sources = 0;
         foreach (var source in AllSources(collection))
         {
-            switch (Text(source, "id"))
+            switch (JsonRead.String(source, "id"))
             {
                 case "scene":
                     scenes++;
@@ -211,7 +212,7 @@ internal static class ObsImportMapper
     {
         source["id"] = "game_capture";
         source["versioned_id"] = "game_capture";
-        if (string.Equals(Text(settings, "capture_mode"), "hotkey", StringComparison.Ordinal))
+        if (string.Equals(JsonRead.String(settings, "capture_mode"), "hotkey", StringComparison.Ordinal))
         {
             settings!["capture_mode"] = "any_fullscreen";
             notes.Add(ObsImportNoteKind.Changed, $"“{name}” used hotkey game capture, so it now captures any full-screen game.");
@@ -250,7 +251,7 @@ internal static class ObsImportMapper
         var kept = new JsonArray();
         foreach (var entry in filters.OfType<JsonObject>())
         {
-            var displayKind = Text(entry, "id") ?? Text(entry, "versioned_id") ?? string.Empty;
+            var displayKind = JsonRead.String(entry, "id") ?? JsonRead.String(entry, "versioned_id") ?? string.Empty;
             if (ImportableFilters.Contains(displayKind))
             {
                 kept.Add(entry.DeepClone());
@@ -258,7 +259,7 @@ internal static class ObsImportMapper
             else
             {
                 var kind = ImportableFilters.Unversioned(displayKind);
-                var name = Text(entry, "name") is { Length: > 0 } n ? n : FriendlyFilter(kind);
+                var name = JsonRead.String(entry, "name") is { Length: > 0 } n ? n : FriendlyFilter(kind);
                 notes.Add(ObsImportNoteKind.NotImported, $"The “{name}” filter on “{sourceName}” needs {FriendlyFilter(kind)}, which Stream Studio doesn't include, so it's skipped.");
             }
         }
@@ -274,7 +275,7 @@ internal static class ObsImportMapper
             return true;
         }
 
-        return WebPageSources.IsOverlayPage(Text(settings, "url"), Flag(settings, "is_local_file", false), overlayPort);
+        return WebPageSources.IsOverlayPage(JsonRead.String(settings, "url"), Flag(settings, "is_local_file", false), overlayPort);
     }
 
     private static void PointAtOverlay(JsonObject source, JsonObject? settings, string overlayUrl)
@@ -293,7 +294,7 @@ internal static class ObsImportMapper
     private readonly record struct FileSlot(string? Value, Action Clear);
 
     private static FileSlot Setting(JsonObject? settings, string key) =>
-        new(Text(settings, key), () => settings![key] = string.Empty);
+        new(JsonRead.String(settings, key), () => settings![key] = string.Empty);
 
     private static IEnumerable<FileSlot> SlideshowFiles(JsonObject? settings)
     {
@@ -307,7 +308,7 @@ internal static class ObsImportMapper
         {
             if (file is JsonObject entry)
             {
-                yield return new FileSlot(Text(entry, "value"), () => files.Remove(entry));
+                yield return new FileSlot(JsonRead.String(entry, "value"), () => files.Remove(entry));
             }
         }
     }
@@ -384,10 +385,10 @@ internal static class ObsImportMapper
         foreach (var filter in filters.OfType<JsonObject>())
         {
             var settings = filter["settings"] as JsonObject;
-            if (Text(settings, "image_path") is { } picture && IsNetworkPath(picture))
+            if (JsonRead.String(settings, "image_path") is { } picture && IsNetworkPath(picture))
             {
                 settings!["image_path"] = string.Empty;
-                var filterName = Text(filter, "name") is { Length: > 0 } n ? n : "A";
+                var filterName = JsonRead.String(filter, "name") is { Length: > 0 } n ? n : "A";
                 notes.Add(ObsImportNoteKind.Action, $"The “{filterName}” filter on “{sourceName}” uses a picture from another computer ({FileName(picture)}), so Stream Studio left it empty for safety. Pick it again in Studio if you trust it.");
             }
         }
@@ -422,7 +423,7 @@ internal static class ObsImportMapper
 
     private static void AddAudioDevice(List<ObsImportDevice> devices, string name, JsonObject? settings, ObsImportDeviceKind kind)
     {
-        if (Text(settings, "device_id") is { Length: > 0 } id && !string.Equals(id, "default", StringComparison.OrdinalIgnoreCase))
+        if (JsonRead.String(settings, "device_id") is { Length: > 0 } id && !string.Equals(id, "default", StringComparison.OrdinalIgnoreCase))
         {
             devices.Add(new ObsImportDevice(name, kind, id));
         }
@@ -475,7 +476,7 @@ internal static class ObsImportMapper
         if (modules["scripts-tool"] is JsonArray { Count: > 0 } scripts)
         {
             var names = scripts
-                .Select(s => s is JsonObject script ? Text(script, "path") : null)
+                .Select(s => s is JsonObject script ? JsonRead.String(script, "path") : null)
                 .Where(p => !string.IsNullOrWhiteSpace(p))
                 .Select(p => FileName(p!))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -498,9 +499,9 @@ internal static class ObsImportMapper
 
     private static void NoteTransitions(JsonObject root, NoteList notes)
     {
-        var current = Text(root, "current_transition");
+        var current = JsonRead.String(root, "current_transition");
         var extra = (root["transitions"] as JsonArray ?? [])
-            .Select(t => t is JsonObject transition ? Text(transition, "name") : null)
+            .Select(t => t is JsonObject transition ? JsonRead.String(transition, "name") : null)
             .Where(n => !string.IsNullOrWhiteSpace(n))
             .Distinct(StringComparer.Ordinal)
             .ToList();
@@ -715,16 +716,7 @@ internal static class ObsImportMapper
 
     // --- Reading values ---------------------------------------------------------------------------------------
 
-    private static string? Text(JsonObject? obj, string name) =>
-        obj?[name] is JsonValue value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
-
-    private static bool Flag(JsonObject? obj, string name, bool fallback) =>
-        obj?[name] is JsonValue value ? value.GetValueKind() switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            _ => fallback,
-        } : fallback;
+    private static bool Flag(JsonObject? obj, string name, bool fallback) => JsonRead.Bool(obj, name) ?? fallback;
 
     private static int? Int(string? text) =>
         int.TryParse(text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : null;

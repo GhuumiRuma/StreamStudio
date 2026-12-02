@@ -1,5 +1,5 @@
 @page "/"
-@inherits OwningComponentBase<GoLiveModel>
+@inherits ModelComponent<GoLiveModel>
 @using StreamStudio.App.Components.GoLive
 @using StreamStudio.Core.Presentation.GoLive
 @inject NavigationManager Navigation
@@ -242,7 +242,6 @@
 }
 
 @code {
-    private GoLiveModel Model => Service;
     private bool Busy => Model.Busy;
     private IEnumerable<DestinationSettings> PrimaryDestinations => Model.PrimaryDestinations;
     private IEnumerable<DestinationSettings> MoreDestinations => Model.MoreDestinations;
@@ -272,13 +271,7 @@
     private string ObsButtonText => Model.ObsButtonText;
     private string EstimateText => Model.EstimateText;
 
-    protected override async Task OnInitializedAsync()
-    {
-        Model.Changed += OnModelChanged;
-        await Model.StartAsync();
-    }
-
-    private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    protected override Task OnInitializedAsync() => Model.StartAsync();
 
     private RenderFragment DestinationCard(DestinationSettings destination) => @<article class="ss-card platform-card @(destination.Enabled ? "is-on" : null)">
         <div class="ss-row platform-head">
@@ -360,10 +353,4 @@
 
     private void NavigateObs() => Navigation.NavigateTo("/obs");
     private void NavigateTools() => Navigation.NavigateTo("/welcome?step=tools");
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) Model.Changed -= OnModelChanged;
-        base.Dispose(disposing);
-    }
 }

@@ -1,9 +1,11 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Logging;
+using StreamStudio.Core.Obs.Requests;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -21,7 +23,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
     private readonly ISettingsService _settings;
     private readonly IOverlayInfo _overlay;
     private readonly ILogger<ObsStudioService> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly HashSet<string> _checkedCameras = new(StringComparer.Ordinal);
     private readonly HashSet<string> _camerasBeingChecked = new(StringComparer.Ordinal);
@@ -92,7 +94,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
         var cached = Volatile.Read(ref _inputKinds);
         if (cached is not null) return cached;
         var generation = Volatile.Read(ref _generation);
-        var response = await _obs.RequestAsync("GetInputKindList", new JsonObject { ["unversioned"] = false }, cancellationToken).ConfigureAwait(false);
+        var response = await _obs.SendAsync(new GetInputKindList(false), cancellationToken).ConfigureAwait(false);
         var kinds = new HashSet<string>(StringComparer.Ordinal);
         if (response.TryGetProperty("inputKinds", out var list) && list.ValueKind == JsonValueKind.Array)
         {
@@ -176,24 +178,24 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
         switch (e.EventType)
         {
             case "CurrentProgramSceneChanged":
-                var program = ObsSources.ReadString(data, "sceneName");
+                var program = JsonRead.Text(data, "sceneName");
                 Announce(s => s with { ProgramScene = program });
                 break;
             case "CurrentPreviewSceneChanged":
-                var preview = ObsSources.ReadString(data, "sceneName");
+                var preview = JsonRead.Text(data, "sceneName");
                 Announce(s => s with { PreviewScene = preview });
                 break;
             case "StudioModeStateChanged":
-                var enabled = ObsSources.ReadBool(data, "studioModeEnabled") ?? false;
+                var enabled = JsonRead.Bool(data, "studioModeEnabled") ?? false;
                 Announce(s => s with { StudioMode = enabled, PreviewScene = enabled ? s.PreviewScene : null });
                 if (enabled) ScheduleRefresh();
                 break;
             case "SceneItemEnableStateChanged":
-                var shown = ObsSources.ReadBool(data, "sceneItemEnabled");
+                var shown = JsonRead.Bool(data, "sceneItemEnabled");
                 PatchItem(data, item => item with { Enabled = shown ?? item.Enabled });
                 break;
             case "SceneItemLockStateChanged":
-                var locked = ObsSources.ReadBool(data, "sceneItemLocked");
+                var locked = JsonRead.Bool(data, "sceneItemLocked");
                 PatchItem(data, item => item with { Locked = locked ?? item.Locked });
                 break;
             case "SceneItemTransformChanged":
@@ -205,9 +207,9 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
 
                 break;
             case "StreamStudioSourceIssue":
-                if (ObsSources.ReadString(data, "sourceName") is { Length: > 0 } issueSource && ObsSources.ReadString(data, "kind") is { Length: > 0 } issueKind)
+                if (JsonRead.Text(data, "sourceName") is { Length: > 0 } issueSource && JsonRead.Text(data, "kind") is { Length: > 0 } issueKind)
                 {
-                    if (ObsSources.ReadBool(data, "cleared") == true)
+                    if (JsonRead.Bool(data, "cleared") == true)
                     {
                         RemoveSourceIssue(issueSource, issueKind);
                     }
@@ -220,7 +222,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
             case "InputSettingsChanged":
                 // OBS 30.1 and newer say when a source's settings change, so a camera picked (or lost) in OBS's own
                 // settings window is checked straight away. Other sources, like text a script keeps updating, are ignored.
-                var changed = ObsSources.ReadString(data, "inputName");
+                var changed = JsonRead.Text(data, "inputName");
                 if (changed is not null && State.Inputs.Any(i => i.UnversionedKind == "dshow_input" && string.Equals(i.Name, changed, StringComparison.Ordinal)))
                 {
                     bool beingChecked;
@@ -258,8 +260,8 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
                 Announce(s => s with { Loading = true, Error = "OBS is closing." });
                 break;
             case "SceneNameChanged":
-                var oldName = ObsSources.ReadString(data, "oldSceneName");
-                var newName = ObsSources.ReadString(data, "sceneName");
+                var oldName = JsonRead.Text(data, "oldSceneName");
+                var newName = JsonRead.Text(data, "sceneName");
                 Update(s => oldName is not null && string.Equals(s.SelectedScene, oldName, StringComparison.Ordinal) ? s with { SelectedScene = newName } : s);
                 ScheduleRefresh();
                 break;
@@ -292,7 +294,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
             try
             {
                 var settings = await GetInputSettingsAsync(sourceName, _lifetime.Token).ConfigureAwait(false);
-                var device = ObsSources.ReadString(settings, "video_device_id");
+                var device = JsonRead.Text(settings, "video_device_id");
                 looksLikeCaptureCard = CaptureDevices.LooksLikeCaptureCard(CaptureDevices.NameFromDeviceId(device)) || looksLikeCaptureCard;
             }
             catch (Exception ex) when (ex is ObsException or InvalidOperationException or OperationCanceledException or ObjectDisposedException)
@@ -333,8 +335,8 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
 
     private void PatchItem(JsonElement data, Func<ObsSceneItem, ObsSceneItem> change)
     {
-        var sceneName = ObsSources.ReadString(data, "sceneName");
-        var itemId = ObsSources.ReadInt(data, "sceneItemId");
+        var sceneName = JsonRead.Text(data, "sceneName");
+        var itemId = JsonRead.RoundedInt(data, "sceneItemId");
         if (sceneName is null || itemId is null) return;
         Announce(s => ReplaceItem(s, sceneName, itemId.Value, change));
     }
@@ -461,14 +463,14 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
         {
             var first = await _obs.RequestBatchAsync(
             [
-                new("GetSceneList"),
-                new("GetStudioModeEnabled"),
-                new("GetVideoSettings"),
-                new("GetInputList"),
+                new GetSceneList(),
+                new GetStudioModeEnabled(),
+                new GetVideoSettings(),
+                new GetInputList(),
             ], false, cancellationToken).ConfigureAwait(false);
 
             var sceneList = Expect(first[0]);
-            var studioMode = first[1].Success && ObsSources.ReadBool(first[1].ResponseData, "studioModeEnabled") == true;
+            var studioMode = first[1].Success && JsonRead.Bool(first[1].ResponseData, "studioModeEnabled") == true;
             var video = first[2].Success ? ObsVideoSettings.FromJson(first[2].ResponseData) : null;
             var overlayName = OverlayName;
             var inputs = first[3].Success ? ParseInputs(first[3].ResponseData, overlayName) : State.Inputs;
@@ -478,7 +480,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
             {
                 foreach (var scene in scenes.EnumerateArray())
                 {
-                    if (ObsSources.ReadString(scene, "sceneName") is { } name) names.Add((name, ObsSources.ReadInt(scene, "sceneIndex") ?? names.Count));
+                    if (JsonRead.Text(scene, "sceneName") is { } name) names.Add((name, JsonRead.RoundedInt(scene, "sceneIndex") ?? names.Count));
                 }
             }
 
@@ -486,18 +488,18 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
             names.Sort((a, b) => b.Index.CompareTo(a.Index));
             // Always read these from GetSceneList: obs-websocket 5.2.3 (OBS 29) crashes OBS on GetCurrentProgramScene
             // when no scene is on air, which happens in Studio Mode right after a new scene collection is made.
-            var program = ObsSources.ReadString(sceneList, "currentProgramSceneName");
-            var preview = studioMode ? ObsSources.ReadString(sceneList, "currentPreviewSceneName") : null;
+            var program = JsonRead.Text(sceneList, "currentProgramSceneName");
+            var preview = studioMode ? JsonRead.Text(sceneList, "currentPreviewSceneName") : null;
 
             var itemResults = names.Count == 0
                 ? []
-                : await _obs.RequestBatchAsync(names.Select(n => new ObsBatchRequest("GetSceneItemList", new JsonObject { ["sceneName"] = n.Name })).ToArray(), false, cancellationToken).ConfigureAwait(false);
+                : await _obs.RequestBatchAsync(names.Select(n => new ObsBatchRequest(new GetSceneItemList(n.Name))).ToArray(), false, cancellationToken).ConfigureAwait(false);
             var blankName = _settings.Current.BlankSceneName;
             var blankHasNoFilters = false;
             if (IsManagedBlankName(blankName) && names.Any(n => string.Equals(n.Name, blankName, StringComparison.Ordinal)))
             {
                 var filters = await _obs.RequestBatchAsync(
-                    [new ObsBatchRequest("GetSourceFilterList", new JsonObject { ["sourceName"] = blankName })], false, cancellationToken).ConfigureAwait(false);
+                    [new ObsBatchRequest(new GetSourceFilterList(blankName!))], false, cancellationToken).ConfigureAwait(false);
                 blankHasNoFilters = filters.Count > 0 && filters[0].Success && HasNoFilters(filters[0].ResponseData);
             }
             var parsedScenes = new List<ObsScene>(names.Count);
@@ -607,10 +609,10 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
         if (!response.TryGetProperty("inputs", out var inputs) || inputs.ValueKind != JsonValueKind.Array) return result;
         foreach (var input in inputs.EnumerateArray())
         {
-            var name = ObsSources.ReadString(input, "inputName");
+            var name = JsonRead.Text(input, "inputName");
             if (name is null) continue;
-            var kind = ObsSources.ReadString(input, "inputKind") ?? string.Empty;
-            var unversioned = ObsSources.ReadString(input, "unversionedInputKind") ?? ObsSources.Unversioned(kind);
+            var kind = JsonRead.Text(input, "inputKind") ?? string.Empty;
+            var unversioned = JsonRead.Text(input, "unversionedInputKind") ?? ObsSources.Unversioned(kind);
             result.Add(new ObsInputInfo(name, kind, unversioned, ObsSources.KindOf(unversioned, name, overlayName)));
         }
 
@@ -623,21 +625,21 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
         if (!response.TryGetProperty("sceneItems", out var items) || items.ValueKind != JsonValueKind.Array) return result;
         foreach (var item in items.EnumerateArray())
         {
-            var id = ObsSources.ReadInt(item, "sceneItemId");
-            var name = ObsSources.ReadString(item, "sourceName");
+            var id = JsonRead.RoundedInt(item, "sceneItemId");
+            var name = JsonRead.Text(item, "sourceName");
             if (id is null || name is null) continue;
-            var inputKind = ObsSources.ReadString(item, "inputKind");
-            var isGroup = ObsSources.ReadBool(item, "isGroup") ?? false;
-            var sourceType = ObsSources.ReadString(item, "sourceType");
+            var inputKind = JsonRead.Text(item, "inputKind");
+            var isGroup = JsonRead.Bool(item, "isGroup") ?? false;
+            var sourceType = JsonRead.Text(item, "sourceType");
             var transform = item.TryGetProperty("sceneItemTransform", out var t) && t.ValueKind == JsonValueKind.Object ? ObsTransform.FromJson(t) : ObsTransform.Identity;
             result.Add(new ObsSceneItem(
                 id.Value,
                 name,
                 inputKind,
                 ObsSources.KindOf(inputKind, name, overlayName, sourceType, isGroup),
-                ObsSources.ReadInt(item, "sceneItemIndex") ?? result.Count,
-                ObsSources.ReadBool(item, "sceneItemEnabled") ?? true,
-                ObsSources.ReadBool(item, "sceneItemLocked") ?? false,
+                JsonRead.RoundedInt(item, "sceneItemIndex") ?? result.Count,
+                JsonRead.Bool(item, "sceneItemEnabled") ?? true,
+                JsonRead.Bool(item, "sceneItemLocked") ?? false,
                 isGroup,
                 transform));
         }
@@ -679,17 +681,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
 
     private void PublishDrafts() => Update(s => s with { Drafts = DraftsSnapshot(s) });
 
-    private void RaiseStateChanged()
-    {
-        try
-        {
-            StateChanged?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "A Studio listener failed.");
-        }
-    }
+    private void RaiseStateChanged() => SafeEvents.Raise(StateChanged, this, _logger, LogLevel.Debug, "A Studio listener failed.");
 
     private void RequireConnected()
     {

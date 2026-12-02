@@ -9,6 +9,7 @@ using StreamStudio.Core.Platforms;
 using StreamStudio.Core.Platforms.Twitch;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Platforms;
 
@@ -20,7 +21,7 @@ internal sealed class WatchedTime : TimeProvider
 {
     public static readonly DateTimeOffset StartsAt = new(2026, 10, 24, 3, 0, 0, TimeSpan.Zero);
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<Alarm> _alarms = [];
     private DateTimeOffset _now = StartsAt;
     private long _order;
@@ -393,7 +394,7 @@ internal sealed class FakeTwitchApi(WatchedTime time) : HttpMessageHandler
         ["revoke"] = ["client_id", "token"],
     };
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<SeenRequest> _requests = [];
     private readonly List<string> _violations = [];
     private readonly List<string> _titleUpdates = [];
@@ -1228,48 +1229,19 @@ internal sealed class FakeSoundKeys : ISoundKeys
 }
 
 /// <summary>Settings kept in memory, changed the way the real service changes them (a copy, then Changed).</summary>
-internal sealed class TwitchTestSettings(AppSettings? initial = null) : ISettingsService
+internal sealed class TwitchTestSettings(AppSettings? initial = null) : InMemorySettings(initial)
 {
-    private readonly object _gate = new();
-    private AppSettings _current = initial ?? new AppSettings();
-    private int _updates;
-
-    public AppSettings Current
-    {
-        get
-        {
-            lock (_gate) return _current;
-        }
-    }
-
-    public string? LoadWarning => null;
-
-    public int Updates => Volatile.Read(ref _updates);
-
     /// <summary>Runs on the changing thread after each change is kept, before Changed is raised.</summary>
     public Action<AppSettings>? OnUpdate { get; set; }
 
-    public event EventHandler? Changed;
-
-    public AppSettings Update(Action<AppSettings> mutate)
-    {
-        ArgumentNullException.ThrowIfNull(mutate);
-        AppSettings next;
-        lock (_gate)
-        {
-            next = StudioJson.DeepClone(_current);
-            mutate(next);
-            _current = next;
-        }
-
-        Interlocked.Increment(ref _updates);
-        OnUpdate?.Invoke(next);
-        Changed?.Invoke(this, EventArgs.Empty);
-        return next;
-    }
-
     public void TurnOnTwitch(bool on) =>
         Update(settings => settings.Destinations.First(destination => destination.Id == DestinationSettings.TwitchId).Enabled = on);
+
+    protected override void OnChanged(AppSettings next, EventArgs args)
+    {
+        OnUpdate?.Invoke(next);
+        base.OnChanged(next, args);
+    }
 }
 
 /// <summary>The secrets store, in memory.</summary>

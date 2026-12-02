@@ -1,5 +1,5 @@
 @page "/shortcuts"
-@implements IDisposable
+@inherits SubscribingComponent
 @inject ISettingsService Settings
 @inject IObsStudio Scenes
 @inject IHotkeyService Hotkeys
@@ -156,19 +156,10 @@
 
     protected override void OnInitialized()
     {
-        Settings.Changed += OnChanged;
-        Scenes.StateChanged += OnChanged;
-        Hotkeys.Changed += OnChanged;
+        Watch(Settings);
+        Watch(h => Scenes.StateChanged += h, h => Scenes.StateChanged -= h);
+        Watch(Hotkeys);
     }
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
     private void Set(Action<HotkeySettings> change) => Settings.Update(s => change(s.Hotkeys), HistoryWords.ChangedShortcut);
-
-    public void Dispose()
-    {
-        Settings.Changed -= OnChanged;
-        Scenes.StateChanged -= OnChanged;
-        Hotkeys.Changed -= OnChanged;
-    }
 }

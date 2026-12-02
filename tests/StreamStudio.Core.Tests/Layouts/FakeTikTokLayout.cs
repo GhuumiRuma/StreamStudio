@@ -9,7 +9,7 @@ namespace StreamStudio.Core.Tests.Layouts;
 /// </summary>
 internal sealed class FakeTikTokLayout(IObsStudio studio) : ITikTokLayout
 {
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
     private readonly Dictionary<(string Scene, int Id), (ObsTransform? Place, bool Shown)> _items = [];
     private readonly List<(string Scene, TikTokItemChange[] Changes)> _applied = [];
     private Exception? _failNextApply;

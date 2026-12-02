@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
+using StreamStudio.Core.Common;
 using StreamStudio.Engine.Contracts.Ipc;
 
 namespace StreamStudio.Core.Engine;
@@ -57,13 +58,11 @@ public enum FrameFeedStatus
 /// The camera window's picture from the built-in engine: the engine draws her camera, or the whole picture,
 /// into memory the window shares and sets an event after each frame, about 30 times a second and never bigger than
 /// the window. The camera itself stays with the engine, so another app can show it by capturing the window.
+/// <see cref="INotifyChanged.Changed"/> is raised (on any thread) when <see cref="Status"/> changes.
 /// </summary>
-public interface IEngineFrameFeed
+public interface IEngineFrameFeed : INotifyChanged
 {
     FrameFeedStatus Status { get; }
-
-    /// <summary>Raised (on any thread) when <see cref="Status"/> changes.</summary>
-    event EventHandler? Changed;
 
     /// <summary>For the window: its memory and event, or null once it closes. Keeps its own handles to both.</summary>
     void SetBuffer(FrameFeedBufferInfo? buffer);
@@ -86,7 +85,7 @@ public sealed partial class EngineFrameFeedService : IEngineFrameFeed, IDisposab
 
     private readonly IEngineSupervisor _supervisor;
     private readonly ILogger<EngineFrameFeedService> _logger;
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private SharedFeed? _buffer;
     private bool _bufferLost;

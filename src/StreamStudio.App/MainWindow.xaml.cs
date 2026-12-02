@@ -18,7 +18,7 @@ using Forms = System.Windows.Forms;
 
 namespace StreamStudio.App;
 
-public partial class MainWindow : Window, IMainWindowController
+public sealed partial class MainWindow : Window, IMainWindowController
 {
     public const string DevToolsPortVariable = "STREAMSTUDIO_DEVTOOLS_PORT";
     private static readonly TimeSpan PageCleanupWait = TimeSpan.FromMilliseconds(250);
@@ -52,7 +52,7 @@ public partial class MainWindow : Window, IMainWindowController
     {
         var handle = new WindowInteropHelper(this).Handle;
         if (handle == 0) return false;
-        var exclusion = ChatWindowNative.KeepOutOfCaptures(handle);
+        var exclusion = User32.KeepOutOfCaptures(handle);
         if (!exclusion.Asked || !exclusion.KeptOut)
         {
             _logger.LogWarning("Windows could not protect News from capture (error {Error}, affinity {Affinity}).", exclusion.Error, exclusion.ReadBack);
@@ -64,7 +64,7 @@ public partial class MainWindow : Window, IMainWindowController
     private void RestoreNewsCaptureVisibility()
     {
         var handle = new WindowInteropHelper(this).Handle;
-        if (handle != 0 && !ChatWindowNative.AllowCaptures(handle))
+        if (handle != 0 && !User32.AllowCaptures(handle))
             _logger.LogWarning("Windows could not restore capture of the Stream Studio window.");
     }
 
@@ -188,54 +188,61 @@ public partial class MainWindow : Window, IMainWindowController
     /// <summary>The X, Alt+F4 and the taskbar's "Close window": quit, keep running in the tray, or ask.</summary>
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
-        PersistPlacement();
-        if (_quitting) return;
-        e.Cancel = true;
-        var live = _relay.Status.Phase == RelayPhase.Live;
-        StreamStudio.Core.Logging.AppEvents.CloseButtonPressed(_logger, live, _closeQuestions.IsAsking);
-        if (_closeQuestions.IsAsking)
+        try
         {
-            // A question that is already open (or never reached the screen) is brought back, so the X is never dead.
+            PersistPlacement();
+            if (_quitting) return;
+            e.Cancel = true;
+            var live = _relay.Status.Phase == RelayPhase.Live;
+            StreamStudio.Core.Logging.AppEvents.CloseButtonPressed(_logger, live, _closeQuestions.IsAsking);
+            if (_closeQuestions.IsAsking)
+            {
+                // A question that is already open (or never reached the screen) is brought back, so the X is never dead.
+                await Task.Yield();
+                if (!_quitting) ShowAndActivate();
+                _closeQuestions.AskAgain();
+                return;
+            }
+
+            var step = CloseButtonPolicy.Decide(_settings.Current.CloseWindow, live);
+            StreamStudio.Core.Logging.AppEvents.CloseButtonChose(_logger, step.ToString(), step is CloseButtonStep.AskQuitOrTray or CloseButtonStep.AskLive ? (_closeQuestions.HasHost ? "question in the window" : "Windows message box") : "no question");
+            switch (step)
+            {
+                case CloseButtonStep.HideToTray:
+                    HideToTray();
+                    return;
+                case CloseButtonStep.Quit:
+                    await QuitAsync(endStream: false);
+                    return;
+            }
+
+            // Asked straight away, so a second click on the X can't ask twice. The window can only be brought forward once
+            // this Closing event is over: WPF refuses to show a window while it's closing.
+            var question = _closeQuestions.AskAsync(step, step == CloseButtonStep.AskLive ? TrayIconService.LivePlatformTextForQuit(_relay.Status) : null);
             await Task.Yield();
-            if (!_quitting) ShowAndActivate();
-            _closeQuestions.AskAgain();
-            return;
-        }
+            if (!_quitting && !question.IsCompleted) ShowAndActivate();
+            var (answer, remember) = await question;
+            StreamStudio.Core.Logging.AppEvents.CloseQuestionAnswered(_logger, answer.ToString());
+            if (_quitting) return;
+            if (CloseButtonPolicy.ToRemember(step, answer, remember) is { } choice)
+            {
+                _settings.Update(s => s.CloseWindow = choice);
+                _logger.LogInformation("The window's X now {Choice}.", choice == CloseWindowAction.Quit ? "quits Stream Studio" : "keeps Stream Studio running in the tray");
+            }
 
-        var step = CloseButtonPolicy.Decide(_settings.Current.CloseWindow, live);
-        StreamStudio.Core.Logging.AppEvents.CloseButtonChose(_logger, step.ToString(), step is CloseButtonStep.AskQuitOrTray or CloseButtonStep.AskLive ? (_closeQuestions.HasHost ? "question in the window" : "Windows message box") : "no question");
-        switch (step)
-        {
-            case CloseButtonStep.HideToTray:
-                HideToTray();
-                return;
-            case CloseButtonStep.Quit:
-                await QuitAsync(endStream: false);
-                return;
+            switch (answer)
+            {
+                case CloseButtonAnswer.Quit:
+                    await QuitAsync(endStream: step == CloseButtonStep.AskLive);
+                    break;
+                case CloseButtonAnswer.KeepInTray:
+                    HideToTray();
+                    break;
+            }
         }
-
-        // Asked straight away, so a second click on the X can't ask twice. The window can only be brought forward once
-        // this Closing event is over: WPF refuses to show a window while it's closing.
-        var question = _closeQuestions.AskAsync(step, step == CloseButtonStep.AskLive ? TrayIconService.LivePlatformTextForQuit(_relay.Status) : null);
-        await Task.Yield();
-        if (!_quitting && !question.IsCompleted) ShowAndActivate();
-        var (answer, remember) = await question;
-        StreamStudio.Core.Logging.AppEvents.CloseQuestionAnswered(_logger, answer.ToString());
-        if (_quitting) return;
-        if (CloseButtonPolicy.ToRemember(step, answer, remember) is { } choice)
+        catch (Exception ex)
         {
-            _settings.Update(s => s.CloseWindow = choice);
-            _logger.LogInformation("The window's X now {Choice}.", choice == CloseWindowAction.Quit ? "quits Stream Studio" : "keeps Stream Studio running in the tray");
-        }
-
-        switch (answer)
-        {
-            case CloseButtonAnswer.Quit:
-                await QuitAsync(endStream: step == CloseButtonStep.AskLive);
-                break;
-            case CloseButtonAnswer.KeepInTray:
-                HideToTray();
-                break;
+            _logger.LogError(ex, "The window's X couldn't be handled");
         }
     }
 

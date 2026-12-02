@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.Core.Processes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
@@ -30,7 +31,7 @@ public sealed class ToolsManagerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(paths.ToolsDir, "ffmpeg", "2.0.0", "installed.json")));
 
         File.WriteAllText(Path.Combine(paths.ToolsDir, "ffmpeg", "2.0.0", "ffmpeg.exe"), "damaged");
-        await manager.RefreshFromDisk(checkHashes: true);
+        await manager.RefreshFromDiskAsync(checkHashes: true);
         Assert.Equal(ToolsState.Failed, manager.Status.State);
         Assert.Contains("damaged", manager.Status.Error);
     }
@@ -73,7 +74,38 @@ public sealed class ToolsManagerTests : IDisposable
         Assert.Contains(fail.Problems, p => p.Contains("RTMPS", StringComparison.Ordinal));
     }
 
-    private ToolsManager Manager(AppPaths paths, ToolManifest manifest, HttpMessageHandler handler, IToolProcessRunner runner)
+    [Fact]
+    public async Task SaysItChangedAfterEveryCheckEvenWhenNothingDid()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        var manager = Manager(paths, new ToolManifest([]), new BytesHandler([]), new FakeRunner());
+        var seen = new List<ToolsStatus>();
+        manager.Changed += (sender, _) =>
+        {
+            Assert.Same(manager, sender);
+            seen.Add(manager.Status);
+        };
+
+        await manager.RefreshFromDiskAsync(checkHashes: false);
+        await manager.RefreshFromDiskAsync(checkHashes: false);
+
+        Assert.Equal(2, seen.Count);
+        Assert.Equal(seen[0], seen[1]);
+    }
+
+    [Fact]
+    public async Task AListenerThatThrowsReachesTheCodeThatCheckedTheTools()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        var manager = Manager(paths, new ToolManifest([]), new BytesHandler([]), new FakeRunner());
+        manager.Changed += (_, _) => throw new InvalidOperationException("The page broke.");
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.RefreshFromDiskAsync(checkHashes: false));
+
+        Assert.Equal("The page broke.", thrown.Message);
+    }
+
+    private ToolsManager Manager(AppPaths paths, ToolManifest manifest, HttpMessageHandler handler, IToolRunner runner)
     {
         var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
         return new ToolsManager(paths, settings, new HttpClient(handler), TimeProvider.System, NullLogger<ToolsManager>.Instance, manifest, runner);
@@ -109,15 +141,15 @@ public sealed class ToolsManagerTests : IDisposable
         }
     }
 
-    private sealed class FakeRunner : IToolProcessRunner
+    private sealed class FakeRunner : IToolRunner
     {
-        public Task<ToolProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken cancellationToken)
+        public Task<ToolRunResult> RunAsync(ToolRun run, CancellationToken cancellationToken)
         {
-            if (Path.GetFileName(fileName).StartsWith("bad", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolProcessResult(0, "ffmpeg version bad\nProtocols:\n rtmp\nEncoders:\n libx264"));
-            if (Path.GetFileName(fileName).Equals("mediamtx.exe", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolProcessResult(0, "v1.0.0"));
-            if (arguments.Contains("-protocols")) return Task.FromResult(new ToolProcessResult(0, "rtmp\nrtmps"));
-            if (arguments.Contains("-encoders")) return Task.FromResult(new ToolProcessResult(0, "libx264"));
-            return Task.FromResult(new ToolProcessResult(0, "ffmpeg version 2.0.0"));
+            if (Path.GetFileName(run.Program).StartsWith("bad", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolRunResult(0, "ffmpeg version bad\nProtocols:\n rtmp\nEncoders:\n libx264", ""));
+            if (Path.GetFileName(run.Program).Equals("mediamtx.exe", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(new ToolRunResult(0, "v1.0.0", ""));
+            if (run.Arguments.Contains("-protocols")) return Task.FromResult(new ToolRunResult(0, "rtmp\nrtmps", ""));
+            if (run.Arguments.Contains("-encoders")) return Task.FromResult(new ToolRunResult(0, "libx264", ""));
+            return Task.FromResult(new ToolRunResult(0, "ffmpeg version 2.0.0", ""));
         }
     }
 }

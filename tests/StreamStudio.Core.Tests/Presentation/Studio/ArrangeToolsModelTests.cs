@@ -4,9 +4,11 @@ using StreamStudio.Core.History;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Studio;
+using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Layouts;
 using StreamStudio.Core.Tests.Obs;
+using StreamStudio.Core.Tests.Storage;
 using static StreamStudio.Core.Tests.Obs.ObsStudioServiceLayoutTests;
 
 namespace StreamStudio.Core.Tests.Presentation.Studio;
@@ -120,6 +122,83 @@ public sealed class ArrangeToolsModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Changes_that_leave_the_panel_the_same_keep_it_as_it_is()
+    {
+        await using var server = await StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = await StudioAsync(controller);
+        using var rig = new Rig(studio, _time, _root);
+        rig.Model.SetParameters(rig.Pick(Find(studio, "Camera").Id));
+
+        var before = rig.Model.State;
+        rig.Model.DismissError();
+        rig.Model.CloseNaming();
+        Assert.Same(before, rig.Model.State);
+
+        var raised = 0;
+        rig.Model.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Model, sender);
+            Interlocked.Increment(ref raised);
+        };
+        rig.Model.ToggleMoreLayouts();
+
+        Assert.True(rig.Model.State.MoreLayouts);
+        Assert.True(Volatile.Read(ref raised) >= 1);
+    }
+
+    [Fact]
+    public async Task Saving_the_same_spot_again_suggests_the_next_free_number_whatever_its_case()
+    {
+        await using var server = await StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = await StudioAsync(controller);
+        using var rig = new Rig(studio, _time, _root);
+        rig.Model.SetParameters(rig.Pick(Find(studio, "Camera").Id));
+
+        rig.Model.OpenSave();
+        var first = rig.Model.State.NamingInitial;
+        Assert.Null(await rig.Model.SubmitNameAsync(first));
+        rig.Model.OpenSave();
+        Assert.Equal(first + " 2", rig.Model.State.NamingInitial);
+        Assert.Null(await rig.Model.SubmitNameAsync((first + " 2").ToUpperInvariant()));
+        rig.Model.OpenSave();
+
+        Assert.Equal(first + " 3", rig.Model.State.NamingInitial);
+    }
+
+    [Fact]
+    public async Task A_saved_layout_is_renamed_and_deleted_from_its_menu_but_not_renamed_to_another_ones_name()
+    {
+        await using var server = await StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = await StudioAsync(controller);
+        using var rig = new Rig(studio, _time, _root);
+        rig.Model.SetParameters(rig.Pick(Find(studio, "Camera").Id));
+        rig.Model.OpenSave();
+        Assert.Null(await rig.Model.SubmitNameAsync("Chat spot"));
+        rig.Model.OpenSave();
+        Assert.Null(await rig.Model.SubmitNameAsync("Game spot"));
+        var game = rig.Library.Layouts.Single(l => l.Name == "Game spot");
+
+        rig.Model.OpenSave();
+        Assert.Equal(ArrangeToolsWords.Replaces("Chat spot"), rig.Model.NameNote("CHAT  spot"));
+        rig.Model.CloseNaming();
+
+        await rig.Model.PickSavedAsync("rename:" + game.Id);
+        Assert.Equal((true, "Game spot"), (rig.Model.State.Naming, rig.Model.State.NamingInitial));
+        Assert.Null(rig.Model.NameNote("Chat spot"));
+        Assert.Equal(ArrangeToolsWords.NameTaken, rig.Model.ValidateName("chat spot"));
+        Assert.Null(rig.Model.ValidateName("GAME SPOT"));
+        Assert.Null(await rig.Model.SubmitNameAsync("Game corner"));
+        rig.Model.CloseNaming();
+        Assert.Equal(["Chat spot", "Game corner"], rig.Library.Layouts.Select(l => l.Name));
+
+        await rig.Model.PickSavedAsync("delete:" + game.Id);
+        Assert.Equal("Chat spot", Assert.Single(rig.Library.Layouts).Name);
+    }
+
+    [Fact]
     public async Task A_read_that_started_before_the_page_changed_cannot_overwrite_the_newer_one()
     {
         await using var server = await StartAsync();
@@ -212,10 +291,12 @@ public sealed class ArrangeToolsModelTests : IDisposable
             _library = new LayoutLibrary(paths, NullLogger<LayoutLibrary>.Instance);
             Model = new ArrangeToolsModel(
                 studio, _history, _global, _library, new LayoutLibraryChanges(_library, _global), tiktok,
-                new RecordingSettings(), time, NullLogger<ArrangeToolsModel>.Instance);
+                new InMemorySettings(new AppSettings { FirstRunCompleted = true }), time, NullLogger<ArrangeToolsModel>.Instance);
         }
 
         public ArrangeToolsModel Model { get; }
+
+        public LayoutLibrary Library => _library;
 
         public ArrangeParameters Pick(int id) =>
             new("Scene", LayoutPicture.Main, LayoutSelection.One(id), true, true, false, false);

@@ -1,6 +1,6 @@
 @* Her viewer count under her live status in the menu (0.11.0), so she sees it on every page while she's live: only the
    number or "Starting…". Nothing when she isn't live or nothing's connected. Only in the app: never on stream. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IEnumerable<IChannelPlatform> Channels
 
 @if (_text is { } text)
@@ -18,20 +18,15 @@
     protected override void OnInitialized()
     {
         _channels = [.. Channels];
-        foreach (var channel in _channels) channel.Changed += OnChanged;
+        foreach (var channel in _channels) Watch(channel, TextChanged);
         _text = ChannelWords.ChatWindowText(_channels);
     }
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool TextChanged()
     {
         var text = ChannelWords.ChatWindowText(_channels);
-        if (string.Equals(text, _text, StringComparison.Ordinal)) return;
+        if (string.Equals(text, _text, StringComparison.Ordinal)) return false;
         _text = text;
-        StateHasChanged();
-    });
-
-    public void Dispose()
-    {
-        foreach (var channel in _channels) channel.Changed -= OnChanged;
+        return true;
     }
 }

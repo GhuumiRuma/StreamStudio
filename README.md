@@ -578,6 +578,22 @@ teleprompter and the controls for a network-style graphics package. It uses the 
 overlay as the rest of Stream Studio rather than making a second copy of them.
 No rundown story is selected when News opens. Choose a story in the rundown to work on it.
 
+Your network starts out as **The Glomerulus**, named after the kidney's tiny blood filters: the news
+source that filters everything so only the TRUTH gets through. Its slogan, **Your filter to the
+TRUTH**, follows the label at the start of the ticker; change the network name, the slogan, the
+ticker label and the headlines in the **Graphics desk**. A rundown saved before this that still had
+the old sample name (SHALLOT or NEWS) becomes The Glomerulus once, with its ticker if you never changed the
+sample one. If you had named your network yourself, it keeps its name and the classic look, with no
+slogan, until you pick a theme. Pick a **Theme** at the top of the page:
+
+- **The Glomerulus** (the default): kidney maroon and filtered gold. The rundown is printed on the
+  network's letterhead, and the bug, lower third and ticker shout in Impact.
+- **Classic newsroom**: the original graphite and signal-red look.
+
+The theme changes the page straight away. Viewers see it on the bug, lower third and ticker the next
+time you take each one, and **Preview** shows it before then. Changing the theme is one step in
+**Undo**, like any other edit.
+
 Choose **Record segments** for a report that will be edited into one episode:
 
 1. Pick a rundown item, assign its scene, target length, presenter, role, location and headline.
@@ -590,8 +606,8 @@ Choose **Record segments** for a report that will be edited into one episode:
 
 Choose **Live newsdesk** to use the same rundown on a live broadcast. Start the platforms from
 **Go Live**, then use **Take to air** to apply the selected scene and the engine's real transition.
-Editing a name, headline or script does not change the viewers' picture until you take it. The bug,
-lower third and ticker can also be taken or removed one at a time.
+Editing a name, headline, script or the theme does not change the viewers' picture until you take it.
+The bug, lower third and ticker can also be taken or removed one at a time.
 Press **Take News off air** to remove all News graphics and clear the on-air story. The current scene
 stays on and your stream keeps running.
 
@@ -605,8 +621,10 @@ on-stream graphics.
 The **Broadcast kit** at the bottom names the standard pieces of a complete news package:
 rundown, program monitor, anchor shot, package/B-roll, lower third, network bug, headline slug,
 ticker, full screen, transition, teleprompter and audio mix. Each one points to the place where it
-is built in Stream Studio. Managed News text starts in the normal **Text & banners** model,
-so its position and look can still be refined on that page.
+is built in Stream Studio. The managed News text (**News network bug**, **News lower third** and
+**News ticker**) starts in the normal **Text & banners** model, so its position and look can still be
+refined on that page. A colour or font you set there stays until you pick another theme; its size and
+position always stay.
 
 ### Record streams, save highlights and edit in ReelForge
 
@@ -1053,8 +1071,9 @@ never tries to work out who anyone is.
   warmer**).
 - **Makeup** (tick the ones you want): **Foundation** (**Colour**, **Coverage**), **Brow sides** (**Colour**,
   **Strength**: a tint on the skin at the sides of your eyebrows), **Blush**
-  (**Colour**, **Strength**, **Size**, **Height**), **Contour** and **Highlight** (**Colour**,
-  **Strength**), **Lipstick** (**Colour**, **Strength**, **Finish**: **Matte**, **Satin**, **Gloss** or
+  (**Colour**, **Strength**, **Size**, **Height**), **Contour** (**Colour**, **Strength**),
+  **Highlight** (**Colour**, **Strength**, **Softness**: how gently it fades into the skin around it),
+  **Lipstick** (**Colour**, **Strength**, **Finish**: **Matte**, **Satin**, **Gloss** or
   **Metallic**, then **Shine**, **Lip liner** with its own **Lip liner colour**, and **Fuller lips**), **Eyeshadow** (**Lid colour**, **Crease colour**,
   **Strength**, **Sparkle**, **Reach**, plus **Inner corner** and **Outer corner** with their own colours),
   **Eyeliner** (**Colour**, **Strength**, **Thickness**,
@@ -1063,7 +1082,10 @@ never tries to work out who anyone is.
 - **Following your face** (a part you open) has **Keep it steady** (higher stops the makeup wobbling
   when you hold still, lower follows quick head movements more closely) and **How often it looks for
   your face** (4 to 30 times a second, 20 to start with: lower goes easier on your PC, higher keeps
-  up better when you move around a lot).
+  up better when you move around a lot). Blinks, small moves of your eyes, brows and lips and the
+  start of a head movement are followed closely even with **Keep it steady** turned right up, and the
+  eyes most closely of all. When your head tilts, the makeup tilts with it between one look and the
+  next.
 - **My looks:** **Save this look…** keeps your settings under a name (up to 100 looks). Click one to
   use it, or use its menu to **Rename…** or **Delete** it. **Save this look to a file…** and **Open a
   look from a file…** share a look as a small `.json` file.
@@ -1078,6 +1100,8 @@ Good to know:
 - It doesn't know what's in front of your face, so a cup, a hand or a microphone over your lips can
   pick up lipstick colour.
 - It works on ordinary (SDR) pictures.
+- It looks at the picture before it draws, so makeup can trail a little behind a very quick move, like a
+  fast head turn or a blink.
 - It uses some of your PC's power while a face is in view (very little when there isn't one). If your
   stream or recording stutters, lower **How often it looks for your face**.
 
@@ -2309,7 +2333,7 @@ words; this section has the details.
 
 | Folder | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private News rundown, teleprompter scripts, transition choice and links to recorded takes; never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch, Kick and YouTube sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
+| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private [News](#news-produce-a-news-broadcast) rundown, teleprompter scripts, transition choice, theme, network name and slogan, and links to recorded takes; the scripts and take links are never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch, Kick and YouTube sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
 | `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |
@@ -2404,7 +2428,7 @@ Open **Settings**, then **Help**, then **Problems and logs**:
 - **Keep notes and logs for** 7, 14 or 30 days. Stream Studio never deletes a log less than 30 days old when it starts, then trims the notes, its logs and the video engine's logs to the number you picked.
 - **Write extra detail** adds more steps to the log (and to the video engine's log) to help find a problem. Keys are still hidden, and it all stays on this PC. Turn it off again when you're done: logs get bigger.
 - **Copy help info** copies a short summary (versions and recent log lines, keys hidden) to share when you ask for help.
-- **Save a problem report** saves a zip where you choose, containing help info, recent notes and app and video engine logs. Keys and profile paths are masked again; at most 20 MB of text from the chosen retention period is included. Nothing is sent.
+- **Save a problem report** (or **Try again** if saving didn't work) saves a zip where you choose, named like "Stream Studio problem report 2026-11-25.zip". It holds only the notes, the app's logs, the video engine's logs and crash files, and the help info text, for the days you chose to keep, newest first, up to 20 MB of text (if there's more, older files are left out and a small note in the zip says how many). Keys are masked again as it goes in. Your full settings file, unmasked keys, scenes, pictures, videos and News scripts are never included; the help info may contain selected settings and your configured destinations' server URLs, so review it before sharing. It is saved only where you pick and nothing is sent. It isn't a change, so it isn't in the Undo list.
 - **Open notes folder** and **Open log folder** show the files; **Delete all notes** removes the notes.
 - If the last time Stream Studio ended unexpectedly, a small message at the top says so, with **See help info** and **Dismiss**.
 ## Troubleshooting
@@ -2488,7 +2512,7 @@ serves the overlay on `127.0.0.1` and shares one set of services with the UI.
 
 | Project | What it does |
 |---|---|
-| `src/StreamStudio.App` | The WPF shell, Blazor pages, tray icon, hotkeys and app host, plus the chat window over a game (`GameChatWindow`, a plain WPF window with no web view, and `Shell/ChatWindowNative`), the pop-out soundboard (`GameSoundboardWindow`, which shares `Shell/ChatWindowNative`) and the camera window (`Shell/CameraPopOutWindow`, a plain Win32 window with a fixed window class so TikTok LIVE Studio's window capture finds it again, painted with GDI from the engine's frames on its own thread by `Shell/CameraWindowHost`). `Components/Studio/FaceLookEditor` is the Makeup and touch-up editor and `QuickMakeupCard` the switch on Go Live and Record. |
+| `src/StreamStudio.App` | The WPF shell, Blazor pages, tray icon, hotkeys and app host, plus the chat window over a game (`GameChatWindow`, a plain WPF window with no web view) and the pop-out soundboard (`GameSoundboardWindow`), which share `Shell/Windows/OverlayGameWindow` and `Shell/ChatWindowNative`, and the camera window (`Shell/CameraPopOutWindow`, a plain Win32 window with a fixed window class so TikTok LIVE Studio's window capture finds it again, painted with GDI from the engine's frames on its own thread by `Shell/CameraWindowHost`). All three are shown and hidden through `Shell/ReconcilingWindowHost` and share the Windows calls in `Shell/User32`. `Components/Studio/FaceLookEditor` is the Makeup and touch-up editor and `QuickMakeupCard` the switch on Go Live and Record. |
 | `src/StreamStudio.Core` | Settings, secrets (DPAPI), media library, studio model, tools download, relay engine (MediaMTX + one FFmpeg per platform), read-only chat (`Chat/`: `IChatFeed` merges every platform's chat into one list, each message tagged with its platform, with one connection per platform shared by the chat panel, the chat window over a game (`ChatWindow`, with its emote pictures in `EmoteImages`), the Chat overlay page and the overlay; Twitch, read anonymously in `TwitchChat/`, is its only source for now) and OBS: the WebSocket client, the Studio service (scenes, sources, layout, audio and live picture through `IObsStudio`, `IObsAudio` and `IObsPreview`), stream quality (`IObsQuality`), OBS's profile files (`IObsProfile`) and starting/closing OBS (`IObsProcess`). `Engine/` starts and watches the built-in video engine (`IEngineSupervisor`), reads its preview, asks it for the camera window's frames (`IEngineFrameFeed`) and keeps chat from other sites off TikTok's picture (`TikTokChatGuard`). `FaceLooks/` keeps the saved makeup looks (`FaceLookLibrary`, `FaceLookFiles`) and adds, removes and switches the makeup effect on the cameras in the picture (`FaceLookFilter`, `QuickMakeup`); every word the editor shows is in `Presentation/FaceLooks/FaceLookWords`. `Camera/` decides what the camera window shows and remembers it (`ICameraWindow`). Pages only talk to these interfaces and the presenters in `Presentation/`. |
 | `src/StreamStudio.Engine` | The built-in video engine: a windowless x64 process that runs libobs 32.2.2 (the engine inside OBS Studio) through P/Invoke, answers the app over a named pipe the way obs-websocket 5 would, streams to the relay's ingest and writes the live preview into shared memory, and the camera window's frames into another piece of shared memory (`Runtime/FrameFeedRenderer`). `Makeup/` is the Makeup and touch-up video filter (`streamstudio_makeup`): a worker of its own finds the faces with two models (run through ONNX Runtime on the CPU), and the filter draws the look with its own shader. |
 | `src/StreamStudio.Engine.Contracts` | What the app and the engine share: the pipe protocol, the preview's shared-memory layout, the engine's exit codes and the makeup look (`FaceLooks/`, where `FaceLookSchema` lists every setting once). |
@@ -2880,7 +2904,7 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   tray balloon once each time the window opens (`ChatWindowPresenter.ShortcutProblem`, at most 255
   characters, cut in the problem part, never in the way out), and the toolbar's hint
   (`ChatWindowPresenter.LockHint`) says to unlock it from the tray or the chat in Studio, which both have a
-  Lock/Unlock button while it's open, as does the **Chat overlay** page. `ChatWindowNative.KeepOutOfCaptures` asks Windows for
+  Lock/Unlock button while it's open, as does the **Chat overlay** page. `User32.KeepOutOfCaptures` asks Windows for
   `WDA_EXCLUDEFROMCAPTURE` once the window has a handle, again after it's shown if that didn't take, and
   reads the answer back with `GetWindowDisplayAffinity`; only a read-back of `0x11` counts as left out.
   On Windows older than 10 version 2004 (which Stream Studio doesn't support) captures would show an
@@ -2911,14 +2935,14 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   again fully on that screen, locked, with clicks going through, and is still remembered as open after
   Stream Studio quits. They take about 4 minutes.
 - **The pop-out soundboard (0.10).** `GameSoundboardWindow` is a plain WPF window like `GameChatWindow`, and
-  uses the same `ChatWindowNative` code to stay out of the game's way: `WS_EX_TOOLWINDOW` and
+  shares its base, `OverlayGameWindow`, to stay out of the game's way: `WS_EX_TOOLWINDOW` and
   `WS_EX_NOACTIVATE` without `WS_EX_APPWINDOW`, `ShowActivated="False"`, `MA_NOACTIVATE`, `SWP_NOACTIVATE` on
   every `WM_WINDOWPOSCHANGING`, its extended style kept on `WM_STYLECHANGING`, and a `WM_ACTIVATE` logged as
   a warning. She clicks it, so it never gets `WS_EX_TRANSPARENT` and has no lock. Nothing on it can take
   focus (`Focusable="False"`, `IsTabStop="False"`). It moves and resizes itself while the mouse button is
   down after a press on it (following `GetCursorPos` every 15 ms, only then), and when a move takes it onto a
   screen with other scaling, it's resized for that screen straight away and put back under the mouse, as the
-  chat window is since 0.9. `ChatWindowNative.KeepOutOfCaptures` leaves it out of screen captures
+  chat window is since 0.9. `User32.KeepOutOfCaptures` leaves it out of screen captures
   (`WDA_EXCLUDEFROMCAPTURE`, read back). `WindowPlacementMath.SoundboardWindow` puts it back fully on the
   screen most of it was on, or at its default spot (360x320 at the main screen's scaling, near the left
   edge, halfway down, away from the chat window's) when it was never moved or that screen is gone.

@@ -139,13 +139,11 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
         {
             var session = account.Session;
             if (session is null) return SoundRewardResult.Failed("Connect Twitch first.");
-            var reply = await account.CallAsync((s, ct) => SameAccount(session, s)
-                ? api.CreateRewardAsync(s, new TwitchRewardDetails(name.Trim(), cost, cooldownSeconds), ct)
-                : Task.FromResult(TwitchReply<TwitchReward>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
+            var reply = await CallSameAccountAsync(session, (s, ct) => api.CreateRewardAsync(s, new TwitchRewardDetails(name.Trim(), cost, cooldownSeconds), ct), cancellationToken).ConfigureAwait(false);
             if (!reply.Ok)
             {
                 var failure = Problem(reply.Kind);
-                var refused = reply.Kind is TwitchReplyKind.BadRequest or TwitchReplyKind.Unauthorized or TwitchReplyKind.Forbidden or TwitchReplyKind.NotFound or TwitchReplyKind.RateLimited or TwitchReplyKind.NotConnected or TwitchReplyKind.SignInLost;
+                var refused = reply.Kind.IsRefusal() || reply.Kind is TwitchReplyKind.RateLimited or TwitchReplyKind.NotConnected or TwitchReplyKind.SignInLost;
                 return refused
                     ? failure
                     : new SoundRewardResult(false, failure.Error + " Twitch may have created a disabled reward; check Twitch before trying again.", MayHaveBeenMade: true);
@@ -158,9 +156,7 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
                 return Made(SoundRewardResult.MadeButFailed("The sound couldn't be saved. The reward was left disabled on Twitch; if it disappears after restarting, remove it on Twitch before trying again."));
             if (media.GetPath(soundMediaId) is null)
                 return Made(SoundRewardResult.MadeButFailed("The sound file is missing. The reward was left disabled on Twitch; choose another sound before resuming it."));
-            var enabled = await account.CallAsync((s, ct) => SameAccount(session, s)
-                ? api.SetRewardAvailabilityAsync(s, remote.Id, true, false, ct)
-                : Task.FromResult(TwitchReply<TwitchReward>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
+            var enabled = await CallSameAccountAsync(session, (s, ct) => api.SetRewardAvailabilityAsync(s, remote.Id, true, false, ct), cancellationToken).ConfigureAwait(false);
             var refreshed = await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
             return Made(enabled.Ok ? WithRefreshWarning(refreshed) : SoundRewardResult.MadeButFailed("The sound was saved, but Twitch didn't confirm the reward was enabled. Refresh and check its status."));
         }
@@ -176,9 +172,7 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
         {
             var session = account.Session;
             if (session is null || !Mappings(session).Any(r => r.RewardId == id)) return SoundRewardResult.Failed("This reward isn't available for the connected Twitch account.");
-            var reply = await account.CallAsync((s, ct) => SameAccount(session, s)
-                ? api.UpdateRewardAsync(s, id, new TwitchRewardDetails(name.Trim(), cost, cooldownSeconds), ct)
-                : Task.FromResult(TwitchReply<TwitchReward>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
+            var reply = await CallSameAccountAsync(session, (s, ct) => api.UpdateRewardAsync(s, id, new TwitchRewardDetails(name.Trim(), cost, cooldownSeconds), ct), cancellationToken).ConfigureAwait(false);
             if (!reply.Ok) return Problem(reply.Kind);
             SaveMapping(session, id, soundMediaId, soundName, volume);
             if (!await studio.FlushAndConfirmAsync().ConfigureAwait(false))
@@ -202,9 +196,7 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
                 return SoundRewardResult.Failed("The sound isn't saved yet. Fix the storage problem before enabling the reward.");
             if (!paused && media.GetPath(mapping.SoundMediaId) is null)
                 return SoundRewardResult.Failed("The sound file is missing. Edit the reward and choose another sound before resuming it.");
-            var reply = await account.CallAsync((s, ct) => SameAccount(session, s)
-                ? api.SetRewardAvailabilityAsync(s, id, true, paused, ct)
-                : Task.FromResult(TwitchReply<TwitchReward>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
+            var reply = await CallSameAccountAsync(session, (s, ct) => api.SetRewardAvailabilityAsync(s, id, true, paused, ct), cancellationToken).ConfigureAwait(false);
             if (!reply.Ok) return Problem(reply.Kind);
             if (mapping.PausedByStreamStudio)
             {
@@ -249,9 +241,7 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
 
             var results = await Task.WhenAll(candidates.Select(async reward =>
             {
-                var changed = await account.CallAsync((current, ct) => SameAccount(session, current)
-                    ? api.SetRewardAvailabilityAsync(current, reward.Id, true, true, ct)
-                    : Task.FromResult(TwitchReply<TwitchReward>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
+                var changed = await CallSameAccountAsync(session, (s, ct) => api.SetRewardAvailabilityAsync(s, reward.Id, true, true, ct), cancellationToken).ConfigureAwait(false);
                 if (!changed.Ok)
                     logger.LogWarning("Twitch sound reward {RewardId} could not be paused while quitting ({Kind}).", reward.Id, changed.Kind);
                 return changed.Ok ? reward.Id : null;
@@ -295,9 +285,7 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
                     continue;
                 }
 
-                var changed = await account.CallAsync((current, ct) => SameAccount(session, current)
-                    ? api.SetRewardAvailabilityAsync(current, reward.Id, true, false, ct)
-                    : Task.FromResult(TwitchReply<TwitchReward>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
+                var changed = await CallSameAccountAsync(session, (s, ct) => api.SetRewardAvailabilityAsync(s, reward.Id, true, false, ct), cancellationToken).ConfigureAwait(false);
                 if (changed.Ok) clear.Add(mapping.RewardId);
                 else logger.LogWarning("Twitch sound reward {RewardId} could not be restored ({Kind}).", reward.Id, changed.Kind);
             }
@@ -321,15 +309,11 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
         {
             var session = account.Session;
             if (session is null || !Mappings(session).Any(r => r.RewardId == id)) return SoundRewardResult.Failed("This reward isn't available for the connected Twitch account.");
-            var pause = await account.CallAsync((s, ct) => SameAccount(session, s)
-                ? api.SetRewardAvailabilityAsync(s, id, true, true, ct)
-                : Task.FromResult(TwitchReply<TwitchReward>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
+            var pause = await CallSameAccountAsync(session, (s, ct) => api.SetRewardAvailabilityAsync(s, id, true, true, ct), cancellationToken).ConfigureAwait(false);
             if (!pause.Ok && pause.Kind != TwitchReplyKind.NotFound) return Problem(pause.Kind);
             if (pause.Ok)
             {
-                var pending = await account.CallAsync((s, ct) => SameAccount(session, s)
-                    ? api.HasUnfulfilledRedemptionsAsync(s, id, ct)
-                    : Task.FromResult(TwitchReply<TwitchPendingRedemptions>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
+                var pending = await CallSameAccountAsync(session, (s, ct) => api.HasUnfulfilledRedemptionsAsync(s, id, ct), cancellationToken).ConfigureAwait(false);
                 if (!pending.Ok || pending.Value!.Any)
                 {
                     await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
@@ -338,8 +322,7 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
                         : "The reward was paused, but Twitch couldn't confirm whether redemptions are pending. Refresh and try again.");
                 }
             }
-            var reply = await account.CallAsync((s, ct) => SameAccount(session, s)
-                ? api.DeleteRewardAsync(s, id, ct) : Task.FromResult(TwitchReply<TwitchDone>.Of(TwitchReplyKind.NotConnected)), cancellationToken).ConfigureAwait(false);
+            var reply = await CallSameAccountAsync(session, (s, ct) => api.DeleteRewardAsync(s, id, ct), cancellationToken).ConfigureAwait(false);
             if (!reply.Ok && reply.Kind != TwitchReplyKind.NotFound)
             {
                 var failure = Problem(reply.Kind);
@@ -382,6 +365,11 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
         reward.BroadcasterId == session.UserId && reward.ClientIdFingerprint == Fingerprint(session.ClientId);
 
     private bool SameAccount(TwitchSession session) => account.Session is { } current && SameAccount(session, current);
+
+    /// <summary>Calls Twitch only while she's still connected as <paramref name="session"/>'s account; otherwise nothing is sent and the answer is NotConnected.</summary>
+    private Task<TwitchReply<T>> CallSameAccountAsync<T>(TwitchSession session, Func<TwitchSession, CancellationToken, Task<TwitchReply<T>>> call, CancellationToken cancellationToken) where T : class =>
+        account.CallAsync((current, ct) => SameAccount(session, current) ? call(current, ct) : Task.FromResult(TwitchReply<T>.Of(TwitchReplyKind.NotConnected)), cancellationToken);
+
     private static bool SameAccount(TwitchSession left, TwitchSession right) => left.UserId == right.UserId && left.ClientId == right.ClientId;
 
     private static string? Validate(string name, int cost, int? cooldown, string mediaId)

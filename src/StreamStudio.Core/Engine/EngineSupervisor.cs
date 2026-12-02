@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Hosting;
 using StreamStudio.Core.Logging;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Relay;
@@ -79,10 +80,11 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
     private readonly bool _ownsLauncher;
     private readonly IEngineHostFiles _files;
     private readonly EngineSupervisorOptions _options;
+    private readonly BackoffSchedule? _restartBackoff;
     private readonly TimeProvider _time;
     private readonly CancellationTokenSource _stopping = new();
     private readonly List<EngineNotice> _recentNotices = [];
-    private readonly object _startGate = new();
+    private readonly Lock _startGate = new();
 
     private TaskCompletionSource _wake = NewSignal();
     private TaskCompletionSource _pulse = NewSignal();
@@ -148,6 +150,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         _launcher = launcher ?? new Win32EngineProcessLauncher();
         _files = files ?? EngineHostFiles.ForApp();
         _options = options ?? new EngineSupervisorOptions();
+        _restartBackoff = _options.RestartDelays.Count == 0 ? null : new BackoffSchedule(_options.RestartDelays);
         _time = timeProvider ?? TimeProvider.System;
     }
 
@@ -894,8 +897,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
             return;
         }
 
-        var delays = _options.RestartDelays;
-        var delay = delays.Count == 0 ? TimeSpan.FromSeconds(1) : delays[Math.Min(_failuresInRow - 1, delays.Count - 1)];
+        var delay = _restartBackoff?.Delay(_failuresInRow) ?? TimeSpan.FromSeconds(1);
         _nextStartAt = now + delay;
         SetStatus(new BuiltInEngineStatus(BuiltInEngineState.Restarting, $"{EnsureSentence(message)} Starting it again…") { Restarts = _restarts });
     }
@@ -943,27 +945,11 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
 
         Volatile.Write(ref _status, status with { Since = _time.GetUtcNow() });
         Interlocked.Exchange(ref _pulse, NewSignal()).TrySetResult();
-        try
-        {
-            StatusChanged?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "A video engine status handler failed.");
-        }
+        SafeEvents.Raise(StatusChanged, this, _logger, LogLevel.Warning, "A video engine status handler failed.");
     }
 
-    private void RaiseConnected(EngineConnection connection)
-    {
-        try
-        {
-            Connected?.Invoke(this, connection);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "A video engine connection handler failed.");
-        }
-    }
+    private void RaiseConnected(EngineConnection connection) =>
+        SafeEvents.Raise(Connected, this, connection, _logger, LogLevel.Warning, "A video engine connection handler failed.");
 
     private void RaiseNotice(EngineNoticeLevel level, string message)
     {
@@ -978,14 +964,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         }
 
         _logger.Log(level switch { EngineNoticeLevel.Error => LogLevel.Error, EngineNoticeLevel.Warning => LogLevel.Warning, _ => LogLevel.Information }, "Video engine: {Message}", message);
-        try
-        {
-            Notice?.Invoke(this, notice);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "A video engine notice handler failed.");
-        }
+        SafeEvents.Raise(Notice, this, notice, _logger, LogLevel.Warning, "A video engine notice handler failed.");
     }
 
     private void OnInputsChanged(object? sender, EventArgs e) => Wake();

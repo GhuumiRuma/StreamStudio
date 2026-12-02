@@ -90,7 +90,7 @@ public sealed class ToolsIntegrationTests : IDisposable
         Assert.DoesNotContain(files, f => f.Contains($"locale{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && !f.EndsWith("en-US.ini", StringComparison.Ordinal));
 
         // Startup re-check doesn't re-hash the ~330 MB, and still reports it ready.
-        await manager.RefreshFromDisk(checkHashes: true);
+        await manager.RefreshFromDiskAsync(checkHashes: true);
         Assert.Equal(ToolsState.Ready, manager.Status.EngineState);
     }
 }

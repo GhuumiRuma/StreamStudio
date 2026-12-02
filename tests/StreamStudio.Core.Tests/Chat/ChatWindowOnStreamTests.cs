@@ -342,6 +342,8 @@ public sealed class ChatWindowOnStreamTests : IDisposable
 
         public void Open() => throw new NotSupportedException();
 
+        public void Toggle() => throw new NotSupportedException();
+
         public void ToggleLock() => throw new NotSupportedException();
 
         public void SetLocked(bool locked) => throw new NotSupportedException();

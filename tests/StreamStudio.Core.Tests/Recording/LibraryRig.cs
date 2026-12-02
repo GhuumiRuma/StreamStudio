@@ -95,7 +95,7 @@ internal sealed class LibraryRig : IDisposable
 
     public static string[] Names(IRecordingLibrary library) => [.. library.List().Select(r => r.Name)];
 
-    /// <summary>Counts every <see cref="IRecordingLibrary.Changed"/>.</summary>
+    /// <summary>Counts every <see cref="StreamStudio.Core.Common.INotifyChanged.Changed"/> the library raises.</summary>
     public static ChangeCounter Watch(IRecordingLibrary library)
     {
         var counter = new ChangeCounter();

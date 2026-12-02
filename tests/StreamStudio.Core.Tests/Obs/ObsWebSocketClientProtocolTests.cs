@@ -10,7 +10,7 @@ public sealed class ObsWebSocketClientProtocolTests
     public async Task IdentifyUsesConfiguredSubscriptionMaskAndReidentifyChangesIt()
     {
         await using var server = await FakeObsServer.StartAsync();
-        await using var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { RequestTimeout = TimeSpan.FromSeconds(1) })
+        await using var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout, RequestTimeout = TimeSpan.FromSeconds(1) })
         {
             EventSubscriptions = ObsEventSubscriptions.Default | ObsEventSubscriptions.InputVolumeMeters,
         };
@@ -25,7 +25,7 @@ public sealed class ObsWebSocketClientProtocolTests
     public async Task RequestBatchReturnsOrderedResultsAndUnknownRequestsFail204()
     {
         await using var server = await FakeObsServer.StartAsync(availableRequests: FakeObsServer.AllRequestTypes.Where(r => r != "GetVideoSettings"));
-        await using var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { RequestTimeout = TimeSpan.FromSeconds(1) });
+        await using var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout, RequestTimeout = TimeSpan.FromSeconds(1) });
         await client.ConnectAsync("127.0.0.1", server.Port, null, TestContext.Current.CancellationToken);
 
         var results = await client.RequestBatchAsync([
@@ -44,7 +44,7 @@ public sealed class ObsWebSocketClientProtocolTests
     public async Task EventDispatchHonoursCurrentSubscriptionMask()
     {
         await using var server = await FakeObsServer.StartAsync();
-        await using var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { RequestTimeout = TimeSpan.FromSeconds(1) });
+        await using var client = new ObsWebSocketClient(NullLogger.Instance, new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout, RequestTimeout = TimeSpan.FromSeconds(1) });
         var seen = new List<string>();
         client.EventReceived += (_, e) => seen.Add(e.EventType);
         await client.ConnectAsync("127.0.0.1", server.Port, null, TestContext.Current.CancellationToken);

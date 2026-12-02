@@ -4,6 +4,7 @@ using StreamStudio.Core.Chat;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Obs;
+using StreamStudio.Core.Tests.Storage;
 using StreamStudio.Engine.Contracts.Ipc;
 
 namespace StreamStudio.Core.Tests.Engine;
@@ -326,23 +327,16 @@ public sealed class TikTokChatGuardTests
         double Number(string key) => area[key]!.GetValue<double>();
     }
 
-    private sealed class FakeStudio : IStudioStateProvider
+    /// <summary>The studio in memory; <see cref="Change"/> changes the chat overlay's settings and says <paramref name="area"/> changed.</summary>
+    private sealed class FakeStudio : InMemoryStudio
     {
-        public StudioState Current { get; } = StudioState.CreateDefault();
-
-        public event EventHandler<StudioChangedEventArgs>? Changed;
-
-        public void Change(string area, Action<ChatOverlaySettings> change)
-        {
-            change(Current.Chat);
-            Changed?.Invoke(this, new StudioChangedEventArgs(area));
-        }
+        public void Change(string area, Action<ChatOverlaySettings> change) => Update(area, state => change(state.Chat));
     }
 
     /// <summary>The engine's side of chat on TikTok, answered the way the real engine answers.</summary>
     private sealed class ChatEngine
     {
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly List<JsonObject> _sets = [];
         private JsonObject _answer = new() { ["chatBoxes"] = new JsonArray() };
         private int _gets;

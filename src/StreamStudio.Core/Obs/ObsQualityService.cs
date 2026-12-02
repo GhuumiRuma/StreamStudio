@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
+using StreamStudio.Core.Obs.Requests;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -26,11 +28,9 @@ public sealed record ObsQualityState(
 }
 
 /// <summary>OBS's stream quality: show it in plain words, apply a one-click preset, and put it back.</summary>
-public interface IObsQuality
+public interface IObsQuality : INotifyChanged
 {
     ObsQualityState Current { get; }
-
-    event EventHandler? Changed;
 
     /// <summary>Says the quality is being shown, so it is read as soon as the engine connects (and read again when it is still starting).</summary>
     void Watch();
@@ -104,8 +104,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger<ObsQualityService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly object _lock = new();
-    private ObsQualityState _current = ObsQualityState.NotConnected;
+    private readonly ObservableState<ObsQualityState> _current;
     private static readonly TimeSpan StartingRetryEvery = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan StartingRetryFor = TimeSpan.FromSeconds(10);
     private volatile bool _watched;
@@ -123,13 +122,18 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
         _paths = paths;
         _time = time;
         _logger = logger;
+        _current = new ObservableState<ObsQualityState>(ObsQualityState.NotConnected, this, SameQuality, ex => _logger.LogDebug(ex, "An OBS quality listener failed."));
         _obs.Connected += OnConnected;
         _obs.Disconnected += OnDisconnected;
     }
 
-    public ObsQualityState Current { get { lock (_lock) return _current; } }
+    public ObsQualityState Current => _current.Current;
 
-    public event EventHandler? Changed;
+    public event EventHandler? Changed
+    {
+        add => _current.Changed += value;
+        remove => _current.Changed -= value;
+    }
 
     private string RestorePointPath => Path.Combine(_paths.ObsBackupsDir, RestorePointFileName);
 
@@ -219,15 +223,15 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
 
         // OBS's stream settings include her stream key, so they're never read from OBS on another computer.
         var remote = !ObsProcessManager.IsLocalHost(_settings.Current.Obs.Host);
-        List<ObsBatchRequest> requests = [new("GetVideoSettings", null)];
-        if (!remote) requests.Add(new("GetStreamServiceSettings", null));
+        List<ObsBatchRequest> requests = [new GetVideoSettings()];
+        if (!remote) requests.Add(new GetStreamServiceSettings());
         requests.AddRange(
         [
-            Parameter("Output", "Mode"),
-            Parameter("SimpleOutput", "StreamEncoder"),
-            Parameter("SimpleOutput", "VBitrate"),
-            Parameter("AdvOut", "Encoder"),
-            Parameter("AdvOut", "ApplyServiceSettings"),
+            new GetProfileParameter("Output", "Mode"),
+            new GetProfileParameter("SimpleOutput", "StreamEncoder"),
+            new GetProfileParameter("SimpleOutput", "VBitrate"),
+            new GetProfileParameter("AdvOut", "Encoder"),
+            new GetProfileParameter("AdvOut", "ApplyServiceSettings"),
         ]);
         var answers = await _obs.RequestBatchAsync(requests, false, cancellationToken).ConfigureAwait(false);
         if (answers.Count < requests.Count) throw new ObsException("OBS didn't say what its quality settings are.");
@@ -239,7 +243,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
 
         var profile = await _profile.RefreshAsync(cancellationToken).ConfigureAwait(false);
         var video = ObsVideoSettings.FromJson(answers[0].ResponseData);
-        var customServer = service is not { Success: true } || !string.Equals(ObsSources.ReadString(service.ResponseData, "streamServiceType"), "rtmp_common", StringComparison.Ordinal);
+        var customServer = service is not { Success: true } || !string.Equals(JsonRead.Text(service.ResponseData, "streamServiceType"), "rtmp_common", StringComparison.Ordinal);
         var advanced = string.Equals(Value(mode), "Advanced", StringComparison.OrdinalIgnoreCase);
         ObsQualityInfo info;
         if (advanced)
@@ -266,12 +270,6 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
         else if (profile.Location is null) problem = (profile.Problem ?? "Stream Studio can't find OBS's settings files.") + " Until then, it can only show OBS's quality.";
 
         return new ObsQualityState(info, problem, ObsQuality.Describe(info), ObsQuality.Warnings(info), ObsQuality.MatchingPreset(info), restore is not null, restore?.CreatedAt);
-
-        static ObsBatchRequest Parameter(string category, string name) =>
-            new("GetProfileParameter", new JsonObject { ["parameterCategory"] = category, ["parameterName"] = name });
-
-        static string? Value(ObsBatchResult result) =>
-            result.Success ? ObsSources.ReadString(result.ResponseData, "parameterValue") ?? ObsSources.ReadString(result.ResponseData, "defaultParameterValue") : null;
     }
 
     /// <summary>
@@ -283,29 +281,25 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
         if (!_obs.IsConnected) return ObsQualityState.EngineStarting;
         var results = await _obs.RequestBatchAsync(
             [
-                new("GetVideoSettings", null),
-                EngineParameter("Output", "Mode"),
-                EngineParameter("SimpleOutput", "StreamEncoder"),
-                EngineParameter("SimpleOutput", "VBitrate"),
-                EngineParameter("AdvOut", "Encoder"),
+                new GetVideoSettings(),
+                new GetProfileParameter("Output", "Mode"),
+                new GetProfileParameter("SimpleOutput", "StreamEncoder"),
+                new GetProfileParameter("SimpleOutput", "VBitrate"),
+                new GetProfileParameter("AdvOut", "Encoder"),
             ],
             false,
             cancellationToken).ConfigureAwait(false);
         if (results.Count < 5 || !results[0].Success) throw new ObsException("The video engine didn't say what its quality settings are.");
 
         var video = ObsVideoSettings.FromJson(results[0].ResponseData);
-        var advanced = string.Equals(EngineValue(results[1]), "Advanced", StringComparison.OrdinalIgnoreCase);
-        var encoder = EngineEncoderId(advanced ? EngineValue(results[4]) : EngineValue(results[2]));
-        var bitrate = int.TryParse(EngineValue(results[3]), NumberStyles.Integer, CultureInfo.InvariantCulture, out var kbps) ? kbps : (int?)null;
+        var advanced = string.Equals(Value(results[1]), "Advanced", StringComparison.OrdinalIgnoreCase);
+        var encoder = EngineEncoderId(advanced ? Value(results[4]) : Value(results[2]));
+        var bitrate = int.TryParse(Value(results[3]), NumberStyles.Integer, CultureInfo.InvariantCulture, out var kbps) ? kbps : (int?)null;
         var info = new ObsQualityInfo(video, true, encoder, "CBR", bitrate, ObsQualityPreset.KeyframeSeconds, false, _obs.Capabilities.ObsVersion);
         return new ObsQualityState(info, null, ObsQuality.Describe(info, builtInEngine: true), ObsQuality.Warnings(info), ObsQuality.MatchingPreset(info), false, null);
     }
 
-    private static ObsBatchRequest EngineParameter(string category, string name) =>
-        new("GetProfileParameter", new JsonObject { ["parameterCategory"] = category, ["parameterName"] = name });
-
-    private static string? EngineValue(ObsBatchResult result) =>
-        result.Success ? ObsSources.ReadString(result.ResponseData, "parameterValue") ?? ObsSources.ReadString(result.ResponseData, "defaultParameterValue") : null;
+    private static string? Value(ObsBatchResult result) => result.Success ? GetProfileParameter.Read(result.ResponseData) : null;
 
     /// <summary>The engine's encoder as an Advanced-mode id (what <see cref="ObsQuality"/> expects); the engine never switches it for a preset.</summary>
     internal static string? EngineEncoderId(string? value) => ObsQuality.FamilyOf(value) switch
@@ -332,8 +326,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
 
         try
         {
-            var status = await _obs.RequestAsync("GetStreamStatus", cancellationToken: cancellationToken).ConfigureAwait(false);
-            if (ObsSources.ReadBool(status, "outputActive") == true) return ObsActionResult.Failure("You're live, so the quality can't change right now. Stop streaming first, then pick the preset again.");
+            if (await _obs.SendAsync(new GetStreamStatus(), cancellationToken).ConfigureAwait(false)) return ObsActionResult.Failure("You're live, so the quality can't change right now. Stop streaming first, then pick the preset again.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -346,7 +339,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
             progress?.Report(VideoStep(info.Video, newVideo));
             try
             {
-                await _obs.RequestAsync("SetVideoSettings", VideoRequest(newVideo), cancellationToken).ConfigureAwait(false);
+                await _obs.SendAsync(new SetVideoSettings(newVideo), cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -361,15 +354,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
             progress?.Report("Changing the bitrate…");
             try
             {
-                await _obs.RequestAsync(
-                    "SetProfileParameter",
-                    new JsonObject
-                    {
-                        ["parameterCategory"] = "SimpleOutput",
-                        ["parameterName"] = "VBitrate",
-                        ["parameterValue"] = preset.BitrateKbps.ToString(CultureInfo.InvariantCulture),
-                    },
-                    cancellationToken).ConfigureAwait(false);
+                await _obs.SendAsync(new SetProfileParameter("SimpleOutput", "VBitrate", preset.BitrateKbps.ToString(CultureInfo.InvariantCulture)), cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -423,7 +408,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
                 progress?.Report(VideoStep(info.Video, newVideo));
                 try
                 {
-                    await _obs.RequestAsync("SetVideoSettings", VideoRequest(newVideo), cancellationToken).ConfigureAwait(false);
+                    await _obs.SendAsync(new SetVideoSettings(newVideo), cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -529,7 +514,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
                 progress?.Report("Putting the picture size back…");
                 try
                 {
-                    await _obs.RequestAsync("SetVideoSettings", VideoRequest(oldVideo), cancellationToken).ConfigureAwait(false);
+                    await _obs.SendAsync(new SetVideoSettings(oldVideo), cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -601,7 +586,7 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
         if (!_obs.IsConnected) return false;
         try
         {
-            await _obs.RequestAsync("SetVideoSettings", VideoRequest(video), CancellationToken.None).ConfigureAwait(false);
+            await _obs.SendAsync(new SetVideoSettings(video), CancellationToken.None).ConfigureAwait(false);
             return true;
         }
         catch (Exception ex)
@@ -610,14 +595,6 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
             return false;
         }
     }
-
-    internal static JsonObject VideoRequest(ObsVideoSettings video) => new()
-    {
-        ["outputWidth"] = video.OutputWidth,
-        ["outputHeight"] = video.OutputHeight,
-        ["fpsNumerator"] = video.FpsNumerator,
-        ["fpsDenominator"] = video.FpsDenominator,
-    };
 
     internal ObsQualityRestorePoint? LoadRestorePoint()
     {
@@ -656,25 +633,10 @@ internal sealed class ObsQualityService : IObsQuality, IDisposable
     private static bool SamePath(string a, string b) =>
         string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
-    private void Publish(ObsQualityState next)
-    {
-        bool changed;
-        lock (_lock)
-        {
-            changed = !Equivalent(_current, next);
-            _current = next;
-        }
+    private void Publish(ObsQualityState next) => _current.Update(_ => next);
 
-        if (!changed) return;
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "An OBS quality listener failed.");
-        }
-    }
+    private static readonly IEqualityComparer<ObsQualityState> SameQuality =
+        EqualityComparer<ObsQualityState>.Create((a, b) => ReferenceEquals(a, b) || (a is not null && b is not null && Equivalent(a, b)));
 
     private static bool Equivalent(ObsQualityState a, ObsQualityState b) =>
         a.Info == b.Info && a.Problem == b.Problem && a.MatchingPreset == b.MatchingPreset && a.CanRestore == b.CanRestore && a.RestorePointCreatedAt == b.RestorePointCreatedAt

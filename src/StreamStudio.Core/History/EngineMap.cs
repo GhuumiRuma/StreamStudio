@@ -51,7 +51,7 @@ public sealed class ItemRef
 /// </summary>
 public sealed class EngineMap
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Func<long> _session;
     private readonly Dictionary<string, SceneRef> _scenes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SourceRef> _sources = new(StringComparer.Ordinal);

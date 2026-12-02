@@ -219,7 +219,7 @@ internal sealed class NAudioAudioDevices(TimeProvider time, ILogger<NAudioAudioD
     /// <summary>One device being listened to. Its sound goes straight on to whoever asked for it.</summary>
     private sealed class NAudioInput : IAudioInput
     {
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly WasapiRecorder _recorder;
         private readonly MMDevice _device;
         private readonly TimeProvider _time;
@@ -249,7 +249,7 @@ internal sealed class NAudioAudioDevices(TimeProvider time, ILogger<NAudioAudioD
 
         public event AudioPacketHandler? Packet;
 
-        public event Action<AudioInputProblem?>? Stopped;
+        public event EventHandler<AudioInputProblem?>? Stopped;
 
         public void Start()
         {
@@ -384,7 +384,7 @@ internal sealed class NAudioAudioDevices(TimeProvider time, ILogger<NAudioAudioD
 
                 // A device that went away is "lost" here; the others keep what Windows said.
                 var lost = problem is null or AudioInputProblem.NoDevice or AudioInputProblem.Failed;
-                Stopped?.Invoke(lost ? AudioInputProblem.Lost : problem);
+                Stopped?.Invoke(this, lost ? AudioInputProblem.Lost : problem);
             }
             catch (Exception ex)
             {

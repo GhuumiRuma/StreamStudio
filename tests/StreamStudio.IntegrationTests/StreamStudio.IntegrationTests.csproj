@@ -58,6 +58,11 @@
     <Compile Include="..\StreamStudio.Core.Tests\Obs\FakeObsServer.cs" Link="Shell\FakeObsServer.cs" />
   </ItemGroup>
 
+  <!-- The in-memory settings and studio that Core's tests use. -->
+  <ItemGroup>
+    <Compile Include="..\StreamStudio.Core.Tests\Storage\InMemoryStateStore.cs" Link="Storage\InMemoryStateStore.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>

@@ -1,7 +1,7 @@
 @* The friendly box at the top of Studio and Go Live when OBS isn't ready: closed, connecting, missing
    its password... with the one button that fixes it. Shows nothing once OBS is connected. With the built-in
    video engine it says what the engine is doing instead (downloading, starting, restarting) and never mentions OBS. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsProcess Process
 @inject IObsController Obs
 @inject ISettingsService Settings
@@ -55,17 +55,17 @@
 
     protected override void OnInitialized()
     {
-        Process.StatusChanged += OnChanged;
-        Obs.StatusChanged += OnConnectionChanged;
-        Engine.StatusChanged += OnChanged;
-        Tools.Changed += OnChanged;
-        Settings.Changed += OnChanged;
+        Watch(h => Process.StatusChanged += h, h => Process.StatusChanged -= h, Recalculate);
+        Watch(h => Obs.StatusChanged += h, h => Obs.StatusChanged -= h, OnConnectionChanged);
+        Watch(h => Engine.StatusChanged += h, h => Engine.StatusChanged -= h, Recalculate);
+        Watch(Tools, Recalculate);
+        Watch(Settings, Recalculate);
         _watch = Process.Watch();
         Process.Refresh();
         Recalculate();
     }
 
-    private void Recalculate()
+    private bool Recalculate()
     {
         _view = Settings.Current.UsesBuiltInEngine()
             ? StudioPresenter.EngineBanner(Engine.Status, Obs.Status, Tools.Status)
@@ -74,21 +74,16 @@
         {
             _error = null;
         }
+
+        return true;
     }
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        Recalculate();
-        StateHasChanged();
-    });
-
     // A dropped connection often means OBS was closed, so check that now rather than at the next watch.
-    private void OnConnectionChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool OnConnectionChanged()
     {
         Process.Refresh();
-        Recalculate();
-        StateHasChanged();
-    });
+        return Recalculate();
+    }
 
     private async Task RunAsync()
     {
@@ -141,13 +136,9 @@
         }
     }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        Process.StatusChanged -= OnChanged;
-        Obs.StatusChanged -= OnConnectionChanged;
-        Engine.StatusChanged -= OnChanged;
-        Tools.Changed -= OnChanged;
-        Settings.Changed -= OnChanged;
-        _watch?.Dispose();
+        if (disposing) _watch?.Dispose();
+        base.Dispose(disposing);
     }
 }

@@ -17,7 +17,7 @@ internal sealed class FakeObsServer : IAsyncDisposable
     public const string OverlayName = "Stream Studio Overlay";
 
     private readonly WebApplication _app;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly SemaphoreSlim _send = new(1, 1);
     private WebSocket? _socket;
     private string? _authPassword;

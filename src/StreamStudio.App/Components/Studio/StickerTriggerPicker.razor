@@ -1,5 +1,5 @@
 @using StreamStudio.Core.Studio
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IStudioService Studio
 
 @* Choose which stickers (or sticker group) an event shows, and how long they stay. Used by sounds, alerts, rewards, goals and timers. *@
@@ -47,9 +47,7 @@
     private IReadOnlyList<StickerGroup> Groups => Studio.Current.StickerGroups;
     private StickerTrigger Current => Value ?? new StickerTrigger();
 
-    protected override void OnInitialized() => Studio.Changed += OnChanged;
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    protected override void OnInitialized() => Watch(Studio);
 
     private void ToggleSticker(string id, bool include) => Change(t =>
     {
@@ -63,6 +61,4 @@
         mutate(next);
         return ValueChanged.InvokeAsync(next.IsEmpty ? null : next);
     }
-
-    public void Dispose() => Studio.Changed -= OnChanged;
 }

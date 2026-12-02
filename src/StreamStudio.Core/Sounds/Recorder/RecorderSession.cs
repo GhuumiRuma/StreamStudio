@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Audio;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Presentation.Recording;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
@@ -27,7 +28,7 @@ public enum RecorderPhase
 /// background, so everything is guarded by one lock. <see cref="Changed"/> is raised, and devices are closed, outside it
 /// (closing a device waits for its thread, which may be waiting for the lock).
 /// </remarks>
-public sealed class RecorderSession : IDisposable
+public sealed class RecorderSession : IDisposable, INotifyChanged
 {
     private const int Rate = RecordingTimeline.Rate;
     private const long UnitsPerSecond = 10_000_000;
@@ -49,7 +50,7 @@ public sealed class RecorderSession : IDisposable
     private readonly TimeProvider _time;
     private readonly Action<RecorderSettings>? _remember;
     private readonly ILogger _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Slot _microphone;
     private readonly Slot _speakers;
     private readonly Slot[] _slots;
@@ -830,7 +831,7 @@ public sealed class RecorderSession : IDisposable
     private void Attach(Slot slot, IAudioInput input)
     {
         input.Packet += (data, timestamp, silent, discontinuity) => OnPacket(slot, input, data, timestamp, silent, discontinuity);
-        input.Stopped += why => OnStopped(slot, input, why);
+        input.Stopped += (_, why) => OnStopped(slot, input, why);
     }
 
     /// <summary>Sound from a device, on its own thread. It must never throw (that would end the program).</summary>

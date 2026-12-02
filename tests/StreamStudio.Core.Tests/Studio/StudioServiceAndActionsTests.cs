@@ -1,5 +1,7 @@
+using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using StreamStudio.Core.History;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
@@ -58,7 +60,7 @@ public sealed class StudioServiceTests : IDisposable
     {
         var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
         using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
-        var gate = (SemaphoreSlim)typeof(StudioService).GetField("_saveGate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(service)!;
+        var gate = (SemaphoreSlim)PrivateField("_saveGate").GetValue(service)!;
         await gate.WaitAsync(TestContext.Current.CancellationToken);
 
         // The change is already taken by a save that is still writing, so nothing is dirty.
@@ -75,8 +77,7 @@ public sealed class StudioServiceTests : IDisposable
     {
         var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
         using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
-        var inFlight = typeof(StudioService).GetField("_savesInFlight", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        Assert.NotNull(inFlight);
+        var inFlight = PrivateField("_savesInFlight");
         inFlight.SetValue(service, 1);
 
         var flush = service.FlushAsync();
@@ -92,7 +93,7 @@ public sealed class StudioServiceTests : IDisposable
     {
         var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
         using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
-        var gate = (SemaphoreSlim)typeof(StudioService).GetField("_saveGate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(service)!;
+        var gate = (SemaphoreSlim)PrivateField("_saveGate").GetValue(service)!;
         await gate.WaitAsync();
         service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 2);
         var older = service.FlushAndConfirmAsync();
@@ -147,6 +148,133 @@ public sealed class StudioServiceTests : IDisposable
         Assert.Equal("group", saved.Sounds[0].GroupId);
         Assert.Equal("#ABCDEF", saved.Sounds[0].Color);
         Assert.Null(saved.Sounds[1].GroupId);
+    }
+
+    [Fact]
+    public async Task A_burst_of_changes_is_saved_once_half_a_second_after_the_last_one()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        var time = new FakeTimeProvider();
+        using var service = new StudioService(paths, time, NullLogger<StudioService>.Instance);
+
+        service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 10);
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 20);
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        Assert.False(File.Exists(paths.StudioFile));
+
+        time.Advance(TimeSpan.FromMilliseconds(101));
+        await WaitUntilAsync(() => File.Exists(paths.StudioFile));
+        Assert.Contains("\"maxMessages\": 20", File.ReadAllText(paths.StudioFile));
+    }
+
+    [Fact]
+    public void Changed_says_which_area_changed_once_the_new_state_is_published()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        var seen = new List<(object? Sender, string Area, int MaxMessages)>();
+        service.Changed += (sender, e) => seen.Add((sender, e.Area, service.Current.Chat.MaxMessages));
+
+        var next = service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 12);
+
+        var only = Assert.Single(seen);
+        Assert.Same(service, only.Sender);
+        Assert.Equal((StudioAreas.Chat, 12), (only.Area, only.MaxMessages));
+        Assert.Same(next, service.Current);
+    }
+
+    [Fact]
+    public void Changes_after_the_studio_is_closed_are_refused()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        service.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => service.Update(StudioAreas.Chat, s => s.Chat.MaxMessages = 3));
+    }
+
+    [Fact]
+    public void A_damaged_studio_file_is_restored_from_its_backup_and_says_so()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        JsonFile.Save(paths.StudioFile, new StudioState { MasterVolume = 0.25 });
+        File.Copy(paths.StudioFile, paths.StudioFile + ".bak");
+        File.WriteAllText(paths.StudioFile, "{ not json");
+
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+
+        Assert.Equal(0.25, service.Current.MasterVolume);
+        Assert.Equal("Your studio file was damaged, so Stream Studio restored the last good copy.", service.LoadWarning);
+        Assert.Contains(Directory.EnumerateFiles(paths.RoamingRoot), p => Path.GetFileName(p).StartsWith("studio.json.corrupt-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_damaged_studio_file_without_a_backup_starts_fresh_and_keeps_the_damaged_copy()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        File.WriteAllText(paths.StudioFile, "{ not json");
+
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+
+        Assert.Single(service.Current.Soundboards);
+        Assert.Matches(@"^Your studio file was damaged, so Stream Studio started with default settings\. The damaged file was kept as studio\.json\.corrupt-\d{8}-\d{6}\.$", service.LoadWarning);
+    }
+
+    [Fact]
+    public async Task Undo_tells_listeners_the_area_the_change_was_made_in_and_saves_it()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var history = new UndoHistory(new FakeTimeProvider(), NullLogger<UndoHistory>.Instance, null);
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance, history);
+        service.Update(StudioAreas.Goals, s => s.Goals.Add(new Goal { Id = "goal", Title = "Sample goal" }), "Added a goal");
+        await service.FlushAsync();
+        Assert.Contains("Sample goal", File.ReadAllText(paths.StudioFile));
+        var areas = new List<string>();
+        service.Changed += (_, e) => areas.Add(e.Area);
+
+        Assert.True((await history.UndoAsync(TestContext.Current.CancellationToken)).Done);
+
+        Assert.Equal([StudioAreas.Goals], areas);
+        Assert.Empty(service.Current.Goals);
+        await service.FlushAsync();
+        Assert.DoesNotContain("Sample goal", File.ReadAllText(paths.StudioFile));
+    }
+
+    [Fact]
+    public void Through_the_shared_store_view_a_change_without_an_area_tells_everyone_anything_may_have_changed()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
+        IStateStore<StudioState> store = service;
+        var areas = new List<string>();
+        var plain = new List<EventArgs>();
+        service.Changed += (_, e) => areas.Add(e.Area);
+        store.Changed += (_, e) => plain.Add(e);
+
+        var next = store.Update(s => s.MasterVolume = 0.5);
+
+        Assert.Equal([StudioAreas.All], areas);
+        Assert.Equal(StudioAreas.All, Assert.IsType<StudioChangedEventArgs>(Assert.Single(plain)).Area);
+        Assert.Same(next, service.Current);
+        Assert.Equal(0.5, store.Current.MasterVolume);
+    }
+
+    /// <summary>A private field of the service or of the class it is built on.</summary>
+    private static FieldInfo PrivateField(string name)
+    {
+        for (var type = typeof(StudioService); type is not null; type = type.BaseType)
+        {
+            if (type.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic) is { } field) return field;
+        }
+
+        throw new InvalidOperationException($"StudioService has no field called {name}.");
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> done)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!done() && DateTime.UtcNow < until) await Task.Delay(20);
     }
 }
 

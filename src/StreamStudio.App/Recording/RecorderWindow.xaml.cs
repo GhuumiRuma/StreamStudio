@@ -76,14 +76,14 @@ internal sealed partial class RecorderWindow : Window
         SpeakersRow.Identify("Speakers");
         ShowPlayState();
 
-        MicrophoneRow.EnabledChanged += on => Fire(() => _session.SetEnabledAsync(RecorderSource.Microphone, on));
-        MicrophoneRow.DeviceChosen += id => Fire(() => _session.SelectDeviceAsync(RecorderSource.Microphone, id));
-        MicrophoneRow.RetryRequested += () => Fire(() => _session.RetryAsync(RecorderSource.Microphone));
-        MicrophoneRow.PrivacyRequested += OpenPrivacySettings;
-        SpeakersRow.EnabledChanged += on => Fire(() => _session.SetEnabledAsync(RecorderSource.Speakers, on));
-        SpeakersRow.DeviceChosen += id => Fire(() => _session.SelectDeviceAsync(RecorderSource.Speakers, id));
-        SpeakersRow.RetryRequested += () => Fire(() => _session.RetryAsync(RecorderSource.Speakers));
-        SpeakersRow.PrivacyRequested += OpenPrivacySettings;
+        MicrophoneRow.EnabledChanged += (_, on) => Fire(() => _session.SetEnabledAsync(RecorderSource.Microphone, on));
+        MicrophoneRow.DeviceChosen += (_, id) => Fire(() => _session.SelectDeviceAsync(RecorderSource.Microphone, id));
+        MicrophoneRow.RetryRequested += (_, _) => Fire(() => _session.RetryAsync(RecorderSource.Microphone));
+        MicrophoneRow.PrivacyRequested += (_, _) => OpenPrivacySettings();
+        SpeakersRow.EnabledChanged += (_, on) => Fire(() => _session.SetEnabledAsync(RecorderSource.Speakers, on));
+        SpeakersRow.DeviceChosen += (_, id) => Fire(() => _session.SelectDeviceAsync(RecorderSource.Speakers, id));
+        SpeakersRow.RetryRequested += (_, _) => Fire(() => _session.RetryAsync(RecorderSource.Speakers));
+        SpeakersRow.PrivacyRequested += (_, _) => OpenPrivacySettings();
 
         _tick = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TickEvery };
         _tick.Tick += (_, _) => _session.Tick();
@@ -100,13 +100,13 @@ internal sealed partial class RecorderWindow : Window
     public void Open()
     {
         var handle = new WindowInteropHelper(this).EnsureHandle();
-        var exclusion = ChatWindowNative.KeepOutOfCaptures(handle);
+        var exclusion = User32.KeepOutOfCaptures(handle);
         Show();
 
         // Showing can undo it, so it's said again.
         if (!exclusion.KeptOut)
         {
-            exclusion = ChatWindowNative.KeepOutOfCaptures(handle);
+            exclusion = User32.KeepOutOfCaptures(handle);
         }
 
         if (exclusion.KeptOut)
@@ -160,10 +160,10 @@ internal sealed partial class RecorderWindow : Window
     {
         // While it listens, a click works but never makes this the active window: a game that goes quiet or pauses when
         // it loses the keyboard would otherwise record nothing. Once she is trimming and naming, it is an ordinary window.
-        if (msg == ChatWindowNative.WmMouseActivate && _shown?.Phase is RecorderPhase.Ready or RecorderPhase.Recording)
+        if (msg == User32.WmMouseActivate && _shown?.Phase is RecorderPhase.Ready or RecorderPhase.Recording)
         {
             handled = true;
-            return ChatWindowNative.MaNoActivate;
+            return User32.MaNoActivate;
         }
 
         return 0;
@@ -491,9 +491,9 @@ internal sealed partial class RecorderWindow : Window
         }
     }
 
-    private void Fire(Func<Task> action) => _ = Run(action);
+    private void Fire(Func<Task> action) => _ = RunAsync(action);
 
-    private async Task Run(Func<Task> action)
+    private async Task RunAsync(Func<Task> action)
     {
         try
         {

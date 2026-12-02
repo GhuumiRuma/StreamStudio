@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Chat;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Chat;
 
@@ -17,7 +18,7 @@ public sealed class ChatWindowControllerTests : IDisposable
     private readonly ChatFeedTests.FakeChatSource _twitch = new(ChatPlatform.Twitch);
     private readonly FakeTimeProvider _time = new(DateTimeOffset.Parse("2026-10-18T22:00:00Z", CultureInfo.InvariantCulture));
     private readonly FakeHost _host = new();
-    private readonly CountingSettings _settings = new();
+    private readonly InMemorySettings _settings = new();
     private readonly ChatFeed _feed;
 
     public ChatWindowControllerTests()
@@ -417,6 +418,23 @@ public sealed class ChatWindowControllerTests : IDisposable
     }
 
     [Fact]
+    public void After_quitting_it_is_on_no_screen_passes_on_no_moves_and_keeps_its_lock()
+    {
+        using var window = NewWindow();
+        window.Open();
+        _host.MovedTo(new ChatWindowScreen(false, [@"\\.\DISPLAY1"]));
+        var changes = 0;
+        window.Changed += (_, _) => changes++;
+
+        window.CloseForQuit();
+        _host.MovedTo(new ChatWindowScreen(false, [@"\\.\DISPLAY2"]));
+
+        Assert.Null(window.Screen);
+        Assert.False(window.IsLocked);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
     public void Screens_match_by_their_names_whatever_the_case()
     {
         var screen = new ChatWindowScreen(false, [@"\\?\DISPLAY#AAA0001#1", @"\\.\DISPLAY1"]);
@@ -450,7 +468,7 @@ public sealed class ChatWindowControllerTests : IDisposable
 
         public event EventHandler? ScreenChanged;
 
-        public void Apply(bool open, bool locked) => Applied.Add((open, locked));
+        public void Apply(ChatWindowState state) => Applied.Add((state.Open, state.Locked));
 
         public void PressClose() => CloseRequested?.Invoke(this, EventArgs.Empty);
 
@@ -462,31 +480,6 @@ public sealed class ChatWindowControllerTests : IDisposable
         {
             Screen = screen;
             ScreenChanged?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    /// <summary>Like the real settings: each change makes a new copy. Counts the saves.</summary>
-    private sealed class CountingSettings : ISettingsService
-    {
-        public AppSettings Current { get; private set; } = new();
-
-        public string? LoadWarning => null;
-
-        public int Updates { get; private set; }
-
-        public bool Fail { get; set; }
-
-        public event EventHandler? Changed;
-
-        public AppSettings Update(Action<AppSettings> mutate)
-        {
-            if (Fail) throw new IOException("The disk is full.");
-            var next = StudioJson.DeepClone(Current);
-            mutate(next);
-            Current = next;
-            Updates++;
-            Changed?.Invoke(this, EventArgs.Empty);
-            return next;
         }
     }
 }

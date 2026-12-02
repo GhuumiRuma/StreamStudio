@@ -27,9 +27,11 @@ public sealed record SettingsPageState(
     string? LanNameProblem,
     bool Switching,
     bool ObsOpen,
-    string? ProblemsMessage = null,
-    bool ProblemsFailed = false,
+    ProblemsNote? Problems = null,
     bool SavingReport = false);
+
+/// <summary>What happened after she pressed a button in the Problems and logs card, and whether it went wrong.</summary>
+public sealed record ProblemsNote(string Text, bool IsProblem);
 
 /// <summary>What the page does after she picks a video engine.</summary>
 public enum EngineChoiceOutcome
@@ -42,10 +44,10 @@ public enum EngineChoiceOutcome
 
 /// <summary>
 /// The Settings page's logic: the video engine card, streaming tools, streaming and app options, and the problem
-/// reports. The page only draws it and handles files, confirmations and navigation. <see cref="Changed"/> can
-/// arrive on any thread.
+/// reports. The page only draws it and handles files, confirmations and navigation. Once the page has gone, changes
+/// to its own state are dropped.
 /// </summary>
-public sealed class SettingsPageModel : IDisposable
+public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposable
 {
     private readonly ISettingsService _settings;
     private readonly IStudioActivity _activity;
@@ -64,10 +66,8 @@ public sealed class SettingsPageModel : IDisposable
     private readonly ICrashReportWriter _crashes;
     private readonly ISecretMasker _masker;
     private readonly ILogger<SettingsPageModel> _logger;
-    private readonly object _gate = new();
+    private readonly TimeProvider _time;
     private readonly IDisposable _obsWatch;
-    private SettingsPageState _state;
-    private bool _disposed;
 
     public SettingsPageModel(
         ISettingsService settings,
@@ -86,8 +86,11 @@ public sealed class SettingsPageModel : IDisposable
         ILogHistory logs,
         ICrashReportWriter crashes,
         ISecretMasker masker,
-        ILogger<SettingsPageModel> logger)
+        ILogger<SettingsPageModel> logger,
+        TimeProvider? time = null)
+        : base(new SettingsPageState(null, null, SettingsPageWords.EncoderChecking, null, false, obsProcess.Status.IsRunning))
     {
+        _time = time ?? TimeProvider.System;
         _settings = settings;
         _activity = activity;
         _secrets = secrets;
@@ -105,7 +108,6 @@ public sealed class SettingsPageModel : IDisposable
         _crashes = crashes;
         _masker = masker;
         _logger = logger;
-        _state = new SettingsPageState(null, null, SettingsPageWords.EncoderChecking, null, false, obsProcess.Status.IsRunning);
 
         settings.Changed += OnAnyChanged;
         tools.Changed += OnAnyChanged;
@@ -115,14 +117,6 @@ public sealed class SettingsPageModel : IDisposable
         engine.StatusChanged += OnAnyChanged;
         obsProcess.StatusChanged += OnObsProcessChanged;
         _obsWatch = obsProcess.Watch();
-    }
-
-    /// <summary>Raised when the page should draw again. Can arrive on any thread.</summary>
-    public event EventHandler? Changed;
-
-    public SettingsPageState State
-    {
-        get { lock (_gate) { return _state; } }
     }
 
     public AppSettings Current => _settings.Current;
@@ -158,7 +152,7 @@ public sealed class SettingsPageModel : IDisposable
     public async Task<EngineChoiceOutcome> ChooseEngineAsync(VideoEngineKind kind, Func<ConfirmView, Task<bool>> confirm)
     {
         if (State.Switching || Live || kind == (_settings.Current.VideoEngine ?? VideoEngineKind.OwnObs)) return EngineChoiceOutcome.Nothing;
-        Update(s => s with { Switching = true });
+        UpdateWhileOpen(s => s with { Switching = true });
         try
         {
             if (kind == VideoEngineKind.OwnObs)
@@ -181,7 +175,7 @@ public sealed class SettingsPageModel : IDisposable
         }
         finally
         {
-            Update(s => s with { Switching = false });
+            UpdateWhileOpen(s => s with { Switching = false });
         }
     }
 
@@ -189,31 +183,31 @@ public sealed class SettingsPageModel : IDisposable
     {
         try
         {
-            await _tools.InstallAsync(new InOrderProgress<ToolInstallProgress>(p => Update(s => s with { Progress = p })));
-            Update(s => s with { Message = SettingsPageWords.ToolsReady });
+            await _tools.InstallAsync(new InOrderProgress<ToolInstallProgress>(p => UpdateWhileOpen(s => s with { Progress = p })));
+            UpdateWhileOpen(s => s with { Message = SettingsPageWords.ToolsReady });
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Checking and repairing the streaming tools failed");
-            Update(s => s with { Message = _masker.Mask(ex.Message) });
+            UpdateWhileOpen(s => s with { Message = _masker.Mask(ex.Message) });
         }
         finally
         {
-            Update(s => s with { Progress = null });
+            UpdateWhileOpen(s => s with { Progress = null });
         }
     }
 
     public async Task ImportZipsAsync(IReadOnlyList<string> paths)
     {
-        foreach (var path in paths) await _tools.ImportZipAsync(path, new InOrderProgress<ToolInstallProgress>(p => Update(s => s with { Progress = p })));
-        Update(s => s with { Progress = null, Message = paths.Count == 0 ? null : SettingsPageWords.ToolsImported });
+        foreach (var path in paths) await _tools.ImportZipAsync(path, new InOrderProgress<ToolInstallProgress>(p => UpdateWhileOpen(s => s with { Progress = p })));
+        UpdateWhileOpen(s => s with { Progress = null, Message = paths.Count == 0 ? null : SettingsPageWords.ToolsImported });
     }
 
     public async Task UseFfmpegAsync(string? path)
     {
         var result = await _tools.SetCustomFfmpegAsync(path);
         var ok = path is null ? SettingsPageWords.UsingDownloadedFfmpeg : SettingsPageWords.UsingFfmpeg(result.Version);
-        Update(s => s with { Message = result.Ok ? ok : string.Join(" ", result.Problems) });
+        UpdateWhileOpen(s => s with { Message = result.Ok ? ok : string.Join(" ", result.Problems) });
     }
 
     public void SetBitrate(string? value) { if (int.TryParse(value, out var kbps)) _settings.Update(s => s.Relay.ObsVideoBitrateKbps = Math.Clamp(kbps, 500, 20000), HistoryWords.ChangedVideoQuality, "relay.bitrate"); }
@@ -248,7 +242,7 @@ public sealed class SettingsPageModel : IDisposable
 
     public async Task SetLanAsync(object? value)
     {
-        Update(s => s with { LanNameProblem = null });
+        UpdateWhileOpen(s => s with { LanNameProblem = null });
         _settings.Update(s => s.Relay.AllowLanIngest = ToBool(value), HistoryWords.ChangedOtherPc);
         await RestartRelayIfSafeAsync(_settings.Current.Relay.AllowLanIngest ? SettingsPageWords.LanAllowed : SettingsPageWords.LanOnlyThisPc);
     }
@@ -258,11 +252,11 @@ public sealed class SettingsPageModel : IDisposable
     {
         if (!string.IsNullOrWhiteSpace(value) && !LanIngest.IsValidName(value))
         {
-            Update(s => s with { LanNameProblem = SettingsPageWords.LanNameProblem });
+            UpdateWhileOpen(s => s with { LanNameProblem = SettingsPageWords.LanNameProblem });
             return;
         }
 
-        Update(s => s with { LanNameProblem = null });
+        UpdateWhileOpen(s => s with { LanNameProblem = null });
         _settings.Update(s => s.Relay.LanPublisherAddress = LanIngest.NormalizeName(value), HistoryWords.ChangedOtherPc, "relay.lan");
     }
 
@@ -273,49 +267,57 @@ public sealed class SettingsPageModel : IDisposable
         return DiagnosticsBuilder.Build(new DiagnosticsSnapshot(version, Environment.OSVersion.VersionString, _tools.Status, _relay.Status, _obs.Status, _overlay.ObsClientCount, _overlay.BrowserClientCount, _settings.Current, _logs.Recent(300)), _masker.Mask);
     }
 
-    public void NoteDiagnosticsCopied() => Update(s => s with { ProblemsMessage = ProblemsWords.CopiedHelpInfo, ProblemsFailed = false });
+    public void NoteDiagnosticsCopied() => UpdateWhileOpen(s => s with { Problems = new ProblemsNote(ProblemsWords.CopiedHelpInfo, false) });
 
-    public void DeleteReports() => Update(s => s with { ProblemsMessage = ProblemsWords.Deleted(_crashes.DeleteAll()), ProblemsFailed = false });
-
+    /// <summary>
+    /// Saves a zip of the notes and logs where she picks. Not an undoable change, like Copy help info. A cancelled picker
+    /// does nothing; a failure says so plainly and the button is offered again.
+    /// </summary>
     public async Task SaveProblemReportAsync(Func<string, string, string, Task<string?>> pickSaveFile)
     {
-        lock (_gate)
+        ArgumentNullException.ThrowIfNull(pickSaveFile);
+        lock (Gate)
         {
-            if (_disposed || _state.SavingReport) return;
-            _state = _state with { SavingReport = true };
+            if (IsClosed || State.SavingReport) return;
+            UpdateQuietly(s => s with { SavingReport = true });
         }
-        Raise();
+        RaiseChanged();
+
         try
         {
-            var now = DateTimeOffset.UtcNow;
-            var path = await pickSaveFile(ProblemsWords.SaveReport, ProblemsWords.ReportFilter, ProblemsWords.ReportFileName(now.ToLocalTime()));
+            var now = _time.GetUtcNow();
+            var path = await pickSaveFile(ProblemsWords.SaveReportTitle, ProblemsWords.ReportFilter, ProblemsWords.ReportFileName(now.ToLocalTime())).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(path)) return;
+
             var help = BuildDiagnostics();
             var days = _settings.Current.Problems.KeepDaysOrDefault;
-            await Task.Run(() => ProblemReportBuilder.Write(_paths.LogsDir, days, now, help, _masker.Mask, path));
-            Update(s => s with { ProblemsMessage = ProblemsWords.SavedReport, ProblemsFailed = false });
+            var logs = _paths.LogsDir;
+            var mask = _masker.Mask;
+            await Task.Run(() => ProblemReportBuilder.Write(logs, days, now, help, mask, path)).ConfigureAwait(false);
+            UpdateWhileOpen(s => s with { Problems = new ProblemsNote(ProblemsWords.SavedReport, false) });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
         {
-            _logger.LogWarning(ex, "Saving the problem report failed.");
-            Update(s => s with { ProblemsMessage = ProblemsWords.ReportFailed, ProblemsFailed = true });
+            _logger.LogWarning(ex, "The problem report couldn't be saved.");
+            UpdateWhileOpen(s => s with { Problems = new ProblemsNote(ProblemsWords.ReportFailed, true) });
         }
         finally
         {
-            Update(s => s with { SavingReport = false });
+            UpdateWhileOpen(s => s with { SavingReport = false });
         }
+    }
+
+    public void DeleteReports()
+    {
+        var deleted = _crashes.DeleteAll();
+        UpdateWhileOpen(s => s with { Problems = new ProblemsNote(ProblemsWords.Deleted(deleted), false) });
     }
 
     public void RunSetupAgain() => _settings.Update(s => s.FirstRunCompleted = false);
 
     public void Dispose()
     {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            _disposed = true;
-        }
-
+        if (!Close()) return;
         _settings.Changed -= OnAnyChanged;
         _tools.Changed -= OnAnyChanged;
         _relay.StatusChanged -= OnAnyChanged;
@@ -330,19 +332,19 @@ public sealed class SettingsPageModel : IDisposable
     {
         if (_relay.Status.Phase == RelayPhase.Live)
         {
-            Update(s => s with { Message = SettingsPageWords.AppliesAfterStop(savedMessage) });
+            UpdateWhileOpen(s => s with { Message = SettingsPageWords.AppliesAfterStop(savedMessage) });
             return;
         }
 
         try
         {
             await _relay.StartAsync();
-            Update(s => s with { Message = savedMessage });
+            UpdateWhileOpen(s => s with { Message = savedMessage });
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Restarting the relay after a settings change failed");
-            Update(s => s with { Message = _masker.Mask(ex.Message) });
+            UpdateWhileOpen(s => s with { Message = _masker.Mask(ex.Message) });
         }
     }
 
@@ -351,34 +353,16 @@ public sealed class SettingsPageModel : IDisposable
         try
         {
             var info = await _relay.DetectVerticalEncoderAsync();
-            Update(s => s with { EncoderAuto = info.DisplayName });
+            UpdateWhileOpen(s => s with { EncoderAuto = info.DisplayName });
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Could not tell which encoder Auto would pick");
-            Update(s => s with { EncoderAuto = SettingsPageWords.EncoderAutoLater });
+            UpdateWhileOpen(s => s with { EncoderAuto = SettingsPageWords.EncoderAutoLater });
         }
     }
 
-    private void OnObsProcessChanged(object? sender, EventArgs e) => Update(s => s with { ObsOpen = _obsProcess.Status.IsRunning });
+    private void OnObsProcessChanged(object? sender, EventArgs e) => UpdateWhileOpen(s => s with { ObsOpen = _obsProcess.Status.IsRunning });
 
-    private void OnAnyChanged(object? sender, EventArgs e) => Raise();
-
-    private void Update(Func<SettingsPageState, SettingsPageState> change)
-    {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            var next = change(_state);
-            if (next == _state) return;
-            _state = next;
-        }
-
-        Raise();
-    }
-
-    private void Raise()
-    {
-        if (!_disposed) Changed?.Invoke(this, EventArgs.Empty);
-    }
+    private void OnAnyChanged(object? sender, EventArgs e) => RaiseChanged();
 }

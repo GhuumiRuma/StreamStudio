@@ -11,7 +11,7 @@ namespace StreamStudio.Engine.Makeup;
 /// </remarks>
 internal sealed class FaceHandoff
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private MaskAtlas _ready = new();
     private FaceFrame _frame = FaceFrame.Empty;
     private int _version;

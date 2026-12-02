@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Engine.Import.Streamlabs;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Relay;
@@ -407,8 +408,8 @@ internal sealed class SceneImportBringOverService : ISceneImportBringOver
                      .OrderByDescending(File.GetCreationTimeUtc)
                      .Skip(10))
         {
-            AtomicFile.TryDelete(backup);
-            AtomicFile.TryDelete(backup + ".ledger");
+            SafeFile.TryDelete(backup);
+            SafeFile.TryDelete(backup + ".ledger");
         }
     }
 

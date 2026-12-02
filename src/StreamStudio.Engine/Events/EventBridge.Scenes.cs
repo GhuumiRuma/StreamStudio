@@ -227,27 +227,20 @@ internal sealed unsafe partial class EventBridge
         var source = Obs.obs_scene_get_source(scene);
         var sceneName = ObsObjects.Name(source);
         var sceneUuid = ObsObjects.Uuid(source);
-        var items = ObsEnum.SceneItems(scene);
-        try
+        using var items = ObsEnum.SceneItems(scene);
+        foreach (var item in items)
         {
-            foreach (var item in items)
+            var id = Obs.obs_sceneitem_get_id(item);
+            if (ids.Contains(id))
             {
-                var id = Obs.obs_sceneitem_get_id(item);
-                if (ids.Contains(id))
+                _events.Emit(TransformChanged, new JsonObject
                 {
-                    _events.Emit(TransformChanged, new JsonObject
-                    {
-                        ["sceneName"] = sceneName,
-                        ["sceneUuid"] = sceneUuid,
-                        ["sceneItemId"] = id,
-                        ["sceneItemTransform"] = ObsObjects.Transform(item),
-                    });
-                }
+                    ["sceneName"] = sceneName,
+                    ["sceneUuid"] = sceneUuid,
+                    ["sceneItemId"] = id,
+                    ["sceneItemTransform"] = ObsObjects.Transform(item),
+                });
             }
-        }
-        finally
-        {
-            ObsEnum.DisposeAll(items);
         }
     }
 }

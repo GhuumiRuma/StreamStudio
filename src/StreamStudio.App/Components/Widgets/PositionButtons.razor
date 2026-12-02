@@ -1,11 +1,12 @@
 @namespace StreamStudio.App.Components.Widgets
 @using StreamStudio.Core.Presentation.Tools
 
+@{ var current = StagePlacement.CurrentPosition(Box); }
 <div class="ss-row position-buttons" role="group" aria-label="Position">
     <span class="ss-muted">Position</span>
     @foreach (var item in Positions)
     {
-        <button type="button" class="mini-button" title="@item.Label" aria-label="@item.Label" aria-pressed="@(Current == item.Position ? "true" : "false")" @onclick="@(() => OnPlace.InvokeAsync(item.Position))">@item.Short</button>
+        <button type="button" class="mini-button" title="@item.Label" aria-label="@item.Label" aria-pressed="@(current == item.Position ? "true" : "false")" @onclick="@(() => OnPlace.InvokeAsync(item.Position))">@item.Short</button>
     }
 </div>
 
@@ -24,6 +25,7 @@
         (StagePosition.SafeZoneCenter, "Centre in vertical area", "▥"),
     ];
 
-    [Parameter] public StagePosition? Current { get; set; }
+    /// <summary>Where the item is now: the button for the preset it sits at shows as pressed.</summary>
+    [Parameter] public LayoutBox? Box { get; set; }
     [Parameter] public EventCallback<StagePosition> OnPlace { get; set; }
 }

@@ -30,7 +30,7 @@ public sealed record TwitchFixState(TwitchFixView? View, bool Working, string? P
 /// What the "old Twitch sign-in" card shows and does. Its picture is worked out again whenever OBS's files, OBS or the
 /// relay change; the state changes under one lock because those changes and the running fix arrive on different threads.
 /// </summary>
-public sealed class TwitchFixModel : IDisposable
+public sealed class TwitchFixModel : PageModel<TwitchFixState>, IDisposable
 {
     private readonly IObsProfile _profile;
     private readonly IObsProcess _process;
@@ -40,11 +40,9 @@ public sealed class TwitchFixModel : IDisposable
     private readonly ITwitchFixOffer _offer;
     private readonly TimeProvider _time;
     private readonly ILogger<TwitchFixModel> _logger;
-    private readonly object _gate = new();
-    private TwitchFixState _state = new(null, false, null, null, false);
-    private bool _disposed;
 
     public TwitchFixModel(IObsProfile profile, IObsProcess process, IObsController obs, IRelayEngine relay, ISettingsService settings, ITwitchFixOffer offer, TimeProvider time, ILogger<TwitchFixModel> logger)
+        : base(new TwitchFixState(null, false, null, null, false))
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(process);
@@ -66,20 +64,16 @@ public sealed class TwitchFixModel : IDisposable
         process.StatusChanged += OnChanged;
         obs.StatusChanged += OnChanged;
         relay.StatusChanged += OnChanged;
-        _state = _state with { View = Work() };
+        var view = Work();
+        UpdateQuietly(s => s with { View = view });
     }
-
-    public TwitchFixState State { get { lock (_gate) return _state; } }
 
     /// <summary>The compact offer was dismissed with "Not now" and isn't back yet.</summary>
     public bool Hidden => _offer.HiddenUntilRestart;
 
-    /// <summary><see cref="State"/> changed. Raised on any thread.</summary>
-    public event EventHandler? Changed;
-
     public void HideUntilRestart() => _offer.HideUntilRestart();
 
-    public void DismissMessage() => Update(s => s with { Message = null });
+    public void DismissMessage() => UpdateWhileOpen(s => s with { Message = null });
 
     /// <summary>Reads OBS's files again. Reading is best effort: when it fails, the card just doesn't change.</summary>
     public async Task RefreshAsync()
@@ -111,23 +105,23 @@ public sealed class TwitchFixModel : IDisposable
             view.ButtonText);
         if (!await confirm(ask).ConfigureAwait(false)) return;
 
-        Update(s => s with { Working = true, Message = null, Progress = TwitchFixWords.BackingUp });
-        var progress = new InOrderProgress<string>(text => Update(s => s.Working ? s with { Progress = text } : s));
+        UpdateWhileOpen(s => s with { Working = true, Message = null, Progress = TwitchFixWords.BackingUp });
+        var progress = new InOrderProgress<string>(text => UpdateWhileOpen(s => s.Working ? s with { Progress = text } : s));
         try
         {
             var result = await _profile.FixTwitchSignInAsync(progress).ConfigureAwait(false);
-            Update(s => s with { MessageOk = result.Ok, Message = result.Message });
+            UpdateWhileOpen(s => s with { MessageOk = result.Ok, Message = result.Message });
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Removing the old Twitch sign-in didn't finish");
             var text = ObsErrors.Describe(ex, _settings.Current.UsesBuiltInEngine());
-            Update(s => s with { MessageOk = false, Message = text });
+            UpdateWhileOpen(s => s with { MessageOk = false, Message = text });
         }
         finally
         {
             var view2 = Work();
-            Update(s => s with { Working = false, Progress = null, View = view2 });
+            UpdateWhileOpen(s => s with { Working = false, Progress = null, View = view2 });
         }
     }
 
@@ -136,23 +130,10 @@ public sealed class TwitchFixModel : IDisposable
     private void Recalculate()
     {
         var view = Work();
-        Update(s => s with { View = view });
+        UpdateWhileOpen(s => s with { View = view });
     }
 
     private void OnChanged(object? sender, EventArgs e) => Recalculate();
-
-    private void Update(Func<TwitchFixState, TwitchFixState> change)
-    {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            var next = change(_state);
-            if (_state == next) return;
-            _state = next;
-        }
-
-        Changed?.Invoke(this, EventArgs.Empty);
-    }
 
     public void Dispose()
     {
@@ -160,6 +141,6 @@ public sealed class TwitchFixModel : IDisposable
         _process.StatusChanged -= OnChanged;
         _obs.StatusChanged -= OnChanged;
         _relay.StatusChanged -= OnChanged;
-        lock (_gate) _disposed = true;
+        Close();
     }
 }

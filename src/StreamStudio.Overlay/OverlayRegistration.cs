@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 
@@ -15,11 +16,8 @@ public static class OverlayRegistration
     public static IServiceCollection AddStreamStudioOverlay(this IServiceCollection services)
     {
         services.TryAddSingleton<OverlayHub>();
-        services.TryAddSingleton<IStudioEvents>(sp => sp.GetRequiredService<OverlayHub>());
-        services.TryAddSingleton<IConfirmedSoundPlayback>(sp => sp.GetRequiredService<OverlayHub>());
-        services.TryAddSingleton<IOverlayInfo>(sp => sp.GetRequiredService<OverlayHub>());
-        services.TryAddSingleton<IOverlayFeed>(sp => sp.GetRequiredService<OverlayHub>());
-        services.AddHostedService(sp => sp.GetRequiredService<OverlayHub>());
+        services.TryAddSingletonAs<OverlayHub, IStudioEvents, IConfirmedSoundPlayback, IOverlayInfo, IOverlayFeed>();
+        services.AddHostedServiceAs<OverlayHub>();
         return services;
     }
 

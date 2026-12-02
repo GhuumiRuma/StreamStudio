@@ -32,6 +32,18 @@ public static partial class WidgetStyle
         return $"rgba({r},{g},{b},{Math.Clamp(opacity, 0, 1).ToString("0.##", CultureInfo.InvariantCulture)})";
     }
 
+    /// <summary>True when "No background" is ticked.</summary>
+    public static bool IsNone(string? css) => string.Equals(css, "transparent", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The background once its colour field sent <paramref name="color"/>: that colour, as see-through as before.</summary>
+    public static string WithColor(string current, object? color) => Background(FormValues.Text(color, ColorFromCss(current)), OpacityFromCss(current));
+
+    /// <summary>The background once its opacity slider sent <paramref name="opacity"/>: the same colour, that see-through.</summary>
+    public static string WithOpacity(string current, object? opacity) => Background(ColorFromCss(current), FormValues.Number(opacity, OpacityFromCss(current)));
+
+    /// <summary>The background once "No background" sent <paramref name="ticked"/>: none, or black at <paramref name="opacity"/>.</summary>
+    public static string WithNone(object? ticked, double opacity) => FormValues.Checked(ticked) ? "transparent" : Background("#000000", opacity);
+
     [GeneratedRegex("^#[0-9a-fA-F]{6}$", RegexOptions.CultureInvariant)] private static partial Regex HexRegex();
     [GeneratedRegex("^rgba?\\(\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})(?:\\s*,\\s*([0-9.]+))?\\s*\\)$", RegexOptions.CultureInvariant)] private static partial Regex RgbaRegex();
 }

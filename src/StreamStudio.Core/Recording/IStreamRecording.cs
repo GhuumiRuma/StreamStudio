@@ -1,3 +1,5 @@
+using StreamStudio.Core.Common;
+
 namespace StreamStudio.Core.Recording;
 
 public enum StreamRecordingPhase { Idle, Starting, Recording, Finishing, Failed }
@@ -18,11 +20,10 @@ public sealed record StreamClipResult(string? FilePath, string? Problem)
 
 public sealed record StreamRecordingFile(string FilePath, string Name, DateTime LastWritten, long Bytes, bool IsClip);
 
-public interface IStreamRecording
+public interface IStreamRecording : INotifyChanged
 {
     StreamRecordingStatus Status { get; }
     string Folder { get; }
-    event EventHandler? Changed;
     Task<StreamClipResult> ClipAsync(CancellationToken cancellationToken = default);
     IReadOnlyList<StreamRecordingFile> Files();
 }

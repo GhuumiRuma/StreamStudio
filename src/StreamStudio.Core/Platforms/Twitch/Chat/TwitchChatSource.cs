@@ -52,8 +52,8 @@ internal sealed class TwitchChatSource : IChatSource, IAsyncDisposable
     private readonly TimeProvider _timeProvider;
     private readonly TwitchChatOptions _options;
     private readonly ILogger<TwitchChatSource> _logger;
-    private readonly object _gate = new();
-    private readonly object _connectGate = new();
+    private readonly Lock _gate = new();
+    private readonly Lock _connectGate = new();
     private CancellationTokenSource? _connectionCts;
     private Task? _connectionTask;
     private ChatConnectionState _state = ChatConnectionState.Off;

@@ -97,25 +97,4 @@ public sealed class AtomicFileTests : IDisposable
         Assert.Equal([2], File.ReadAllBytes(path));
         Assert.Equal([path], Directory.GetFiles(_folder));
     }
-
-    [Fact]
-    public void Clearing_away_a_file_never_throws()
-    {
-        var file = Path.Combine(_folder, "gone.bin");
-        var locked = Path.Combine(_folder, "locked.bin");
-        File.WriteAllText(file, "x");
-        File.WriteAllText(locked, "x");
-
-        AtomicFile.TryDelete(null);
-        AtomicFile.TryDelete(Path.Combine(_folder, "never-was.bin"));
-        AtomicFile.TryDelete(Path.Combine(_folder, "no-such-folder", "never-was.bin"));
-        AtomicFile.TryDelete(file);
-        using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
-        {
-            AtomicFile.TryDelete(locked);
-        }
-
-        Assert.False(File.Exists(file));
-        Assert.True(File.Exists(locked));
-    }
 }

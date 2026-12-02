@@ -4,6 +4,7 @@ using StreamStudio.Core.FaceLooks;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Security;
+using StreamStudio.Core.Shallot;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.History;
@@ -38,6 +39,7 @@ public sealed class CoreRegistrationTests
             Assert.NotNull(provider.GetRequiredService<ISecretMasker>());
             Assert.NotNull(provider.GetRequiredService<ISettingsService>());
             Assert.Same(provider.GetRequiredService<SettingsService>(), provider.GetRequiredService<ISettingsService>());
+            Assert.Same(provider.GetRequiredService<ShallotService>(), provider.GetRequiredService<IShallotService>());
             Assert.Same(provider.GetRequiredService<LayoutLibrary>(), provider.GetRequiredService<ILayoutLibrary>());
             Assert.Same(provider.GetRequiredService<FaceLookLibrary>(), provider.GetRequiredService<IFaceLookLibrary>());
             Assert.Same(provider.GetRequiredService<SecretStore>(), provider.GetRequiredService<ISecretStore>());

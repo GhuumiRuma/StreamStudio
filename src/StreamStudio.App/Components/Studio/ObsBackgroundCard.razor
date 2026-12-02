@@ -1,6 +1,6 @@
 @* "OBS in the background": whether OBS is open, with Start, Show and Restart buttons. OBS is never forced to close:
    Restart asks it to close the normal way, and refuses while it streams or records. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsProcess Process
 @inject ISettingsService Settings
 @inject IFilePickerService Picker
@@ -82,26 +82,21 @@
 
     protected override void OnInitialized()
     {
-        Process.StatusChanged += OnChanged;
-        Settings.Changed += OnChanged;
+        Watch(h => Process.StatusChanged += h, h => Process.StatusChanged -= h, Recalculate);
+        Watch(Settings, Recalculate);
         _watch = Process.Watch();
         Process.Refresh();
         Recalculate();
     }
 
-    private void Recalculate()
+    private bool Recalculate()
     {
         var host = Settings.Current.Obs.Host;
         _local = StudioPresenter.IsLocalObs(host);
         _status = Process.Status;
         _view = StudioPresenter.Background(_status, _local, string.IsNullOrWhiteSpace(host) ? "127.0.0.1" : host);
+        return true;
     }
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        Recalculate();
-        StateHasChanged();
-    });
 
     private Task StartAsync() => RunAsync(() => Process.StartAndConnectAsync());
 
@@ -190,10 +185,9 @@
         _message = message;
     }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        Process.StatusChanged -= OnChanged;
-        Settings.Changed -= OnChanged;
-        _watch?.Dispose();
+        if (disposing) _watch?.Dispose();
+        base.Dispose(disposing);
     }
 }

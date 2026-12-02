@@ -12,12 +12,13 @@ public sealed class AppPaths
     public const string AppFolderName = "StreamStudio";
     public const string LocalDataFolderName = "StreamStudioData";
 
-    public AppPaths(string roamingRoot, string localRoot, IReadOnlyList<string>? legacyLocalRoots = null, string? recordingsDir = null)
+    public AppPaths(string roamingRoot, string localRoot, IReadOnlyList<string>? legacyLocalRoots = null, string? recordingsDir = null, string? emotesDir = null)
     {
         RoamingRoot = roamingRoot;
         LocalRoot = localRoot;
         LegacyLocalRoots = legacyLocalRoots ?? [];
         StreamRecordingsDir = recordingsDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Stream Studio");
+        EmotesDir = emotesDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Stream Studio emotes");
     }
 
     public string RoamingRoot { get; }
@@ -67,6 +68,9 @@ public sealed class AppPaths
     /// <summary>User videos stay outside the installer's disposable data. Portable/test roots stay self-contained.</summary>
     public string StreamRecordingsDir { get; }
 
+    /// <summary>Where saved emote files go. Test and portable roots keep it inside the root.</summary>
+    public string EmotesDir { get; }
+
     /// <summary>Where saved stream clips go, inside the recordings folder.</summary>
     public string StreamClipsDir => Path.Combine(StreamRecordingsDir, "Clips");
 
@@ -85,7 +89,7 @@ public sealed class AppPaths
     }
 
     public static AppPaths ForRoot(string root) =>
-        new(Path.Combine(root, "roaming"), Path.Combine(root, "local"), recordingsDir: Path.Combine(root, "recordings"));
+        new(Path.Combine(root, "roaming"), Path.Combine(root, "local"), recordingsDir: Path.Combine(root, "recordings"), emotesDir: Path.Combine(root, "emotes"));
 
     public static AppPaths ForVelopackRoot(string velopackRoot, string roamingRoot)
     {

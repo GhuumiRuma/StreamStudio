@@ -214,20 +214,13 @@ internal sealed partial class EngineSession
     /// <summary>Puts the named microphones (and only them) on the recording's voice track; returns how many there are.</summary>
     private static int AssignVoiceSources(IReadOnlySet<string> names)
     {
-        var sources = Frontend.ObsEnum.Sources();
-        try
+        using var sources = Frontend.ObsEnum.Sources();
+        return RecordOutput.AssignVoiceSources(names, sources.Select(source =>
         {
-            return RecordOutput.AssignVoiceSources(names, sources.Select(source =>
-            {
-                nint handle = source;
-                return (ObsObjects.Name(handle), Obs.obs_source_get_output_flags(handle), Obs.obs_source_get_audio_mixers(handle),
-                    (Action<uint>)(mixers => Obs.obs_source_set_audio_mixers(handle, mixers)));
-            }).ToList());
-        }
-        finally
-        {
-            Frontend.ObsEnum.DisposeAll(sources);
-        }
+            nint handle = source;
+            return (ObsObjects.Name(handle), Obs.obs_source_get_output_flags(handle), Obs.obs_source_get_audio_mixers(handle),
+                (Action<uint>)(mixers => Obs.obs_source_set_audio_mixers(handle, mixers)));
+        }).ToList());
     }
 
     private JsonNode? StopRecording(RequestArgs args)

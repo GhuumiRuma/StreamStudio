@@ -322,6 +322,33 @@ public sealed class FaceTrackerTests
         Assert.Equal(0, rig.Scene.LandmarkerRuns);
     }
 
+    [Fact]
+    public void The_eyes_trail_a_slow_drift_least_then_the_lips_and_the_rest_of_the_face_most()
+    {
+        var rig = new Rig();
+        var person = rig.Scene.Add(480f, 270f, 300f);
+        rig.Run(30);
+
+        // Slower than the steadying takes for a real move, so only how tightly each point is held decides how far it trails.
+        for (var i = 0; i < 40; i++)
+        {
+            person.X += 0.3f;
+            rig.Step();
+        }
+
+        var shown = Assert.Single(rig.Tracker.Faces).Points;
+        var truth = person.Mesh();
+        float Trail(int point) => truth[point * FaceLandmarkLayout.Stride] - shown[point * FaceLandmarkLayout.Stride];
+
+        var eye = Trail(FaceRegions.RightEye.Iris);
+        var lip = Trail(FaceRegions.UpperLipMiddle);
+        var nose = Trail(FaceRegions.NoseTip);
+
+        Assert.True(eye > 0f, $"eye {eye}");
+        Assert.True(eye < lip && lip < nose, $"eye {eye}, lip {lip}, nose {nose}");
+        Assert.True(eye < nose * 0.7f, $"eye {eye}, nose {nose}");
+    }
+
     // How far the nose strays from where it really is, after the face has settled, with the mesh wobbling a little each picture.
     private static float Jitter(float steadiness)
     {

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Obs;
 
@@ -12,29 +13,26 @@ internal sealed class LiveSceneTracker : ILiveSceneInfo, IHostedService, IDispos
     private readonly Func<IObsStudio> _studio;
     private readonly TimeProvider _time;
     private readonly ILogger<LiveSceneTracker> _logger;
-    private readonly object _gate = new();
+    private readonly ObservableState<LiveSceneNow> _live;
     private IObsStudio? _source;
-    private string? _scene;
-    private DateTimeOffset? _since;
 
     public LiveSceneTracker(Func<IObsStudio> studio, TimeProvider time, ILogger<LiveSceneTracker> logger)
     {
         _studio = studio;
         _time = time;
         _logger = logger;
+        _live = new ObservableState<LiveSceneNow>(new LiveSceneNow(null, null), this, ReferenceEqualityComparer.Instance);
     }
 
-    public string? LiveScene
+    public string? LiveScene => _live.Current.Scene;
+
+    public DateTimeOffset? Since => _live.Current.Since;
+
+    public event EventHandler? Changed
     {
-        get { lock (_gate) { return _scene; } }
+        add => _live.Changed += value;
+        remove => _live.Changed -= value;
     }
-
-    public DateTimeOffset? Since
-    {
-        get { lock (_gate) { return _since; } }
-    }
-
-    public event EventHandler? Changed;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -87,17 +85,9 @@ internal sealed class LiveSceneTracker : ILiveSceneInfo, IHostedService, IDispos
             return;
         }
 
-        lock (_gate)
-        {
-            if (string.Equals(_scene, program, StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            _scene = program;
-            _since = _time.GetUtcNow();
-        }
-
-        Changed?.Invoke(this, EventArgs.Empty);
+        _live.Update(live => string.Equals(live.Scene, program, StringComparison.Ordinal) ? live : new LiveSceneNow(program, _time.GetUtcNow()));
     }
+
+    /// <summary>The live scene and when it became live, changed together.</summary>
+    private sealed record LiveSceneNow(string? Scene, DateTimeOffset? Since);
 }

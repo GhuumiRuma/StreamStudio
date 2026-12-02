@@ -2,6 +2,7 @@ using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Alerts;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Alerts;
 
@@ -33,6 +34,25 @@ public sealed class AlertQueueTests
         rig.Time.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal(["show Ann just followed!", "end Ann just followed! stopped", "show Bob just followed!"], rig.Events.Calls);
         Assert.Equal(0, rig.Queue.Status.Waiting);
+    }
+
+    [Fact]
+    public void A_listener_that_throws_is_logged_and_skips_the_listeners_after_it()
+    {
+        using var rig = new QueueRig();
+        var later = 0;
+        rig.Queue.Changed += (sender, _) =>
+        {
+            Assert.Same(rig.Queue, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        rig.Queue.Changed += (_, _) => later++;
+
+        Assert.Equal(AlertAddResult.Queued, rig.Queue.Add(new AlertEvent(AlertKind.Follow, "Ann")));
+
+        Assert.Equal(["show Ann just followed!"], rig.Events.Calls);
+        Assert.Equal(0, later);
+        Assert.Contains(rig.Log.Lines, line => line.StartsWith("Debug: Something that shows the alert queue couldn't update.", StringComparison.Ordinal) && line.Contains("The page broke.", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -450,33 +470,15 @@ public sealed class AlertQueueTests
 }
 
 /// <summary>Her studio, changed by a test the way the studio service changes it (a new state, then Changed).</summary>
-internal sealed class AlertStudio(StudioState state) : IStudioService
+internal sealed class AlertStudio(StudioState state) : InMemoryStudio(state, StudioService.Normalize)
 {
-    public Task<bool> FlushAndConfirmAsync() => Task.FromResult(false);
-    public StudioState Current { get; private set; } = state;
-    public string? LoadWarning => null;
-
-    public event EventHandler<StudioChangedEventArgs>? Changed;
-
-    public void Change(Action<StudioState> mutate)
-    {
-        var next = StudioJson.DeepClone(Current);
-        mutate(next);
-        Current = StudioService.Normalize(next);
-        Changed?.Invoke(this, new StudioChangedEventArgs(StudioAreas.Alerts));
-    }
-
-    public StudioState Update(string area, Action<StudioState> mutate)
-    {
-        Change(mutate);
-        return Current;
-    }
+    public void Change(Action<StudioState> mutate) => Update(StudioAreas.Alerts, mutate);
 }
 
 /// <summary>What the overlay was asked to do with alerts.</summary>
 internal sealed class RecordingEvents : IStudioEvents
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<string> _calls = [];
     private readonly List<AlertShow> _shown = [];
 

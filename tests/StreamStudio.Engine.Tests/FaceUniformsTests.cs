@@ -11,8 +11,8 @@ public sealed class FaceUniformsTests
     private const int TapHeight = 540;
     private const int PerFace = 16;
 
-    private static FaceEntry Face(int id, int slot = 0, float visible = 1f, float x = 480f, float y = 270f, Vector2 velocity = default, float faceWidth = 100f) =>
-        new(id, slot, new FaceCell(x, y, 0f, faceWidth * 1.4f, faceWidth * 1.9f, faceWidth), visible, new Vector3(0.8f, 0.6f, 0.5f), 0.65f, velocity);
+    private static FaceEntry Face(int id, int slot = 0, float visible = 1f, float x = 480f, float y = 270f, Vector2 velocity = default, float faceWidth = 100f, float spin = 0f) =>
+        new(id, slot, new FaceCell(x, y, 0f, faceWidth * 1.4f, faceWidth * 1.9f, faceWidth), visible, new Vector3(0.8f, 0.6f, 0.5f), 0.65f, velocity, spin);
 
     private static FaceFrame Frame(double at, int columns, params FaceEntry[] faces) =>
         new(at, SourceWidth, SourceHeight, TapWidth, TapHeight, columns, MaskPlanes.Lips, faces);
@@ -264,6 +264,63 @@ public sealed class FaceUniformsTests
         var (u, v) = InCell(floats, 0, (480f + 15f) * 2f, (270f + 20f) * 2f);
         Assert.Equal(0.5f, u, 0.001f);
         Assert.Equal(0.5f, v, 0.001f);
+    }
+
+    // Where the spot 30 along the head and 40 across it from the middle of the default face lands in its cell, when the head
+    // has tilted clockwise by this much from what the look saw: (30/140, 40/190) from the cell's middle if it was followed.
+    private static (float U, float V) Tilted(float[] floats, float radians)
+    {
+        var (sin, cos) = MathF.SinCos(radians);
+        return InCell(floats, 0, (480f + 30f * cos - 40f * sin) * 2f, (270f + 30f * sin + 40f * cos) * 2f);
+    }
+
+    [Fact]
+    public void A_face_is_turned_on_the_way_it_was_tilting_from_when_the_look_was_taken()
+    {
+        var uniforms = new FaceUniforms();
+        var floats = Room();
+        var frame = Frame(1.00, 1, Face(1, spin: 1f));
+        uniforms.Build(frame, 1.00, floats);
+
+        uniforms.Build(frame, 1.10, floats);
+
+        // A tenth of a second at a radian a second is a tenth of a radian on.
+        var (u, v) = Tilted(floats, 0.1f);
+        Assert.Equal(0.5f + 30f / 140f, u, 0.001f);
+        Assert.Equal(0.5f + 40f / 190f, v, 0.001f);
+    }
+
+    [Fact]
+    public void A_look_that_is_very_old_only_turns_the_face_as_far_as_a_short_while_would()
+    {
+        var uniforms = new FaceUniforms();
+        var floats = Room();
+        var frame = Frame(0, 1, Face(1, spin: 1f));
+        uniforms.Build(frame, 5, floats);
+
+        uniforms.Build(frame, 5.1, floats);
+
+        // Far older than a tenth of a second, so it turns for 0.12 seconds and no more: 0.12 of a radian.
+        var (u, v) = Tilted(floats, 0.12f);
+        Assert.Equal(0.5f + 30f / 140f, u, 0.001f);
+        Assert.Equal(0.5f + 40f / 190f, v, 0.001f);
+    }
+
+    [Theory]
+    [InlineData(6f, 0.15f)]
+    [InlineData(-6f, -0.15f)]
+    public void A_face_is_never_turned_by_more_than_about_nine_degrees(float spin, float turned)
+    {
+        var uniforms = new FaceUniforms();
+        var floats = Room();
+        var frame = Frame(1.00, 1, Face(1, spin: spin));
+        uniforms.Build(frame, 1.00, floats);
+
+        uniforms.Build(frame, 1.10, floats);
+
+        var (u, v) = Tilted(floats, turned);
+        Assert.Equal(0.5f + 30f / 140f, u, 0.001f);
+        Assert.Equal(0.5f + 40f / 190f, v, 0.001f);
     }
 
     [Fact]

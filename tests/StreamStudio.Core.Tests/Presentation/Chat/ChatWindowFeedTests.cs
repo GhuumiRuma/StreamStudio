@@ -306,7 +306,7 @@ public sealed class ChatWindowFeedTests : IDisposable
     /// </summary>
     private sealed class RacingFeed(params ChatMessage[] messages) : IChatFeed
     {
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly List<ChatMessage> _messages = [.. messages];
         private Action? _afterNextRead;
 

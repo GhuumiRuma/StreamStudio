@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.FaceLooks;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Presentation.FaceLooks;
 using StreamStudio.Core.Presentation.Studio;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Obs;
@@ -72,6 +73,13 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
         var look = FaceLookPresets.Create(FaceLookFilter.StarterPreset)!;
         var settings = JsonSerializer.SerializeToElement(FaceLookFilter.Settings(look, FaceLookFilter.DefaultSteadiness, FaceLookFilter.DefaultRate));
         return _factory.Create("Cam", "Makeup", settings, enabled);
+    }
+
+    private static void Save(FaceLookEditorModel model, string name)
+    {
+        model.OpenSave();
+        model.ChangeName(name);
+        model.SubmitName();
     }
 
     private async Task SentAsync(int count)
@@ -184,6 +192,30 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_saved_look_is_renamed_and_deleted_from_its_menu_but_not_renamed_to_another_ones_name()
+    {
+        await using var model = Open();
+        Save(model, "Glam");
+        Save(model, "Soft");
+        var soft = model.State.Saved.Single(s => s.Name == "Soft");
+
+        model.PickMenu("rename:" + soft.Id);
+        Assert.Equal((FaceLookNameMode.Rename, "Soft"), (model.State.NameMode, model.State.NameText));
+        model.ChangeName("GLAM");
+        model.SubmitName();
+        Assert.Equal(FaceLookWords.NameTaken, model.State.NameProblem);
+        model.ChangeName("Soft glow");
+        model.SubmitName();
+        Assert.Equal(FaceLookNameMode.None, model.State.NameMode);
+        Assert.Equal(["Glam", "Soft glow"], model.State.Saved.Select(s => s.Name));
+
+        model.PickMenu("delete:" + soft.Id);
+        Assert.Equal("Glam", Assert.Single(model.State.Saved).Name);
+        model.PickMenu("use:" + soft.Id);
+        Assert.Equal(FaceLookWords.NotThere, model.State.Problem);
+    }
+
+    [Fact]
     public async Task Show_without_turns_the_effect_off_and_closing_puts_it_back_on()
     {
         await using var model = Open();
@@ -216,6 +248,29 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
 
         Assert.True(model.State.Enabled);
         Assert.False(model.State.DisabledByCompare);
+    }
+
+    [Fact]
+    public async Task A_list_that_fails_on_a_change_while_comparing_off_still_gets_the_effect_back_on()
+    {
+        var model = Open();
+        try
+        {
+            await model.ToggleCompareAsync();
+            model.SettingsChanged = _ => throw new InvalidOperationException("The list broke.");
+
+            Assert.Throws<InvalidOperationException>(() => model.ChangeStrength(60));
+            await model.RestoreAfterCompareAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+            Assert.True(model.State.Enabled);
+            Assert.False(model.State.DisabledByCompare);
+            Assert.Equal([("Makeup", false), ("Makeup", true)], _toggled);
+        }
+        finally
+        {
+            // A comparison that never started would keep the editor from closing, so this doesn't wait for it forever.
+            await model.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        }
     }
 
     [Fact]
@@ -264,11 +319,24 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Every_change_redraws_even_one_that_changes_nothing()
+    {
+        await using var model = Open();
+        var raised = 0;
+        model.Changed += (_, _) => Interlocked.Increment(ref raised);
+
+        model.DismissFeedback();
+        model.DismissFeedback();
+
+        Assert.Equal(2, raised);
+    }
+
+    [Fact]
     public async Task Once_disposed_the_editor_ignores_looks_put_back_and_changes_in_the_library()
     {
         var model = Open();
         var raised = 0;
-        model.Changed += () => Interlocked.Increment(ref raised);
+        model.Changed += (_, _) => Interlocked.Increment(ref raised);
         await model.DisposeAsync();
         var seen = raised;
 

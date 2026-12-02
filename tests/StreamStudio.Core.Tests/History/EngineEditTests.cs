@@ -369,8 +369,8 @@ public sealed class EngineEditTests : IDisposable
         var changes = new LayoutLibraryChanges(library, history);
         var layout = new SavedLayout { Name = "Chat spot", SavedAt = _time.GetUtcNow(), Items = [new SavedLayoutItem { SourceName = "Cam", Kind = ObsSourceKind.Camera, Width = 480, Height = 270 }] };
         Assert.NotNull(changes.Save(layout));
-        Assert.True(changes.Rename(library.Layouts.Single(), "Chat corner"));
-        Assert.True(changes.Delete(library.Layouts.Single()));
+        Assert.True(changes.Rename(library.Layouts.Single().Id, "Chat corner"));
+        Assert.NotNull(changes.Delete(library.Layouts.Single().Id));
         Assert.Empty(library.Layouts);
 
         Done(await history.UndoAsync(ct));

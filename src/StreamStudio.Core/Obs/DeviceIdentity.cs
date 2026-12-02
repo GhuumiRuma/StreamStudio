@@ -1,4 +1,5 @@
 using System.Text.Json;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Obs;
 
@@ -20,5 +21,5 @@ public static class DeviceIdentity
 
     /// <summary>The identity of a camera source from its settings, or null when it has no camera picked.</summary>
     public static string? OfCamera(JsonElement settings) =>
-        Of("dshow_input", ObsSources.ReadString(settings, "video_device_id"), null);
+        Of("dshow_input", JsonRead.Text(settings, "video_device_id"), null);
 }

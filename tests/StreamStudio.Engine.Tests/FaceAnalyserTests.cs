@@ -483,6 +483,100 @@ public sealed class FaceAnalyserTests
     }
 
     [Fact]
+    public void How_fast_a_head_is_tilting_is_worked_out_a_little_at_a_time_and_settles_on_its_rate()
+    {
+        var rig = new Rig("lips");
+        var person = rig.Scene.Add(100f, 230f, 200f);
+        var still = Assert.Single(rig.Run(3).Faces);
+        Assert.Equal(0f, still.Spin, 0.05f);
+
+        // A fiftieth of a radian a picture, 24 pictures a second: about half a radian a second, clockwise.
+        person.Roll += 0.02f;
+        var first = Assert.Single(rig.Step().Faces);
+        Assert.InRange(first.Spin, 0.01f, 0.4f);
+
+        var frame = FaceFrame.Empty;
+        for (var i = 0; i < 40; i++)
+        {
+            person.Roll += 0.02f;
+            frame = rig.Step();
+        }
+
+        Assert.Equal(0.48f, Assert.Single(frame.Faces).Spin, 0.05f);
+
+        for (var i = 0; i < 40; i++)
+        {
+            person.Roll -= 0.02f;
+            frame = rig.Step();
+        }
+
+        Assert.Equal(-0.48f, Assert.Single(frame.Faces).Spin, 0.05f);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void A_head_that_tilts_past_straight_up_in_the_picture_is_not_taken_to_spin_the_long_way_round(int way)
+    {
+        // The camera is upside down, so the tilt is round about half a turn and the angle wraps from one end to the other.
+        var rig = new Rig("lips");
+        var person = rig.Scene.Add(230f, 230f, 200f);
+        person.Roll = way * (MathF.PI - 0.30f);
+        rig.Run(3);
+        for (var i = 0; i < 12; i++)
+        {
+            person.Roll += way * 0.02f;
+            rig.Step();
+        }
+
+        for (var i = 0; i < 8; i++)
+        {
+            person.Roll = MathF.IEEERemainder(person.Roll + way * 0.02f, MathF.Tau);
+            var face = Assert.Single(rig.Step().Faces);
+            Assert.Equal(way * 0.48f, face.Spin, 0.05f);
+        }
+
+        Assert.True(way * person.Roll < 0, $"{person.Roll}");
+    }
+
+    [Fact]
+    public void A_head_is_never_taken_to_be_tilting_faster_than_six_radians_a_second()
+    {
+        var rig = new Rig("lips");
+        var person = rig.Scene.Add(230f, 230f, 200f);
+        rig.Run(3);
+
+        // A tenth of a radian every hundredth of a second is ten a second.
+        var frame = FaceFrame.Empty;
+        for (var i = 0; i < 20; i++)
+        {
+            person.Roll += 0.1f;
+            frame = rig.Step(0.01);
+        }
+
+        Assert.Equal(6f, Assert.Single(frame.Faces).Spin, 0.01f);
+    }
+
+    [Fact]
+    public void After_a_long_wait_how_fast_a_head_was_tilting_is_not_carried_over()
+    {
+        var rig = new Rig("lips");
+        var person = rig.Scene.Add(100f, 230f, 200f);
+        var frame = FaceFrame.Empty;
+        for (var i = 0; i < 30; i++)
+        {
+            person.Roll += 0.02f;
+            frame = rig.Step();
+        }
+
+        Assert.True(Assert.Single(frame.Faces).Spin > 0.3f);
+
+        var later = Assert.Single(rig.Step(0.6).Faces);
+
+        Assert.Equal(0f, later.Spin);
+    }
+
+    [Fact]
     public void A_picture_of_another_size_starts_the_faces_again_from_nothing()
     {
         var rig = new Rig("lips");

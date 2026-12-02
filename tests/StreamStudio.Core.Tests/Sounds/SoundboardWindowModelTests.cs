@@ -5,6 +5,7 @@ using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Presentation.Sounds;
 using StreamStudio.Core.Sounds;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Sounds;
 
@@ -14,9 +15,9 @@ namespace StreamStudio.Core.Tests.Sounds;
 /// </summary>
 public sealed class SoundboardWindowModelTests
 {
-    private readonly FakeStudio _studio = new();
+    private readonly InMemoryStudio _studio = new(ThreeBoards());
     private readonly FakeEvents _events = new();
-    private readonly SoundboardWindowControllerTests.CountingSettings _settings = new();
+    private readonly InMemorySettings _settings = new();
     private readonly FakeKeys _keys = new();
     private readonly FakeTimeProvider _time = new(DateTimeOffset.Parse("2026-10-23T19:30:00-07:00", CultureInfo.InvariantCulture));
 
@@ -61,14 +62,14 @@ public sealed class SoundboardWindowModelTests
         model.Changed += (_, _) => changes++;
 
         _studio.Current.Soundboards.RemoveAll(b => b.Id == "b2");
-        _studio.Raise(StudioAreas.Soundboards);
+        _studio.RaiseChanged(StudioAreas.Soundboards);
 
         Assert.Equal("b1", model.View.BoardId);
         Assert.Equal(["b1", "b3"], model.View.Boards.Select(b => b.Id).ToArray());
         Assert.Equal(1, changes);
 
         _studio.Current.Soundboards.Clear();
-        _studio.Raise(StudioAreas.Soundboards);
+        _studio.RaiseChanged(StudioAreas.Soundboards);
 
         Assert.Null(model.View.BoardId);
         Assert.Empty(model.View.Boards);
@@ -182,16 +183,16 @@ public sealed class SoundboardWindowModelTests
         model.Changed += (_, _) => changes++;
 
         // Her sounds were saved, but nothing on the window looks different.
-        _studio.Raise(StudioAreas.Soundboards);
+        _studio.RaiseChanged(StudioAreas.Soundboards);
         _studio.Current.Soundboards[0].Sounds[0].Volume = 0.3;
         _studio.Current.SoundsOnStream = false;
-        _studio.Raise(StudioAreas.Soundboards);
+        _studio.RaiseChanged(StudioAreas.Soundboards);
         Assert.False(model.Refresh());
         Assert.Equal(0, changes);
 
         // She renamed a sound.
         _studio.Current.Soundboards[0].Sounds[0].Name = "Big air horn";
-        _studio.Raise(StudioAreas.Soundboards);
+        _studio.RaiseChanged(StudioAreas.Soundboards);
 
         Assert.Equal(1, changes);
         Assert.Equal("Big air horn", model.View.Sounds[0].Name);
@@ -205,14 +206,14 @@ public sealed class SoundboardWindowModelTests
         model.Changed += (_, _) => changes++;
         _studio.Current.Soundboards[0].Sounds[0].Name = "Big air horn";
 
-        _studio.Raise(StudioAreas.Stickers);
-        _studio.Raise(StudioAreas.Chat);
+        _studio.RaiseChanged(StudioAreas.Stickers);
+        _studio.RaiseChanged(StudioAreas.Chat);
 
         Assert.Equal(0, changes);
         Assert.Equal("Air horn", model.View.Sounds[0].Name);
 
         // Everything changed at once (a backup was loaded, say).
-        _studio.Raise(StudioAreas.All);
+        _studio.RaiseChanged(StudioAreas.All);
 
         Assert.Equal(1, changes);
         Assert.Equal("Big air horn", model.View.Sounds[0].Name);
@@ -314,33 +315,24 @@ public sealed class SoundboardWindowModelTests
 
     private SoundboardWindowModel NewModel() => new(_studio, _events, _settings, _keys, _time, NullLogger.Instance);
 
-    private sealed class FakeStudio : IStudioStateProvider
+    private static StudioState ThreeBoards() => new()
     {
-        public StudioState Current { get; } = new()
+        Soundboards =
         {
-            Soundboards =
+            new Soundboard
             {
-                new Soundboard
+                Id = "b1",
+                Name = "Soundboard",
+                Sounds =
                 {
-                    Id = "b1",
-                    Name = "Soundboard",
-                    Sounds =
-                    {
-                        new SoundItem { Id = "s1", Name = "Air horn", Hotkey = "Ctrl+Alt+Digit1" },
-                        new SoundItem { Id = "s2", Name = "Applause" },
-                    },
+                    new SoundItem { Id = "s1", Name = "Air horn", Hotkey = "Ctrl+Alt+Digit1" },
+                    new SoundItem { Id = "s2", Name = "Applause" },
                 },
-                new Soundboard { Id = "b2", Name = "Raid", Sounds = { new SoundItem { Id = "s3", Name = "Drum roll" } } },
-                new Soundboard { Id = "b3", Name = "Empty" },
             },
-        };
-
-        public bool HasListeners => Changed is not null;
-
-        public event EventHandler<StudioChangedEventArgs>? Changed;
-
-        public void Raise(string area) => Changed?.Invoke(this, new StudioChangedEventArgs(area));
-    }
+            new Soundboard { Id = "b2", Name = "Raid", Sounds = { new SoundItem { Id = "s3", Name = "Drum roll" } } },
+            new Soundboard { Id = "b3", Name = "Empty" },
+        },
+    };
 
     private sealed class FakeEvents : IStudioEvents
     {

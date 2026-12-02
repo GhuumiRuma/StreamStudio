@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Logging;
@@ -47,13 +48,7 @@ public sealed class SessionMarker
     /// <summary>Call on every clean way out. Safe to call more than once.</summary>
     public void End()
     {
-        try
-        {
-            File.Delete(_path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Left behind, so the next start offers the report. Nothing else to do.
-        }
+        // One that's left behind makes the next start offer the report. Nothing else to do.
+        SafeFile.TryDelete(_path);
     }
 }

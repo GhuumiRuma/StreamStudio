@@ -68,7 +68,7 @@ internal sealed record FakeEnginePlan
 /// <summary>Starts in-process fake engines that speak the real pipe protocol (no libobs, no child process).</summary>
 internal sealed class FakeEngineLauncher : IEngineProcessLauncher
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Queue<FakeEnginePlan> _plans = new();
     private readonly List<FakeEngineProcess> _started = [];
 
@@ -116,7 +116,7 @@ internal sealed class FakeEngineProcess : IEngineProcess
 {
     private readonly FakeEnginePlan _plan;
     private readonly FakeObsServer? _obs;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<(string Type, JsonElement Data)> _requests = [];

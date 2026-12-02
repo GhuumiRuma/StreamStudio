@@ -2,12 +2,16 @@ using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Shallot;
 
-/// <summary>Copies only public graphics fields into the normal overlay model. Teleprompter scripts never enter this path.</summary>
+/// <summary>
+/// Copies only public graphics fields, and the theme's look, into the normal overlay model. Teleprompter scripts never enter
+/// this path.
+/// </summary>
 public static class ShallotBroadcast
 {
     public const string NetworkBugName = "News network bug";
     public const string LowerThirdName = "News lower third";
     public const string TickerName = "News ticker";
+    private const string Separator = "  •  ";
 
     public static void Take(StudioState studio, ShallotState shallot, ShallotRundownItem item, DateTimeOffset now) =>
         Take(studio, shallot, item, now, includeBug: true, includeLowerThird: true, includeTicker: true, hideDisabled: true);
@@ -56,6 +60,31 @@ public static class ShallotBroadcast
     public static bool IsVisible(StudioState studio, string? id) =>
         id is not null && studio.Texts.FirstOrDefault(text => text.Id == id)?.Visible == true;
 
+    /// <summary>
+    /// After a take on a copy of the News state: which text items it used and the theme each took on, for the live state
+    /// to remember. Nothing she edits is copied.
+    /// </summary>
+    public static void KeepTakenGraphics(ShallotGraphics live, ShallotGraphics taken)
+    {
+        ArgumentNullException.ThrowIfNull(live);
+        ArgumentNullException.ThrowIfNull(taken);
+        live.NetworkBugTextId = taken.NetworkBugTextId;
+        live.LowerThirdTextId = taken.LowerThirdTextId;
+        live.TickerTextId = taken.TickerTextId;
+        live.NetworkBugStyledWith = taken.NetworkBugStyledWith;
+        live.LowerThirdStyledWith = taken.LowerThirdStyledWith;
+        live.TickerStyledWith = taken.TickerStyledWith;
+    }
+
+    /// <summary>What the ticker says: its label, then the slogan, then each headline.</summary>
+    private static string TickerText(ShallotGraphics graphics)
+    {
+        var parts = new List<string> { graphics.TickerLabel };
+        if (!string.IsNullOrWhiteSpace(graphics.Slogan)) parts.Add(graphics.Slogan.Trim());
+        parts.AddRange(graphics.TickerLines.Where(static line => !string.IsNullOrWhiteSpace(line)));
+        return string.Join(Separator, parts);
+    }
+
     private static void Take(
         StudioState studio,
         ShallotState shallot,
@@ -69,46 +98,61 @@ public static class ShallotBroadcast
         ArgumentNullException.ThrowIfNull(studio);
         ArgumentNullException.ThrowIfNull(shallot);
         ArgumentNullException.ThrowIfNull(item);
-        if (includeBug && !shallot.Graphics.UseNetworkBug && hideDisabled)
+        var graphics = shallot.Graphics;
+        var theme = ShallotThemes.Get(graphics.Theme);
+        if (includeBug && !graphics.UseNetworkBug && hideDisabled)
         {
-            Hide(studio, shallot.Graphics.NetworkBugTextId);
+            Hide(studio, graphics.NetworkBugTextId);
         }
-        else if (includeBug && shallot.Graphics.UseNetworkBug)
+        else if (includeBug && graphics.UseNetworkBug)
         {
-            var bug = GetOrAdd(studio, shallot.Graphics.NetworkBugTextId, TextKind.Banner, NetworkBugName, NetworkBugBox);
-            shallot.Graphics.NetworkBugTextId = bug.Id;
-            bug.Text = shallot.Graphics.NetworkBug;
+            var bug = GetOrAdd(studio, graphics.NetworkBugTextId, TextKind.Banner, NetworkBugName, NetworkBugBox, theme.NetworkBug.NewStyle("center"), out var made);
+            graphics.NetworkBugTextId = bug.Id;
+            graphics.NetworkBugStyledWith = Restyle(bug, theme, theme.NetworkBug, graphics.NetworkBugStyledWith, made);
+            bug.Text = graphics.NetworkBug;
             Show(bug, now);
         }
 
-        if (includeLowerThird && !shallot.Graphics.UseLowerThird && hideDisabled)
+        if (includeLowerThird && !graphics.UseLowerThird && hideDisabled)
         {
-            Hide(studio, shallot.Graphics.LowerThirdTextId);
+            Hide(studio, graphics.LowerThirdTextId);
         }
-        else if (includeLowerThird && shallot.Graphics.UseLowerThird)
+        else if (includeLowerThird && graphics.UseLowerThird)
         {
-            var lower = GetOrAdd(studio, shallot.Graphics.LowerThirdTextId, TextKind.LowerThird, LowerThirdName, LowerThirdBox);
-            shallot.Graphics.LowerThirdTextId = lower.Id;
+            var lower = GetOrAdd(studio, graphics.LowerThirdTextId, TextKind.LowerThird, LowerThirdName, LowerThirdBox, theme.LowerThird.NewStyle("left"), out var made);
+            graphics.LowerThirdTextId = lower.Id;
+            graphics.LowerThirdStyledWith = Restyle(lower, theme, theme.LowerThird, graphics.LowerThirdStyledWith, made);
             lower.Text = item.Presenter;
-            lower.Subtitle = string.IsNullOrWhiteSpace(item.Location) ? item.Role : $"{item.Role}  •  {item.Location}";
+            lower.Subtitle = string.IsNullOrWhiteSpace(item.Location) ? item.Role : $"{item.Role}{Separator}{item.Location}";
             Show(lower, now);
         }
 
-        if (includeTicker && !shallot.Graphics.UseTicker && hideDisabled)
+        if (includeTicker && !graphics.UseTicker && hideDisabled)
         {
-            Hide(studio, shallot.Graphics.TickerTextId);
+            Hide(studio, graphics.TickerTextId);
         }
-        else if (includeTicker && shallot.Graphics.UseTicker)
+        else if (includeTicker && graphics.UseTicker)
         {
-            var ticker = GetOrAdd(studio, shallot.Graphics.TickerTextId, TextKind.Ticker, TickerName, TickerBox);
-            shallot.Graphics.TickerTextId = ticker.Id;
-            var headlines = shallot.Graphics.TickerLines.Where(static line => !string.IsNullOrWhiteSpace(line)).ToArray();
-            ticker.Text = headlines.Length == 0
-                ? shallot.Graphics.TickerLabel
-                : $"{shallot.Graphics.TickerLabel}  •  {string.Join("  •  ", headlines)}";
-            ticker.TickerSpeed = shallot.Graphics.TickerSpeed;
+            var ticker = GetOrAdd(studio, graphics.TickerTextId, TextKind.Ticker, TickerName, TickerBox, theme.Ticker.NewStyle("left"), out var made);
+            graphics.TickerTextId = ticker.Id;
+            graphics.TickerStyledWith = Restyle(ticker, theme, theme.Ticker, graphics.TickerStyledWith, made);
+            ticker.Text = TickerText(graphics);
+            ticker.TickerSpeed = graphics.TickerSpeed;
             Show(ticker, now);
         }
+    }
+
+    // A graphic takes on the theme once, when the theme has changed since it was last styled, so what she sets in
+    // Text & banners stays until she picks another theme. One made before themes was in the classic look.
+    private static string Restyle(TextItem item, ShallotTheme theme, ShallotGraphicLook look, string? styledWith, bool made)
+    {
+        if (!made && !string.Equals(styledWith ?? ShallotThemes.ClassicId, theme.Id, StringComparison.Ordinal))
+        {
+            item.Style ??= new TextStyle();
+            look.ApplyTo(item.Style);
+        }
+
+        return theme.Id;
     }
 
     private static TextItem GetOrAdd(
@@ -116,7 +160,9 @@ public static class ShallotBroadcast
         string? id,
         TextKind kind,
         string name,
-        Func<int, LayoutBox> makeBox)
+        Func<int, LayoutBox> makeBox,
+        TextStyle style,
+        out bool made)
     {
         var existing = studio.Texts.FirstOrDefault(text => text.Id == id);
         if (existing is not null)
@@ -124,6 +170,7 @@ public static class ShallotBroadcast
             existing.Kind = kind;
             existing.Name = name;
             existing.Scenes = null;
+            made = false;
             return existing;
         }
 
@@ -134,39 +181,11 @@ public static class ShallotBroadcast
             Kind = kind,
             Scenes = null,
             Box = makeBox(NextZ(studio)),
-            Style = kind switch
-            {
-                TextKind.Banner => new TextStyle
-                {
-                    FontFamily = "Bahnschrift SemiCondensed",
-                    FontSize = 32,
-                    Bold = true,
-                    Color = "#FFFFFF",
-                    Background = "rgba(184,32,48,0.98)",
-                    Align = "center",
-                },
-                TextKind.LowerThird => new TextStyle
-                {
-                    FontFamily = "Bahnschrift SemiCondensed",
-                    FontSize = 42,
-                    Bold = true,
-                    Color = "#FFFFFF",
-                    Background = "rgba(10,16,24,0.96)",
-                    Align = "left",
-                },
-                _ => new TextStyle
-                {
-                    FontFamily = "Bahnschrift SemiCondensed",
-                    FontSize = 30,
-                    Bold = true,
-                    Color = "#FFFFFF",
-                    Background = "rgba(5,8,13,0.98)",
-                    Align = "left",
-                },
-            },
+            Style = style,
             Animation = kind == TextKind.Ticker ? ShowAnimation.Fade : ShowAnimation.Slide,
         };
         studio.Texts.Add(item);
+        made = true;
         return item;
     }
 

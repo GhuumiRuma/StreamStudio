@@ -186,11 +186,21 @@ public sealed class ChatPanelSettings
     public List<string> DismissedNotes { get; set; } = [];
 }
 
+/// <summary>What every pop-out window remembers between runs: whether it was open, and where it was.</summary>
+public interface IPopOutWindowSettings
+{
+    /// <summary>It was open when Stream Studio closed, so it opens again next time. Closing it herself turns this off.</summary>
+    bool Open { get; set; }
+
+    /// <summary>Where it was, in screen pixels, or null for the default spot on the main screen.</summary>
+    WindowPlacement? Placement { get; set; }
+}
+
 /// <summary>
 /// The chat window she can put over a game (0.9.0). Remembered between runs: whether it's open, whether clicks go
 /// through it, how see-through it is, the text size and where it is.
 /// </summary>
-public sealed class ChatWindowSettings
+public sealed class ChatWindowSettings : IPopOutWindowSettings
 {
     public const double DefaultBackground = 0.4;
     public const double MinBackground = 0;
@@ -199,7 +209,6 @@ public sealed class ChatWindowSettings
     public const double MinTextSize = 12;
     public const double MaxTextSize = 32;
 
-    /// <summary>It was open when Stream Studio closed, so it opens again next time. Closing it herself turns this off.</summary>
     public bool Open { get; set; }
 
     /// <summary>Clicks and the mouse wheel go straight through it to the game. Unlocked, she can move, resize and scroll it.</summary>
@@ -211,7 +220,6 @@ public sealed class ChatWindowSettings
     /// <summary>The size of the chat text, in pixels at 100% scaling.</summary>
     public double TextSize { get; set; } = DefaultTextSize;
 
-    /// <summary>Where it was, in screen pixels, or null for the default spot on the main screen.</summary>
     public WindowPlacement? Placement { get; set; }
 }
 
@@ -219,18 +227,16 @@ public sealed class ChatWindowSettings
 /// The pop-out soundboard she can put over a game (0.10.0). Remembered between runs: whether it's open, which board it
 /// shows and where it is. Whether she's testing her sound keys is never saved.
 /// </summary>
-public sealed class SoundboardWindowSettings
+public sealed class SoundboardWindowSettings : IPopOutWindowSettings
 {
     /// <summary>Board ids are short; a longer one in the file is damage, and the first board shows instead.</summary>
     public const int MaxBoardIdLength = 128;
 
-    /// <summary>It was open when Stream Studio closed, so it opens again next time. Closing it herself turns this off.</summary>
     public bool Open { get; set; }
 
     /// <summary>The board it shows, or null for the first. A board that's been deleted shows the first one instead.</summary>
     public string? BoardId { get; set; }
 
-    /// <summary>Where it was, in screen pixels, or null for the default spot on the main screen.</summary>
     public WindowPlacement? Placement { get; set; }
 }
 
@@ -238,12 +244,11 @@ public sealed class SoundboardWindowSettings
 /// The camera window: her camera, or the whole picture, in a window another app (TikTok LIVE Studio) can
 /// capture, so two apps can use one camera. Remembered between runs: whether it's open, what it shows and where it is.
 /// </summary>
-public sealed class CameraWindowSettings
+public sealed class CameraWindowSettings : IPopOutWindowSettings
 {
     /// <summary>Source names are short; a longer one in the file is damage, and her first camera shows instead.</summary>
     public const int MaxCameraNameLength = 1024;
 
-    /// <summary>It was open when Stream Studio closed, so it opens again next time. Closing it herself turns this off.</summary>
     public bool Open { get; set; }
 
     /// <summary>The camera it shows (its source name), or null for her first camera. Follows renames.</summary>
@@ -252,7 +257,6 @@ public sealed class CameraWindowSettings
     /// <summary>It shows the whole picture viewers see, instead of one camera.</summary>
     public bool WholePicture { get; set; }
 
-    /// <summary>Where it was, in screen pixels, or null for the default spot on the main screen.</summary>
     public WindowPlacement? Placement { get; set; }
 }
 

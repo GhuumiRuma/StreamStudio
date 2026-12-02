@@ -1,0 +1,2 @@
+/* A short list (like Buffering) lines up with the left column of the pair above it. */
+.camera-short { max-width: calc(50% - 6px); }

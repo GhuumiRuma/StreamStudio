@@ -4,7 +4,7 @@
    from Browse, so a page never sees the original. Nothing in here throws: a problem is shown in plain words. *@
 @using StreamStudio.Core.Presentation.Recording
 @using StreamStudio.Core.Recording
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IRecordingLibrary Library
 @inject RecordingLibraryChanges Changes
 @inject IRecordingPlayer Player
@@ -155,7 +155,6 @@
     private bool _loading;
     private bool _busy;
     private bool _importing;
-    private bool _disposed;
 
     /// <summary>True for a zone that takes several sounds: recordings can be ticked and used together.</summary>
     [Parameter] public bool Multiple { get; set; }
@@ -186,8 +185,12 @@
 
     protected override async Task OnInitializedAsync()
     {
-        Library.Changed += OnLibraryChanged;
-        Player.Changed += OnPlayerChanged;
+        // A recording was kept, renamed, deleted or brought in, from any thread.
+        Watch(Library, () => { Refresh(); return true; });
+
+        // A recording started or stopped playing (it can also end by itself), from any thread.
+        Watch(Player);
+
         _loading = !Library.IsLoaded;
         Refresh();
 
@@ -214,7 +217,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_disposed)
+        if (IsDisposed)
         {
             return;
         }
@@ -267,27 +270,6 @@
             _confirmingId = null;
         }
     }
-
-    // A recording was kept, renamed, deleted or brought in, from any thread.
-    private void OnLibraryChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        Refresh();
-        StateHasChanged();
-    });
-
-    // A recording started or stopped playing (it can also end by itself), from any thread.
-    private void OnPlayerChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (!_disposed)
-        {
-            StateHasChanged();
-        }
-    });
 
     // Does the work for a button that changes things, one at a time. A problem is shown instead of being thrown.
     private async Task RunAsync(Func<Task> work)
@@ -471,11 +453,13 @@
         Refresh();
     });
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        _disposed = true;
-        Library.Changed -= OnLibraryChanged;
-        Player.Changed -= OnPlayerChanged;
-        Player.Stop();
+        if (disposing)
+        {
+            Player.Stop();
+        }
+
+        base.Dispose(disposing);
     }
 }

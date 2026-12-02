@@ -615,7 +615,7 @@ public sealed class CameraWindowFeedIntegrationTests
     /// <summary>Every camera window change the engine sends the app on its own, in order.</summary>
     private sealed class FeedEvents : IDisposable
     {
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly List<JsonElement> _seen = [];
         private readonly EngineChannel _channel;
 

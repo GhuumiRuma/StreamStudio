@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 using StreamStudio.Engine.Contracts.FaceLooks;
 
@@ -16,7 +17,7 @@ public sealed record FaceLookLibraryState
 }
 
 /// <summary>One of "My looks": a makeup and touch-up look saved by name, to be put on any camera.</summary>
-public sealed record SavedFaceLook
+public sealed record SavedFaceLook : INamedItem
 {
     public string Id { get; init; } = StudioIds.New();
     public string Name { get; init; } = "";

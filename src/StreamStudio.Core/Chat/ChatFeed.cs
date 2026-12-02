@@ -23,8 +23,8 @@ internal sealed class ChatFeed : IChatFeed, IDisposable
     private readonly IChatSource[] _sources;
     private readonly TimeProvider _time;
     private readonly ChatFeedOptions _options;
-    private readonly object _gate = new();
-    private readonly object _demandGate = new();
+    private readonly Lock _gate = new();
+    private readonly Lock _demandGate = new();
     private readonly List<ChatMessage> _recent = [];
 
     // What Recent hands out until the messages change; every chat view reads it several times a second.

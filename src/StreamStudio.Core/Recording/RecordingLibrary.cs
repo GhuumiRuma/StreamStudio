@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Audio;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Recording;
@@ -105,7 +106,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                     {
                         foreach (var file in Directory.Exists(_index.TrashDir) ? Directory.GetFiles(_index.TrashDir, id + ".*") : [])
                         {
-                            AtomicFile.TryDelete(file);
+                            SafeFile.TryDelete(file);
                         }
                     }
                 }
@@ -233,7 +234,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
             }
             finally
             {
-                AtomicFile.TryDelete(temp);
+                SafeFile.TryDelete(temp);
             }
 
             var entry = new LibraryEntry
@@ -254,7 +255,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
             {
                 if (_index.Entries.Count >= MaxRecordings)
                 {
-                    AtomicFile.TryDelete(master);
+                    SafeFile.TryDelete(master);
                     return RecordingResult.Failure(RecordingProblem.LibraryFull);
                 }
 
@@ -263,7 +264,7 @@ public sealed class RecordingLibrary : IRecordingLibrary
                 if (!_index.TrySaveIndexLocked(out var problem))
                 {
                     _index.Entries.Remove(entry);
-                    AtomicFile.TryDelete(master);
+                    SafeFile.TryDelete(master);
                     return RecordingResult.Failure(problem);
                 }
 
@@ -652,24 +653,6 @@ public sealed class RecordingLibrary : IRecordingLibrary
         return RecordingFiles.ProblemFor(ex);
     }
 
-    private void RaiseChanged()
-    {
-        var handlers = Changed;
-        if (handlers is null)
-        {
-            return;
-        }
-
-        foreach (var handler in handlers.GetInvocationList())
-        {
-            try
-            {
-                ((EventHandler)handler)(this, EventArgs.Empty);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning("Something listening to My recordings failed ({Problem}).", RecordingFiles.Describe(ex));
-            }
-        }
-    }
+    private void RaiseChanged() =>
+        SafeEvents.RaiseEach(Changed, this, ex => _logger.LogWarning("Something listening to My recordings failed ({Problem}).", RecordingFiles.Describe(ex)));
 }

@@ -17,6 +17,7 @@ using StreamStudio.Core.Chat;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Platforms.Twitch.Chat;
+using StreamStudio.Core.Tests.Storage;
 using StreamStudio.IntegrationTests.Chat;
 using StreamStudio.Overlay;
 
@@ -654,7 +655,7 @@ public sealed class OverlayPlaywrightTests
         }
     }
 
-    private static void ConfigureAllItems(IntegrationStudio studio)
+    private static void ConfigureAllItems(InMemoryStudio studio)
     {
         studio.Update(StudioAreas.All, s =>
         {
@@ -782,7 +783,7 @@ internal sealed class IntegrationOverlayHost : IAsyncDisposable
 {
     private readonly IntegrationMedia _media;
 
-    private IntegrationOverlayHost(WebApplication app, int port, IntegrationStudio studio, IntegrationSecrets secrets, IntegrationChat chat, IStudioEvents events, IntegrationMedia media, IntegrationLiveScene liveScene)
+    private IntegrationOverlayHost(WebApplication app, int port, InMemoryStudio studio, IntegrationSecrets secrets, IntegrationChat chat, IStudioEvents events, IntegrationMedia media, IntegrationLiveScene liveScene)
     {
         App = app;
         Port = port;
@@ -796,7 +797,7 @@ internal sealed class IntegrationOverlayHost : IAsyncDisposable
 
     public WebApplication App { get; }
     public int Port { get; }
-    public IntegrationStudio Studio { get; }
+    public InMemoryStudio Studio { get; }
     public IntegrationSecrets Secrets { get; }
     public IntegrationChat Chat { get; }
     public IStudioEvents Events { get; }
@@ -811,7 +812,7 @@ internal sealed class IntegrationOverlayHost : IAsyncDisposable
     {
         var port = GetFreePort();
         OverlayRegistration.SelectPort(port);
-        var studio = new IntegrationStudio();
+        var studio = new InMemoryStudio();
         var secrets = new IntegrationSecrets();
         var chat = new IntegrationChat();
         var media = new IntegrationMedia();
@@ -819,7 +820,7 @@ internal sealed class IntegrationOverlayHost : IAsyncDisposable
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseKestrel(o => o.Listen(IPAddress.Loopback, port));
         builder.Services.AddRouting();
-        builder.Services.AddSingleton<ISettingsService>(new IntegrationSettings(port));
+        builder.Services.AddSingleton<ISettingsService>(new InMemorySettings(new AppSettings { Overlay = new OverlaySettings { Port = port } }));
         builder.Services.AddSingleton<ISecretStore>(secrets);
         builder.Services.AddSingleton<IStudioStateProvider>(studio);
         builder.Services.AddSingleton<IStudioService>(studio);
@@ -860,14 +861,6 @@ internal sealed class IntegrationOverlayHost : IAsyncDisposable
     }
 }
 
-internal sealed class IntegrationSettings(int port) : ISettingsService
-{
-    public AppSettings Current { get; private set; } = new() { Overlay = new OverlaySettings { Port = port } };
-    public string? LoadWarning => null;
-    public event EventHandler? Changed;
-    public AppSettings Update(Action<AppSettings> mutate) { var clone = StudioJson.DeepClone(Current); mutate(clone); Current = clone; Changed?.Invoke(this, EventArgs.Empty); return Current; }
-}
-
 internal sealed class IntegrationSecrets : ISecretStore
 {
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
@@ -876,15 +869,6 @@ internal sealed class IntegrationSecrets : ISecretStore
     public string? Get(string name) => _values.TryGetValue(name, out var value) ? value : null;
     public bool Has(string name) => _values.ContainsKey(name);
     public void Set(string name, string? value) { if (string.IsNullOrEmpty(value)) { _values.Remove(name); } else { _values[name] = value; } Changed?.Invoke(this, name); }
-}
-
-internal sealed class IntegrationStudio : IStudioService
-{
-    public Task<bool> FlushAndConfirmAsync() => Task.FromResult(false);
-    public StudioState Current { get; private set; } = StudioState.CreateDefault();
-    public string? LoadWarning => null;
-    public event EventHandler<StudioChangedEventArgs>? Changed;
-    public StudioState Update(string area, Action<StudioState> mutate) { var clone = StudioJson.DeepClone(Current); mutate(clone); Current = clone; Changed?.Invoke(this, new StudioChangedEventArgs(area)); return Current; }
 }
 
 internal sealed class IntegrationRuntime : IStreamRuntimeInfo

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Logging;
 
@@ -15,7 +16,7 @@ public sealed partial class ScriptProblemLog(ILogger logger, TimeProvider? time 
     private const int MaxMessage = 200;
     private const int MaxName = 60;
     private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private DateTimeOffset _windowStart;
     private int _inWindow;
 
@@ -38,11 +39,11 @@ public sealed partial class ScriptProblemLog(ILogger logger, TimeProvider? time 
 
             AppEvents.PageScriptProblem(
                 logger,
-                Clean(Text(root, "kind"), 20),
-                FileName(Text(root, "file")),
+                Clean(JsonRead.StringOrEmpty(root, "kind"), 20),
+                FileName(JsonRead.StringOrEmpty(root, "file")),
                 Number(root, "line"),
                 Number(root, "column"),
-                Clean(Text(root, "message"), MaxMessage));
+                Clean(JsonRead.StringOrEmpty(root, "message"), MaxMessage));
             return true;
         }
         catch (JsonException)
@@ -66,11 +67,7 @@ public sealed partial class ScriptProblemLog(ILogger logger, TimeProvider? time 
         }
     }
 
-    private static string Text(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
-
-    private static int Number(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) ? Math.Clamp(n, 0, 10_000_000) : 0;
+    private static int Number(JsonElement root, string name) => Math.Clamp(JsonRead.Int(root, name) ?? 0, 0, 10_000_000);
 
     private static string FileName(string file)
     {

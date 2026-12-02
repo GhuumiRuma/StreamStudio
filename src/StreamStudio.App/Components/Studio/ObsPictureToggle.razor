@@ -1,5 +1,5 @@
 @* The on/off switch for the live OBS picture behind the overlay editors. Only shown while OBS is connected. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IObsStudio ObsStudio
 @inject ISettingsService Settings
 
@@ -14,27 +14,21 @@
     protected override void OnInitialized()
     {
         _connected = ObsStudio.State.Connected;
-        ObsStudio.StateChanged += OnStudioChanged;
-        Settings.Changed += OnSettingsChanged;
+        Watch(h => ObsStudio.StateChanged += h, h => ObsStudio.StateChanged -= h, OnStudioChanged);
+        Watch(Settings);
     }
 
     private void Set(bool on) => Settings.Update(s => s.Obs.ShowObsPictureInEditors = on);
 
-    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool OnStudioChanged()
     {
         var connected = ObsStudio.State.Connected;
         if (connected != _connected)
         {
             _connected = connected;
-            StateHasChanged();
+            return true;
         }
-    });
 
-    private void OnSettingsChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose()
-    {
-        ObsStudio.StateChanged -= OnStudioChanged;
-        Settings.Changed -= OnSettingsChanged;
+        return false;
     }
 }

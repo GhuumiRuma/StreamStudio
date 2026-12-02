@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Recording;
 
@@ -16,7 +17,7 @@ public sealed class RecordingPlayer : IRecordingPlayer, IDisposable
     private readonly IRecordingOutput _output;
     private readonly TimeProvider _time;
     private readonly ILogger<RecordingPlayer> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private ITimer? _timer;
     private long _ticket;
     private bool _disposed;
@@ -213,24 +214,6 @@ public sealed class RecordingPlayer : IRecordingPlayer, IDisposable
         RaiseChanged();
     }
 
-    private void RaiseChanged()
-    {
-        var handlers = Changed;
-        if (handlers is null)
-        {
-            return;
-        }
-
-        foreach (var handler in handlers.GetInvocationList())
-        {
-            try
-            {
-                ((EventHandler)handler)(this, EventArgs.Empty);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning("Something listening to the recording player failed ({Problem}).", RecordingFiles.Describe(ex));
-            }
-        }
-    }
+    private void RaiseChanged() =>
+        SafeEvents.RaiseEach(Changed, this, ex => _logger.LogWarning("Something listening to the recording player failed ({Problem}).", RecordingFiles.Describe(ex)));
 }

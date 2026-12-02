@@ -1,4 +1,5 @@
 using StreamStudio.Core.Chat;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Presentation.Chat;
 
@@ -7,11 +8,11 @@ namespace StreamStudio.Core.Presentation.Chat;
 /// connection line. A burst of chat is drawn once (<see cref="ChatRedraw"/>), so the window stays light while she plays.
 /// It only listens: the window's <see cref="IChatWindow"/> holds the lease that keeps chat coming.
 /// </summary>
-public sealed class ChatWindowFeed : IDisposable
+public sealed class ChatWindowFeed : IDisposable, INotifyChanged
 {
     private readonly IChatFeed _feed;
     private readonly ChatRedraw _redraw;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private ChatWindowMessages _messages = ChatWindowMessages.Empty;
     private IReadOnlyList<ChatSourceStatus> _sources = [];
     private long _redraws;

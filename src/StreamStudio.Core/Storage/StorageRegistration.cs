@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.FaceLooks;
 using StreamStudio.Core.Layouts;
 using StreamStudio.Core.Recording;
@@ -34,45 +35,45 @@ public static class StorageRegistration
             sp.GetService<IUndoHistory>(),
             () => sp.GetService<IStudioActivity>()?.Busy ?? StudioBusy.Nothing));
         services.AddSingleton<IStudioActivity, StudioActivity>();
-        services.AddSingleton<ISettingsService>(sp => sp.GetRequiredService<SettingsService>());
+        services.AddSingletonAs<SettingsService, ISettingsService>();
         return services;
     }
 
     private static IServiceCollection AddStudioAndLayouts(this IServiceCollection services)
     {
         services.AddSingleton<StudioService>();
-        services.AddSingleton<IStudioService>(sp => sp.GetRequiredService<StudioService>());
-        services.AddSingleton<IStudioStateProvider>(sp => sp.GetRequiredService<StudioService>());
-        services.AddSingleton<IHostedService>(sp => new StudioFlushHostedService(sp.GetRequiredService<StudioService>()));
+        services.AddSingletonAs<StudioService, IStudioService, IStudioStateProvider>();
+        services.AddSingleton<IHostedService, StoreFlushService<StudioService>>();
 
         services.AddSingleton<ShallotService>();
-        services.AddSingleton<IShallotService>(sp => sp.GetRequiredService<ShallotService>());
-        services.AddSingleton<IHostedService>(sp => new ShallotFlushHostedService(sp.GetRequiredService<ShallotService>()));
+        services.AddSingletonAs<ShallotService, IShallotService>();
+        services.AddSingleton<IHostedService, StoreFlushService<ShallotService>>();
 
         services.AddSingleton<LayoutLibrary>();
-        services.AddSingleton<ILayoutLibrary>(sp => sp.GetRequiredService<LayoutLibrary>());
+        services.AddSingletonAs<LayoutLibrary, ILayoutLibrary>();
         return services;
     }
 
     private static IServiceCollection AddSavedLooks(this IServiceCollection services)
     {
         services.AddSingleton<FaceLookLibrary>();
-        services.AddSingleton<IFaceLookLibrary>(sp => sp.GetRequiredService<FaceLookLibrary>());
+        services.AddSingletonAs<FaceLookLibrary, IFaceLookLibrary>();
         return services;
     }
 
     private static IServiceCollection AddSecrets(this IServiceCollection services)
     {
         services.AddSingleton<SecretStore>();
-        services.AddSingleton<ISecretStore>(sp => sp.GetRequiredService<SecretStore>());
+        services.AddSingletonAs<SecretStore, ISecretStore>();
         return services;
     }
 
     private static IServiceCollection AddMedia(this IServiceCollection services)
     {
         services.AddSingleton<MediaLibrary>();
-        services.AddSingleton<IMediaLibrary>(sp => sp.GetRequiredService<MediaLibrary>());
+        services.AddSingletonAs<MediaLibrary, IMediaLibrary>();
         services.AddSingleton<IEmoteExporter>(sp => new EmoteExporter(
+            sp.GetRequiredService<AppPaths>().EmotesDir,
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EmoteExporter>>()));
         services.AddSingleton<IHostedService>(sp => new MediaCleanupHostedService(
             sp.GetRequiredService<AppPaths>(),
@@ -85,9 +86,9 @@ public static class StorageRegistration
     {
         // One shared "My recordings" for the whole app: the recorder saves into it and every Record area reads from it.
         services.AddSingleton<RecordingLibrary>();
-        services.AddSingleton<IRecordingLibrary>(sp => sp.GetRequiredService<RecordingLibrary>());
+        services.AddSingletonAs<RecordingLibrary, IRecordingLibrary>();
         services.AddSingleton<SoundboardImporter>();
-        services.AddSingleton<ISoundboardImporter>(sp => sp.GetRequiredService<SoundboardImporter>());
+        services.AddSingletonAs<SoundboardImporter, ISoundboardImporter>();
 
         return services;
     }

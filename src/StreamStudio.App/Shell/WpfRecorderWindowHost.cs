@@ -13,7 +13,7 @@ namespace StreamStudio.App.Shell;
 /// </summary>
 internal sealed class WpfRecorderWindowHost(ILogger<WpfRecorderWindowHost> logger) : IRecorderWindowHost
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private RecorderWindow? _window;
 
     /// <summary>The window while it's showing (for checks).</summary>

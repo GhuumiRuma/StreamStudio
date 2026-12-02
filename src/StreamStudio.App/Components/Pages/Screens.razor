@@ -1,6 +1,6 @@
 @page "/screens"
 @using StreamStudio.Core.Presentation.Tools
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IStudioService Studio
 @inject IMediaLibrary Media
 @inject ISettingsService Settings
@@ -48,11 +48,11 @@
         <section class="ss-grid screen-grid" aria-label="Screens">
             @foreach (var screen in State.Screens)
             {
-                <article @key="screen.Id" class="ss-card screen-card @(screen.Id == _editingScreenId ? "is-selected" : null)" data-item-id="@screen.Id" tabindex="0">
+                <article @key="screen.Id" class="ss-card screen-card @(_screens.IsSelected(screen.Id) ? "is-selected" : null)" data-item-id="@screen.Id" tabindex="0">
                     <div class="screen-thumb" style="@BackgroundStyle(screen)"><strong style="color:@screen.TitleStyle.Color">@screen.Title</strong><span>@screen.Subtitle</span></div>
-                    <div class="ss-row"><h2 class="ss-card-title">@screen.Name</h2><ItemMenu Name="@screen.Name" CanRename="false" CanMoveUp="@ListMoves.CanMove(State.Screens, s => s.Id == screen.Id, -1)" CanMoveDown="@ListMoves.CanMove(State.Screens, s => s.Id == screen.Id, 1)" OnCommand="@(c => ItemCommand(screen.Id, c))" /></div>
-                    <div class="ss-row"><FluentButton Appearance="@(State.ActiveScreenId == screen.Id ? Appearance.Outline : Appearance.Accent)" OnClick="() => ToggleScreen(screen.Id)">@(State.ActiveScreenId == screen.Id ? "Hide" : "Show on stream")</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => Edit(screen.Id)">Edit</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => Duplicate(screen.Id)">Duplicate</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => Delete(screen.Id)">Delete</FluentButton></div>
-                    <HotkeyRecorder Label="Screen shortcut" BindingId="@($"screen:{screen.Id}")" Value="@screen.Hotkey" ValueChanged="v => UpdateScreen(screen.Id, s => s.Hotkey = v)" />
+                    <div class="ss-row"><h2 class="ss-card-title">@screen.Name</h2><ItemMenu Name="@screen.Name" CanRename="false" CanMoveUp="@_screens.CanMove(screen.Id, -1)" CanMoveDown="@_screens.CanMove(screen.Id, 1)" OnCommand="@(c => _screens.Command(screen.Id, c))" /></div>
+                    <div class="ss-row"><FluentButton Appearance="@(State.ActiveScreenId == screen.Id ? Appearance.Outline : Appearance.Accent)" OnClick="() => ToggleScreen(screen.Id)">@(State.ActiveScreenId == screen.Id ? "Hide" : "Show on stream")</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => _screens.SelectedId = screen.Id">Edit</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => _screens.Duplicate(screen.Id)">Duplicate</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => _screens.Delete(screen.Id)">Delete</FluentButton></div>
+                    <HotkeyRecorder Label="Screen shortcut" BindingId="@($"screen:{screen.Id}")" Value="@screen.Hotkey" ValueChanged="v => _screens.Update(screen.Id, s => s.Hotkey = v)" />
                 </article>
             }
         </section>
@@ -61,16 +61,16 @@
     @if (EditingScreen is { } edit)
     {
         <section class="ss-card editor-card">
-            <div class="ss-row"><h2 class="ss-card-title">Edit @edit.Name</h2><FluentButton Appearance="Appearance.Outline" OnClick="() => _editingScreenId = null">Close</FluentButton></div>
+            <div class="ss-row"><h2 class="ss-card-title">Edit @edit.Name</h2><FluentButton Appearance="Appearance.Outline" OnClick="() => _screens.SelectedId = null">Close</FluentButton></div>
             <div class="edit-grid">
-                <label>Name <input class="ss-input" value="@edit.Name" @onchange="e => UpdateScreen(edit.Id, s => s.Name = e.Value?.ToString() ?? string.Empty)" /></label>
-                <label>Title <input class="ss-input" value="@edit.Title" @onchange="e => UpdateScreen(edit.Id, s => s.Title = e.Value?.ToString() ?? string.Empty)" /></label>
-                <label>Subtitle <input class="ss-input" value="@edit.Subtitle" @onchange="e => UpdateScreen(edit.Id, s => s.Subtitle = e.Value?.ToString())" /></label>
-                <label>Title size <input type="number" class="ss-input" min="32" max="180" value="@edit.TitleStyle.FontSize" @onchange="e => UpdateScreen(edit.Id, s => s.TitleStyle.FontSize = ReadDouble(e.Value, s.TitleStyle.FontSize))" /></label>
-                <label>Title colour <input type="color" value="@edit.TitleStyle.Color" @onchange="e => UpdateScreen(edit.Id, s => s.TitleStyle.Color = e.Value?.ToString() ?? s.TitleStyle.Color)" /></label>
-                <label>Background <EnumSelect TEnum="BackgroundKind" Value="edit.Background.Kind" ValueChanged="kind => UpdateScreen(edit.Id, s => s.Background.Kind = kind)" /></label>
-                <label>Colour 1 <input type="color" value="@edit.Background.Color1" @onchange="e => UpdateScreen(edit.Id, s => s.Background.Color1 = e.Value?.ToString() ?? s.Background.Color1)" /></label>
-                <label>Colour 2 <input type="color" value="@edit.Background.Color2" @onchange="e => UpdateScreen(edit.Id, s => s.Background.Color2 = e.Value?.ToString() ?? s.Background.Color2)" /></label>
+                <label>Name <input class="ss-input" value="@edit.Name" @onchange="e => _screens.Update(edit.Id, s => s.Name = FormValues.Text(e.Value))" /></label>
+                <label>Title <input class="ss-input" value="@edit.Title" @onchange="e => _screens.Update(edit.Id, s => s.Title = FormValues.Text(e.Value))" /></label>
+                <label>Subtitle <input class="ss-input" value="@edit.Subtitle" @onchange="e => _screens.Update(edit.Id, s => s.Subtitle = e.Value?.ToString())" /></label>
+                <label>Title size <input type="number" class="ss-input" min="32" max="180" value="@edit.TitleStyle.FontSize" @onchange="e => _screens.Update(edit.Id, s => s.TitleStyle.FontSize = FormValues.Number(e.Value, s.TitleStyle.FontSize))" /></label>
+                <label>Title colour <input type="color" value="@edit.TitleStyle.Color" @onchange="e => _screens.Update(edit.Id, s => s.TitleStyle.Color = FormValues.Text(e.Value, s.TitleStyle.Color))" /></label>
+                <label>Background <EnumSelect TEnum="BackgroundKind" Value="edit.Background.Kind" ValueChanged="kind => _screens.Update(edit.Id, s => s.Background.Kind = kind)" /></label>
+                <label>Colour 1 <input type="color" value="@edit.Background.Color1" @onchange="e => _screens.Update(edit.Id, s => s.Background.Color1 = FormValues.Text(e.Value, s.Background.Color1))" /></label>
+                <label>Colour 2 <input type="color" value="@edit.Background.Color2" @onchange="e => _screens.Update(edit.Id, s => s.Background.Color2 = FormValues.Text(e.Value, s.Background.Color2))" /></label>
             </div>
             <div class="media-drops">
                 <DropZone ZoneId="@($"screen-bg:{edit.Id}")" Compact="true" Title="Background image or WebM" Hint="@(edit.Background.Kind == BackgroundKind.Media && edit.Background.MediaId is not null ? "Background added. Choose again to replace it." : "Shows instead of the colours.")" BrowseText="Choose background" PickerFilter="Pictures and videos (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.webm)|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.webm" Multiple="false" OnFiles="ImportBackgroundAsync" />
@@ -78,68 +78,44 @@
             </div>
             @if (edit.MusicMediaId is not null)
             {
-                <div class="ss-row"><label>Music volume <input type="range" min="0" max="1" step="0.05" value="@edit.MusicVolume" @oninput="e => UpdateScreen(edit.Id, s => s.MusicVolume = Math.Clamp(ReadDouble(e.Value, s.MusicVolume), 0, 1), field: MusicVolumeField)" /> @Math.Round(edit.MusicVolume * 100)%</label><FluentButton Appearance="Appearance.Outline" OnClick="() => UpdateScreen(edit.Id, s => s.MusicMediaId = null)">Remove music</FluentButton></div>
+                <div class="ss-row"><label>Music volume <input type="range" min="0" max="1" step="0.05" value="@edit.MusicVolume" @oninput="e => _screens.Update(edit.Id, s => s.MusicVolume = Math.Clamp(FormValues.Number(e.Value, s.MusicVolume), 0, 1), field: MusicVolumeField)" /> @Math.Round(edit.MusicVolume * 100)%</label><FluentButton Appearance="Appearance.Outline" OnClick="() => _screens.Update(edit.Id, s => s.MusicMediaId = null)">Remove music</FluentButton></div>
             }
             <div class="ss-row"><label>Linked timer <select class="ss-input" value="@edit.TimerId" @onchange="e => SetTimer(edit.Id, e.Value?.ToString())"><option value="">No timer</option>@foreach (var timer in State.Timers) { <option value="@timer.Id">@timer.Name</option> }<option value="__new5">Create a 5-minute countdown</option></select></label></div>
-            <HotkeyRecorder Label="Screen shortcut" BindingId="@($"screen:{edit.Id}")" Value="@edit.Hotkey" ValueChanged="v => UpdateScreen(edit.Id, s => s.Hotkey = v)" />
+            <HotkeyRecorder Label="Screen shortcut" BindingId="@($"screen:{edit.Id}")" Value="@edit.Hotkey" ValueChanged="v => _screens.Update(edit.Id, s => s.Hotkey = v)" />
         </section>
     }
 </div>
 
 @code {
     private readonly List<string> _errors = [];
-    private string? _editingScreenId;
+    private StudioItemList<Screen> _screens = default!;
     private StudioState State => Studio.Current;
     private Screen? ActiveScreen => State.ActiveScreenId is null ? null : State.Screens.FirstOrDefault(s => s.Id == State.ActiveScreenId);
-    private Screen? EditingScreen => State.Screens.FirstOrDefault(s => s.Id == _editingScreenId) ?? State.Screens.FirstOrDefault();
+    private Screen? EditingScreen => _screens.SelectedItem ?? State.Screens.FirstOrDefault();
 
-    protected override void OnInitialized() { Studio.Changed += OnChanged; }
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    protected override void OnInitialized()
+    {
+        _screens = new StudioItemList<Screen>(Studio, StudioItemKinds.Screens);
+        Watch(Studio);
+    }
+
     private static string HotkeyText(string? value) => string.IsNullOrWhiteSpace(value) ? "Not set" : value;
-    private static double ReadDouble(object? value, double fallback) => double.TryParse(value?.ToString(), out var result) ? result : fallback;
-    private void Edit(string id) => _editingScreenId = id;
     private void ToggleScreen(string id) => Studio.Update(StudioAreas.Screens, s => StudioActions.ToggleScreen(s, id));
     private void HideScreen() => Studio.Update(StudioAreas.Screens, StudioActions.ClearScreen);
     private const string MusicVolumeField = "musicVolume";
-    private void UpdateScreen(string id, Action<Screen> mutate, string description = HistoryWords.ChangedScreen, string? field = null) => Studio.Update(StudioAreas.Screens, s => { var screen = s.Screens.FirstOrDefault(x => x.Id == id); if (screen is not null) mutate(screen); }, description, field is null ? null : $"screen:{id}:{field}");
 
-    private void AddCustomScreen() => Studio.Update(StudioAreas.Screens, s => { var screen = new Screen { Name = "Custom screen", Kind = ScreenKind.Custom, Title = "Back soon", Subtitle = "Thanks for hanging out" }; s.Screens.Add(screen); _editingScreenId = screen.Id; }, HistoryWords.AddedScreen);
+    private void AddCustomScreen() => _screens.Add(_ => new Screen { Name = "Custom screen", Kind = ScreenKind.Custom, Title = "Back soon", Subtitle = "Thanks for hanging out" }, HistoryWords.AddedScreen);
     private void RestoreDefaults() => Studio.Update(StudioAreas.Screens, s => { if (!s.Screens.Any(x => x.Kind == ScreenKind.StartingSoon)) s.Screens.Add(new Screen { Name = "Starting soon", Kind = ScreenKind.StartingSoon, Title = "Starting soon", Subtitle = "Grab a drink, we'll be live in a moment" }); if (!s.Screens.Any(x => x.Kind == ScreenKind.BeRightBack)) s.Screens.Add(new Screen { Name = "Be right back", Kind = ScreenKind.BeRightBack, Title = "Be right back", Subtitle = "Don't go anywhere!" }); if (!s.Screens.Any(x => x.Kind == ScreenKind.Ending)) s.Screens.Add(new Screen { Name = "Ending", Kind = ScreenKind.Ending, Title = "Thanks for watching!", Subtitle = "See you next stream" }); }, HistoryWords.BroughtBackStandardScreens);
-    private void Duplicate(string id) { Screen? copy = null; Studio.Update(StudioAreas.Screens, s => { var original = s.Screens.FirstOrDefault(x => x.Id == id); if (original is null) return; copy = StudioJson.DeepClone(original); copy.Id = StudioIds.New(); copy.Name += " copy"; s.Screens.Add(copy); }, HistoryWords.CopiedScreen); if (copy is not null) _editingScreenId = copy.Id; }
-    private void ItemCommand(string id, string command)
-    {
-        switch (command)
-        {
-            case "duplicate": Duplicate(id); break;
-            case "delete": Delete(id); break;
-            case "moveUp": MoveScreen(id, -1); break;
-            case "moveDown": MoveScreen(id, 1); break;
-        }
-    }
-
-    private void MoveScreen(string id, int delta)
-    {
-        var name = State.Screens.FirstOrDefault(s => s.Id == id)?.Name ?? "screen";
-        Studio.Update(StudioAreas.Screens, s => ListMoves.Move(s.Screens, x => x.Id == id, delta), HistoryWords.Moved(name, delta < 0));
-    }
-
-    private void Delete(string id)
-    {
-        var index = State.Screens.FindIndex(s => s.Id == id); if (index < 0) return; var name = State.Screens[index].Name;
-        // Taking it off the stream is a live change, kept out of the history so undoing the delete never puts it back on stream.
-        if (State.ActiveScreenId == id) Studio.Update(StudioAreas.Screens, s => s.ActiveScreenId = null);
-        Studio.Update(StudioAreas.Screens, s => s.Screens.RemoveAll(x => x.Id == id), HistoryWords.Deleted(name)); if (_editingScreenId == id) _editingScreenId = null;
-    }
 
     private async Task ImportBackgroundAsync(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0 || EditingScreen is null) return; var screenId = EditingScreen.Id; var result = await Media.ImportFileAsync(paths[0], MediaKind.Image); if (!result.Success) { _errors.Add(result.Error ?? "That background could not be added."); return; }
-        UpdateScreen(screenId, s => { s.Background.Kind = BackgroundKind.Media; s.Background.MediaId = result.MediaId; }, HistoryWords.ChangedScreenBackground);
+        _screens.Update(screenId, s => { s.Background.Kind = BackgroundKind.Media; s.Background.MediaId = result.MediaId; }, HistoryWords.ChangedScreenBackground);
     }
     private async Task ImportMusicAsync(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0 || EditingScreen is null) return; var screenId = EditingScreen.Id; var result = await Media.ImportFileAsync(paths[0], MediaKind.Audio); if (!result.Success) { _errors.Add(result.Error ?? "That music could not be added."); return; }
-        UpdateScreen(screenId, s => s.MusicMediaId = result.MediaId, HistoryWords.ChangedScreenMusic);
+        _screens.Update(screenId, s => s.MusicMediaId = result.MediaId, HistoryWords.ChangedScreenMusic);
     }
 
     private void SetTimer(string screenId, string? timerId)
@@ -151,7 +127,7 @@
         }
         else
         {
-            UpdateScreen(screenId, s => s.TimerId = string.IsNullOrWhiteSpace(timerId) ? null : timerId, HistoryWords.ChangedScreenTimer);
+            _screens.Update(screenId, s => s.TimerId = string.IsNullOrWhiteSpace(timerId) ? null : timerId, HistoryWords.ChangedScreenTimer);
         }
     }
 
@@ -161,6 +137,4 @@
         BackgroundKind.Media when screen.Background.MediaId is not null => $"background-image:url('{MediaUrls.PreviewBaseUrl + screen.Background.MediaId}');background-size:cover;background-position:center",
         _ => $"background:linear-gradient(135deg,{screen.Background.Color1},{screen.Background.Color2})",
     };
-
-    public void Dispose() => Studio.Changed -= OnChanged;
 }

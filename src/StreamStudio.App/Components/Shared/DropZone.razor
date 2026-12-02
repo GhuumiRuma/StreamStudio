@@ -4,7 +4,7 @@
    is handed to OnFiles as a file, just like a picked one, so the page can't tell the difference. *@
 @using StreamStudio.Core.Presentation.Recording
 @using StreamStudio.Core.Recording
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IFileDropService Drops
 @inject IFilePickerService Picker
 @inject ISoundRecorder Recorder
@@ -100,8 +100,8 @@
 
     protected override void OnInitialized()
     {
-        Drops.FilesDropped += OnDropped;
-        Recorder.Changed += OnRecorderChanged;
+        Listen<FilesDroppedEventArgs>(h => Drops.FilesDropped += h, h => Drops.FilesDropped -= h, OnDropped);
+        Watch(Recorder); // The recorder can open or close at any time; the button's hint follows it.
     }
 
     protected override void OnParametersSet()
@@ -110,7 +110,7 @@
 
         // The button shows how many recordings there are, so it follows the library, which is read on first use.
         _watchingLibrary = true;
-        Library.Changed += OnLibraryChanged;
+        Watch(Library);
         _ = Library.PrepareAsync();
     }
 
@@ -216,18 +216,14 @@
         return null;
     }
 
-    // The recorder can open or close at any time, from any thread; the button's hint follows it.
-    private void OnRecorderChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    // A recording was kept, renamed, deleted or brought in, from any thread; the button's count follows it.
-    private void OnLibraryChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        Drops.FilesDropped -= OnDropped;
-        Recorder.Changed -= OnRecorderChanged;
-        if (_watchingLibrary) Library.Changed -= OnLibraryChanged;
-        _gone.Cancel();
-        _gone.Dispose();
+        if (disposing)
+        {
+            _gone.Cancel();
+            _gone.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 }

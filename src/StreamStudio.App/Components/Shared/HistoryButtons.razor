@@ -1,6 +1,6 @@
 @* Undo and Redo at the top of every page. They share one history with Ctrl+Z / Ctrl+Y and are disabled while a change is
    being made or when there's nothing to take back. A greyed next change says why in its tooltip. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IUndoHistory History
 @inject ChangeFeedback Feedback
 @inject TimeProvider Time
@@ -45,9 +45,5 @@
         if (Guid.TryParse(key, out var id)) await Feedback.UndoUpToAsync(id);
     }
 
-    protected override void OnInitialized() => History.Changed += OnChanged;
-
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose() => History.Changed -= OnChanged;
+    protected override void OnInitialized() => Watch(History);
 }

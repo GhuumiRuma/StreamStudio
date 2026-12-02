@@ -2,7 +2,7 @@
    has the picture's shape). obs-arrange.js does the dragging; this sends the new places to the video engine (one
    request at a time, the newest wins), keeps up with changes made anywhere else, and records every change so Undo and
    Redo can step over it. With Picture = TikTok it arranges the scene's TikTok picture instead (built-in engine only). *@
-@implements IAsyncDisposable
+@inherits SubscribingComponent
 @inject IObsStudio ObsStudio
 @inject IJSRuntime JS
 @inject ILayoutHistory History
@@ -57,7 +57,7 @@
     private readonly HashSet<int> _lastReset = [];
     private ElementReference _root;
     private PopoverMenu? _menu;
-    private IJSObjectReference? _module;
+    private JsModule _script = default!;
     private DotNetObjectReference<ArrangeLayer>? _self;
     private int _instance;
     private IDisposable? _watch;
@@ -73,7 +73,6 @@
     private bool _release;
     private string _liveText = "";
     private bool _jsDirty = true;
-    private bool _disposed;
     private LayoutSelection _renderedSelection = LayoutSelection.None;
     private bool _renderedSafeZone;
     private bool _renderedSnap = true;
@@ -143,14 +142,15 @@
 
     protected override void OnInitialized()
     {
+        _script = new JsModule(JS, "./js/obs-arrange.js");
         var sender = new LatestValueSender<TransformBatch>(
             SendAsync,
             ex => _ = InvokeAsync(() => ReportAsync("Couldn't move it.", ex)));
         _sender = sender;
         _pendingFlush = History.AddPendingFlush(sender.FlushAsync);
         _watch = ObsStudio.WatchTransforms();
-        ObsStudio.StateChanged += OnStudioChanged;
-        TikTok.Changed += OnTikTokChanged;
+        Watch(h => ObsStudio.StateChanged += h, h => ObsStudio.StateChanged -= h, StudioChanged);
+        Watch(TikTok, TikTokChanged);
         _renderedPicture = Picture;
         ReadState();
     }
@@ -192,9 +192,8 @@
         {
             try
             {
-                _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/obs-arrange.js");
                 _self = DotNetObjectReference.Create(this);
-                _instance = await _module.InvokeAsync<int>("attach", _root, _self);
+                _instance = await _script.InvokeAsync<int>("attach", _root, _self);
             }
             catch (JSDisconnectedException)
             {
@@ -202,7 +201,7 @@
             }
         }
 
-        if (_module is null || _instance == 0 || !_jsDirty || _disposed)
+        if (!_script.IsLoaded || _instance == 0 || !_jsDirty || IsDisposed)
         {
             return;
         }
@@ -215,7 +214,7 @@
         try
         {
             // Top of the stack first, so a click picks what's in front.
-            await _module.InvokeVoidAsync("setItems", _instance, _drawn.Reverse().Select(ToJs).ToArray(), new
+            await _script.InvokeVoidAsync("setItems", _instance, _drawn.Reverse().Select(ToJs).ToArray(), new
             {
                 canvasWidth = width,
                 canvasHeight = height,
@@ -329,27 +328,26 @@
 
     private static IReadOnlyList<ObsSceneItem> Picked(ObsScene? scene, LayoutSelection selection) => ArrangePresenter.Picked(scene, selection);
 
-    private void OnStudioChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool StudioChanged()
     {
-        if (_disposed) return;
         var state = ObsStudio.State;
-        // TikTok's picture keeps up with the normal one by itself (OnTikTokChanged).
+        // TikTok's picture keeps up with the normal one by itself (TikTokChanged).
         if (IsTikTok || (ReferenceEquals(state.FindScene(SceneName), _scene) && Equals(state.Video, _state.Video)))
         {
             _state = state;
-            return;
+            return false;
         }
 
         ReadState();
-        StateHasChanged();
-    });
+        return true;
+    }
 
-    private void OnTikTokChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool TikTokChanged()
     {
-        if (_disposed || !IsTikTok || ReferenceEquals(CurrentView(), _view)) return;
+        if (!IsTikTok || ReferenceEquals(CurrentView(), _view)) return false;
         ReadState();
-        StateHasChanged();
-    });
+        return true;
+    }
 
     private Task PickAsync(LayoutSelection selection) => selection == Current ? Task.CompletedTask : SelectionChanged.InvokeAsync(selection);
 
@@ -489,7 +487,7 @@
 
         await InvokeAsync(() =>
         {
-            if (_disposed || !ReferenceEquals(_drag, drag)) return;
+            if (IsDisposed || !ReferenceEquals(_drag, drag)) return;
             _drag = null;
             _lastSent.Clear();
             _lastReset.Clear();
@@ -638,30 +636,13 @@
         _liveText = toggle.Description;
     }
 
-    private Task ReportAsync(string what, Exception ex) => _disposed ? Task.CompletedTask : OnError.InvokeAsync($"{what} {StudioUi.Describe(ex)}");
+    private Task ReportAsync(string what, Exception ex) => IsDisposed ? Task.CompletedTask : OnError.InvokeAsync($"{what} {StudioUi.Describe(ex)}");
 
-    public async ValueTask DisposeAsync()
+    protected override async ValueTask DisposeAsyncCore()
     {
-        _disposed = true;
-        ObsStudio.StateChanged -= OnStudioChanged;
-        TikTok.Changed -= OnTikTokChanged;
         _watch?.Dispose();
         _pendingFlush?.Dispose();
-        if (_module is not null)
-        {
-            try
-            {
-                if (_instance != 0) await _module.InvokeVoidAsync("detach", _instance);
-                await _module.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-            catch (JSException)
-            {
-            }
-        }
-
+        await _script.ReleaseAsync("detach", _root);
         _self?.Dispose();
     }
 

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Relay.Native;
 using StreamStudio.Core.Storage;
 
@@ -24,7 +25,7 @@ public sealed class HelperProcesses : IDisposable
     private readonly AppPaths _paths;
     private readonly ILogger _logger;
     private readonly IProcessInspector _inspector;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<int, Entry> _known = [];
     private readonly MarkedProcess? _self;
     private readonly Timer _timer;
@@ -120,7 +121,7 @@ public sealed class HelperProcesses : IDisposable
         {
             // Started while Stream Studio is closing: nothing would end it later, so it ends now.
             _logger.LogInformation("Ended the {Role} (process {Pid}) because Stream Studio is closing.", role, id);
-            TryKill(process);
+            ProcessKill.TryKillTree(process);
             return;
         }
 
@@ -317,13 +318,9 @@ public sealed class HelperProcesses : IDisposable
 
     private void DeleteMarker()
     {
-        try
+        if (!SafeFile.TryDelete(MarkerPath, out var problem))
         {
-            File.Delete(MarkerPath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogDebug(ex, "Couldn't remove the list of Stream Studio's helper programs.");
+            _logger.LogDebug(problem, "Couldn't remove the list of Stream Studio's helper programs.");
         }
 
         _written = null;
@@ -365,18 +362,6 @@ public sealed class HelperProcesses : IDisposable
             {
                 DeleteMarker();
             }
-        }
-    }
-
-    private static void TryKill(Process process)
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
-        {
-            // Already gone.
         }
     }
 

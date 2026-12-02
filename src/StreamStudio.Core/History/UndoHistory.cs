@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Presentation.Changes;
 
@@ -10,7 +11,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
     public static readonly TimeSpan MergeWindow = TimeSpan.FromSeconds(1.5);
     private const string StaleReason = "The video engine was restarted since then, so this can't be put back.";
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly List<HistoryEntry> _undo = [];
     private readonly List<HistoryEntry> _redo = [];
     private readonly List<Func<Task>> _flushes = [];
@@ -197,7 +198,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
     }
 
     // Exclusive on purpose: a save's "publish, then record" and the clean-up's check-then-delete must never overlap.
-    private readonly object _fileLock = new();
+    private readonly Lock _fileLock = new();
     private int _fileHolds;
 
     public IDisposable HoldFiles()
@@ -241,14 +242,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
     {
         ArgumentNullException.ThrowIfNull(mediaIds);
         if (mediaIds.Count == 0) return;
-        try
-        {
-            FilesReleased?.Invoke(this, new FilesReleasedEventArgs(mediaIds));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "File clean-up after a change could not start.");
-        }
+        RaiseFilesReleased(mediaIds);
     }
 
     public void RemoveWhere(Func<HistoryEntry, bool> match)
@@ -509,14 +503,7 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
         // A merge or a trimmed entry may leave files the history still needs: nothing to clean up for those.
         files.RemoveWhere(IsFileReferenced);
         if (files.Count == 0) return;
-        try
-        {
-            FilesReleased?.Invoke(this, new FilesReleasedEventArgs(files));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "File clean-up after a change could not start.");
-        }
+        RaiseFilesReleased(files);
     }
 
     private void SetBusy(int delta)
@@ -525,17 +512,10 @@ internal sealed class UndoHistory : IUndoHistory, IDisposable
         RaiseChanged();
     }
 
-    private void RaiseChanged()
-    {
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "A history listener failed.");
-        }
-    }
+    private void RaiseChanged() => SafeEvents.Raise(Changed, this, _logger, LogLevel.Warning, "A history listener failed.");
+
+    private void RaiseFilesReleased(IReadOnlyCollection<string> files) =>
+        SafeEvents.Raise(FilesReleased, this, new FilesReleasedEventArgs(files), _logger, LogLevel.Warning, "File clean-up after a change could not start.");
 
     private void Complete(Group group)
     {

@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay.Native;
@@ -19,6 +20,7 @@ namespace StreamStudio.Core.Relay;
 internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDisposable
 {
     private static readonly TimeSpan ProcessShutdownTimeout = TimeSpan.FromMilliseconds(750);
+    private static readonly BackoffSchedule MediaMtxRestartBackoff = BackoffSchedule.FromSeconds(1, 2, 5, 10, 30);
     private readonly ISettingsService _settings;
     private readonly ISecretStore _secrets;
     private readonly IToolLocator _tools;
@@ -27,7 +29,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private readonly AppPaths _paths;
     private readonly TimeProvider _time;
     private readonly ILogger<RelayEngine> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly HttpClient _http = new();
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly JobObject _job = new();
@@ -418,7 +420,6 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         await StopAllDestinationsAsync(CancellationToken.None).ConfigureAwait(false);
         _keepAwake.SetActive(false);
         await StopMediaMtxOnlyAsync(CancellationToken.None, cancelRun: false).ConfigureAwait(false);
-        var backoffs = new[] { 1, 2, 5, 10, 30 };
         _mediaRestartFailures++;
         if (_mediaRestartFailures > 3)
         {
@@ -426,7 +427,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
             return;
         }
 
-        var delay = TimeSpan.FromSeconds(backoffs[Math.Min(_mediaRestartFailures - 1, backoffs.Length - 1)]);
+        var delay = MediaMtxRestartBackoff.Delay(_mediaRestartFailures);
         SetStatus(BuildOfflineStatus(RelayPhase.Starting, problem + $" Restarting in {delay.TotalSeconds:0} seconds."), force: true);
         try { await Task.Delay(delay, _time, cancellationToken).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
         _ = Task.Run(async () =>
@@ -922,12 +923,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         catch (OperationCanceledException) { TryKill(process); }
     }
 
-    private static void TryKill(IChildProcess process)
-    {
-        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-        catch (InvalidOperationException) { }
-        catch (Win32Exception) { }
-    }
+    private static void TryKill(IChildProcess process) => ProcessKill.TryKillTree(process, static ex => ex is InvalidOperationException or Win32Exception);
 
     /// <summary>Ties a helper the relay started to Stream Studio, so it can never outlive the app.</summary>
     private void Adopt(IChildProcess process, string role)

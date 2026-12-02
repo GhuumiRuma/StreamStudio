@@ -1,6 +1,6 @@
 @using StreamStudio.Core.Alerts
 @using StreamStudio.Core.Presentation.Tools
-@implements IDisposable
+@inherits SubscribingComponent
 @inject IStudioService Studio
 @inject IUndoHistory History
 @inject ITwitchAccount Account
@@ -150,7 +150,7 @@
 </section>
 
 @code {
-    private bool _busy, _loading, _editing, _problem, _disposed;
+    private bool _busy, _loading, _editing, _problem;
     private string? _notice, _editId, _deleteId, _soundName;
     private string _name = "", _soundId = "";
     private int _cost = 100, _cooldown;
@@ -162,9 +162,9 @@
 
     protected override async Task OnInitializedAsync()
     {
-        Account.Changed += Changed;
-        Listening.Changed += Changed;
-        Overlay.Changed += Changed;
+        Listen(Account, Changed);
+        Listen(Listening, Changed);
+        Listen(Overlay, Changed);
         _accountKey = AccountKey();
         if (Enabled && Account.Status.Connection == ChannelConnection.Connected) await Refresh();
     }
@@ -193,7 +193,7 @@
             if (result.Success && key == AccountKey()) _loadedAccountKey = key;
             Show(result, null);
         }
-        finally { _busy = _loading = false; if (!_disposed) await InvokeAsync(StateHasChanged); }
+        finally { _busy = _loading = false; if (!IsDisposed) await InvokeAsync(StateHasChanged); }
     }
 
     private void NewReward()
@@ -301,7 +301,7 @@
             new SoundReward { RewardId = reward.Id, SoundMediaId = reward.SoundMediaId, SoundName = reward.SoundName, Volume = reward.Volume, Stickers = RewardStickers(reward.Id) },
             success => _ = InvokeAsync(() =>
             {
-                if (_disposed) return;
+                if (IsDisposed) return;
                 _problem = !success;
                 _notice = success ? "Test sound finished." : "The test sound didn't finish. Check that sounds are on stream and one stream overlay is connected.";
                 StateHasChanged();
@@ -320,7 +320,7 @@
 
     private void Changed(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
     {
-        if (_disposed) return;
+        if (IsDisposed) return;
         var key = AccountKey();
         if (key != _accountKey)
         {
@@ -331,12 +331,4 @@
         }
         StateHasChanged();
     });
-
-    public void Dispose()
-    {
-        _disposed = true;
-        Account.Changed -= Changed;
-        Listening.Changed -= Changed;
-        Overlay.Changed -= Changed;
-    }
 }

@@ -4,7 +4,7 @@
    With Picture = TikTok it arranges the scene's TikTok picture instead (built-in engine only): the same tools, plus
    hiding things there and "Match Twitch"; the front-to-back order and My layouts stay Twitch's. *@
 @using System.Globalization
-@inherits OwningComponentBase<ArrangeToolsModel>
+@inherits ModelComponent<ArrangeToolsModel>
 @inject ILayoutLibrary Library
 @inject ISettingsService Settings
 
@@ -222,7 +222,6 @@
     private ElementReference _heading;
     private PopoverMenu? _savedMenu;
     private bool _skipRender;
-    private bool _disposed;
 
     /// <summary>The scene being arranged.</summary>
     [Parameter, EditorRequired] public string? SceneName { get; set; }
@@ -247,8 +246,6 @@
     [Parameter] public bool KeepShape { get; set; } = true;
 
     [Parameter] public EventCallback<bool> KeepShapeChanged { get; set; }
-
-    private ArrangeToolsModel Model => Service;
 
     // One snapshot per render, so the markup never mixes two states.
     private ArrangeToolsState _snapshot = ArrangeToolsState.Initial;
@@ -286,17 +283,6 @@
         1 => IsTikTok ? $"Arrange “{picked[0].SourceName}” for TikTok" : $"Arrange “{picked[0].SourceName}”",
         _ => $"{picked.Count} things selected",
     };
-
-    protected override void OnInitialized()
-    {
-        _snapshot = Model.State;
-        Model.Changed += OnModelChanged;
-    }
-
-    private void OnModelChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
-    {
-        if (!_disposed) StateHasChanged();
-    });
 
     protected override void OnParametersSet()
     {
@@ -399,12 +385,7 @@
     private void OpenSavedMenu(SavedLayout layout, MouseEventArgs e)
     {
         if (_savedMenu is null || !_savedAnchors.TryGetValue(layout.Id, out var anchor)) return;
-        IReadOnlyList<IReadOnlyList<MenuChoice>> groups =
-        [
-            [new MenuChoice("use:" + layout.Id, "Use it")],
-            [new MenuChoice("rename:" + layout.Id, "Rename…"), new MenuChoice("delete:" + layout.Id, "Delete")],
-        ];
-        _savedMenu.OpenUnder(groups, anchor, keyboard: e.Detail == 0);
+        _savedMenu.OpenUnder(SavedMenu.For(layout.Id), anchor, keyboard: e.Detail == 0);
     }
 
     private Task OnSavedPickAsync(string key) => Model.PickSavedAsync(key);
@@ -758,15 +739,4 @@
             @(Tool(several ? "Reset them" : "Reset to its original size", new Icons.Regular.Size20.ArrowReset(), () => RunAsync(ArrangeCommand.Reset), chip: true,
                    title: WithShortcut(several ? "Back to their original sizes, with no turn, flip or crop" : "Back to its original size, with no turn, flip or crop", ArrangeCommand.Reset)))
         </div>;
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            _disposed = true;
-            Model.Changed -= OnModelChanged;
-        }
-
-        base.Dispose(disposing);
-    }
 }

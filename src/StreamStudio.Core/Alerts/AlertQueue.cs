@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
@@ -37,16 +38,14 @@ public sealed record AlertQueueStatus(AlertHistoryItem? Playing, int Waiting, bo
 /// <summary>
 /// Plays alerts one at a time, in the order they came, with a short quiet gap between them. An alert's sound stops when
 /// its time is up, so it can't play into the gap or over the next alert. A test or a replay goes ahead of the alerts waiting.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when <see cref="Status"/> or <see cref="Recent"/> changes.
 /// </summary>
-public interface IAlertQueue
+public interface IAlertQueue : INotifyChanged
 {
     AlertQueueStatus Status { get; }
 
     /// <summary>The latest alerts, newest first.</summary>
     IReadOnlyList<AlertHistoryItem> Recent { get; }
-
-    /// <summary>Raised on any thread when <see cref="Status"/> or <see cref="Recent"/> changes.</summary>
-    event EventHandler? Changed;
 
     AlertAddResult Add(AlertEvent alert);
 
@@ -96,7 +95,7 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger<AlertQueue> _logger;
     private readonly IConfirmedSoundPlayback? _confirmedSound;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<Entry> _waiting = [];
     private readonly List<Entry> _recent = [];
     private readonly Queue<DateTimeOffset> _follows = new();
@@ -543,17 +542,7 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
         }
     }
 
-    private void RaiseChanged()
-    {
-        try
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Something that shows the alert queue couldn't update.");
-        }
-    }
+    private void RaiseChanged() => SafeEvents.Raise(Changed, this, _logger, LogLevel.Debug, "Something that shows the alert queue couldn't update.");
 
     private static double Clamp01(double value) => double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1);
 

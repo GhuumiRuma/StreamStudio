@@ -15,7 +15,7 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     /// <summary>What the button does. It is not run again until the first run has finished.</summary>
-    [Parameter] public Func<Task>? Action { get; set; }
+    [Parameter] public EventCallback Action { get; set; }
 
     [Parameter] public Appearance? Appearance { get; set; }
 
@@ -32,7 +32,7 @@
 
     private async Task RunAsync()
     {
-        if (_busy || Action is null)
+        if (_busy || !Action.HasDelegate)
         {
             return;
         }
@@ -40,7 +40,7 @@
         _busy = true;
         try
         {
-            await Action();
+            await Action.InvokeAsync();
         }
         finally
         {

@@ -128,22 +128,29 @@ internal sealed class MagicMirrorWindow : Window
 
     private async void OnClosed(object? sender, EventArgs e)
     {
-        _visibility?.Update(VisibilityKey, false);
-        _settings.Changed -= OnSettingsChanged;
-        // Closing the page lets go of its camera pictures straight away. BlazorWebView stops talking to the page once its
-        // disposal starts, so the page's own clean-up can hang: wait a moment, then close the browser regardless.
-        Task pageCleanup;
-        try { pageCleanup = _view.DisposeAsync().AsTask(); }
-        catch (Exception ex) { pageCleanup = Task.FromException(ex); }
-        if (await Task.WhenAny(pageCleanup, Task.Delay(TimeSpan.FromMilliseconds(250))) == pageCleanup)
+        try
         {
-            if (pageCleanup.IsFaulted) _logger.LogDebug(pageCleanup.Exception, "The Magic Mirror's page didn't close cleanly");
+            _visibility?.Update(VisibilityKey, false);
+            _settings.Changed -= OnSettingsChanged;
+            // Closing the page lets go of its camera pictures straight away. BlazorWebView stops talking to the page once its
+            // disposal starts, so the page's own clean-up can hang: wait a moment, then close the browser regardless.
+            Task pageCleanup;
+            try { pageCleanup = _view.DisposeAsync().AsTask(); }
+            catch (Exception ex) { pageCleanup = Task.FromException(ex); }
+            if (await Task.WhenAny(pageCleanup, Task.Delay(TimeSpan.FromMilliseconds(250))) == pageCleanup)
+            {
+                if (pageCleanup.IsFaulted) _logger.LogDebug(pageCleanup.Exception, "The Magic Mirror's page didn't close cleanly");
+            }
+            else
+            {
+                _ = pageCleanup.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+            try { _view.WebView?.Dispose(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "The Magic Mirror's browser didn't close cleanly"); }
         }
-        else
+        catch (Exception ex)
         {
-            _ = pageCleanup.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            _logger.LogWarning(ex, "The Magic Mirror didn't close cleanly");
         }
-        try { _view.WebView?.Dispose(); }
-        catch (Exception ex) { _logger.LogDebug(ex, "The Magic Mirror's browser didn't close cleanly"); }
     }
 }

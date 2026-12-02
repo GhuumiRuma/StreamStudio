@@ -304,42 +304,35 @@ internal sealed unsafe class VerticalPicture : IDisposable
     public static JsonObject Layout(nint scene)
     {
         var (canvasWidth, canvasHeight) = CanvasSize();
-        var items = ObsEnum.SceneItems(scene);
-        try
+        using var items = ObsEnum.SceneItems(scene);
+        var list = new JsonArray();
+        var wholePicture = false;
+        foreach (var item in items)
         {
-            var list = new JsonArray();
-            var wholePicture = false;
-            foreach (var item in items)
+            wholePicture |= Obs.obs_sceneitem_is_group(item);
+            var arrangement = Parse(ReadJson(item));
+            Effective(item, arrangement.Transform, canvasWidth, canvasHeight, out var info, out var crop);
+            var source = Obs.obs_sceneitem_get_source(item);
+            var chatBox = IsChatBox(source);
+            list.Add((JsonNode)new JsonObject
             {
-                wholePicture |= Obs.obs_sceneitem_is_group(item);
-                var arrangement = Parse(ReadJson(item));
-                Effective(item, arrangement.Transform, canvasWidth, canvasHeight, out var info, out var crop);
-                var source = Obs.obs_sceneitem_get_source(item);
-                var chatBox = IsChatBox(source);
-                list.Add((JsonNode)new JsonObject
-                {
-                    ["sceneItemId"] = Obs.obs_sceneitem_get_id(item),
-                    ["sourceName"] = ObsObjects.Name(source),
-                    ["sceneItemEnabled"] = Obs.obs_sceneitem_visible(item),
-                    ["shown"] = arrangement.ShownFor(chatBox),
-                    ["chat"] = chatBox,
-                    ["custom"] = arrangement.Transform is not null,
-                    ["sceneItemTransform"] = ObsObjects.Transform(info, crop, Obs.obs_source_get_width(source), Obs.obs_source_get_height(source)),
-                });
-            }
+                ["sceneItemId"] = Obs.obs_sceneitem_get_id(item),
+                ["sourceName"] = ObsObjects.Name(source),
+                ["sceneItemEnabled"] = Obs.obs_sceneitem_visible(item),
+                ["shown"] = arrangement.ShownFor(chatBox),
+                ["chat"] = chatBox,
+                ["custom"] = arrangement.Transform is not null,
+                ["sceneItemTransform"] = ObsObjects.Transform(info, crop, Obs.obs_source_get_width(source), Obs.obs_source_get_height(source)),
+            });
+        }
 
-            return new JsonObject
-            {
-                ["canvasWidth"] = Width,
-                ["canvasHeight"] = Height,
-                ["wholePicture"] = wholePicture,
-                ["items"] = list,
-            };
-        }
-        finally
+        return new JsonObject
         {
-            ObsEnum.DisposeAll(items);
-        }
+            ["canvasWidth"] = Width,
+            ["canvasHeight"] = Height,
+            ["wholePicture"] = wholePicture,
+            ["items"] = list,
+        };
     }
 
     /// <summary>
@@ -550,37 +543,30 @@ internal sealed unsafe class VerticalPicture : IDisposable
 
     private static void AddChatBoxes(nint scene, string sceneName, bool visible, JsonArray into)
     {
-        var items = ObsEnum.SceneItems(scene);
-        try
+        using var items = ObsEnum.SceneItems(scene);
+        foreach (var item in items)
         {
-            foreach (var item in items)
+            var source = Obs.obs_sceneitem_get_source(item);
+            if (source == 0 || Obs.obs_source_removed(source))
             {
-                var source = Obs.obs_sceneitem_get_source(item);
-                if (source == 0 || Obs.obs_source_removed(source))
-                {
-                    continue;
-                }
-
-                var shows = visible && Obs.obs_sceneitem_visible(item);
-                if (Obs.obs_sceneitem_is_group(item))
-                {
-                    AddChatBoxes(Obs.obs_group_from_source(source), sceneName, shows, into);
-                }
-                else if (IsChatBox(source))
-                {
-                    into.Add((JsonNode)new JsonObject
-                    {
-                        ["sceneName"] = sceneName,
-                        ["sourceName"] = ObsObjects.Name(source),
-                        ["visible"] = shows,
-                        ["shownOnTikTok"] = Parse(ReadJson(item)).Shown == true,
-                    });
-                }
+                continue;
             }
-        }
-        finally
-        {
-            ObsEnum.DisposeAll(items);
+
+            var shows = visible && Obs.obs_sceneitem_visible(item);
+            if (Obs.obs_sceneitem_is_group(item))
+            {
+                AddChatBoxes(Obs.obs_group_from_source(source), sceneName, shows, into);
+            }
+            else if (IsChatBox(source))
+            {
+                into.Add((JsonNode)new JsonObject
+                {
+                    ["sceneName"] = sceneName,
+                    ["sourceName"] = ObsObjects.Name(source),
+                    ["visible"] = shows,
+                    ["shownOnTikTok"] = Parse(ReadJson(item)).Shown == true,
+                });
+            }
         }
     }
 
@@ -738,14 +724,13 @@ internal sealed unsafe class VerticalPicture : IDisposable
             standIn.Used = false;
         }
 
-        var items = ObsEnum.SceneItems(Obs.obs_scene_from_source(twin.Scene));
         try
         {
+            using var items = ObsEnum.SceneItems(Obs.obs_scene_from_source(twin.Scene));
             Fill(Obs.obs_scene_from_source(twin.Source), twin.Items, Want(twin, items, canvasWidth, canvasHeight));
         }
         finally
         {
-            ObsEnum.DisposeAll(items);
             ReleaseUnused(twin);
         }
     }
@@ -756,108 +741,96 @@ internal sealed unsafe class VerticalPicture : IDisposable
     /// </summary>
     private static void Fill(nint target, Dictionary<long, TwinItem> tracked, List<Wanted> wanted)
     {
-        var targetItems = ObsEnum.SceneItems(target);
-        var added = new List<SceneItemRef>();
-        try
+        using var targetItems = ObsEnum.SceneItems(target);
+        using var added = new RefList<SceneItemRef>();
+        var existing = new Dictionary<long, nint>(targetItems.Count);
+        foreach (var targetItem in targetItems)
         {
-            var existing = new Dictionary<long, nint>(targetItems.Count);
-            foreach (var targetItem in targetItems)
+            existing[Obs.obs_sceneitem_get_id(targetItem)] = targetItem.Handle;
+        }
+
+        var keep = new HashSet<long>();
+        var order = new List<nint>(wanted.Count);
+        foreach (var want in wanted)
+        {
+            nint handle;
+            if (tracked.TryGetValue(want.Id, out var known) && known.Source == want.Source && existing.TryGetValue(known.TwinId, out handle))
             {
-                existing[Obs.obs_sceneitem_get_id(targetItem)] = targetItem.Handle;
+                Update(handle, known.State, want.State);
+            }
+            else
+            {
+                var info = want.State.Info;
+                var crop = want.State.Crop;
+                var item = AtomicSceneItem.Add(want.Source, target, want.State.Visible, &info, &crop);
+                if (item.IsNull)
+                {
+                    tracked.Remove(want.Id);
+                    continue;
+                }
+
+                added.Add(item);
+                handle = item.Handle;
+                if (want.State.Blend != ObsBlendingType.Normal)
+                {
+                    Obs.obs_sceneitem_set_blending_mode(handle, want.State.Blend);
+                }
+
+                if (want.State.Filter != ObsScaleType.Disable)
+                {
+                    Obs.obs_sceneitem_set_scale_filter(handle, want.State.Filter);
+                }
+
+                known = new TwinItem { TwinId = Obs.obs_sceneitem_get_id(handle), Source = want.Source };
+                tracked[want.Id] = known;
             }
 
-            var keep = new HashSet<long>();
-            var order = new List<nint>(wanted.Count);
-            foreach (var want in wanted)
+            known.State = want.State;
+            known.Json = want.Json;
+            known.Arrangement = want.Arrangement;
+            keep.Add(known.TwinId);
+            order.Add(handle);
+        }
+
+        var current = new List<nint>(order.Count);
+        foreach (var targetItem in targetItems)
+        {
+            if (keep.Contains(Obs.obs_sceneitem_get_id(targetItem)))
             {
-                nint handle;
-                if (tracked.TryGetValue(want.Id, out var known) && known.Source == want.Source && existing.TryGetValue(known.TwinId, out handle))
-                {
-                    Update(handle, known.State, want.State);
-                }
-                else
-                {
-                    var info = want.State.Info;
-                    var crop = want.State.Crop;
-                    var item = AtomicSceneItem.Add(want.Source, target, want.State.Visible, &info, &crop);
-                    if (item.IsNull)
-                    {
-                        tracked.Remove(want.Id);
-                        continue;
-                    }
-
-                    added.Add(item);
-                    handle = item.Handle;
-                    if (want.State.Blend != ObsBlendingType.Normal)
-                    {
-                        Obs.obs_sceneitem_set_blending_mode(handle, want.State.Blend);
-                    }
-
-                    if (want.State.Filter != ObsScaleType.Disable)
-                    {
-                        Obs.obs_sceneitem_set_scale_filter(handle, want.State.Filter);
-                    }
-
-                    known = new TwinItem { TwinId = Obs.obs_sceneitem_get_id(handle), Source = want.Source };
-                    tracked[want.Id] = known;
-                }
-
-                known.State = want.State;
-                known.Json = want.Json;
-                known.Arrangement = want.Arrangement;
-                keep.Add(known.TwinId);
-                order.Add(handle);
+                current.Add(targetItem.Handle);
             }
-
-            var current = new List<nint>(order.Count);
-            foreach (var targetItem in targetItems)
+            else
             {
-                if (keep.Contains(Obs.obs_sceneitem_get_id(targetItem)))
-                {
-                    current.Add(targetItem.Handle);
-                }
-                else
-                {
-                    Obs.obs_sceneitem_remove(targetItem);
-                }
-            }
-
-            foreach (var item in added)
-            {
-                current.Add(item.Handle);
-            }
-
-            if (tracked.Count != wanted.Count)
-            {
-                var ids = new HashSet<long>(wanted.Count);
-                foreach (var want in wanted)
-                {
-                    ids.Add(want.Id);
-                }
-
-                foreach (var id in tracked.Keys.Where(id => !ids.Contains(id)).ToList())
-                {
-                    tracked.Remove(id);
-                }
-            }
-
-            // New items go on top; put everything in the followed scene's order (bottom first) only when it differs.
-            if (!current.SequenceEqual(order))
-            {
-                for (var position = 0; position < order.Count; position++)
-                {
-                    Obs.obs_sceneitem_set_order_position(order[position], position);
-                }
+                Obs.obs_sceneitem_remove(targetItem);
             }
         }
-        finally
+
+        foreach (var item in added)
         {
-            foreach (var item in added)
+            current.Add(item.Handle);
+        }
+
+        if (tracked.Count != wanted.Count)
+        {
+            var ids = new HashSet<long>(wanted.Count);
+            foreach (var want in wanted)
             {
-                item.Dispose();
+                ids.Add(want.Id);
             }
 
-            ObsEnum.DisposeAll(targetItems);
+            foreach (var id in tracked.Keys.Where(id => !ids.Contains(id)).ToList())
+            {
+                tracked.Remove(id);
+            }
+        }
+
+        // New items go on top; put everything in the followed scene's order (bottom first) only when it differs.
+        if (!current.SequenceEqual(order))
+        {
+            for (var position = 0; position < order.Count; position++)
+            {
+                Obs.obs_sceneitem_set_order_position(order[position], position);
+            }
         }
     }
 
@@ -954,8 +927,7 @@ internal sealed unsafe class VerticalPicture : IDisposable
                         break;
                     }
 
-                    var items = ObsEnum.SceneItems(scene);
-                    try
+                    using (var items = ObsEnum.SceneItems(scene))
                     {
                         foreach (var item in items)
                         {
@@ -966,10 +938,6 @@ internal sealed unsafe class VerticalPicture : IDisposable
                                 break;
                             }
                         }
-                    }
-                    finally
-                    {
-                        ObsEnum.DisposeAll(items);
                     }
 
                     break;
@@ -1069,35 +1037,28 @@ internal sealed unsafe class VerticalPicture : IDisposable
         }
 
         standIn.Used = true;
-        var items = ObsEnum.SceneItems(scene);
-        try
+        using var items = ObsEnum.SceneItems(scene);
+        var wanted = new List<Wanted>(items.Count);
+        foreach (var item in items)
         {
-            var wanted = new List<Wanted>(items.Count);
-            foreach (var item in items)
+            var child = Obs.obs_sceneitem_get_source(item);
+            if (child == 0 || Obs.obs_source_removed(child))
             {
-                var child = Obs.obs_sceneitem_get_source(item);
-                if (child == 0 || Obs.obs_source_removed(child))
-                {
-                    continue;
-                }
-
-                var shown = !IsChatBox(child) || Parse(ReadJson(item)).Shown == true;
-                ObsTransformInfo info;
-                ObsSceneItemCrop crop;
-                Obs.obs_sceneitem_get_info2(item, &info);
-                Obs.obs_sceneitem_get_crop(item, &crop);
-                var state = new ItemState(info, crop, Obs.obs_sceneitem_visible(item) && shown,
-                    Obs.obs_sceneitem_get_blending_mode(item), Obs.obs_sceneitem_get_scale_filter(item));
-                var shows = shown ? StandInFor(twin, child, depth + 1, mustCopy: Obs.obs_sceneitem_is_group(item)) : child;
-                wanted.Add(new Wanted(Obs.obs_sceneitem_get_id(item), shows, state, null, Arrangement.Default));
+                continue;
             }
 
-            Fill(Obs.obs_scene_from_source(standIn.Source), standIn.Items, wanted);
+            var shown = !IsChatBox(child) || Parse(ReadJson(item)).Shown == true;
+            ObsTransformInfo info;
+            ObsSceneItemCrop crop;
+            Obs.obs_sceneitem_get_info2(item, &info);
+            Obs.obs_sceneitem_get_crop(item, &crop);
+            var state = new ItemState(info, crop, Obs.obs_sceneitem_visible(item) && shown,
+                Obs.obs_sceneitem_get_blending_mode(item), Obs.obs_sceneitem_get_scale_filter(item));
+            var shows = shown ? StandInFor(twin, child, depth + 1, mustCopy: Obs.obs_sceneitem_is_group(item)) : child;
+            wanted.Add(new Wanted(Obs.obs_sceneitem_get_id(item), shows, state, null, Arrangement.Default));
         }
-        finally
-        {
-            ObsEnum.DisposeAll(items);
-        }
+
+        Fill(Obs.obs_scene_from_source(standIn.Source), standIn.Items, wanted);
 
         return standIn.Source;
     }

@@ -211,6 +211,35 @@ public sealed class WidgetsPresentationTests
         Assert.Equal("timer1", state.Screens[0].TimerId);
     }
 
+    [Fact]
+    public void BackgroundFieldsChangeOnePartAndKeepTheOther()
+    {
+        const string current = "rgba(255,0,0,0.4)";
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        try
+        {
+            Assert.Equal("rgba(0,0,255,0.4)", WidgetStyle.WithColor(current, "#0000FF"));
+            Assert.Equal("rgba(255,0,0,0.4)", WidgetStyle.WithColor(current, null));
+            Assert.Equal("rgba(255,0,0,0.75)", WidgetStyle.WithOpacity(current, "0.75"));
+            Assert.Equal("rgba(255,0,0,0.4)", WidgetStyle.WithOpacity(current, "half"));
+            Assert.Equal("transparent", WidgetStyle.WithColor("transparent", "#0000FF"));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+    }
+
+    [Fact]
+    public void NoBackgroundIsTransparentAndUntickingItGivesBlack()
+    {
+        Assert.Equal("transparent", WidgetStyle.WithNone(true, 0.55));
+        Assert.Equal("rgba(0,0,0,0.55)", WidgetStyle.WithNone(false, 0.55));
+        Assert.True(WidgetStyle.IsNone("Transparent"));
+        Assert.False(WidgetStyle.IsNone("rgba(0,0,0,0.55)"));
+    }
+
     private static void AssertInsideSafeZone(LayoutBox box)
     {
         Assert.True(box.X >= Stage.VerticalSafeLeft, $"X {box.X} is left of safe zone.");

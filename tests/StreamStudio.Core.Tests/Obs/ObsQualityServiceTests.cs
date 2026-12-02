@@ -82,6 +82,67 @@ public sealed class ObsQualityServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Reading_applying_and_restoring_the_quality_sends_the_same_requests()
+    {
+        await using var rig = await StartAsync();
+        rig.Server.ClearRequests();
+
+        await rig.Quality.RefreshAsync(Ct);
+        ObsWire.AssertSent(rig.Server, """
+            GetVideoSettings {}
+            GetStreamServiceSettings {}
+            GetProfileParameter {"parameterCategory":"Output","parameterName":"Mode"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"StreamEncoder"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"VBitrate"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"Encoder"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"ApplyServiceSettings"}
+            GetProfileList {}
+            """);
+
+        Assert.True((await rig.Quality.ApplyAsync(ObsQualityPreset.Recommended, cancellationToken: Ct)).Ok);
+        ObsWire.AssertSent(rig.Server, """
+            GetVideoSettings {}
+            GetStreamServiceSettings {}
+            GetProfileParameter {"parameterCategory":"Output","parameterName":"Mode"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"StreamEncoder"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"VBitrate"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"Encoder"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"ApplyServiceSettings"}
+            GetProfileList {}
+            SetVideoSettings {"outputWidth":1920,"outputHeight":1080,"fpsNumerator":30,"fpsDenominator":1}
+            GetVideoSettings {}
+            GetStreamServiceSettings {}
+            GetProfileParameter {"parameterCategory":"Output","parameterName":"Mode"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"StreamEncoder"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"VBitrate"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"Encoder"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"ApplyServiceSettings"}
+            GetProfileList {}
+            """);
+
+        Assert.True((await rig.Quality.RestoreAsync(cancellationToken: Ct)).Ok);
+        ObsWire.AssertSent(rig.Server, """
+            GetVideoSettings {}
+            GetStreamServiceSettings {}
+            GetProfileParameter {"parameterCategory":"Output","parameterName":"Mode"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"StreamEncoder"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"VBitrate"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"Encoder"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"ApplyServiceSettings"}
+            GetProfileList {}
+            SetVideoSettings {"outputWidth":1280,"outputHeight":720,"fpsNumerator":30,"fpsDenominator":1}
+            GetVideoSettings {}
+            GetStreamServiceSettings {}
+            GetProfileParameter {"parameterCategory":"Output","parameterName":"Mode"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"StreamEncoder"}
+            GetProfileParameter {"parameterCategory":"SimpleOutput","parameterName":"VBitrate"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"Encoder"}
+            GetProfileParameter {"parameterCategory":"AdvOut","parameterName":"ApplyServiceSettings"}
+            GetProfileList {}
+            """);
+    }
+
+    [Fact]
     public async Task RefusesWhileOBSMustStayOpenAndChangesNothing()
     {
         await using var rig = await StartAsync();

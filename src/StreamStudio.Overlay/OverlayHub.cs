@@ -33,8 +33,8 @@ internal sealed partial class OverlayHub : IStudioEvents, IConfirmedSoundPlaybac
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<Guid, SocketClient> _clients = new();
     private readonly ConcurrentDictionary<string, PendingSound> _pendingSounds = new(StringComparer.Ordinal);
-    private readonly List<FeedSubscription> _previewSubscribers = [];
-    private readonly List<FeedSubscription> _previewAudioSubscribers = [];
+    private readonly SubscriberSet<FeedSubscription> _previewSubscribers;
+    private readonly SubscriberSet<FeedSubscription> _previewAudioSubscribers;
     private readonly Channel<Func<CancellationToken, Task>> _work = Channel.CreateUnbounded<Func<CancellationToken, Task>>();
     private readonly HashSet<string> _endedTimers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _hideQueuedTimers = new(StringComparer.Ordinal);
@@ -67,6 +67,8 @@ internal sealed partial class OverlayHub : IStudioEvents, IConfirmedSoundPlaybac
         ILiveSceneInfo? liveScene = null,
         IMediaLibrary? media = null)
     {
+        _previewSubscribers = new(_gate);
+        _previewAudioSubscribers = new(_gate);
         _media = media;
         _stateProvider = stateProvider;
         _studioService = studioService;
@@ -99,7 +101,7 @@ internal sealed partial class OverlayHub : IStudioEvents, IConfirmedSoundPlaybac
 
     public event EventHandler? SoundFileMissing;
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public Task StartAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -123,7 +125,7 @@ internal sealed partial class OverlayHub : IStudioEvents, IConfirmedSoundPlaybac
             _logger.LogError(ex, "The overlay could not finish starting. Some stream tools may not update.");
         }
 
-        await Task.CompletedTask;
+        return Task.CompletedTask;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)

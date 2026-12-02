@@ -1,7 +1,7 @@
 @page "/studio"
 @* The Studio: the place to change the stream. What viewers see, the scenes, what's in the scene, moving and
    resizing things on the picture, the sound and the stream quality. OBS does the work in the background. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject ILogger<StudioPage> Logger
 @inject IObsStudio ObsStudio
 @inject IObsPreview Preview
@@ -238,8 +238,8 @@
         _state = ObsStudio.State;
         SyncBlockedGames();
         SyncHistoryScene();
-        ObsStudio.StateChanged += OnStudioChanged;
-        Process.StatusChanged += OnProcessChanged;
+        Listen(h => ObsStudio.StateChanged += h, h => ObsStudio.StateChanged -= h, OnStudioChanged);
+        Watch(h => Process.StatusChanged += h, h => Process.StatusChanged -= h);
         _ = RecheckCamerasAsync();
     }
 
@@ -286,8 +286,6 @@
         StateHasChanged();
         await SyncTikTokAsync();
     });
-
-    private void OnProcessChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
     /// <summary>Ctrl+Z and Ctrl+Y anywhere on this page undo and redo layout changes in the picture being arranged.</summary>
     private void SyncHistoryScene()
@@ -678,15 +676,18 @@
         }
     }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        ObsStudio.StateChanged -= OnStudioChanged;
-        Process.StatusChanged -= OnProcessChanged;
-        History.ActiveScene = null;
-        History.ActivePicture = LayoutPicture.Main;
-        if (TikTok.Editing is not null)
+        if (disposing)
         {
-            _ = StopTikTokAsync(TikTok);
+            History.ActiveScene = null;
+            History.ActivePicture = LayoutPicture.Main;
+            if (TikTok.Editing is not null)
+            {
+                _ = StopTikTokAsync(TikTok);
+            }
         }
+
+        base.Dispose(disposing);
     }
 }

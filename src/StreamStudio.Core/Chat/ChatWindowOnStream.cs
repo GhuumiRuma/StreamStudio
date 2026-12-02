@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Logging;
+using StreamStudio.Engine.Contracts.Json;
 
 namespace StreamStudio.Core.Chat;
 
@@ -8,14 +10,12 @@ namespace StreamStudio.Core.Chat;
 /// Whether viewers can see the chat window. Game capture and window capture never show other windows, and Windows
 /// keeps the chat window out of screen captures when it can. When it can't, a scene that shows the whole screen the
 /// window is on (display capture) shows the window too, and the places that pop it out say so.
+/// <see cref="INotifyChanged.Changed"/> is raised on any thread when <see cref="ViewersCanSee"/> changes.
 /// </summary>
-public interface IChatWindowOnStream
+public interface IChatWindowOnStream : INotifyChanged
 {
     /// <summary>The open chat window shows on stream, as far as Stream Studio can tell. False while it's closed.</summary>
     bool ViewersCanSee { get; }
-
-    /// <summary><see cref="ViewersCanSee"/> changed. Raised on any thread.</summary>
-    event EventHandler? Changed;
 
     /// <summary>Looks again, in case a display capture was set to another screen since the last look.</summary>
     void Recheck();
@@ -40,7 +40,7 @@ public sealed class ChatWindowOnStream : IChatWindowOnStream, IDisposable
     private readonly IObsStudio _studio;
     private readonly ILogger<ChatWindowOnStream> _logger;
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private string? _lookedAt;
     private long _generation;
     private bool _viewersCanSee;
@@ -167,7 +167,7 @@ public sealed class ChatWindowOnStream : IChatWindowOnStream, IDisposable
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
                 timeout.CancelAfter(LookTimeout);
                 var settings = await _studio.GetInputSettingsAsync(name, timeout.Token).ConfigureAwait(false);
-                monitorId = ObsSources.ReadString(settings, MonitorSetting);
+                monitorId = JsonRead.Text(settings, MonitorSetting);
             }
             catch (ObsRequestException ex) when (ex.Code == ObsRequestException.ResourceNotFound)
             {

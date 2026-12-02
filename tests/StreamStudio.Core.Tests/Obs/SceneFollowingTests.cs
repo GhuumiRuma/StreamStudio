@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -112,6 +113,24 @@ public sealed class LiveSceneTrackerTests
         Assert.Null(tracker.LiveScene);
     }
 
+    [Fact]
+    public async Task A_listener_that_throws_reaches_whoever_reported_the_scene_after_it_was_noted()
+    {
+        using var tracker = new LiveSceneTracker(() => _obs, _time, NullLogger<LiveSceneTracker>.Instance);
+        await tracker.StartAsync(TestContext.Current.CancellationToken);
+        tracker.Changed += (sender, _) =>
+        {
+            Assert.Same(tracker, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+
+        Obs.State = Program("Game");
+        Assert.Throws<InvalidOperationException>(Obs.Raise);
+
+        Assert.Equal("Game", tracker.LiveScene);
+        Assert.Equal(Start, tracker.Since);
+    }
+
     private LiveSceneTracker NewTracker()
     {
         var tracker = new LiveSceneTracker(() => _obs, _time, NullLogger<LiveSceneTracker>.Instance);
@@ -131,7 +150,7 @@ public sealed class LiveSceneTrackerTests
     /// <summary>OBS's scenes. Only the state and its change event exist; everything else throws.</summary>
     public class ObsProxy : DispatchProxy
     {
-        private readonly object _lock = new();
+        private readonly Lock _lock = new();
         private ObsStudioState _state = ObsStudioState.Disconnected("Stream Studio overlay");
         private EventHandler? _stateChanged;
 
@@ -233,7 +252,7 @@ public sealed class SceneRenameFollowerTests : IDisposable
     [Fact]
     public async Task A_rename_that_cannot_be_saved_does_not_break_the_obs_connection()
     {
-        await StartAsync(new FailingStudio());
+        await StartAsync(new InMemoryStudio(new StudioState { Texts = [new TextItem { Scenes = ["Game"] }] }) { Fail = true });
 
         _connection.Emit("SceneNameChanged", new { oldSceneName = "Game", sceneName = "Playing" });
     }
@@ -246,15 +265,6 @@ public sealed class SceneRenameFollowerTests : IDisposable
     }
 
     private TextItem Text(string id) => _studio.Current.Texts.Single(t => t.Id == id);
-
-    private sealed class FailingStudio : IStudioService
-    {
-        public StudioState Current { get; } = new() { Texts = [new TextItem { Scenes = ["Game"] }] };
-        public string? LoadWarning => null;
-        public event EventHandler<StudioChangedEventArgs>? Changed;
-        public StudioState Update(string area, Action<StudioState> mutate) => throw new IOException("The disk is full.");
-        public Task<bool> FlushAndConfirmAsync() => Task.FromResult(true);
-    }
 
     private sealed class FakeConnection : IObsConnection
     {

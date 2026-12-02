@@ -1,5 +1,5 @@
 @* Go Live: the one-time offer to stream without OBS, for people who set up Stream Studio before it had its own video engine. *@
-@implements IDisposable
+@inherits SubscribingComponent
 @inject ISettingsService Settings
 @inject IRelayEngine Relay
 @inject IObsController Obs
@@ -26,9 +26,9 @@
 
     protected override void OnInitialized()
     {
-        Settings.Changed += OnChanged;
-        Relay.StatusChanged += OnChanged;
-        Obs.StatusChanged += OnChanged;
+        Watch(Settings, OfferChanged);
+        Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h, OfferChanged);
+        Watch(h => Obs.StatusChanged += h, h => Obs.StatusChanged -= h, OfferChanged);
         _view = Offer();
     }
 
@@ -43,18 +43,11 @@
         Toasts.ShowInfo("You can set it up any time in Settings, under Video engine.");
     }
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    private bool OfferChanged()
     {
         var view = Offer();
-        if (view == _view) return;
+        if (view == _view) return false;
         _view = view;
-        StateHasChanged();
-    });
-
-    public void Dispose()
-    {
-        Settings.Changed -= OnChanged;
-        Relay.StatusChanged -= OnChanged;
-        Obs.StatusChanged -= OnChanged;
+        return true;
     }
 }

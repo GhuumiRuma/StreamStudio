@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Alerts;
 using StreamStudio.Core.History;
@@ -6,162 +5,31 @@ using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Studio;
 
-internal sealed class StudioService : IStudioService, IPropertyStore, IDisposable
+/// <summary>studio.json: a burst of changes is written once, half a second after the last one.</summary>
+internal sealed class StudioService : JsonStateStore<StudioState>, IStudioService
 {
-    private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(500);
-    private readonly object _gate = new();
-    private readonly SemaphoreSlim _saveGate = new(1, 1);
-    private readonly AppPaths _paths;
-    private readonly TimeProvider _timeProvider;
-    private readonly ILogger<StudioService> _logger;
-    private ITimer? _timer;
-    private StudioState _current;
-    private bool _dirty;
-    // Saves that took the change (so it is no longer dirty) but haven't finished writing it.
-    private int _savesInFlight;
-    private bool _disposed;
-
-    private readonly IUndoHistory? _history;
-
     public StudioService(AppPaths paths, TimeProvider timeProvider, ILogger<StudioService> logger, IUndoHistory? history = null)
+        : base(new StateFile<StudioState>(paths.StudioFile, "studio", StudioState.CurrentSchemaVersion, StudioState.CreateDefault, Normalize), SavePolicy.Debounced(timeProvider), logger, history)
     {
-        _history = history;
-        _paths = paths;
-        _timeProvider = timeProvider;
-        _logger = logger;
-        var result = JsonFile.Load(paths.StudioFile, StudioState.CreateDefault, StudioState.CurrentSchemaVersion, "studio", logger);
-        _current = Normalize(result.Value);
-        LoadWarning = result.Warning;
     }
 
-    public StudioState Current => _current;
+    public new event EventHandler<StudioChangedEventArgs>? Changed;
 
-    public string? LoadWarning { get; }
-
-    public event EventHandler<StudioChangedEventArgs>? Changed;
+    public override StudioState Update(Action<StudioState> mutate) => Update(StudioAreas.All, mutate);
 
     public StudioState Update(string area, Action<StudioState> mutate) => Update(area, mutate, null);
 
     public StudioState Update(string area, Action<StudioState> mutate, string? description, string? mergeKey = null)
     {
         ArgumentNullException.ThrowIfNull(mutate);
-        return Commit(area, state =>
-        {
-            mutate(state);
-            return state;
-        }, description, mergeKey, out _);
+        return Commit(area, mutate, StoreRecording.WhenDescribed, description, mergeKey);
     }
 
-    void IPropertyStore.ReplayChanges(string area, IReadOnlyList<PropertyChange> changes, bool undo, out int leftAlone)
+    protected override void OnChanged(string area)
     {
-        var skipped = 0;
-        Commit(area, state => PropertyChanges.Apply(state, changes, undo, out skipped), null, null, out _);
-        leftAlone = skipped;
-    }
-
-    private StudioState Commit(string area, Func<StudioState, StudioState> transform, string? description, string? mergeKey, out StudioState previous)
-    {
-        StudioState next;
-        // Between publishing the new state and recording it, a file the change dropped belongs to neither: keep the clean-up away.
-        var hold = _history?.HoldFiles();
-        try
-        {
-            lock (_gate)
-            {
-                ThrowIfDisposed();
-                previous = _current;
-                next = Normalize(transform(StudioJson.DeepClone(_current)));
-                _current = next;
-                _dirty = true;
-                ScheduleSaveLocked();
-            }
-
-            if (_history is { } history && history.WouldRecord(description is not null))
-            {
-                var changes = PropertyChanges.Diff(previous, next);
-                if (changes.Count > 0) history.Record(new PropertyEntry(this, area, description ?? "", changes) { MergeKey = mergeKey });
-            }
-        }
-        finally
-        {
-            hold?.Dispose();
-        }
-
-        // Listeners run outside the action group: what they start, and the changes they make, are not part of it.
-        using (_history?.SuppressGroup())
-        {
-            Changed?.Invoke(this, new StudioChangedEventArgs(area));
-        }
-
-        return next;
-    }
-
-    public async Task FlushAsync()
-    {
-        StudioState? snapshot = null;
-        lock (_gate)
-        {
-            _timer?.Dispose();
-            _timer = null;
-            if (_dirty)
-            {
-                snapshot = _current;
-                _dirty = false;
-                _savesInFlight++;
-            }
-        }
-
-        if (snapshot is null)
-        {
-            // A save may have taken the change and still be writing (or about to); wait for every one so quitting cannot finish first.
-            do
-            {
-                await _saveGate.WaitAsync().ConfigureAwait(false);
-                _saveGate.Release();
-                lock (_gate) if (_savesInFlight == 0) return;
-                await Task.Delay(1).ConfigureAwait(false);
-            }
-            while (true);
-        }
-
-        await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
-    }
-
-    public async Task<bool> FlushAndConfirmAsync()
-    {
-        StudioState snapshot;
-        lock (_gate)
-        {
-            // After dispose nothing may be written: the answer is "not saved", so callers keep what they would have removed.
-            if (_disposed) return false;
-            _timer?.Dispose();
-            _timer = null;
-            snapshot = _current;
-            _dirty = false;
-            _savesInFlight++;
-        }
-
-        return await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
-    }
-
-    public void Dispose()
-    {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            _disposed = true;
-            _timer?.Dispose();
-            _timer = null;
-        }
-
-        try
-        {
-            FlushAsync().GetAwaiter().GetResult();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Could not save studio.json while closing Stream Studio.");
-        }
+        var args = new StudioChangedEventArgs(area);
+        Changed?.Invoke(this, args);
+        RaiseChanged(args);
     }
 
     internal static StudioState Normalize(StudioState state)
@@ -188,16 +56,16 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
             board.Groups ??= [];
         }
 
-        EnsureIds(state.Soundboards.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
-        EnsureIds(state.Soundboards.SelectMany(b => b.Groups).Select(g => ((Func<string>)(() => g.Id), (Action<string>)(v => g.Id = v))));
-        EnsureIds(state.Soundboards.SelectMany(b => b.Sounds).Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
-        EnsureIds(state.Stickers.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
-        EnsureIds(state.StickerGroups.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
-        EnsureIds(state.Goals.Select(g => ((Func<string>)(() => g.Id), (Action<string>)(v => g.Id = v))));
-        EnsureIds(state.Timers.Select(t => ((Func<string>)(() => t.Id), (Action<string>)(v => t.Id = v))));
-        EnsureIds(state.Texts.Select(t => ((Func<string>)(() => t.Id), (Action<string>)(v => t.Id = v))));
-        EnsureIds(state.Socials.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
-        EnsureIds(state.Screens.Select(s => ((Func<string>)(() => s.Id), (Action<string>)(v => s.Id = v))));
+        EnsureIds(state.Soundboards);
+        EnsureIds(state.Soundboards.SelectMany(b => b.Groups));
+        EnsureIds(state.Soundboards.SelectMany(b => b.Sounds));
+        EnsureIds(state.Stickers);
+        EnsureIds(state.StickerGroups);
+        EnsureIds(state.Goals);
+        EnsureIds(state.Timers);
+        EnsureIds(state.Texts);
+        EnsureIds(state.Socials);
+        EnsureIds(state.Screens);
 
         foreach (var board in state.Soundboards)
         {
@@ -347,67 +215,12 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
         alerts.Rules = rules;
     }
 
-    private void ScheduleSaveLocked()
-    {
-        _timer?.Dispose();
-        _timer = _timeProvider.CreateTimer(static state => _ = ((StudioService)state!).SaveDirtyAsync(), this, SaveDelay, Timeout.InfiniteTimeSpan);
-    }
-
-    private async Task SaveDirtyAsync()
-    {
-        StudioState snapshot;
-        lock (_gate)
-        {
-            if (!_dirty) return;
-            snapshot = _current;
-            _dirty = false;
-            _savesInFlight++;
-            _timer?.Dispose();
-            _timer = null;
-        }
-
-        await SaveSnapshotAsync(snapshot).ConfigureAwait(false);
-    }
-
-    private async Task<bool> SaveSnapshotAsync(StudioState snapshot)
-    {
-        await _saveGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            lock (_gate)
-            {
-                if (!ReferenceEquals(snapshot, _current)) return false;
-            }
-            JsonFile.Save(_paths.StudioFile, snapshot);
-            lock (_gate) return ReferenceEquals(snapshot, _current) && !_dirty;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Could not save studio.json. Stream Studio will try again after the next studio change.");
-            lock (_gate)
-            {
-                _dirty = true;
-            }
-            return false;
-        }
-        finally
-        {
-            lock (_gate) _savesInFlight--;
-            _saveGate.Release();
-        }
-    }
-
-    private void ThrowIfDisposed()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-    }
-
-    private static void EnsureIds(IEnumerable<(Func<string> Get, Action<string> Set)> items)
+    private static void EnsureIds(IEnumerable<IStudioItem> items)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (get, set) in items)
+        foreach (var item in items)
         {
-            var id = get();
+            var id = item.Id;
             if (string.IsNullOrWhiteSpace(id) || !seen.Add(id))
             {
                 do
@@ -415,7 +228,7 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
                     id = StudioIds.New();
                 }
                 while (!seen.Add(id));
-                set(id);
+                item.Id = id;
             }
         }
     }
@@ -427,11 +240,4 @@ internal sealed class StudioService : IStudioService, IPropertyStore, IDisposabl
     }
 
     private static double Clamp01(double value) => double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1);
-}
-
-internal sealed class StudioFlushHostedService(StudioService studio) : IHostedService
-{
-    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StopAsync(CancellationToken cancellationToken) => studio.FlushAsync();
 }

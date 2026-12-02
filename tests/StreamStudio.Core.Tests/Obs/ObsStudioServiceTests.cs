@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Obs;
+using StreamStudio.Core.Tests.Engine;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -51,6 +52,31 @@ public sealed class ObsStudioServiceTests : IDisposable
         Assert.Equal(1920, state.Video?.BaseWidth);
         Assert.Equal(obsVersion, state.Capabilities.ObsVersion);
         Assert.Contains("GetSourceScreenshot", state.Capabilities.AvailableRequests);
+    }
+
+    [Fact]
+    public async Task AStateListenerThatThrowsIsLoggedAndTheListenersAfterItAreSkipped()
+    {
+        await using var server = await FakeObsServer.StartAsync();
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        var log = new CaptureLogger<ObsStudioService>();
+        using var studio = new ObsStudioService(controller, new TestSettings(), new TestOverlay(), log);
+        var later = 0;
+        studio.StateChanged += (sender, _) =>
+        {
+            Assert.Same(studio, sender);
+            throw new InvalidOperationException("The page broke.");
+        };
+        studio.StateChanged += (_, _) => Interlocked.Increment(ref later);
+
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        // The refresh the service queued when it was made runs alongside this one (this class waits only a millisecond
+        // before a queued refresh). When it started later, it's the one that shows what it read, and this one is dropped,
+        // so the listeners hear of it on that refresh's thread, a moment after RefreshAsync returns.
+        await EventuallyAsync(() => log.Messages.Any(m => m.StartsWith("Debug: A Studio listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal)));
+        Assert.True(studio.State.Connected);
+        Assert.Equal(0, Volatile.Read(ref later));
     }
 
     [Theory]
