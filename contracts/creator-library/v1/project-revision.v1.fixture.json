@@ -1,0 +1,289 @@
+{
+  "format": "creator-library.project-revision",
+  "formatVersion": 1,
+  "projectId": "p_fixture_slice0",
+  "editor": {
+    "app": "reelforge",
+    "projectVersion": 1,
+    "producerBuild": "slice0-fixture"
+  },
+  "baseRevision": null,
+  "document": {
+    "id": "p_fixture_slice0",
+    "name": "Slice 0 dependency fixture",
+    "createdAt": 1700000000000,
+    "updatedAt": 1700000010000,
+    "version": 1,
+    "aspect": "9:16",
+    "fps": 30,
+    "background": {
+      "mode": "blur",
+      "color": "#000000",
+      "blur": 0.6
+    },
+    "main": [
+      {
+        "id": "v_fixture_intro",
+        "type": "video",
+        "mediaId": "m_fixture_intro",
+        "start": 0,
+        "duration": 4,
+        "lane": 0,
+        "in": 0,
+        "speed": 1,
+        "volume": 1,
+        "muted": false,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0
+        },
+        "opacity": 1,
+        "flipH": false,
+        "flipV": false,
+        "fit": "fit",
+        "crop": {
+          "l": 0,
+          "t": 0,
+          "r": 0,
+          "b": 0
+        },
+        "filter": "none",
+        "filterAmount": 1,
+        "adjust": {
+          "brightness": 0,
+          "contrast": 0,
+          "saturation": 0,
+          "exposure": 0,
+          "temperature": 0,
+          "tint": 0,
+          "highlights": 0,
+          "shadows": 0,
+          "fade": 0,
+          "vignette": 0,
+          "grain": 0,
+          "sharpen": 0
+        },
+        "animIn": {
+          "type": "none",
+          "duration": 0.5
+        },
+        "animOut": {
+          "type": "none",
+          "duration": 0.5
+        },
+        "motion": "none",
+        "keyframes": [],
+        "blend": "normal",
+        "mask": {
+          "shape": "none",
+          "radius": 0.18,
+          "feather": 0.01
+        },
+        "backgroundRemoval": {
+          "mode": "off",
+          "color": "#00ff00",
+          "similarity": 0.4,
+          "smoothness": 0.08,
+          "feather": 0.12
+        },
+        "chroma": {
+          "enabled": false,
+          "color": "#00ff00",
+          "similarity": 0.4,
+          "smoothness": 0.08
+        }
+      },
+      {
+        "id": "v_fixture_broll",
+        "type": "video",
+        "mediaId": "m_fixture_broll",
+        "start": 3.6,
+        "duration": 3,
+        "lane": 0,
+        "in": 0,
+        "speed": 1,
+        "transition": {
+          "type": "fade",
+          "duration": 0.4
+        },
+        "volume": 1,
+        "muted": false,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0
+        },
+        "opacity": 1,
+        "flipH": false,
+        "flipV": false,
+        "fit": "fit",
+        "crop": {
+          "l": 0,
+          "t": 0,
+          "r": 0,
+          "b": 0
+        },
+        "filter": "none",
+        "filterAmount": 1,
+        "adjust": {
+          "brightness": 0,
+          "contrast": 0,
+          "saturation": 0,
+          "exposure": 0,
+          "temperature": 0,
+          "tint": 0,
+          "highlights": 0,
+          "shadows": 0,
+          "fade": 0,
+          "vignette": 0,
+          "grain": 0,
+          "sharpen": 0
+        },
+        "animIn": {
+          "type": "none",
+          "duration": 0.5
+        },
+        "animOut": {
+          "type": "none",
+          "duration": 0.5
+        },
+        "motion": "none",
+        "keyframes": [],
+        "blend": "normal",
+        "mask": {
+          "shape": "none",
+          "radius": 0.18,
+          "feather": 0.01
+        },
+        "backgroundRemoval": {
+          "mode": "off",
+          "color": "#00ff00",
+          "similarity": 0.4,
+          "smoothness": 0.08,
+          "feather": 0.12
+        },
+        "chroma": {
+          "enabled": false,
+          "color": "#00ff00",
+          "similarity": 0.4,
+          "smoothness": 0.08
+        }
+      }
+    ],
+    "overlays": [
+      {
+        "id": "i_fixture_artwork",
+        "type": "image",
+        "mediaId": "m_fixture_artwork",
+        "start": 0.75,
+        "duration": 2,
+        "lane": 0,
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 0.55,
+          "rotation": 0
+        },
+        "opacity": 1,
+        "flipH": false,
+        "flipV": false,
+        "fit": "fit",
+        "crop": {
+          "l": 0,
+          "t": 0,
+          "r": 0,
+          "b": 0
+        },
+        "filter": "none",
+        "filterAmount": 1,
+        "adjust": {
+          "brightness": 0,
+          "contrast": 0,
+          "saturation": 0,
+          "exposure": 0,
+          "temperature": 0,
+          "tint": 0,
+          "highlights": 0,
+          "shadows": 0,
+          "fade": 0,
+          "vignette": 0,
+          "grain": 0,
+          "sharpen": 0
+        },
+        "animIn": {
+          "type": "none",
+          "duration": 0.5
+        },
+        "animOut": {
+          "type": "none",
+          "duration": 0.5
+        },
+        "motion": "none",
+        "keyframes": [],
+        "blend": "normal",
+        "mask": {
+          "shape": "none",
+          "radius": 0.18,
+          "feather": 0.01
+        },
+        "backgroundRemoval": {
+          "mode": "off",
+          "color": "#00ff00",
+          "similarity": 0.4,
+          "smoothness": 0.08,
+          "feather": 0.12
+        },
+        "chroma": {
+          "enabled": false,
+          "color": "#00ff00",
+          "similarity": 0.4,
+          "smoothness": 0.08
+        }
+      }
+    ],
+    "texts": [],
+    "audios": [
+      {
+        "id": "a_fixture_music",
+        "type": "audio",
+        "mediaId": "m_fixture_music",
+        "start": 0.5,
+        "duration": 6,
+        "lane": 0,
+        "in": 0,
+        "speed": 1,
+        "volume": 1,
+        "muted": false,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "role": "music",
+        "name": "Ambient.mp3"
+      }
+    ]
+  },
+  "dependencies": {
+    "m_fixture_intro": {
+      "assetId": "asset_fixture_intro",
+      "assetVersion": 1
+    },
+    "m_fixture_broll": {
+      "assetId": "asset_fixture_broll",
+      "assetVersion": 1
+    },
+    "m_fixture_artwork": {
+      "assetId": "asset_fixture_artwork",
+      "assetVersion": 1
+    },
+    "m_fixture_music": {
+      "assetId": "asset_fixture_music",
+      "assetVersion": 1
+    }
+  }
+}

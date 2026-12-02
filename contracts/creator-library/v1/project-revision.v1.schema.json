@@ -1,0 +1,776 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:streamstudio:creator-library:project-revision:1",
+  "title": "ReelForge ProjectRevision v1",
+  "description": "Draft Slice 0 envelope. The document is ReelForge Project version 1; unknown fields inside it must be retained, while unsupported envelope or project versions are rejected.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "projectId",
+    "editor",
+    "baseRevision",
+    "document",
+    "dependencies"
+  ],
+  "properties": {
+    "format": {
+      "const": "creator-library.project-revision"
+    },
+    "formatVersion": {
+      "const": 1
+    },
+    "projectId": {
+      "$ref": "#/$defs/id"
+    },
+    "editor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "app",
+        "projectVersion"
+      ],
+      "properties": {
+        "app": {
+          "const": "reelforge"
+        },
+        "projectVersion": {
+          "const": 1
+        },
+        "producerBuild": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "baseRevision": {
+      "description": "Opaque catalog revision used for conditional writes; null only when creating the project.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "document": {
+      "$ref": "#/$defs/project"
+    },
+    "dependencies": {
+      "description": "Exact map from document mediaId values to immutable catalog asset versions.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "assetId",
+          "assetVersion"
+        ],
+        "properties": {
+          "assetId": {
+            "$ref": "#/$defs/id"
+          },
+          "assetVersion": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "project": {
+      "type": "object",
+      "description": "Allowlisted projection of src/types.ts Project v1. Unknown document fields are retained for forward compatibility; the writer never copies app state into this object.",
+      "required": [
+        "id",
+        "name",
+        "createdAt",
+        "updatedAt",
+        "version",
+        "aspect",
+        "fps",
+        "background",
+        "main",
+        "overlays",
+        "texts",
+        "audios"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "version": {
+          "const": 1
+        },
+        "aspect": {
+          "enum": [
+            "9:16",
+            "16:9",
+            "1:1",
+            "4:5",
+            "3:4",
+            "4:3",
+            "21:9"
+          ]
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "background": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": [
+            "mode",
+            "color",
+            "blur"
+          ],
+          "properties": {
+            "mode": {
+              "enum": [
+                "blur",
+                "color"
+              ]
+            },
+            "color": {
+              "type": "string"
+            },
+            "blur": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "main": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mainItem"
+          }
+        },
+        "overlays": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/overlayItem"
+          }
+        },
+        "texts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/textItem"
+          }
+        },
+        "audios": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/audioItem"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "mainItem": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/videoItem"
+        },
+        {
+          "$ref": "#/$defs/imageItem"
+        },
+        {
+          "$ref": "#/$defs/colorItem"
+        }
+      ]
+    },
+    "overlayItem": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/videoItem"
+        },
+        {
+          "$ref": "#/$defs/imageItem"
+        },
+        {
+          "$ref": "#/$defs/colorItem"
+        }
+      ]
+    },
+    "itemCommon": {
+      "type": "object",
+      "required": [
+        "id",
+        "start",
+        "duration",
+        "lane"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "lane": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "visualItem": {
+      "type": "object",
+      "required": [
+        "transform",
+        "opacity",
+        "flipH",
+        "flipV",
+        "fit",
+        "crop",
+        "filter",
+        "filterAmount",
+        "adjust",
+        "animIn",
+        "animOut",
+        "motion",
+        "keyframes",
+        "blend",
+        "mask",
+        "chroma"
+      ],
+      "properties": {
+        "transform": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": [
+            "x",
+            "y",
+            "scale",
+            "rotation"
+          ],
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "rotation": {
+              "type": "number"
+            }
+          }
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "flipH": {
+          "type": "boolean"
+        },
+        "flipV": {
+          "type": "boolean"
+        },
+        "fit": {
+          "enum": [
+            "fit",
+            "fill"
+          ]
+        },
+        "crop": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": [
+            "l",
+            "t",
+            "r",
+            "b"
+          ],
+          "properties": {
+            "l": {
+              "type": "number"
+            },
+            "t": {
+              "type": "number"
+            },
+            "r": {
+              "type": "number"
+            },
+            "b": {
+              "type": "number"
+            }
+          }
+        },
+        "filter": {
+          "type": "string"
+        },
+        "filterAmount": {
+          "type": "number"
+        },
+        "adjust": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": [
+            "brightness",
+            "contrast",
+            "saturation",
+            "exposure",
+            "temperature",
+            "tint",
+            "highlights",
+            "shadows",
+            "fade",
+            "vignette",
+            "grain",
+            "sharpen"
+          ]
+        },
+        "animIn": {
+          "$ref": "#/$defs/anim"
+        },
+        "animOut": {
+          "$ref": "#/$defs/anim"
+        },
+        "motion": {
+          "enum": [
+            "none",
+            "zoomIn",
+            "zoomOut",
+            "panLeft",
+            "panRight",
+            "panUp",
+            "panDown"
+          ]
+        },
+        "keyframes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": [
+              "t",
+              "x",
+              "y",
+              "scale",
+              "rotation",
+              "opacity"
+            ]
+          }
+        },
+        "blend": {
+          "enum": [
+            "normal",
+            "screen",
+            "multiply",
+            "add"
+          ]
+        },
+        "mask": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": [
+            "shape",
+            "radius",
+            "feather"
+          ],
+          "properties": {
+            "shape": {
+              "enum": [
+                "none",
+                "circle",
+                "rounded"
+              ]
+            },
+            "radius": {
+              "type": "number"
+            },
+            "feather": {
+              "type": "number"
+            }
+          }
+        },
+        "backgroundRemoval": {
+          "$ref": "#/$defs/backgroundRemoval"
+        },
+        "chroma": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": [
+            "enabled",
+            "color",
+            "similarity",
+            "smoothness"
+          ]
+        }
+      }
+    },
+    "audioProperties": {
+      "type": "object",
+      "required": [
+        "volume",
+        "muted",
+        "fadeIn",
+        "fadeOut"
+      ],
+      "properties": {
+        "volume": {
+          "type": "number",
+          "minimum": 0
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "fadeIn": {
+          "type": "number",
+          "minimum": 0
+        },
+        "fadeOut": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "videoItem": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/itemCommon"
+        },
+        {
+          "$ref": "#/$defs/visualItem"
+        },
+        {
+          "$ref": "#/$defs/audioProperties"
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "mediaId",
+            "in",
+            "speed"
+          ],
+          "properties": {
+            "type": {
+              "const": "video"
+            },
+            "mediaId": {
+              "$ref": "#/$defs/id"
+            },
+            "in": {
+              "type": "number",
+              "minimum": 0
+            },
+            "speed": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": true
+    },
+    "imageItem": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/itemCommon"
+        },
+        {
+          "$ref": "#/$defs/visualItem"
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "mediaId"
+          ],
+          "properties": {
+            "type": {
+              "const": "image"
+            },
+            "mediaId": {
+              "$ref": "#/$defs/id"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": true
+    },
+    "colorItem": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/itemCommon"
+        },
+        {
+          "$ref": "#/$defs/visualItem"
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "color"
+          ],
+          "properties": {
+            "type": {
+              "const": "color"
+            },
+            "color": {
+              "type": "string"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": true
+    },
+    "textItem": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/itemCommon"
+        },
+        {
+          "$ref": "#/$defs/visualItem"
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "text",
+            "style"
+          ],
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string"
+            },
+            "caption": {
+              "type": "boolean"
+            },
+            "words": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "text",
+                  "start",
+                  "end"
+                ]
+              }
+            },
+            "style": {
+              "type": "object",
+              "additionalProperties": true,
+              "required": [
+                "font",
+                "weight",
+                "italic",
+                "size",
+                "color",
+                "align",
+                "stroke",
+                "strokeWidth",
+                "bg",
+                "bgOpacity",
+                "bgRadius",
+                "shadow",
+                "shadowBlur",
+                "uppercase",
+                "letterSpacing",
+                "lineHeight",
+                "maxWidth",
+                "highlight",
+                "highlightOn"
+              ]
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": true
+    },
+    "audioItem": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/itemCommon"
+        },
+        {
+          "$ref": "#/$defs/audioProperties"
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "mediaId",
+            "in",
+            "speed",
+            "role",
+            "name"
+          ],
+          "properties": {
+            "type": {
+              "const": "audio"
+            },
+            "mediaId": {
+              "$ref": "#/$defs/id"
+            },
+            "in": {
+              "type": "number",
+              "minimum": 0
+            },
+            "speed": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "role": {
+              "enum": [
+                "music",
+                "voice",
+                "sfx",
+                "extracted"
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": true
+    },
+    "anim": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "type",
+        "duration"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "none",
+            "fade",
+            "zoomIn",
+            "zoomOut",
+            "slideUp",
+            "slideDown",
+            "slideLeft",
+            "slideRight",
+            "pop",
+            "spin",
+            "typewriter"
+          ]
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "type",
+        "duration"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "none",
+            "fade",
+            "black",
+            "white",
+            "slideLeft",
+            "slideRight",
+            "slideUp",
+            "slideDown",
+            "wipeLeft",
+            "wipeRight",
+            "wipeUp",
+            "wipeDown",
+            "zoomIn",
+            "zoomOut",
+            "spin",
+            "circle",
+            "blur"
+          ]
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "backgroundRemoval": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "mode",
+        "color",
+        "similarity",
+        "smoothness",
+        "feather"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "off",
+            "color",
+            "subject"
+          ]
+        },
+        "color": {
+          "type": "string"
+        },
+        "similarity": {
+          "type": "number"
+        },
+        "smoothness": {
+          "type": "number"
+        },
+        "feather": {
+          "type": "number"
+        }
+      }
+    }
+  }
+}

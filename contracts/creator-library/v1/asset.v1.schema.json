@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:streamstudio:creator-library:asset:1",
+  "title": "creator-library Asset v1",
+  "description": "Strict catalog asset metadata. Media bytes and transfer grants are not embedded in this object.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "assetId",
+    "assetVersion",
+    "kind",
+    "role",
+    "name",
+    "mimeType",
+    "bytes",
+    "sha256"
+  ],
+  "properties": {
+    "format": {
+      "const": "creator-library.asset"
+    },
+    "formatVersion": {
+      "const": 1
+    },
+    "assetId": {
+      "$ref": "#/$defs/id"
+    },
+    "assetVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "kind": {
+      "enum": [
+        "video",
+        "audio",
+        "image"
+      ]
+    },
+    "role": {
+      "enum": [
+        "source",
+        "recording",
+        "clip",
+        "export",
+        "sound",
+        "artwork"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "mimeType": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$"
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "media": {
+      "type": "object",
+      "description": "Optional validated media facts. Codec/container strings are non-empty when present.",
+      "additionalProperties": false,
+      "properties": {
+        "durationMilliseconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "frameRate": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sampleRate": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "audioChannels": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "container": {
+          "type": "string",
+          "minLength": 1
+        },
+        "videoCodec": {
+          "type": "string",
+          "minLength": 1
+        },
+        "audioCodec": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "video"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "mimeType": {
+            "pattern": "^video/"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "audio"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "mimeType": {
+            "pattern": "^audio/"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "image"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "mimeType": {
+            "pattern": "^image/"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "role": {
+            "const": "sound"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kind": {
+            "const": "audio"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "role": {
+            "enum": [
+              "recording",
+              "clip"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "video",
+              "audio"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "role": {
+            "const": "artwork"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "image",
+              "video"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    }
+  }
+}
