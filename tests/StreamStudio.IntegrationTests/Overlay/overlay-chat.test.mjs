@@ -7,7 +7,7 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../../../src/StreamStudio.Overlay/wwwroot/overlay-renderer.js', import.meta.url), 'utf8');
 const sandbox = { window: {} };
 vm.runInNewContext(source, sandbox);
-const { platformInfo, removesChat, keepRecent, badgeInfo, maxMessages } = sandbox.window.StreamStudioOverlay.chat;
+const { platformInfo, emoteUrl, removesChat, keepRecent, badgeInfo, maxMessages } = sandbox.window.StreamStudioOverlay.chat;
 
 const twitch = (id, userLogin, extra = {}) => ({ id, userLogin, platform: 'twitch', platformName: 'Twitch', platformLogo: 'platform-twitch.svg', ...extra });
 
@@ -33,6 +33,15 @@ test('only the overlay\'s own logo files are used', () => {
   }
 
   assert.equal(platformInfo({ platform: 'Twitch"><img src=x>' }, '').slug, 'twitch');
+});
+
+test('emote pictures only come from the platforms\' picture servers', () => {
+  const twitchEmote = 'https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0';
+  assert.equal(emoteUrl(twitchEmote), twitchEmote);
+  for (const url of ['javascript:alert(1)', 'data:image/svg+xml,<svg/onload=alert(1)>', 'http://static-cdn.jtvnw.net/e.png',
+    'https://static-cdn.jtvnw.net.example.com/e.png', 'https://example.com/https://static-cdn.jtvnw.net/', '//static-cdn.jtvnw.net/e.png', '', null, 42]) {
+    assert.equal(emoteUrl(url), null, String(url));
+  }
 });
 
 test('a removal only touches messages from its own platform', () => {
@@ -195,6 +204,18 @@ test('a message already past the fade time comes in faded instead of showing fir
   page.chat('later');
   page.state({ fadeAfterSeconds: 30 });
   assert.equal(page.box.childNodes[0].classList.contains('ss-chat-faded'), true, 'other messages and unchanged settings keep it faded');
+});
+
+test('an emote from elsewhere shows as its words instead of a picture', () => {
+  const page = overlayPage();
+  page.state();
+  const fragments = [{ text: 'Kappa', emoteUrl: 'https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0' }, { text: 'Bad', emoteUrl: 'javascript:alert(1)' }];
+  page.chat('1', { fragments });
+  const body = page.box.childNodes[0].childNodes.find(n => n.className === 'ss-chat-body');
+  assert.equal(body.childNodes[0].tagName, 'IMG');
+  assert.equal(body.childNodes[0].src, fragments[0].emoteUrl);
+  assert.equal(body.childNodes[1].tagName, undefined);
+  assert.equal(body.childNodes[1].textContent, 'Bad');
 });
 
 test('the chat box is only drawn again when its settings change', () => {

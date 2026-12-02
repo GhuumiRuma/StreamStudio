@@ -19,7 +19,7 @@
     function openHere(address) {
         try {
             const url = new URL(address, document.baseURI);
-            if (url.protocol !== "javascript:") location.assign(url.href);
+            if (url.protocol !== "javascript:" && url.protocol !== "data:" && url.protocol !== "vbscript:") location.assign(url.href);
         } catch {
             // Not an address, so there is nothing to open.
         }

@@ -56,3 +56,10 @@ test('a sound displaced by the audio limit reports failure', () => {
   for (let i = 0; i < 16; i++) renderer.handleMessage({ type: 'sound', playId: `other-${i}`, mediaId: 'other.mp3' });
   assert.deepEqual(results, [['reward', false]]);
 });
+
+test('play ids are only names: one like __proto__ plays and stops like any other', () => {
+  const { renderer, results } = setup();
+  for (const playId of ['__proto__', 'constructor']) renderer.handleMessage({ ...message, playId });
+  renderer.handleMessage({ type: 'stopSounds' });
+  assert.deepEqual(results, [['__proto__', false], ['constructor', false]]);
+});
