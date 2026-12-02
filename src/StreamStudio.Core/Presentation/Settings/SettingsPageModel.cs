@@ -27,7 +27,8 @@ public sealed record SettingsPageState(
     string? LanNameProblem,
     bool Switching,
     bool ObsOpen,
-    ProblemsNote? Problems = null);
+    ProblemsNote? Problems = null,
+    bool SavingReport = false);
 
 /// <summary>What happened after she pressed a button in the Problems and logs card, and whether it went wrong.</summary>
 public sealed record ProblemsNote(string Text, bool IsProblem);
@@ -275,12 +276,19 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     public async Task SaveProblemReportAsync(Func<string, string, string, Task<string?>> pickSaveFile)
     {
         ArgumentNullException.ThrowIfNull(pickSaveFile);
-        var now = _time.GetUtcNow();
-        var path = await pickSaveFile(ProblemsWords.SaveReportTitle, ProblemsWords.ReportFilter, ProblemsWords.ReportFileName(now.ToLocalTime())).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(path)) return;
+        lock (Gate)
+        {
+            if (IsClosed || State.SavingReport) return;
+            UpdateQuietly(s => s with { SavingReport = true });
+        }
+        RaiseChanged();
 
         try
         {
+            var now = _time.GetUtcNow();
+            var path = await pickSaveFile(ProblemsWords.SaveReportTitle, ProblemsWords.ReportFilter, ProblemsWords.ReportFileName(now.ToLocalTime())).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(path)) return;
+
             var help = BuildDiagnostics();
             var days = _settings.Current.Problems.KeepDaysOrDefault;
             var logs = _paths.LogsDir;
@@ -293,9 +301,17 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
             _logger.LogWarning(ex, "The problem report couldn't be saved.");
             UpdateWhileOpen(s => s with { Problems = new ProblemsNote(ProblemsWords.ReportFailed, true) });
         }
+        finally
+        {
+            UpdateWhileOpen(s => s with { SavingReport = false });
+        }
     }
 
-    public void DeleteReports() => UpdateWhileOpen(s => s with { Problems = new ProblemsNote(ProblemsWords.Deleted(_crashes.DeleteAll()), false) });
+    public void DeleteReports()
+    {
+        var deleted = _crashes.DeleteAll();
+        UpdateWhileOpen(s => s with { Problems = new ProblemsNote(ProblemsWords.Deleted(deleted), false) });
+    }
 
     public void RunSetupAgain() => _settings.Update(s => s.FirstRunCompleted = false);
 

@@ -7,18 +7,12 @@ namespace StreamStudio.Core.Logging;
 /// <summary>What went into a problem report.</summary>
 public sealed record ProblemReportResult(int FilesIncluded, int FilesLeftOut);
 
-/// <summary>
-/// Builds the zip she can save and send to someone helping her. Only four kinds of text go in: the notes saved when something
-/// stopped unexpectedly, the app logs, the video engine's logs and crash files, and the help info. Never settings, keys,
-/// scenes, media or ShallotStudio's file. Every line is masked again here, as a second layer after the loggers' own masking.
-/// Nothing is sent anywhere: the zip is written only to the path she picked.
-/// </summary>
+/// <summary>Builds a local archive containing only masked diagnostic text.</summary>
 public static class ProblemReportBuilder
 {
-    /// <summary>The most text that goes into one report: 20 MB before zipping, newest files first. Every byte written counts, including newlines, the cut-off notes and left-out.txt.</summary>
+    /// <summary>The maximum uncompressed text included in one report.</summary>
     public const long MaxTextBytes = 20L * 1024 * 1024;
 
-    private const long SmallestTail = 64 * 1024;
     private const long LeftOutReserve = 256;
     private const string CutNote = "(older lines in this file were left out)";
 
@@ -33,25 +27,28 @@ public static class ProblemReportBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
         ArgumentNullException.ThrowIfNull(mask);
+        ArgumentOutOfRangeException.ThrowIfNegative(keepDays);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxTextBytes);
+
         var oldest = now.UtcDateTime - TimeSpan.FromDays(keepDays);
-        var temp = destinationPath + ".part";
+        var temporary = destinationPath + "." + Guid.NewGuid().ToString("N") + ".part";
         var included = 0;
         var leftOut = 0;
         try
         {
-            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
             {
-                // One budget for what is really written: room is kept for left-out.txt, and the help info comes first.
                 var reserve = Math.Min(LeftOutReserve, maxTextBytes / 2);
                 var remaining = maxTextBytes - reserve;
                 var help = FitFromStart(Lines(mask(helpInfo)), remaining);
-                AddText(zip, "help-info.txt", help);
+                AddText(archive, "help-info.txt", help);
                 remaining -= Bytes(help);
 
+                var numbers = new Dictionary<string, int>(StringComparer.Ordinal);
                 foreach (var file in Candidates(logsDirectory, oldest))
                 {
-                    if (remaining <= 0 || (remaining < SmallestTail && file.Length > remaining))
+                    if (remaining <= 0)
                     {
                         leftOut++;
                         continue;
@@ -64,35 +61,36 @@ public static class ProblemReportBuilder
                         continue;
                     }
 
-                    AddText(zip, file.EntryName, text);
+                    numbers.TryGetValue(file.Kind, out var number);
+                    numbers[file.Kind] = ++number;
+                    AddText(archive, $"{file.Kind}/{number:D4}.txt", text);
                     remaining -= Bytes(text);
                     included++;
                 }
 
                 if (leftOut > 0)
                 {
-                    var note = $"{leftOut} older or oversized file(s) were left out to keep this report small.";
-                    AddText(zip, "left-out.txt", FitFromStart([note], reserve));
+                    var note = $"{leftOut} file(s) or sections were left out to keep the report small.";
+                    AddText(archive, "left-out.txt", FitFromStart([note], reserve));
                 }
             }
 
-            File.Move(temp, destinationPath, overwrite: true);
+            File.Move(temporary, destinationPath, overwrite: true);
         }
-        catch
+        finally
         {
-            SafeFile.TryDelete(temp);
-            throw;
+            SafeFile.TryDelete(temporary);
         }
 
         return new ProblemReportResult(included, leftOut);
     }
 
-    private sealed record Candidate(string Path, string EntryName, long Length, DateTime Written);
+    private sealed record Candidate(string Path, string Kind, long Length, DateTime Written);
 
-    private static IEnumerable<(string Folder, string Directory, string Pattern)> Sources(string logs) =>
+    private static IEnumerable<(string Kind, string Directory, string Pattern)> Sources(string logs) =>
     [
         ("notes", Path.Combine(logs, CrashReportWriter.FolderName), "crash-*.txt"),
-        ("logs", logs, "streamstudio-*.log"),
+        ("app-logs", logs, "streamstudio-*.log"),
         ("engine-logs", logs, "engine-*.log"),
         ("engine-crashes", Path.Combine(logs, "engine-crashes"), "*.log"),
     ];
@@ -100,21 +98,24 @@ public static class ProblemReportBuilder
     private static List<Candidate> Candidates(string logs, DateTime oldest)
     {
         var found = new List<Candidate>();
-        foreach (var (folder, directory, pattern) in Sources(logs))
+        foreach (var (kind, directory, pattern) in Sources(logs))
         {
-            if (!Directory.Exists(directory)) continue;
+            if (!Directory.Exists(directory) || IsReparsePoint(directory)) continue;
             foreach (var info in new DirectoryInfo(directory).EnumerateFiles(pattern))
             {
-                if (info.LastWriteTimeUtc < oldest) continue;
-                found.Add(new Candidate(info.FullName, folder + "/" + info.Name, info.Length, info.LastWriteTimeUtc));
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LastWriteTimeUtc < oldest) continue;
+                found.Add(new Candidate(info.FullName, kind, info.Length, info.LastWriteTimeUtc));
             }
         }
 
-        return [.. found.OrderByDescending(f => f.Written)];
+        return [.. found.OrderByDescending(file => file.Written)];
     }
 
+    private static bool IsReparsePoint(string path) =>
+        (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+
     // Files still being written are read without locking them, only up to the length they had when opened.
-    // A long one keeps its newest end, and whole lines only, so what is written never goes over the budget.
+    // Long files keep their newest whole lines, and every emitted byte counts against the report budget.
     private static string? ReadMasked(string path, long budget, Func<string?, string> mask)
     {
         try
@@ -126,13 +127,13 @@ public static class ProblemReportBuilder
                 var length = stream.Length;
                 var start = length > budget ? length - budget : 0;
                 stream.Seek(start, SeekOrigin.Begin);
-                var buffer = new byte[length - start];
+                var buffer = new byte[checked((int)(length - start))];
                 var read = 0;
                 while (read < buffer.Length)
                 {
-                    var n = stream.Read(buffer, read, buffer.Length - read);
-                    if (n == 0) break;
-                    read += n;
+                    var count = stream.Read(buffer, read, buffer.Length - read);
+                    if (count == 0) break;
+                    read += count;
                 }
 
                 raw = Encoding.UTF8.GetString(buffer, 0, read);
@@ -158,8 +159,9 @@ public static class ProblemReportBuilder
             if (first >= lines.Count && lines.Count > 0) return null;
             var text = new StringBuilder();
             if (cut) text.Append(CutNote).Append('\n');
-            for (var i = first; i < lines.Count; i++) text.Append(lines[i]).Append('\n');
-            return text.Length > budget ? null : text.ToString();
+            for (var index = first; index < lines.Count; index++) text.Append(lines[index]).Append('\n');
+            var result = text.ToString();
+            return Bytes(result) <= budget ? result : null;
         }
         catch (IOException)
         {
@@ -175,7 +177,7 @@ public static class ProblemReportBuilder
     {
         var parts = text.Split('\n');
         var count = parts.Length > 0 && parts[^1].Length == 0 ? parts.Length - 1 : parts.Length;
-        for (var i = 0; i < count; i++) yield return parts[i].TrimEnd('\r');
+        for (var index = 0; index < count; index++) yield return parts[index].TrimEnd('\r');
     }
 
     private static string FitFromStart(IEnumerable<string> lines, long budget)
@@ -195,10 +197,9 @@ public static class ProblemReportBuilder
 
     private static long Bytes(string text) => Encoding.UTF8.GetByteCount(text);
 
-    private static void AddText(ZipArchive zip, string name, string text)
+    private static void AddText(ZipArchive archive, string name, string text)
     {
-        var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
-        using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
+        using var writer = new StreamWriter(archive.CreateEntry(name, CompressionLevel.Optimal).Open(), new UTF8Encoding(false));
         writer.Write(text);
     }
 }

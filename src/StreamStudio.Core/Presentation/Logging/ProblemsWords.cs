@@ -29,7 +29,6 @@ public static class ProblemsWords
     public const string CopiedHelpInfo = "Copied — keys are hidden.";
 
     public const string SaveReport = "Save a problem report";
-
     public const string SavedReport = "Saved. It only goes where you saved it; nothing is sent.";
 
     public const string ReportFailed = "The problem report couldn't be saved.";
@@ -40,6 +39,7 @@ public static class ProblemsWords
 
     public const string ReportFilter = "Zip file (*.zip)|*.zip";
 
+    public const string SavingReport = "Saving…";
     public static string ReportFileName(DateTimeOffset now) =>
         "Stream Studio problem report " + now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".zip";
 

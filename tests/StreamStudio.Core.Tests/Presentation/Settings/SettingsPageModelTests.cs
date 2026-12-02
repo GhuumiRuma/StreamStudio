@@ -198,7 +198,7 @@ public sealed class SettingsPageModelTests
             Assert.Equal(new ProblemsNote(ProblemsWords.SavedReport, false), rig.Model.State.Problems);
             using var zip = System.IO.Compression.ZipFile.OpenRead(target);
             Assert.Contains(zip.Entries, e => e.FullName == "help-info.txt");
-            Assert.Contains(zip.Entries, e => e.FullName == "logs/streamstudio-2026-01-01.log");
+            Assert.Contains(zip.Entries, e => e.FullName == "app-logs/0001.txt");
         }
         finally
         {
@@ -210,6 +210,21 @@ public sealed class SettingsPageModelTests
         Assert.Equal(new ProblemsNote(ProblemsWords.ReportFailed, true), rig.Model.State.Problems);
         Assert.Null(rig.Model.State.Message);
         Assert.Empty(rig.Settings.Descriptions);
+    }
+
+    [Fact]
+    public async Task Saving_a_problem_report_does_not_open_a_second_picker_while_busy()
+    {
+        using var rig = new Rig();
+        var pending = new TaskCompletionSource<string?>();
+        var pickers = 0;
+        var first = rig.Model.SaveProblemReportAsync((_, _, _) => { pickers++; return pending.Task; });
+        Assert.True(rig.Model.State.SavingReport);
+        await rig.Model.SaveProblemReportAsync((_, _, _) => { pickers++; return Task.FromResult<string?>(null); });
+        Assert.Equal(1, pickers);
+        pending.SetResult(null);
+        await first;
+        Assert.False(rig.Model.State.SavingReport);
     }
 
     [Fact]
