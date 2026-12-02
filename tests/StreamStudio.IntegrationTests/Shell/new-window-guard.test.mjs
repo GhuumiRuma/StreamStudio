@@ -124,8 +124,10 @@ test('window.open opens the address in this window and hands nothing back', () =
 });
 
 test('a script address is never run', () => {
-  const { sandbox, opened, activate } = loadPage();
-  assert.equal(activate('click', link({ href: 'javascript:alert(1)', target: '_blank' })).prevented, true);
-  sandbox.window.open('javascript:alert(1)');
-  assert.deepEqual(opened, []);
+  for (const href of ['javascript:alert(1)', 'JavaScript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'vbscript:msgbox(1)']) {
+    const { sandbox, opened, activate } = loadPage();
+    assert.equal(activate('click', link({ href, target: '_blank' })).prevented, true, href);
+    sandbox.window.open(href);
+    assert.deepEqual(opened, [], href);
+  }
 });

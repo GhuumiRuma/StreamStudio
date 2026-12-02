@@ -167,7 +167,8 @@
       screenTimer: null,
       bannerRetry: [],
       alerts: {},
-      audio: {},
+      // Playing sounds by play id, oldest first. A Map, so an id from a message can't reach Object.prototype.
+      audio: new Map(),
       music: null,
       musicId: null,
       timerHandle: 0,
@@ -746,7 +747,8 @@
     var body = document.createElement('span'); body.className = msg.isAction ? 'ss-chat-body ss-chat-action' : 'ss-chat-body';
     var parts = msg.fragments || [{ text: msg.plainText || '' }];
     for (var i = 0; i < parts.length; i++) {
-      if (parts[i].emoteUrl) { var img = document.createElement('img'); img.className = 'ss-chat-emote'; img.onerror = function () { this.style.display = 'none'; }; img.src = parts[i].emoteUrl; img.alt = parts[i].text || ''; body.appendChild(img); }
+      var emote = emoteUrl(parts[i].emoteUrl);
+      if (emote) { var img = document.createElement('img'); img.className = 'ss-chat-emote'; img.onerror = function () { this.style.display = 'none'; }; img.src = emote; img.alt = parts[i].text || ''; body.appendChild(img); }
       else { body.appendChild(document.createTextNode(parts[i].text || '')); }
     }
     row.appendChild(body);
@@ -756,6 +758,12 @@
     var faded = !!chat.fadeAfterSeconds && stamp < Date.now() - chat.fadeAfterSeconds * 1000;
     if (faded) { row.classList.add('ss-chat-faded'); }
     return { msg: msg, row: row, stamp: stamp, faded: faded };
+  }
+
+  // An emote's picture, only from the chat platforms' own picture servers: the ones the overlay page's content rules
+  // allow (ChatPlatforms.PictureHosts). Anything else is null, and the emote shows as its words.
+  function emoteUrl(value) {
+    return typeof value === 'string' && value.indexOf('https://static-cdn.jtvnw.net/') === 0 ? value : null;
   }
 
   // Which platform a message came from: its name (the logo's label) and its logo, when it has one we serve.
@@ -927,16 +935,15 @@
       if (msg.confirm && typeof ctx.options.soundFinished === 'function') { ctx.options.soundFinished(msg.playId, false); }
       return;
     }
-    var keys = Object.keys(ctx.audio);
-    if (keys.length >= MAX_AUDIO) { stopAudio(ctx, keys[0]); }
+    if (ctx.audio.size >= MAX_AUDIO) { stopAudio(ctx, ctx.audio.keys().next().value); }
     try {
       var audio = new Audio(mediaUrl(ctx, msg.mediaId));
       audio.volume = clamp(pick(msg.volume, 1), 0, 1);
-      var id = msg.playId || String(Date.now());
-      ctx.audio[id] = audio;
+      var id = String(msg.playId || Date.now());
+      ctx.audio.set(id, audio);
       function finished(ok) {
-        if (ctx.audio[id] !== audio) { return; }
-        delete ctx.audio[id];
+        if (ctx.audio.get(id) !== audio) { return; }
+        ctx.audio.delete(id);
         if (msg.confirm && typeof ctx.options.soundFinished === 'function') { ctx.options.soundFinished(id, ok); }
       }
       audio.ssFinished = finished;
@@ -945,12 +952,12 @@
       var p = audio.play();
       if (p && p.catch) { p.catch(function () { finished(false); }); }
     } catch (e) {
-      if (id && ctx.audio[id] === audio) { stopAudio(ctx, id); }
+      if (id && ctx.audio.get(id) === audio) { stopAudio(ctx, id); }
       else if (msg.confirm && typeof ctx.options.soundFinished === 'function') { ctx.options.soundFinished(msg.playId, false); }
     }
   }
-  function stopAudio(ctx, id) { var a = ctx.audio[id]; if (a) { try { a.pause(); a.currentTime = 0; } catch (e) { } a.ssFinished(false); } }
-  function stopAllAudio(ctx) { var keys = Object.keys(ctx.audio); for (var i = 0; i < keys.length; i++) { stopAudio(ctx, keys[i]); } stopMusic(ctx); }
+  function stopAudio(ctx, id) { var a = ctx.audio.get(id); if (a) { try { a.pause(); a.currentTime = 0; } catch (e) { } a.ssFinished(false); } }
+  function stopAllAudio(ctx) { var keys = Array.from(ctx.audio.keys()); for (var i = 0; i < keys.length; i++) { stopAudio(ctx, keys[i]); } stopMusic(ctx); }
   function playMusic(ctx, screen) {
     if (!ctx.options.audio || !screen.musicMediaId) { stopMusic(ctx); return; }
     if (ctx.musicId === screen.musicMediaId && ctx.music) { ctx.music.volume = clamp(pick(screen.musicVolume, .4), 0, 1); return; }
@@ -1016,8 +1023,14 @@
       mediaId: media,
       mediaKind: media && msg.mediaKind === 'video' ? 'video' : (media ? 'image' : null),
       box: { x: clamp(finite(box.x, 0), 0, STAGE_W - width), y: clamp(finite(box.y, 0), 0, STAGE_H - height), width: width, height: height },
-      durationMs: clamp(finite(msg.durationMs, 6000), 1000, 60000)
+      durationMs: alertDuration(msg.durationMs)
     };
+  }
+
+  // Between 1 and 60 seconds (6 when not given). Written as comparisons so the timer it sets is plainly bounded.
+  function alertDuration(value) {
+    var ms = finite(value, 6000);
+    return ms < 1000 ? 1000 : (ms > 60000 ? 60000 : ms);
   }
 
   function showAlert(ctx, msg) {
@@ -1083,7 +1096,7 @@
     version: '1.0.0',
     create: create,
     // Pure chat helpers, for the page-script tests.
-    chat: { platformInfo: platformInfo, removesChat: removesChat, keepRecent: keepRecent, badgeInfo: badgeInfo, maxMessages: MAX_CHAT },
+    chat: { platformInfo: platformInfo, emoteUrl: emoteUrl, removesChat: removesChat, keepRecent: keepRecent, badgeInfo: badgeInfo, maxMessages: MAX_CHAT },
     // Pure alert helper, for the page-script tests.
     alerts: { view: alertView, textMax: ALERT_TEXT_MAX, messageMax: ALERT_MESSAGE_MAX },
     // Pure scene and social media helpers, for the page-script tests.
