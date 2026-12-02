@@ -202,6 +202,25 @@ public static class CreatorLibraryJson
         "audioCodec",
     };
 
+    private static readonly HashSet<string> AssetKindTokens = new(StringComparer.Ordinal)
+    {
+        "video",
+        "audio",
+        "image",
+    };
+
+    private static readonly HashSet<string> AssetRoleTokens = new(StringComparer.Ordinal)
+    {
+        "source",
+        "recording",
+        "clip",
+        "export",
+        "sound",
+        "artwork",
+    };
+
+    private static readonly JsonSerializerOptions ContractOptions = CreateContractOptions();
+
     private static readonly HashSet<string> DeviceSpecificMembers = new(StringComparer.OrdinalIgnoreCase)
     {
         "absolutePath",
@@ -261,7 +280,7 @@ public static class CreatorLibraryJson
 
             try
             {
-                revision = JsonSerializer.Deserialize<CreatorLibraryProjectRevision>(root, StudioJson.Wire);
+                revision = JsonSerializer.Deserialize<CreatorLibraryProjectRevision>(root, ContractOptions);
             }
             catch (JsonException)
             {
@@ -303,6 +322,8 @@ public static class CreatorLibraryJson
             var root = document!.RootElement;
             var memberProblems = new List<CreatorLibraryValidationProblem>();
             ValidateMembers(root, "$", AssetMembers, memberProblems);
+            ValidateEnumToken(root, "kind", AssetKindTokens, "$.kind", memberProblems);
+            ValidateEnumToken(root, "role", AssetRoleTokens, "$.role", memberProblems);
             if (root.TryGetProperty("media", out var media))
                 ValidateMembers(media, "$.media", MediaMembers, memberProblems);
             problems = memberProblems;
@@ -311,7 +332,7 @@ public static class CreatorLibraryJson
 
             try
             {
-                asset = JsonSerializer.Deserialize<CreatorLibraryAsset>(root, StudioJson.Wire);
+                asset = JsonSerializer.Deserialize<CreatorLibraryAsset>(root, ContractOptions);
             }
             catch (JsonException)
             {
@@ -444,10 +465,28 @@ public static class CreatorLibraryJson
             throw new InvalidDataException($"{first.Problem} at {first.Path}");
         }
 
-        var json = JsonSerializer.SerializeToUtf8Bytes(value, StudioJson.Wire);
+        var json = JsonSerializer.SerializeToUtf8Bytes(value, ContractOptions);
         if (json.Length > MaxManifestBytes)
             throw new InvalidDataException($"{CreatorLibraryProblem.TooLarge} at $");
         return json;
+    }
+
+    private static JsonSerializerOptions CreateContractOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+            NumberHandling = JsonNumberHandling.Strict,
+            PropertyNameCaseInsensitive = false,
+        };
+        options.Converters.Add(new JsonStringEnumConverter<CreatorLibraryAssetKind>(
+            JsonNamingPolicy.CamelCase,
+            allowIntegerValues: false));
+        options.Converters.Add(new JsonStringEnumConverter<CreatorLibraryAssetRole>(
+            JsonNamingPolicy.CamelCase,
+            allowIntegerValues: false));
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
     }
 
     private static bool TryReadRoot(
@@ -559,6 +598,21 @@ public static class CreatorLibraryJson
         }
     }
 
+    private static void ValidateEnumToken(
+        JsonElement value,
+        string memberName,
+        IReadOnlySet<string> allowed,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        if (!value.TryGetProperty(memberName, out var member))
+            return;
+
+        var token = member.ValueKind == JsonValueKind.String ? member.GetString() : null;
+        if (token is null || !allowed.Contains(token))
+            problems.Add(new(path, CreatorLibraryProblem.InvalidAsset));
+    }
+
     private static void ValidateHeader(
         string? format,
         int version,
@@ -596,17 +650,27 @@ public static class CreatorLibraryJson
             problems.Add(new(path + ".name", CreatorLibraryProblem.InvalidDocument));
         if (!document.TryGetProperty("version", out var version)
             || version.ValueKind != JsonValueKind.Number
-            || !version.TryGetInt32(out var number)
-            || projectVersion != number)
+            || !version.TryGetDouble(out var number)
+            || !double.IsFinite(number)
+            || projectVersion is not { } expectedProjectVersion
+            || number != expectedProjectVersion)
             problems.Add(new(path + ".version", CreatorLibraryProblem.UnsupportedDocument));
+
+        RequireNumber(document, "createdAt", path, problems);
+        RequireNumber(document, "updatedAt", path, problems);
+        RequireString(
+            document,
+            "aspect",
+            path,
+            problems,
+            ["9:16", "16:9", "1:1", "4:5", "3:4", "4:3", "21:9"]);
+        RequireNumber(document, "fps", path, problems, minimum: 0, minimumExclusive: true);
+        ValidateBackground(document, path, problems);
 
         foreach (var track in ReelForgeTrackMembers)
         {
-            if (!document.TryGetProperty(track, out var items) || items.ValueKind != JsonValueKind.Array)
-            {
-                problems.Add(new(path + "." + track, CreatorLibraryProblem.InvalidDocument));
+            if (!RequireMember(document, track, JsonValueKind.Array, path, problems, out var items))
                 continue;
-            }
 
             var index = 0;
             foreach (var item in items.EnumerateArray())
@@ -618,16 +682,540 @@ public static class CreatorLibraryJson
                     continue;
                 }
 
-                if (item.TryGetProperty("mediaId", out var mediaId)
-                    && (mediaId.ValueKind != JsonValueKind.String
-                        || !IsOpaqueId(mediaId.GetString())))
-                    problems.Add(new(itemPath + ".mediaId", CreatorLibraryProblem.InvalidDocument));
+                ValidateTimelineItem(item, track, itemPath, problems);
             }
         }
 
         FindDuplicateMembers(document, path, problems);
         FindDeviceSpecificMembers(document, path, problems);
         return problems;
+    }
+
+    private static void ValidateBackground(
+        JsonElement document,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        if (!RequireMember(
+                document,
+                "background",
+                JsonValueKind.Object,
+                path,
+                problems,
+                out var background))
+            return;
+
+        var backgroundPath = path + ".background";
+        RequireString(background, "mode", backgroundPath, problems, ["blur", "color"]);
+        RequireString(background, "color", backgroundPath, problems);
+        RequireNumber(background, "blur", backgroundPath, problems, minimum: 0);
+    }
+
+    private static void ValidateTimelineItem(
+        JsonElement item,
+        string track,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        RequireId(item, "id", path, problems);
+        RequireNumber(item, "start", path, problems, minimum: 0);
+        RequireNumber(item, "duration", path, problems, minimum: 0, minimumExclusive: true);
+        RequireInteger(item, "lane", path, problems, minimum: 0);
+
+        if (!RequireMember(item, "type", JsonValueKind.String, path, problems, out var typeElement))
+            return;
+
+        var type = typeElement.GetString()!;
+        var supported = track switch
+        {
+            "main" or "overlays" => type is "video" or "image" or "color",
+            "texts" => type == "text",
+            "audios" => type == "audio",
+            _ => false,
+        };
+        if (!supported)
+        {
+            problems.Add(new(path + ".type", CreatorLibraryProblem.InvalidDocument));
+            return;
+        }
+
+        switch (type)
+        {
+            case "video":
+                ValidateVisualItem(item, path, problems);
+                ValidateAudioProperties(item, path, problems);
+                RequireId(item, "mediaId", path, problems);
+                RequireNumber(item, "in", path, problems, minimum: 0);
+                RequireNumber(item, "speed", path, problems, minimum: 0, minimumExclusive: true);
+                ValidateOptionalTransition(item, path, problems);
+                break;
+            case "image":
+                ValidateVisualItem(item, path, problems);
+                RequireId(item, "mediaId", path, problems);
+                ValidateOptionalTransition(item, path, problems);
+                break;
+            case "color":
+                ValidateVisualItem(item, path, problems);
+                RequireString(item, "color", path, problems);
+                ValidateOptionalTransition(item, path, problems);
+                break;
+            case "text":
+                ValidateVisualItem(item, path, problems);
+                RequireString(item, "text", path, problems);
+                ValidateTextStyle(item, path, problems);
+                ValidateOptionalBoolean(item, "caption", path, problems);
+                ValidateOptionalWords(item, path, problems);
+                break;
+            case "audio":
+                ValidateAudioProperties(item, path, problems);
+                RequireId(item, "mediaId", path, problems);
+                RequireNumber(item, "in", path, problems, minimum: 0);
+                RequireNumber(item, "speed", path, problems, minimum: 0, minimumExclusive: true);
+                RequireString(item, "role", path, problems, ["music", "voice", "sfx", "extracted"]);
+                RequireString(item, "name", path, problems);
+                break;
+        }
+    }
+
+    private static void ValidateVisualItem(
+        JsonElement item,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        if (RequireMember(
+                item,
+                "transform",
+                JsonValueKind.Object,
+                path,
+                problems,
+                out var transform))
+        {
+            var transformPath = path + ".transform";
+            RequireNumber(transform, "x", transformPath, problems);
+            RequireNumber(transform, "y", transformPath, problems);
+            RequireNumber(transform, "scale", transformPath, problems, minimum: 0, minimumExclusive: true);
+            RequireNumber(transform, "rotation", transformPath, problems);
+        }
+
+        RequireNumber(item, "opacity", path, problems, minimum: 0, maximum: 1);
+        RequireBoolean(item, "flipH", path, problems);
+        RequireBoolean(item, "flipV", path, problems);
+        RequireString(item, "fit", path, problems, ["fit", "fill"]);
+
+        if (RequireMember(item, "crop", JsonValueKind.Object, path, problems, out var crop))
+        {
+            var cropPath = path + ".crop";
+            RequireNumber(crop, "l", cropPath, problems);
+            RequireNumber(crop, "t", cropPath, problems);
+            RequireNumber(crop, "r", cropPath, problems);
+            RequireNumber(crop, "b", cropPath, problems);
+        }
+
+        RequireString(item, "filter", path, problems);
+        RequireNumber(item, "filterAmount", path, problems);
+
+        if (RequireMember(item, "adjust", JsonValueKind.Object, path, problems, out var adjust))
+        {
+            RequireProperties(
+                adjust,
+                path + ".adjust",
+                problems,
+                [
+                    "brightness",
+                    "contrast",
+                    "saturation",
+                    "exposure",
+                    "temperature",
+                    "tint",
+                    "highlights",
+                    "shadows",
+                    "fade",
+                    "vignette",
+                    "grain",
+                    "sharpen",
+                ]);
+        }
+
+        ValidateAnimation(item, "animIn", path, problems);
+        ValidateAnimation(item, "animOut", path, problems);
+        RequireString(
+            item,
+            "motion",
+            path,
+            problems,
+            ["none", "zoomIn", "zoomOut", "panLeft", "panRight", "panUp", "panDown"]);
+
+        if (RequireMember(
+                item,
+                "keyframes",
+                JsonValueKind.Array,
+                path,
+                problems,
+                out var keyframes))
+        {
+            var index = 0;
+            foreach (var keyframe in keyframes.EnumerateArray())
+            {
+                var keyframePath = $"{path}.keyframes[{index++}]";
+                if (keyframe.ValueKind != JsonValueKind.Object)
+                {
+                    problems.Add(new(keyframePath, CreatorLibraryProblem.InvalidDocument));
+                    continue;
+                }
+
+                RequireProperties(
+                    keyframe,
+                    keyframePath,
+                    problems,
+                    ["t", "x", "y", "scale", "rotation", "opacity"]);
+            }
+        }
+
+        RequireString(item, "blend", path, problems, ["normal", "screen", "multiply", "add"]);
+
+        if (RequireMember(item, "mask", JsonValueKind.Object, path, problems, out var mask))
+        {
+            var maskPath = path + ".mask";
+            RequireString(mask, "shape", maskPath, problems, ["none", "circle", "rounded"]);
+            RequireNumber(mask, "radius", maskPath, problems);
+            RequireNumber(mask, "feather", maskPath, problems);
+        }
+
+        ValidateOptionalBackgroundRemoval(item, path, problems);
+
+        if (RequireMember(item, "chroma", JsonValueKind.Object, path, problems, out var chroma))
+        {
+            RequireProperties(
+                chroma,
+                path + ".chroma",
+                problems,
+                ["enabled", "color", "similarity", "smoothness"]);
+        }
+    }
+
+    private static void ValidateAudioProperties(
+        JsonElement item,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        RequireNumber(item, "volume", path, problems, minimum: 0);
+        RequireBoolean(item, "muted", path, problems);
+        RequireNumber(item, "fadeIn", path, problems, minimum: 0);
+        RequireNumber(item, "fadeOut", path, problems, minimum: 0);
+    }
+
+    private static void ValidateTextStyle(
+        JsonElement item,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        if (!RequireMember(item, "style", JsonValueKind.Object, path, problems, out var style))
+            return;
+
+        RequireProperties(
+            style,
+            path + ".style",
+            problems,
+            [
+                "font",
+                "weight",
+                "italic",
+                "size",
+                "color",
+                "align",
+                "stroke",
+                "strokeWidth",
+                "bg",
+                "bgOpacity",
+                "bgRadius",
+                "shadow",
+                "shadowBlur",
+                "uppercase",
+                "letterSpacing",
+                "lineHeight",
+                "maxWidth",
+                "highlight",
+                "highlightOn",
+            ]);
+    }
+
+    private static void ValidateOptionalWords(
+        JsonElement item,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        if (!item.TryGetProperty("words", out var words))
+            return;
+        if (words.ValueKind != JsonValueKind.Array)
+        {
+            problems.Add(new(path + ".words", CreatorLibraryProblem.InvalidDocument));
+            return;
+        }
+
+        var index = 0;
+        foreach (var word in words.EnumerateArray())
+        {
+            var wordPath = $"{path}.words[{index++}]";
+            if (word.ValueKind != JsonValueKind.Object)
+            {
+                problems.Add(new(wordPath, CreatorLibraryProblem.InvalidDocument));
+                continue;
+            }
+
+            RequireProperties(word, wordPath, problems, ["text", "start", "end"]);
+        }
+    }
+
+    private static void ValidateAnimation(
+        JsonElement item,
+        string member,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        if (!RequireMember(item, member, JsonValueKind.Object, path, problems, out var animation))
+            return;
+
+        var animationPath = path + "." + member;
+        RequireString(
+            animation,
+            "type",
+            animationPath,
+            problems,
+            [
+                "none",
+                "fade",
+                "zoomIn",
+                "zoomOut",
+                "slideUp",
+                "slideDown",
+                "slideLeft",
+                "slideRight",
+                "pop",
+                "spin",
+                "typewriter",
+            ]);
+        RequireNumber(animation, "duration", animationPath, problems, minimum: 0);
+    }
+
+    private static void ValidateOptionalTransition(
+        JsonElement item,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        if (!item.TryGetProperty("transition", out var transition))
+            return;
+        if (transition.ValueKind != JsonValueKind.Object)
+        {
+            problems.Add(new(path + ".transition", CreatorLibraryProblem.InvalidDocument));
+            return;
+        }
+
+        var transitionPath = path + ".transition";
+        RequireString(
+            transition,
+            "type",
+            transitionPath,
+            problems,
+            [
+                "none",
+                "fade",
+                "black",
+                "white",
+                "slideLeft",
+                "slideRight",
+                "slideUp",
+                "slideDown",
+                "wipeLeft",
+                "wipeRight",
+                "wipeUp",
+                "wipeDown",
+                "zoomIn",
+                "zoomOut",
+                "spin",
+                "circle",
+                "blur",
+            ]);
+        RequireNumber(transition, "duration", transitionPath, problems, minimum: 0);
+    }
+
+    private static void ValidateOptionalBackgroundRemoval(
+        JsonElement item,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        if (!item.TryGetProperty("backgroundRemoval", out var backgroundRemoval))
+            return;
+        if (backgroundRemoval.ValueKind != JsonValueKind.Object)
+        {
+            problems.Add(new(path + ".backgroundRemoval", CreatorLibraryProblem.InvalidDocument));
+            return;
+        }
+
+        var backgroundRemovalPath = path + ".backgroundRemoval";
+        RequireString(
+            backgroundRemoval,
+            "mode",
+            backgroundRemovalPath,
+            problems,
+            ["off", "color", "subject"]);
+        RequireString(backgroundRemoval, "color", backgroundRemovalPath, problems);
+        RequireNumber(backgroundRemoval, "similarity", backgroundRemovalPath, problems);
+        RequireNumber(backgroundRemoval, "smoothness", backgroundRemovalPath, problems);
+        RequireNumber(backgroundRemoval, "feather", backgroundRemovalPath, problems);
+    }
+
+    private static bool RequireMember(
+        JsonElement value,
+        string member,
+        JsonValueKind kind,
+        string path,
+        List<CreatorLibraryValidationProblem> problems,
+        out JsonElement result)
+    {
+        if (!value.TryGetProperty(member, out result) || result.ValueKind != kind)
+        {
+            problems.Add(new(path + "." + member, CreatorLibraryProblem.InvalidDocument));
+            result = default;
+            return false;
+        }
+
+        return true;
+    }
+
+    private static void RequireId(
+        JsonElement value,
+        string member,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        if (!RequireMember(
+                value,
+                member,
+                JsonValueKind.String,
+                path,
+                problems,
+                out var memberValue)
+            || IsOpaqueId(memberValue.GetString()))
+            return;
+
+        problems.Add(new(path + "." + member, CreatorLibraryProblem.InvalidDocument));
+    }
+
+    private static void RequireString(
+        JsonElement value,
+        string member,
+        string path,
+        List<CreatorLibraryValidationProblem> problems) =>
+        RequireString(value, member, path, problems, []);
+
+    private static void RequireString(
+        JsonElement value,
+        string member,
+        string path,
+        List<CreatorLibraryValidationProblem> problems,
+        ReadOnlySpan<string> allowedValues)
+    {
+        if (!RequireMember(
+                value,
+                member,
+                JsonValueKind.String,
+                path,
+                problems,
+                out var memberValue))
+            return;
+
+        if (allowedValues.IsEmpty || allowedValues.Contains(memberValue.GetString()!, StringComparer.Ordinal))
+            return;
+
+        problems.Add(new(path + "." + member, CreatorLibraryProblem.InvalidDocument));
+    }
+
+    private static void RequireBoolean(
+        JsonElement value,
+        string member,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        if (!value.TryGetProperty(member, out var memberValue)
+            || memberValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            problems.Add(new(path + "." + member, CreatorLibraryProblem.InvalidDocument));
+    }
+
+    private static void RequireNumber(
+        JsonElement value,
+        string member,
+        string path,
+        List<CreatorLibraryValidationProblem> problems,
+        double? minimum = null,
+        bool minimumExclusive = false,
+        double? maximum = null)
+    {
+        if (!RequireMember(
+                value,
+                member,
+                JsonValueKind.Number,
+                path,
+                problems,
+                out var memberValue)
+            || (minimum is null && maximum is null))
+            return;
+
+        var valid = memberValue.TryGetDouble(out var number) && double.IsFinite(number);
+        if (minimum is { } lowerBound)
+            valid &= minimumExclusive ? number > lowerBound : number >= lowerBound;
+        if (maximum is { } upperBound)
+            valid &= number <= upperBound;
+        if (!valid)
+            problems.Add(new(path + "." + member, CreatorLibraryProblem.InvalidDocument));
+    }
+
+    private static void RequireInteger(
+        JsonElement value,
+        string member,
+        string path,
+        List<CreatorLibraryValidationProblem> problems,
+        double? minimum = null)
+    {
+        if (!RequireMember(
+                value,
+                member,
+                JsonValueKind.Number,
+                path,
+                problems,
+                out var memberValue))
+            return;
+
+        var valid = memberValue.TryGetDouble(out var number)
+            && double.IsFinite(number)
+            && Math.Truncate(number) == number;
+        if (minimum is { } lowerBound)
+            valid &= number >= lowerBound;
+        if (!valid)
+            problems.Add(new(path + "." + member, CreatorLibraryProblem.InvalidDocument));
+    }
+
+    private static void ValidateOptionalBoolean(
+        JsonElement value,
+        string member,
+        string path,
+        List<CreatorLibraryValidationProblem> problems)
+    {
+        if (value.TryGetProperty(member, out var memberValue)
+            && memberValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            problems.Add(new(path + "." + member, CreatorLibraryProblem.InvalidDocument));
+    }
+
+    private static void RequireProperties(
+        JsonElement value,
+        string path,
+        List<CreatorLibraryValidationProblem> problems,
+        ReadOnlySpan<string> members)
+    {
+        foreach (var member in members)
+        {
+            if (!value.TryGetProperty(member, out _))
+                problems.Add(new(path + "." + member, CreatorLibraryProblem.InvalidDocument));
+        }
     }
 
     private static HashSet<string> CollectDocumentMediaIds(JsonElement document)
@@ -782,14 +1370,14 @@ public static class CreatorLibraryJson
         && (media.FrameRate is null || media.FrameRate is > 0 && double.IsFinite(media.FrameRate.Value))
         && Positive(media.SampleRate)
         && Positive(media.AudioChannels)
-        && !HasTooLongOrControl(media.Container)
-        && !HasTooLongOrControl(media.VideoCodec)
-        && !HasTooLongOrControl(media.AudioCodec);
+        && !HasInvalidMediaText(media.Container)
+        && !HasInvalidMediaText(media.VideoCodec)
+        && !HasInvalidMediaText(media.AudioCodec);
 
     private static bool Positive(int? value) => value is null or > 0;
 
-    private static bool HasTooLongOrControl(string? value) =>
-        value is not null && (value.Length > 200 || ContainsControl(value));
+    private static bool HasInvalidMediaText(string? value) =>
+        value is not null && (value.Length is 0 or > 200 || ContainsControl(value));
 
     private static bool ContainsControl(string value) => value.Any(char.IsControl);
 }

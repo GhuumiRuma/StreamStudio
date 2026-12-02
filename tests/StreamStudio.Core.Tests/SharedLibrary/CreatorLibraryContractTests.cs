@@ -83,6 +83,24 @@ public sealed class CreatorLibraryContractTests
         Assert.Contains(problems, problem => problem.Problem == CreatorLibraryProblem.UnsupportedDocument);
     }
 
+    [Theory]
+    [InlineData("editor")]
+    [InlineData("dependency")]
+    public void ProjectReaderRejectsQuotedVersionNumbers(string location)
+    {
+        var node = ParseFixture();
+        if (location == "editor")
+            node["editor"]!["projectVersion"] = "1";
+        else
+            node["dependencies"]!["m_fixture_intro"]!["assetVersion"] = "1";
+
+        Assert.False(CreatorLibraryJson.TryReadProjectRevision(
+            JsonSerializer.SerializeToUtf8Bytes(node),
+            out _,
+            out var problems));
+        Assert.Contains(problems, problem => problem.Problem == CreatorLibraryProblem.InvalidJson);
+    }
+
     [Fact]
     public void UnexpectedEnvelopeMembersAreRejected()
     {
@@ -124,6 +142,109 @@ public sealed class CreatorLibraryContractTests
         Assert.Contains(extraProblems, problem => problem.Problem == CreatorLibraryProblem.UnreferencedDependency);
     }
 
+    [Theory]
+    [InlineData("id")]
+    [InlineData("name")]
+    [InlineData("createdAt")]
+    [InlineData("updatedAt")]
+    [InlineData("version")]
+    [InlineData("aspect")]
+    [InlineData("fps")]
+    [InlineData("background")]
+    [InlineData("main")]
+    [InlineData("overlays")]
+    [InlineData("texts")]
+    [InlineData("audios")]
+    public void ProjectDocumentRequiresEveryV1Field(string member)
+    {
+        var node = ParseFixture();
+        node["document"]!.AsObject().Remove(member);
+
+        Assert.False(CreatorLibraryJson.TryReadProjectRevision(
+            JsonSerializer.SerializeToUtf8Bytes(node),
+            out _,
+            out var problems));
+        Assert.Contains(problems, problem => problem.Path == "$.document." + member);
+    }
+
+    [Fact]
+    public void ProjectDocumentFieldsUseTheirV1Types()
+    {
+        var node = ParseFixture();
+        node["document"]!["createdAt"] = "1700000000000";
+        node["document"]!["updatedAt"] = false;
+        node["document"]!["aspect"] = 916;
+        node["document"]!["fps"] = "30";
+        node["document"]!["background"] = new JsonArray();
+
+        Assert.False(CreatorLibraryJson.TryReadProjectRevision(
+            JsonSerializer.SerializeToUtf8Bytes(node),
+            out _,
+            out var problems));
+        Assert.All(
+            ["createdAt", "updatedAt", "aspect", "fps", "background"],
+            member => Assert.Contains(
+                problems,
+                problem => problem.Path == "$.document." + member));
+    }
+
+    [Fact]
+    public void EmptyTimelineItemsAreRejected()
+    {
+        var node = ParseFixture();
+        node["document"]!["main"]![0] = new JsonObject();
+
+        Assert.False(CreatorLibraryJson.TryReadProjectRevision(
+            JsonSerializer.SerializeToUtf8Bytes(node),
+            out _,
+            out var problems));
+        Assert.Contains(
+            problems,
+            problem => problem.Path == "$.document.main[0].id");
+        Assert.Contains(
+            problems,
+            problem => problem.Path == "$.document.main[0].type");
+    }
+
+    [Fact]
+    public void InvalidTimelineItemFieldsAreRejected()
+    {
+        var node = ParseFixture();
+        var video = node["document"]!["main"]![0]!;
+        video["start"] = "0";
+        video["lane"] = 0.5;
+        video["muted"] = "false";
+        video["transform"]!["x"] = true;
+
+        Assert.False(CreatorLibraryJson.TryReadProjectRevision(
+            JsonSerializer.SerializeToUtf8Bytes(node),
+            out _,
+            out var problems));
+        Assert.All(
+            ["start", "lane", "muted", "transform.x"],
+            member => Assert.Contains(
+                problems,
+                problem => problem.Path == "$.document.main[0]." + member));
+    }
+
+    [Fact]
+    public void VideoWithoutItsMediaIdOrDependencyIsRejected()
+    {
+        var node = ParseFixture();
+        node["document"]!["main"]![0]!.AsObject().Remove("mediaId");
+        node["dependencies"]!.AsObject().Remove("m_fixture_intro");
+
+        Assert.False(CreatorLibraryJson.TryReadProjectRevision(
+            JsonSerializer.SerializeToUtf8Bytes(node),
+            out _,
+            out var problems));
+        Assert.Contains(problems, problem => problem is
+        {
+            Problem: CreatorLibraryProblem.InvalidDocument,
+            Path: "$.document.main[0].mediaId",
+        });
+    }
+
     [Fact]
     public void DeviceSpecificDocumentDataIsNotPortable()
     {
@@ -156,35 +277,17 @@ public sealed class CreatorLibraryContractTests
     [Fact]
     public void AssetDescriptorRoundTripsAndRejectsMismatchedMeaning()
     {
-        var asset = new CreatorLibraryAsset
-        {
-            Format = CreatorLibraryJson.AssetFormat,
-            FormatVersion = CreatorLibraryJson.FormatVersion,
-            AssetId = "asset_fixture_export",
-            AssetVersion = 1,
-            Kind = CreatorLibraryAssetKind.Video,
-            Role = CreatorLibraryAssetRole.Export,
-            Name = "Launch.mp4",
-            MimeType = "video/mp4",
-            Bytes = 128,
-            Sha256 = new string('0', 64),
-            Media = new CreatorLibraryMedia
-            {
-                DurationMilliseconds = 30_000,
-                Width = 1080,
-                Height = 1920,
-                FrameRate = 30,
-                AudioChannels = 2,
-                SampleRate = 48_000,
-                Container = "mp4",
-                VideoCodec = "h264",
-                AudioCodec = "aac",
-            },
-        };
+        var asset = CreateAsset();
 
         var bytes = CreatorLibraryJson.SerializeAsset(asset);
+        var json = JsonNode.Parse(bytes)!;
+        Assert.Equal("video", json["kind"]!.GetValue<string>());
+        Assert.Equal("export", json["role"]!.GetValue<string>());
         Assert.True(CreatorLibraryJson.TryReadAsset(bytes, out var read, out var problems), Problems(problems));
         Assert.Equal(asset, read);
+        Assert.True(JsonNode.DeepEquals(
+            json,
+            JsonNode.Parse(CreatorLibraryJson.SerializeAsset(read))));
 
         var problemsForMismatch = CreatorLibraryJson.Validate(asset with
         {
@@ -192,6 +295,75 @@ public sealed class CreatorLibraryContractTests
             Role = CreatorLibraryAssetRole.Export,
         });
         Assert.Contains(problemsForMismatch, problem => problem.Problem == CreatorLibraryProblem.InvalidAsset);
+    }
+
+    [Theory]
+    [InlineData("assetVersion")]
+    [InlineData("bytes")]
+    public void AssetReaderRejectsQuotedNumbers(string member)
+    {
+        var node = JsonNode.Parse(CreatorLibraryJson.SerializeAsset(CreateAsset()))!.AsObject();
+        node[member] = "1";
+
+        Assert.False(CreatorLibraryJson.TryReadAsset(
+            JsonSerializer.SerializeToUtf8Bytes(node),
+            out _,
+            out var problems));
+        Assert.Contains(problems, problem => problem.Problem == CreatorLibraryProblem.InvalidJson);
+    }
+
+    [Theory]
+    [InlineData("kind", "0")]
+    [InlineData("role", "0")]
+    [InlineData("kind", "\"VIDEO\"")]
+    [InlineData("role", "\"EXPORT\"")]
+    public void AssetReaderRejectsNonCanonicalEnumTokens(string member, string token)
+    {
+        var node = JsonNode.Parse(CreatorLibraryJson.SerializeAsset(CreateAsset()))!.AsObject();
+        node[member] = JsonNode.Parse(token);
+
+        Assert.False(CreatorLibraryJson.TryReadAsset(
+            JsonSerializer.SerializeToUtf8Bytes(node),
+            out _,
+            out var problems));
+        Assert.Contains(problems, problem => problem is
+        {
+            Problem: CreatorLibraryProblem.InvalidAsset,
+            Path: var path,
+        } && path == "$." + member);
+    }
+
+    [Theory]
+    [InlineData("container")]
+    [InlineData("videoCodec")]
+    [InlineData("audioCodec")]
+    public void EmptyMediaTextIsRejectedByTheReaderAndWriter(string member)
+    {
+        var asset = CreateAsset();
+        var invalidMedia = member switch
+        {
+            "container" => asset.Media! with { Container = string.Empty },
+            "videoCodec" => asset.Media! with { VideoCodec = string.Empty },
+            "audioCodec" => asset.Media! with { AudioCodec = string.Empty },
+            _ => throw new ArgumentOutOfRangeException(nameof(member)),
+        };
+        var invalid = asset with { Media = invalidMedia };
+
+        var exception = Assert.Throws<InvalidDataException>(
+            () => CreatorLibraryJson.SerializeAsset(invalid));
+        Assert.Contains("InvalidAsset at $.media", exception.Message, StringComparison.Ordinal);
+
+        var node = JsonNode.Parse(CreatorLibraryJson.SerializeAsset(asset))!;
+        node["media"]![member] = string.Empty;
+        Assert.False(CreatorLibraryJson.TryReadAsset(
+            JsonSerializer.SerializeToUtf8Bytes(node),
+            out _,
+            out var problems));
+        Assert.Contains(problems, problem => problem is
+        {
+            Problem: CreatorLibraryProblem.InvalidAsset,
+            Path: "$.media",
+        });
     }
 
     [Fact]
@@ -230,6 +402,32 @@ public sealed class CreatorLibraryContractTests
         var withoutMediaJson = JsonNode.Parse(CreatorLibraryJson.SerializeAsset(withoutMedia))!;
         Assert.False(withoutMediaJson.AsObject().ContainsKey("media"));
     }
+
+    private static CreatorLibraryAsset CreateAsset() => new()
+    {
+        Format = CreatorLibraryJson.AssetFormat,
+        FormatVersion = CreatorLibraryJson.FormatVersion,
+        AssetId = "asset_fixture_export",
+        AssetVersion = 1,
+        Kind = CreatorLibraryAssetKind.Video,
+        Role = CreatorLibraryAssetRole.Export,
+        Name = "Launch.mp4",
+        MimeType = "video/mp4",
+        Bytes = 128,
+        Sha256 = new string('0', 64),
+        Media = new CreatorLibraryMedia
+        {
+            DurationMilliseconds = 30_000,
+            Width = 1080,
+            Height = 1920,
+            FrameRate = 30,
+            AudioChannels = 2,
+            SampleRate = 48_000,
+            Container = "mp4",
+            VideoCodec = "h264",
+            AudioCodec = "aac",
+        },
+    };
 
     private static byte[] ReadFixture() =>
         File.ReadAllBytes(Path.Combine(
