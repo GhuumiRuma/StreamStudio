@@ -8,7 +8,7 @@ Stream Studio runs on your own PC. **You choose which streaming services to conn
 
 - No Stream Studio account is needed to run the desktop app. No ads, tracking, analytics or automatic crash reports.
 - Stream Studio never "phones home". It doesn't even check for updates by itself: you install a new version yourself.
-- By default, saved files stay on your PC. If you configure a cloud library and choose **Send my files**, selected media goes to your library (see [Who Stream Studio talks to](#who-stream-studio-talks-to)).
+- By default, saved files stay on your PC. If you set up a cloud library, **Send my files** scans Stream Studio's recording, clip, sound and artwork folders and uploads every eligible file that still needs to be sent. You don't pick individual files (see [Who Stream Studio talks to](#who-stream-studio-talks-to)).
 - If you turn on Makeup and touch-up, your camera's picture is looked at on your PC to find where faces are. It never works out who anyone is, and nothing about your face or your picture is saved or sent anywhere.
 - Network features contact the services listed [below](#who-stream-studio-talks-to), including the platforms you connect, tool and model download hosts, and your cloud library if you set one up.
 - It never sells or shares your information.

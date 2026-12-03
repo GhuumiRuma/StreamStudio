@@ -68,7 +68,7 @@
 | [ObservableState.cs](../../src/StreamStudio.Core/Common/ObservableState.cs) | A value that is replaced whole and says when it was. Declares ObservableState. |
 | [SafeEvents.cs](../../src/StreamStudio.Core/Common/SafeEvents.cs) | Raising an event so a listener that throws can't break the code that raised it: the exception goes to a "listener failed" callback (usually a line in the log) instead. Raise stops at a listener that throws, as a plain call would; RaiseEach still calls the listeners after it. Declares SafeEvents. |
 | [SafeFile.cs](../../src/StreamStudio.Core/Common/SafeFile.cs) | Deleting a file or folder that may be in use. One that's still open somewhere, or can't be reached, stays where it is to be removed another time, instead of stopping the work; anything else wrong reaches the caller. Declares SafeFile. |
-| [ServiceForwarding.cs](../../src/StreamStudio.Core/Common/ServiceForwarding.cs) | Registering one singleton under more names. The implementation is registered on its own ( AddSingleton&amp;lt;T&amp;gt;() ) and each name forwards to it, so they all get the same object. Declares ServiceForwarding. |
+| [ServiceForwarding.cs](../../src/StreamStudio.Core/Common/ServiceForwarding.cs) | Registering one singleton under more names. The implementation is registered on its own ( AddSingleton&lt;T&gt;() ) and each name forwards to it, so they all get the same object. Declares ServiceForwarding. |
 | [UniqueNames.cs](../../src/StreamStudio.Core/Common/UniqueNames.cs) | Names that don't clash with ones already taken: the name itself when it's free, otherwise the name numbered from 2 ("Camera 2", "Camera 3" and so on) until one is. Each caller says what counts as taken, so it chooses whether case matters. Declares UniqueNames. |
 
 ## src/StreamStudio.Core/Engine
@@ -357,7 +357,7 @@
 | [InOrderProgress.cs](../../src/StreamStudio.Core/Presentation/InOrderProgress.cs) | Applies each report on the calling thread at once, so reports reach a model in the order they were made. Declares InOrderProgress. |
 | [MenuChoice.cs](../../src/StreamStudio.Core/Presentation/MenuChoice.cs) | A line in a pop-up menu. Checked is null for plain actions. Declares MenuChoice. |
 | [PageModel.cs](../../src/StreamStudio.Core/Presentation/PageModel.cs) | The base of a page model: the state a page draws (State), changed whole under the model's one lock (Gate), and Changed, raised when the page should draw again. A page copies State once at the start of each render and draws that copy. Declares PageModel. |
-| [PresentationRegistration.cs](../../src/StreamStudio.Core/Presentation/PresentationRegistration.cs) | Registers the page models. A model is transient, one per component, and is disposed with it (a component that derives from OwningComponentBase&amp;lt;TModel&amp;gt; owns it); what must outlive a component lives in a singleton. Declares PresentationRegistration. |
+| [PresentationRegistration.cs](../../src/StreamStudio.Core/Presentation/PresentationRegistration.cs) | Registers the page models. A model is transient, one per component, and is disposed with it (a component that derives from OwningComponentBase&lt;TModel&gt; owns it); what must outlive a component lives in a singleton. Declares PresentationRegistration. |
 
 ## src/StreamStudio.Core/Presentation/Engine
 
@@ -428,7 +428,7 @@
 
 | File | How to read it |
 |---|---|
-| [ShortcutsPresenter.cs](../../src/StreamStudio.Core/Presentation/Shortcuts/ShortcutsPresenter.cs) | The Shortcuts &amp;amp; Stream Deck page, and what the go live and stop shortcuts check before they act. Declares ShortcutRowView, ShortcutSourceGroupView, ShortcutScenesView, OtherShortcutView, ShortcutsPresenter. |
+| [ShortcutsPresenter.cs](../../src/StreamStudio.Core/Presentation/Shortcuts/ShortcutsPresenter.cs) | The Shortcuts &amp; Stream Deck page, and what the go live and stop shortcuts check before they act. Declares ShortcutRowView, ShortcutSourceGroupView, ShortcutScenesView, OtherShortcutView, ShortcutsPresenter. |
 
 ## src/StreamStudio.Core/Presentation/Sounds
 
@@ -498,7 +498,7 @@
 | [LibraryEntry.cs](../../src/StreamStudio.Core/Recording/LibraryEntry.cs) | One sound in the list. Declares LibraryEntry. |
 | [OfflineRecording.cs](../../src/StreamStudio.Core/Recording/OfflineRecording.cs) | Declares OfflineRecordingStatus, IOfflineRecording, OfflineRecordingVoices, OfflineRecording. Methods to explore: Names, StartAsync, StopAsync. |
 | [RecordedSound.cs](../../src/StreamStudio.Core/Recording/RecordedSound.cs) | A sound she recorded and saved: a WAV file in a temporary folder, waiting to be imported (which copies it into her library). Call Discard once it has been imported, or if it isn't going to be. Declares RecordedSound. |
-| [RecordingDetails.cs](../../src/StreamStudio.Core/Recording/RecordingDetails.cs) | What Stream Studio knows about a video it recorded, kept beside it as "&amp;lt;video&amp;gt;.mp4.streamstudio.json": whether the file has a voice-only second sound track, and the moments she marked (seconds into the video). Declares RecordingDetails. |
+| [RecordingDetails.cs](../../src/StreamStudio.Core/Recording/RecordingDetails.cs) | What Stream Studio knows about a video it recorded, kept beside it as "&lt;video&gt;.mp4.streamstudio.json": whether the file has a voice-only second sound track, and the moments she marked (seconds into the video). Declares RecordingDetails. |
 | [RecordingImporter.cs](../../src/StreamStudio.Core/Recording/RecordingImporter.cs) | Brings sound files from the soundboard into My recordings. Declares RecordingImporter. |
 | [RecordingIndex.cs](../../src/StreamStudio.Core/Recording/RecordingIndex.cs) | What My recordings writes to its list on the drive. Nothing in it is trusted when it is read back: every id, name, date and number is checked before it is used. Declares RecordingIndexFile, RecordingIndexEntry, RecordingFiles. |
 | [RecordingIndexStore.cs](../../src/StreamStudio.Core/Recording/RecordingIndexStore.cs) | Keeps My recordings' list: what is in memory, what is saved beside the sounds, and what is found again when the list is damaged. All of it is guarded by Gate. Declares RecordingIndexStore. |
@@ -625,7 +625,7 @@
 | [IStateStore.cs](../../src/StreamStudio.Core/Storage/IStateStore.cs) | One saved state, kept whole (settings, the studio, ShallotStudio). Update applies a change to a copy of IStateSource{TState}.Current, saves it, publishes the copy as the new snapshot and then raises INotifyChanged.Changed. Thread-safe. Declares IStateSource, IStateStore. |
 | [JsonFile.cs](../../src/StreamStudio.Core/Storage/JsonFile.cs) | Declares JsonLoadResult, JsonFile. Methods to explore: Load, Save, TryRead. |
 | [JsonStateStore.cs](../../src/StreamStudio.Core/Storage/JsonStateStore.cs) | One state kept whole in a JSON file (settings.json, studio.json, shallot.json). It is loaded once, with JsonFile's backup and damaged-file recovery. Declares StateFile, StoreRecording, JsonStateStore. |
-| [MediaIds.cs](../../src/StreamStudio.Core/Storage/MediaIds.cs) | Media library naming. Every imported file is stored in AppPaths.MediaDir as "&amp;lt;32 lowercase hex&amp;gt;.&amp;lt;ext&amp;gt;"; that file name is the media id used by the studio model and the overlay's /media/&amp;lt;id&amp;gt; endpoint. Anything that doesn't match IsValid must be rejected. Declares MediaIds. |
+| [MediaIds.cs](../../src/StreamStudio.Core/Storage/MediaIds.cs) | Media library naming. Every imported file is stored in AppPaths.MediaDir as "&lt;32 lowercase hex&gt;.&lt;ext&gt;"; that file name is the media id used by the studio model and the overlay's /media/&lt;id&gt; endpoint. Anything that doesn't match IsValid must be rejected. Declares MediaIds. |
 | [MediaLibrary.cs](../../src/StreamStudio.Core/Storage/MediaLibrary.cs) | Declares MediaLibrary, MediaCleanupHostedService, MediaSniff, MediaSniffer, MediaReferences. Methods to explore: ImportFileAsync, ImportAsync, GetPath. |
 | [NamedItemLibrary.cs](../../src/StreamStudio.Core/Storage/NamedItemLibrary.cs) | A list of things kept by name in one JSON file that stays on uninstall ("My layouts", "My looks"). Names are unique, ignoring case; a removed item can be put back where it was; at most a set number of names can be saved. Declares INamedItem, INamedItemLibrary, NamedItemLibrary. |
 | [PathGuard.cs](../../src/StreamStudio.Core/Storage/PathGuard.cs) | Checks that a path stays inside the folder it should, so a name can't climb out of it with .. . Declares PathGuard. |

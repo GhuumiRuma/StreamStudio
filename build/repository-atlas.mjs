@@ -51,13 +51,21 @@ const notes = {
   'spike.html': 'Development page for the engine spike; not published with the installer.',
 };
 
-function plain(text) {
-  return text.replace(/^\s*\/\/\/? ?/gm, '').replace(/<(?:see|paramref|typeparamref)\s+(?:cref|name)="([^"]+)"\s*\/>/g, '$1')
-    .replace(/<\/?(?:c|para|code)>/g, ' ').replace(/\s+/g, ' ').trim();
+function decodeXmlEntities(text) {
+  const named = { amp: '&', lt: '<', gt: '>', apos: "'", quot: '"' };
+  return text.replace(/&(amp|lt|gt|apos|quot|#\d+|#x[\da-fA-F]+);/g, (match, entity) => {
+    if (entity[0] !== '#') return named[entity];
+    const point = entity[1] === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+    const valid = [9, 10, 13].includes(point) || (point >= 0x20 && point <= 0xd7ff)
+      || (point >= 0xe000 && point <= 0xfffd) || (point >= 0x10000 && point <= 0x10ffff);
+    return valid ? String.fromCodePoint(point) : match;
+  });
 }
 
-function excerpt(text) {
-  const cleaned = plain(text);
+function excerpt(text, { xml = false } = {}) {
+  const content = text.replace(/^\s*\/\/\/? ?/gm, '').replace(/<(?:see|paramref|typeparamref)\s+(?:cref|name)="([^"]+)"\s*\/>/g, '$1')
+    .replace(/<\/?(?:c|para|code)>/g, ' ');
+  const cleaned = (xml ? decodeXmlEntities(content) : content).replace(/\s+/g, ' ').trim();
   if (cleaned.length <= 280) return cleaned;
   const end = cleaned.slice(0, 280).lastIndexOf('. ');
   return end > 50 ? cleaned.slice(0, end + 1) : cleaned.slice(0, 277).replace(/\s+\S*$/, '') + '...';
@@ -76,7 +84,7 @@ function describe(file) {
     const docs = before.match(/(?:^\/\/\/[^\n]*\n)+(?:^\[[^\n]*\]\n)*(?![\s\S])/m)?.[0];
     const summary = docs?.match(/<summary>([\s\S]*?)<\/summary>/)?.[1];
     if (name === 'Program.cs' && text.includes('FunctionsApplication.CreateBuilder')) return `Starts the Azure Functions host and registers its services. ${symbols}`.trim();
-    if (summary) return `${excerpt(summary)} ${symbols}`;
+    if (summary) return `${excerpt(summary, { xml: true })} ${symbols}`;
     if (examples.length) return `${symbols} Methods to explore: ${examples.join(', ')}.`.trim();
     if (symbols) return symbols;
     return excerpt(text.match(/^\/\/([^\n]+)/m)?.[1] ?? text.split('\n').find(line => line.trim()) ?? 'C# source.');
