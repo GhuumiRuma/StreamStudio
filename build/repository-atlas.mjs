@@ -1,6 +1,6 @@
 // Build the browsable source index without an SDK restore or a running copy of Stream Studio.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { posix as path } from 'node:path';
 
 const check = process.argv.includes('--check');
@@ -139,7 +139,11 @@ pages.set('README.md', index.join('\n') + '\n');
 if (!check) mkdirSync(output, { recursive: true });
 for (const [page, content] of pages) {
   const dest = `${output}/${page}`;
-  if (existsSync(dest) && readFileSync(dest, 'utf8').replace(/\r\n/g, '\n') === content) continue;
+  try {
+    if (readFileSync(dest, 'utf8').replace(/\r\n/g, '\n') === content) continue;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
   if (check) throw new Error(`Missing or outdated: ${dest}. Run node build/repository-atlas.mjs.`);
   writeFileSync(dest, content);
 }
