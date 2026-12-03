@@ -2,15 +2,15 @@
 
 *Last updated: November 24, 2026.*
 
-Stream Studio runs on your own PC. **Its makers don't run a server for it, don't have accounts for it, and never receive anything about you or your stream.** This page says what Stream Studio keeps on your PC, who it talks to, and how to remove it all.
+Stream Studio runs on your own PC. **You choose which streaming services to connect and whether to use a cloud library.** This page says what Stream Studio keeps on your PC, who it talks to, and how to remove it all.
 
 ## The short version
 
-- No accounts, no ads, no tracking, no analytics and no automatic crash reports.
+- No Stream Studio account is needed to run the desktop app. No ads, tracking, analytics or automatic crash reports.
 - Stream Studio never "phones home". It doesn't even check for updates by itself: you install a new version yourself.
-- Everything it saves stays on your PC: your settings, scenes, sounds, News rundown and scripts, and sign-ins.
+- By default, saved files stay on your PC. If you configure a cloud library and choose **Send my files**, selected media goes to your library (see [Who Stream Studio talks to](#who-stream-studio-talks-to)).
 - If you turn on Makeup and touch-up, your camera's picture is looked at on your PC to find where faces are. It never works out who anyone is, and nothing about your face or your picture is saved or sent anywhere.
-- It only talks to the services you use it with: the platforms you stream to, Twitch, Kick and YouTube (if you connect them or show supported chat), GitHub (to download its streaming tools once) and, only if you use them in the video editor, Hugging Face (for auto-captions) or the site of a link you paste.
+- Network features contact the services listed [below](#who-stream-studio-talks-to), including the platforms you connect, tool and model download hosts, and your cloud library if you set one up.
 - It never sells or shares your information.
 
 ## What's saved on your PC
@@ -68,7 +68,7 @@ Like any program that uses the internet, each of these services can see your PC'
 
 **What it keeps.** Your Twitch app's Client ID (public, like a name tag), your account's ID number and your channel's name are saved in `settings.json`. Your sign-in is saved in `secrets.dat`, encrypted as described above.
 
-**Who else gets it.** Nobody. Your sign-in goes from Twitch straight to your PC and is only ever sent back to Twitch. The person who registered Stream Studio's Twitch app doesn't receive it or any of your data. It works the same if you use [an app of your own](README.md#use-your-own-twitch-app-advanced).
+**Who else gets it.** Nobody. Your sign-in goes from Twitch straight to your PC and is only ever sent back to Twitch. The person who registered Stream Studio's Twitch app doesn't receive it or any of your data. It works the same if you use [an app of your own](MANUAL.md#use-your-own-twitch-app-advanced).
 
 **How long it's kept, and how to stop.** Until you press **Disconnect Twitch**. That deletes your sign-in, your account's ID number and your channel's name from your PC, and asks Twitch to cancel the sign-in. You can also remove Stream Studio under **Connections** in your Twitch settings; the sign-in then stops working and Stream Studio asks you to connect again. Twitch's own [privacy notice](https://www.twitch.tv/p/legal/privacy-notice/) covers what Twitch keeps.
 

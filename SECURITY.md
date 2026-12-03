@@ -42,7 +42,7 @@ Stream Studio runs on your own PC. These are the parts that matter most:
 - Anything that needs someone to already control your PC or run as your Windows account, such as malware. That's how DPAPI works: a program running as you can ask Windows to unlock your keys.
 - Someone using a stream key, overlay link or publish key that you showed or shared with them.
 - Your stream key being visible, while you're live, on the command line of the streaming tool (FFmpeg) that Stream Studio starts. Only programs running as your own Windows account can see it, and those can already unlock your keys (see the first point). Stream Studio masks keys in its own logs.
-- Using **Allow OBS on another PC** on a network you don't trust. Your picture and the key cross your network without a secure connection, and the [README](README.md) says so.
+- Using **Allow OBS on another PC** on a network you don't trust. Your picture and the key cross your network without a secure connection, as explained in the [user manual](MANUAL.md#obs-on-another-pc).
 - The installer may not be code-signed. Without a signature Windows shows "Windows protected your PC". That's known, so use [Verify your download](#verify-your-download) instead.
 - Bugs in software Stream Studio uses (Windows, Twitch, MediaMTX, FFmpeg, OBS's video engine). Please tell those projects. If Stream Studio uses them in an unsafe way, tell us.
 
@@ -79,4 +79,4 @@ To check a file you downloaded, for example `StreamStudio-win-Setup.exe`, open *
 - **Twitch sign-in:** click **Disconnect Twitch**. It deletes your sign-in from your PC and takes it back on Twitch. You can also remove Stream Studio under **Connections** in your Twitch settings.
 - **Overlay link:** if you use your own OBS, click **Reset overlay link** on the OBS setup page, then set up OBS again.
 
-More about how keys are kept safe is in the [README](README.md): see "How Stream Studio keeps your keys safe" and "Your data and privacy".
+See [How Stream Studio keeps your keys safe](MANUAL.md#how-stream-studio-keeps-your-keys-safe) and [Your data and privacy](MANUAL.md#your-data-and-privacy).
