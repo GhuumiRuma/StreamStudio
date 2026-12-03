@@ -10,9 +10,13 @@
     <!-- Hosting, DI, logging and options come from the shared framework the app runs on (no version drift). -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+    <!-- Sends a file to the cloud library's private container, a block at a time. -->
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <PackageReference Include="Microsoft.Identity.Client" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\StreamStudio.CloudLibrary.Contracts\StreamStudio.CloudLibrary.Contracts.csproj" />
     <!-- The pipe protocol and preview layout shared with the built-in video engine (StreamStudio.Engine). -->
     <ProjectReference Include="..\StreamStudio.Engine.Contracts\StreamStudio.Engine.Contracts.csproj" />
   </ItemGroup>

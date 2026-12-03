@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The wire types and upload rules shared by the app and the cloud library broker. Plain net10.0, so the
+       Windows app and the Azure Function can both use them. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>StreamStudio.CloudLibrary</RootNamespace>
+    <AssemblyName>StreamStudio.CloudLibrary.Contracts</AssemblyName>
+  </PropertyGroup>
+
+</Project>

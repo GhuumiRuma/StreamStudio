@@ -9,7 +9,7 @@ Produce one versioned, app-neutral manifest that can describe:
 - a ReelForge project with all source-media dependencies; and
 - a conflict base so project saves cannot silently overwrite one another.
 
-Slice 0 does not sign in, upload, register Azure resources, change privacy claims in a shipped build, or add cloud UI.
+Slice 0 does not sign in, upload, register Azure resources, change privacy claims in a shipped build, or add cloud UI. (Later slices on the `ghuumiruma-cloud-library-uploads` branch add the broker, upload client, sync engine, sign-in, the Cloud library page and the privacy notice.)
 The current local behavior must remain unchanged.
 
 ## Pinned baselines

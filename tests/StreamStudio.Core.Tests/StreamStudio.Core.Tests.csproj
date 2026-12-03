@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\StreamStudio.Core\StreamStudio.Core.csproj" />
     <ProjectReference Include="..\..\src\StreamStudio.KickWebhook\StreamStudio.KickWebhook.csproj" />
+    <ProjectReference Include="..\..\src\StreamStudio.CloudLibrary\StreamStudio.CloudLibrary.csproj" />
   </ItemGroup>
 
   <ItemGroup>

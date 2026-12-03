@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.FluentUI.AspNetCore.Components;
 using StreamStudio.Core.Alerts;
+using StreamStudio.Core.CloudLibrary;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Obs;
@@ -55,6 +56,7 @@ public static class AppHost
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddStreamStudioMasking();
         builder.Services.AddStreamStudioStorage();
+        builder.Services.AddStreamStudioCloudLibrary();
         builder.Services.AddStreamStudioTools();
         builder.Services.AddStreamStudioRelay();
         builder.Services.AddStreamStudioEngine();

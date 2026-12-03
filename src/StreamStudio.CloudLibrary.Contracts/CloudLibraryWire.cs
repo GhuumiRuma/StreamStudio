@@ -1,0 +1,129 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace StreamStudio.CloudLibrary;
+
+/// <summary>The kind of file in the library. The names match the creator-library asset schema.</summary>
+public enum CloudAssetKind
+{
+    Video,
+    Audio,
+    Image
+}
+
+/// <summary>What the file is for. The names match the creator-library asset schema.</summary>
+public enum CloudAssetRole
+{
+    Recording,
+    Clip,
+    Sound,
+    Artwork,
+    Export
+}
+
+public enum CloudAssetState
+{
+    /// <summary>Reserved, with bytes still on their way.</summary>
+    Pending,
+
+    /// <summary>All bytes arrived and were checked.</summary>
+    Committed
+}
+
+public sealed record StartUploadRequest
+{
+    public required CloudAssetKind Kind { get; init; }
+
+    public required CloudAssetRole Role { get; init; }
+
+    public required string Name { get; init; }
+
+    public required string MimeType { get; init; }
+
+    public required long Bytes { get; init; }
+
+    /// <summary>Lowercase hex SHA-256 of the whole file.</summary>
+    public required string Sha256 { get; init; }
+}
+
+/// <summary>Short-lived permission to write (or read) exactly one object. The address already carries the signature.</summary>
+public sealed record TransferGrant
+{
+    public required string AssetId { get; init; }
+
+    public required int AssetVersion { get; init; }
+
+    public required string Url { get; init; }
+
+    public required DateTimeOffset ExpiresAt { get; init; }
+}
+
+public sealed record CloudAsset
+{
+    public required string AssetId { get; init; }
+
+    public required int AssetVersion { get; init; }
+
+    public required CloudAssetKind Kind { get; init; }
+
+    public required CloudAssetRole Role { get; init; }
+
+    public required string Name { get; init; }
+
+    public required string MimeType { get; init; }
+
+    public required long Bytes { get; init; }
+
+    public required string Sha256 { get; init; }
+
+    public required CloudAssetState State { get; init; }
+
+    public required DateTimeOffset CreatedAt { get; init; }
+}
+
+public sealed record StartUploadResponse
+{
+    public required CloudAsset Asset { get; init; }
+
+    /// <summary>Where to write the bytes. Null when the library already holds this exact file, so nothing needs sending.</summary>
+    public required TransferGrant? Grant { get; init; }
+}
+
+public sealed record CloudLibraryListing
+{
+    public required IReadOnlyList<CloudAsset> Assets { get; init; }
+
+    /// <summary>Bytes in finished assets plus bytes reserved by uploads in progress.</summary>
+    public required long UsedBytes { get; init; }
+
+    public required long LimitBytes { get; init; }
+}
+
+/// <summary>The plain problem body every failed broker call returns. It never carries a token, a signed address or a path.</summary>
+public sealed record CloudProblem
+{
+    public required CloudProblemKind Kind { get; init; }
+
+    public required string Message { get; init; }
+}
+
+public enum CloudProblemKind
+{
+    SignInRequired,
+    NotAllowed,
+    Invalid,
+    NotFound,
+    OverLimit,
+    NotReady,
+    Busy,
+    Unavailable
+}
+
+public static class CloudLibraryJson
+{
+    public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+}

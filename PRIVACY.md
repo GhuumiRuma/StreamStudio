@@ -21,7 +21,7 @@ Stream Studio runs on your own PC. **Its makers don't run a server for it, don't
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded streaming tools and video engine, caches, and logs. Keys are masked in logs. Removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. |
 
-Logs and **Copy diagnostics** reports stay on your PC. Copy diagnostics only copies a report to your clipboard; where you paste it is up to you. Your camera and microphone are only used for the picture and sound you choose to put on your stream, and for the sound recorder while its window is open. If you turn on [Makeup and touch-up](#makeup-and-touch-up), your camera's picture is also looked at on this PC to find faces. Nothing you record goes online.
+Logs and **Copy diagnostics** reports stay on your PC. Copy diagnostics only copies a report to your clipboard; where you paste it is up to you. Your camera and microphone are only used for the picture and sound you choose to put on your stream, and for the sound recorder while its window is open. If you turn on [Makeup and touch-up](#makeup-and-touch-up), your camera's picture is also looked at on this PC to find faces. Nothing you record goes online unless you set up the cloud library and press Send.
 
 ### Problem reports
 
@@ -47,6 +47,7 @@ To tell you that the last time ended unexpectedly, Stream Studio keeps a tiny fi
 | **GitHub** | When you install the streaming tools and the video engine, and if you reinstall them | The download request. GitHub can see your PC's internet address, like any download. Each file is checked against a known fingerprint (SHA-256) before it's used. |
 | **Hugging Face** (`huggingface.co`) | Only the first time you use the video editor's **Auto captions** with each of its two speech models | The download request for that model. Hugging Face can see your PC's internet address, like any download. The model is then kept on your PC so it isn't downloaded again. The editor asks for the one version of each model it was tested with, and the speech engine itself comes with the editor. |
 | **A site you paste a link from** (YouTube, TikTok, Instagram or another site) | Only if you paste a link to a video into the video editor | Whatever a web page normally gets when it's opened, like your PC's internet address. That site's own privacy policy covers what it does next. |
+| **Your cloud library** (the address you enter, Microsoft sign-in at `login.microsoftonline.com`, and your own Azure storage at `*.blob.core.windows.net`) | Only if you set up the cloud library and press **Send my files** or **Bring files back** | Microsoft receives your sign-in. Your library receives your account's ID and the files you send: finished recordings and clips, sounds and artwork, with their names and sizes. The library checks each file's type and size, and only your own account can use it. The sign-in is kept in memory only and is forgotten when Stream Studio closes. A file the library turns down stays on your PC and is never deleted. Nothing is sent automatically. |
 | **Web pages in your scenes**, like a Streamlabs alerts widget | Only if you add one | Whatever a web page normally gets when it's opened. Those sites have their own privacy policies. |
 
 Like any program that uses the internet, each of these services can see your PC's internet address.

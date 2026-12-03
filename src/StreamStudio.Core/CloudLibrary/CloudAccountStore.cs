@@ -1,0 +1,107 @@
+using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Storage;
+
+namespace StreamStudio.Core.CloudLibrary;
+
+/// <summary>Where the cloud library lives and which Microsoft sign-in it expects. These are addresses and IDs, not secrets.</summary>
+public sealed record CloudAccount
+{
+    public int SchemaVersion { get; init; } = 1;
+    public string TenantId { get; init; } = "";
+    public string ClientId { get; init; } = "";
+    public string ServiceAddress { get; init; } = "";
+
+    public bool IsComplete => Problem(this) is null;
+
+    /// <summary>A plain-words problem with the values, or null when they can be used.</summary>
+    public static string? Problem(CloudAccount account)
+    {
+        if (!Guid.TryParseExact(account.TenantId.Trim(), "D", out _)) return "The directory ID should look like 11111111-2222-3333-4444-555555555555.";
+        if (!Guid.TryParseExact(account.ClientId.Trim(), "D", out _)) return "The app ID should look like 11111111-2222-3333-4444-555555555555.";
+        if (!Uri.TryCreate(account.ServiceAddress.Trim(), UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
+            return "The library address should start with https:// and have nothing after the name.";
+        return null;
+    }
+
+    public Uri ServiceUri
+    {
+        get
+        {
+            var text = ServiceAddress.Trim();
+            return new Uri(text.EndsWith('/') ? text : text + "/", UriKind.Absolute);
+        }
+    }
+}
+
+public interface ICloudAccountStore
+{
+    CloudAccount Current { get; }
+
+    event EventHandler? Changed;
+
+    /// <summary>Saves the account, or returns a plain-words problem and saves nothing.</summary>
+    string? Save(CloudAccount account);
+
+    void Clear();
+}
+
+public sealed class CloudAccountStore : ICloudAccountStore
+{
+    private readonly string _path;
+    private readonly Lock _gate = new();
+    private CloudAccount _current;
+
+    public CloudAccountStore(AppPaths paths, ILogger<CloudAccountStore> logger)
+    {
+        _path = paths.CloudAccountFile;
+        _current = JsonFile.Load(_path, () => new CloudAccount(), 1, "cloud library account", logger).Value;
+        if (!_current.IsComplete) _current = new CloudAccount();
+    }
+
+    public event EventHandler? Changed;
+
+    public CloudAccount Current
+    {
+        get { lock (_gate) return _current; }
+    }
+
+    public string? Save(CloudAccount account)
+    {
+        if (CloudAccount.Problem(account) is { } problem) return problem;
+        var clean = new CloudAccount { TenantId = account.TenantId.Trim(), ClientId = account.ClientId.Trim(), ServiceAddress = account.ServiceAddress.Trim() };
+        try
+        {
+            lock (_gate)
+            {
+                JsonFile.Save(_path, clean);
+                _current = clean;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "The details couldn't be saved. Try again.";
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+        return null;
+    }
+
+    public void Clear()
+    {
+        try
+        {
+            lock (_gate)
+            {
+                JsonFile.Save(_path, new CloudAccount());
+                _current = new CloudAccount();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+}

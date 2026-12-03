@@ -39,6 +39,15 @@ public sealed class AppPaths
     public string SecretsFile => Path.Combine(RoamingRoot, "secrets.dat");
     public string MediaDir => Path.Combine(RoamingRoot, "media");
 
+    /// <summary>Which local files have been sent to the cloud library, and which stay on this PC only.</summary>
+    public string CloudLibraryFile => Path.Combine(RoamingRoot, "cloud-library.json");
+
+    /// <summary>Which cloud library to use: its web address and the Microsoft sign-in it expects. Nothing in it is secret.</summary>
+    public string CloudAccountFile => Path.Combine(RoamingRoot, "cloud-account.json");
+
+    /// <summary>Where cloud downloads wait until they've been checked and imported.</summary>
+    public string CloudDownloadsDir => Path.Combine(LocalRoot, "runtime", "cloud");
+
     /// <summary>"My recordings": every sound recorded in the app, kept until she deletes it (never cleaned up automatically, unlike media\ and runtime\).</summary>
     public string RecordingLibraryDir => Path.Combine(RoamingRoot, "recordings");
     public string RecordingLibraryIndexFile => Path.Combine(RecordingLibraryDir, "library.json");
