@@ -20,7 +20,7 @@ dotnet run --project src/StreamStudio.App
 ```
 
 - The tests use xUnit v3 on the Microsoft.Testing.Platform runner, which `global.json` turns on.
-- The slow end-to-end tests are **off by default**. They start real MediaMTX, FFmpeg and Edge, so they only run when you set `STREAMSTUDIO_INTEGRATION=1`, and some need extra downloads. You don't need them for most changes. The "For developers" section of the [README](README.md) says what each one needs.
+- The slow end-to-end tests are **off by default**. They start real MediaMTX, FFmpeg and Edge, so they only run when you set `STREAMSTUDIO_INTEGRATION=1`, and some need extra downloads. You don't need them for most changes. The [developer section of the manual](MANUAL.md#for-developers) says what each one needs.
 - To try the app without touching your real settings, set `STREAMSTUDIO_DATA_ROOT` to an empty scratch folder before `dotnet run`.
 - Packages only come from nuget.org (`NuGet.Config`), and CI fails if a package has a known high or critical vulnerability: update it in `Directory.Packages.props`.
 - The page scripts also have Node tests (`*.test.mjs` under `tests`). CI runs them. To run them yourself, install Node (22.18 or newer, which can run the TypeScript guard file one of them imports) and use CI's command from the repo root:
@@ -30,6 +30,8 @@ node --test (Get-ChildItem tests -Recurse -Filter *.test.mjs | Where-Object Full
 ```
 
 ## Where things live
+
+New here? The [illustrated repository guide](docs/repository-guide.md) explains how to follow a class across projects, locate the assets it uses, and look up a tracked file.
 
 | Folder | What's in it |
 |---|---|
@@ -42,7 +44,7 @@ node --test (Get-ChildItem tests -Recurse -Filter *.test.mjs | Where-Object Full
 | `tests\StreamStudio.Overlay.Tests`, `tests\StreamStudio.Engine.Tests` | More unit tests. |
 | `tests\StreamStudio.IntegrationTests` | The slow end-to-end tests (off by default), the Node page-script tests, and always-on tests of two app types it links in (`ReconcilingWindowHost` and `JsModule`). |
 | `tests\StreamStudio.TestGame`, `tests\StreamStudio.VelopackUpdateTestApp` | Small helper apps used by some tests. |
-| `build\` | `package.ps1` builds the installer (see "Packaging" in the README). `reelforge.ps1` builds the bundled video editor. `github-security.ps1` checks the repository's GitHub security settings (the owner runs it). `make-icon.ps1` makes the app icon. |
+| `build\` | `package.ps1` builds the installer (see [Packaging](MANUAL.md#packaging)). `reelforge.ps1` builds the bundled video editor. `github-security.ps1` checks the repository's GitHub security settings (the owner runs it). `make-icon.ps1` makes the app icon. |
 | `.github\` | The CI, release and code-scanning workflows, the issue forms and the pull request template. Pin every action to a full commit hash with its version in a comment, like the ones already there (Dependabot keeps them current). |
 
 Inside `src\StreamStudio.Core`, a folder and its namespace match (`History\` is `StreamStudio.Core.History`):
@@ -113,7 +115,7 @@ The `.editorconfig` at the root writes the main rules down for your editor. They
 2. Keep it **small and focused**: one fix or one feature per pull request, with no unrelated clean-ups mixed in.
 3. **Add or update tests.** A bug fix should come with a test that fails without the fix.
 4. Run the build and the tests (see above) and make sure they pass. CI runs them on every pull request.
-5. If people will notice your change, update the [README](README.md) and add screenshots to your pull request.
+5. If people will notice your change, update the [user manual](MANUAL.md) and add screenshots to your pull request. Update the [overview](README.md) if the first-run path or project description changes.
 6. Open a pull request and fill in the checklist. Say what changed and why.
 7. Adding a library or a file that someone else made? Check its licence works with the GPL, and add it to [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 

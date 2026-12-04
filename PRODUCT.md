@@ -87,7 +87,7 @@ still drive her own OBS instead of the built-in engine.
 
 - No testimonials, customer quotes, benchmarks or press exist. Do not invent them.
 - Screenshots and test fixtures use synthetic data only, never her real scenes, keys or widget links.
-- `README.md` is the user guide and must match what the app does.
+- `README.md` introduces the project; `MANUAL.md` is the user guide and must match what the app does.
 
 ## Product Principles
 
