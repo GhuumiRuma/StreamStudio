@@ -1,11 +1,14 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Storage;
+using System.Text.Json;
 
 namespace StreamStudio.Core.CloudLibrary;
 
 /// <summary>Where the cloud library lives and which Microsoft sign-in it expects. These are addresses and IDs, not secrets.</summary>
 public sealed record CloudAccount
 {
+    public const string SetupCodePrefix = "streamstudio-cloud-v1:";
+
     public int SchemaVersion { get; init; } = 1;
     public string TenantId { get; init; } = "";
     public string ClientId { get; init; } = "";
@@ -32,6 +35,96 @@ public sealed record CloudAccount
             return new Uri(text.EndsWith('/') ? text : text + "/", UriKind.Absolute);
         }
     }
+
+    /// <summary>Reads the one-line code printed by the Azure setup, or the older three-line output.</summary>
+    public static bool TryFromSetupText(string? text, out CloudAccount account, out string? problem)
+    {
+        account = new CloudAccount();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            problem = "Paste the whole setup code from the Azure setup.";
+            return false;
+        }
+
+        var source = text.Trim();
+        if (source.Length > 8192)
+        {
+            problem = "That setup code is too long. Copy only the Stream Studio setup code.";
+            return false;
+        }
+
+        var prefix = source.IndexOf(SetupCodePrefix, StringComparison.Ordinal);
+        if (prefix >= 0)
+        {
+            var start = prefix + SetupCodePrefix.Length;
+            var end = start;
+            while (end < source.Length && !char.IsWhiteSpace(source[end])) end++;
+            return TryDecodeSetupCode(source[start..end], out account, out problem);
+        }
+
+        var tenant = LineValue(source, "Directory ID:");
+        var client = LineValue(source, "App ID:");
+        var address = LineValue(source, "Library address:");
+        if (tenant is not null && client is not null && address is not null)
+        {
+            account = new CloudAccount { TenantId = tenant, ClientId = client, ServiceAddress = address };
+            problem = Problem(account);
+            return problem is null;
+        }
+
+        problem = "That doesn't look like a Stream Studio setup code. Copy the whole code from the Azure setup.";
+        return false;
+    }
+
+    private static bool TryDecodeSetupCode(string encoded, out CloudAccount account, out string? problem)
+    {
+        account = new CloudAccount();
+        try
+        {
+            var base64 = encoded.Replace('-', '+').Replace('_', '/');
+            base64 = base64.PadRight(base64.Length + (4 - base64.Length % 4) % 4, '=');
+            var bytes = Convert.FromBase64String(base64);
+            if (bytes.Length > 4096)
+            {
+                problem = "That setup code is too long. Copy only the Stream Studio setup code.";
+                return false;
+            }
+
+            var payload = JsonSerializer.Deserialize<SetupPayload>(bytes, StudioJson.Wire);
+            if (payload?.Version != 1)
+            {
+                problem = "That setup code uses a version Stream Studio can't read. Make a new one with the current Azure setup.";
+                return false;
+            }
+
+            account = new CloudAccount
+            {
+                TenantId = payload.TenantId ?? "",
+                ClientId = payload.ClientId ?? "",
+                ServiceAddress = payload.ServiceAddress ?? "",
+            };
+            problem = Problem(account);
+            return problem is null;
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException or NotSupportedException)
+        {
+            problem = "That setup code is incomplete or damaged. Copy the whole code from the Azure setup again.";
+            return false;
+        }
+    }
+
+    private static string? LineValue(string text, string label)
+    {
+        foreach (var line in text.Split('\n'))
+        {
+            var at = line.IndexOf(label, StringComparison.OrdinalIgnoreCase);
+            if (at >= 0) return line[(at + label.Length)..].Trim();
+        }
+
+        return null;
+    }
+
+    private sealed record SetupPayload(int Version, string? TenantId, string? ClientId, string? ServiceAddress);
 }
 
 public interface ICloudAccountStore
@@ -104,4 +197,9 @@ public sealed class CloudAccountStore : ICloudAccountStore
 
         Changed?.Invoke(this, EventArgs.Empty);
     }
+}
+
+public static class CloudLibraryLinks
+{
+    public const string SetupGuide = "https://github.com/GhuumiRuma/StreamStudio/blob/HEAD/MANUAL.md#keep-a-private-copy-in-your-own-cloud-library";
 }

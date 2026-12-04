@@ -15,3 +15,4 @@
 | [Ports.cs](../../src/StreamStudio.CloudLibrary/Ports.cs) | The list of everything in the library. One small document, changed only with a compare-and-swap, so two calls at once can't both spend the same space. Declares ILibraryCatalog, IObjectStore. |
 | [Program.cs](../../src/StreamStudio.CloudLibrary/Program.cs) | Starts the Azure Functions host and registers its services. Declares StorageClients. |
 | [StreamStudio.CloudLibrary.csproj](../../src/StreamStudio.CloudLibrary/StreamStudio.CloudLibrary.csproj) | Build definition for StreamStudio.CloudLibrary. References: StreamStudio.CloudLibrary.Contracts.csproj. |
+| [host.json](../../src/StreamStudio.CloudLibrary/host.json) | Runtime configuration for the Azure Functions host. |
