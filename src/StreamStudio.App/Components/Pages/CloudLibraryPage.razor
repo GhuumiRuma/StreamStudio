@@ -95,7 +95,7 @@
                         <input id="cloud-address" class="ss-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-library.azurewebsites.net" @bind="_address" @bind:event="oninput" />
                     </div>
                     <div class="ss-row">
-                        <FluentButton Appearance="Appearance.Accent" OnClick="SaveDetailsAsync">Save details</FluentButton>
+                        <FluentButton Appearance="Appearance.Accent" Disabled="@busy" OnClick="SaveDetailsAsync">Save details</FluentButton>
                     </div>
                 </div>
             </details>
@@ -147,7 +147,7 @@
                         <input id="cloud-current-address" class="ss-input" type="url" autocomplete="off" spellcheck="false" @bind="_address" @bind:event="oninput" />
                     </div>
                     <div class="ss-row">
-                        <FluentButton Appearance="Appearance.Outline" OnClick="SaveDetailsAsync">Update details</FluentButton>
+                        <FluentButton Appearance="Appearance.Outline" Disabled="@busy" OnClick="SaveDetailsAsync">Update details</FluentButton>
                     </div>
                 </div>
             </details>
@@ -255,6 +255,7 @@
 
     private async Task SaveDetailsAsync()
     {
+        if (_working || Sync.Status.Busy) return;
         _notice = null;
         var candidate = new CloudAccount { TenantId = _tenant.Trim(), ClientId = _client.Trim(), ServiceAddress = _address.Trim() };
         var current = Accounts.Current;
