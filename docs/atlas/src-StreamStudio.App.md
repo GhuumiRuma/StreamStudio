@@ -81,7 +81,8 @@
 | [CameraWindowPage.razor.css](../../src/StreamStudio.App/Components/Pages/CameraWindowPage.razor.css) | Scoped styles for CameraWindowPage.razor. The camera window page: the window's controls on the left, how to show it in TikTok LIVE Studio on the right. |
 | [ChatOverlay.razor](../../src/StreamStudio.App/Components/Pages/ChatOverlay.razor) | Page at /chat. Another way to lock and unlock it, for when the shortcut can't be used. Uses IStudioService, IChatFeed, IChatWindow, IChatWindowOnStream, IOverlayFeed, IOverlayInfo, ISettingsService, ITikTokChatGuard, NavigationManager, TimeProvider. |
 | [ChatOverlay.razor.css](../../src/StreamStudio.App/Components/Pages/ChatOverlay.razor.css) | Scoped styles for ChatOverlay.razor. |
-| [CloudLibraryPage.razor](../../src/StreamStudio.App/Components/Pages/CloudLibraryPage.razor) | Page at /cloud-library. Uses ICloudAccountStore, MsalCloudSignIn, CloudSyncService, CloudSyncJournal, ILogger&lt;CloudLibraryPage&gt;. |
+| [CloudLibraryPage.razor](../../src/StreamStudio.App/Components/Pages/CloudLibraryPage.razor) | Page at /cloud-library. Uses ICloudAccountStore, MsalCloudSignIn, CloudSyncService, CloudSyncJournal, IClipboardService, IShellService, ILogger&lt;CloudLibraryPage&gt;. |
+| [CloudLibraryPage.razor.css](../../src/StreamStudio.App/Components/Pages/CloudLibraryPage.razor.css) | Scoped styles for CloudLibraryPage.razor. |
 | [EngineSetup.razor](../../src/StreamStudio.App/Components/Pages/EngineSetup.razor) | Page at /engine-setup. Uses IObsImport, IUndoHistory, IToolsManager, ISettingsService, IRelayEngine, IObsController, IObsProcess, AppPaths, NavigationManager, IToastService, ILogger&lt;EngineSetup&gt;. |
 | [EngineSetup.razor.css](../../src/StreamStudio.App/Components/Pages/EngineSetup.razor.css) | Scoped styles for EngineSetup.razor. |
 | [GoLive.razor](../../src/StreamStudio.App/Components/Pages/GoLive.razor) | Page at /. Uses NavigationManager, IDialogService, IClipboardService. |

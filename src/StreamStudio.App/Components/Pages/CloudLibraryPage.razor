@@ -6,104 +6,221 @@
 @inject MsalCloudSignIn SignIn
 @inject CloudSyncService Sync
 @inject CloudSyncJournal Journal
+@inject IClipboardService Clipboard
+@inject IShellService Shell
 @inject ILogger<CloudLibraryPage> Logger
 
 <PageTitle>Cloud library</PageTitle>
 <PageHeader Title="Cloud library">
-    <Description>Keep a copy of your finished videos, clips, sounds and artwork in your own Azure storage. Nothing is sent unless you press Send.</Description>
+    <Description>Keep a private copy of your finished videos, clips, sounds and artwork in your own cloud storage. Nothing is sent until you choose Send.</Description>
 </PageHeader>
 
 @{
     var status = Sync.Status;
     var account = Accounts.Current;
     var ready = account.IsComplete;
+    var busy = status.Busy || _working;
     var keptHere = Journal.Entries().Where(e => e.State == CloudSyncState.KeptHere).ToList();
 }
 
-@if (_problem is not null)
-{
-    <p class="ss-problem" role="alert">@_problem</p>
-}
-
-<section class="ss-card ss-stack">
-    <h2 class="ss-card-title">Your library</h2>
-    <p class="ss-muted">Paste the three details from your library setup. They are addresses, not passwords.</p>
-    <label>Directory ID <input class="ss-input ss-input-mono" autocomplete="off" spellcheck="false" @bind="_tenant" @bind:event="oninput" /></label>
-    <label>App ID <input class="ss-input ss-input-mono" autocomplete="off" spellcheck="false" @bind="_client" @bind:event="oninput" /></label>
-    <label>Library address <input class="ss-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-library.azurewebsites.net" @bind="_address" @bind:event="oninput" /></label>
-    <div class="ss-row">
-        <FluentButton Appearance="Appearance.Accent" OnClick="SaveAsync">Save</FluentButton>
-        @if (ready)
-        {
-            <FluentButton Appearance="Appearance.Outline" OnClick="ForgetAsync">Remove</FluentButton>
-        }
-    </div>
-</section>
-
-@if (ready)
-{
-    <section class="ss-card ss-stack">
-        <h2 class="ss-card-title">Sign in</h2>
-        @if (SignIn.SignedInAs is { } who)
-        {
-            <p>Signed in as @who.</p>
-            <div class="ss-row"><FluentButton Appearance="Appearance.Outline" Disabled="@status.Busy" OnClick="SignOutAsync">Sign out</FluentButton></div>
-        }
-        else
-        {
-            <p class="ss-muted">You will sign in again each time Stream Studio starts.</p>
-        }
-    </section>
-
-    <section class="ss-card ss-stack">
-        <h2 class="ss-card-title">Send and bring back</h2>
-        <div class="ss-row">
-            <FluentButton Appearance="Appearance.Accent" Disabled="@status.Busy" OnClick="SendAsync">Send my files</FluentButton>
-            <FluentButton Appearance="Appearance.Outline" Disabled="@status.Busy" OnClick="BringBackAsync">Bring files back</FluentButton>
-            @if (status.Busy)
-            {
-                <FluentButton Appearance="Appearance.Outline" OnClick="Stop">Stop</FluentButton>
-            }
-        </div>
-        @if (status.Busy)
-        {
-            <p role="status">@(status.Current is null ? "Working…" : "Working on " + System.IO.Path.GetFileName(status.Current))</p>
-            @if (status.TotalBytes > 0)
-            {
-                <FluentProgress Min="0" Max="100" Value="@((int)(status.SentBytes * 100 / status.TotalBytes))" aria-label="Progress" />
-            }
-        }
-        else if (status.Message is not null)
-        {
-            <p class="ss-note" role="status">@status.Message</p>
-        }
-        <p class="ss-muted">Sent: @status.Sent · Brought back: @status.BroughtBack · Kept on this PC only: @keptHere.Count</p>
-    </section>
-
-    @if (keptHere.Count > 0)
+<div class="cloud-library-page">
+    @if (_problem is not null)
     {
-        <section class="ss-card ss-stack" aria-label="Files kept on this PC only">
-            <h2 class="ss-card-title">Kept on this PC only</h2>
-            <p class="ss-muted">The library turned these down. They are safe here and nothing was deleted.</p>
-            @foreach (var entry in keptHere)
-            {
-                <div class="ss-row">
-                    <div>
-                        <p>@System.IO.Path.GetFileName(entry.Path)</p>
-                        <p class="ss-muted">@entry.Reason</p>
-                    </div>
-                    <FluentButton Appearance="Appearance.Outline" Disabled="@status.Busy" OnClick="() => Retry(entry.Path)">Try again</FluentButton>
+        <div class="ss-problem" role="alert"><span aria-hidden="true">⚠</span><span>@_problem</span></div>
+    }
+    @if (_notice is not null)
+    {
+        <div class="ss-note" role="status"><span aria-hidden="true">✓</span><span>@_notice</span></div>
+    }
+
+    @if (!ready)
+    {
+        <section class="ss-card cloud-setup-card" aria-labelledby="cloud-setup-title">
+            <div class="cloud-card-heading">
+                <div>
+                    <h2 class="ss-card-title" id="cloud-setup-title">Connect your private library</h2>
+                    <p class="ss-muted cloud-card-copy">Prepare it once in your own Microsoft account, then paste one setup code here. Nothing is sent automatically.</p>
                 </div>
-            }
+                <StatusChip Kind="ChipKind.Neutral" Text="Not connected" />
+            </div>
+
+            <ol class="cloud-steps" aria-label="Set up your cloud library">
+                <li class="cloud-step">
+                    <span class="cloud-step-number" aria-hidden="true">1</span>
+                    <div class="cloud-step-body">
+                        <h3>Prepare the library</h3>
+                        <p>This creates the private storage and sign-in behind your library in your own Azure subscription. It takes a few minutes and may add Azure charges.</p>
+                        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Open())" OnClick="OpenSetupGuide">Open the setup guide</FluentButton>
+                    </div>
+                </li>
+                <li class="cloud-step">
+                    <span class="cloud-step-number" aria-hidden="true">2</span>
+                    <div class="cloud-step-body">
+                        <h3>Paste the setup code</h3>
+                        <p>The setup copies one code to your clipboard. Stream Studio fills in the connection details from it.</p>
+                        <label class="ss-field-label" for="cloud-setup-code">Setup code</label>
+                        <textarea id="cloud-setup-code" class="ss-input ss-input-mono cloud-setup-code"
+                                  autocomplete="off" spellcheck="false" maxlength="8192"
+                                  placeholder="streamstudio-cloud-v1:…"
+                                  aria-invalid="@(_setupProblem is null ? "false" : "true")"
+                                  aria-describedby="@(_setupProblem is null ? "cloud-setup-code-hint" : "cloud-setup-code-hint cloud-setup-code-problem")"
+                                  @bind="_setupCode" @bind:event="oninput"></textarea>
+                        <p class="ss-field-hint" id="cloud-setup-code-hint">It contains addresses and IDs, not a password. Keep it private only because it points to your library.</p>
+                        @if (_setupProblem is not null)
+                        {
+                            <div class="ss-problem" id="cloud-setup-code-problem" role="alert"><span aria-hidden="true">⚠</span><span>@_setupProblem</span></div>
+                        }
+                        <div class="ss-row cloud-code-actions">
+                            <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.ClipboardPaste())" OnClick="PasteSetupAsync">Paste code</FluentButton>
+                            <FluentButton Appearance="Appearance.Accent" OnClick="ConnectSetup" Disabled="@string.IsNullOrWhiteSpace(_setupCode)">Connect library</FluentButton>
+                        </div>
+                    </div>
+                </li>
+            </ol>
+
+            <details class="ss-details cloud-advanced">
+                <summary>Enter the three setup details instead</summary>
+                <p class="ss-muted">Use this for an older setup that printed the details separately.</p>
+                <div class="cloud-details-form">
+                    <div>
+                        <label class="ss-field-label" for="cloud-directory-id">Directory ID</label>
+                        <input id="cloud-directory-id" class="ss-input ss-input-mono" autocomplete="off" spellcheck="false" @bind="_tenant" @bind:event="oninput" />
+                    </div>
+                    <div>
+                        <label class="ss-field-label" for="cloud-app-id">App ID</label>
+                        <input id="cloud-app-id" class="ss-input ss-input-mono" autocomplete="off" spellcheck="false" @bind="_client" @bind:event="oninput" />
+                    </div>
+                    <div>
+                        <label class="ss-field-label" for="cloud-address">Library address</label>
+                        <input id="cloud-address" class="ss-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-library.azurewebsites.net" @bind="_address" @bind:event="oninput" />
+                    </div>
+                    <div class="ss-row">
+                        <FluentButton Appearance="Appearance.Accent" OnClick="SaveDetailsAsync">Save details</FluentButton>
+                    </div>
+                </div>
+            </details>
         </section>
     }
-}
+    else
+    {
+        <section class="ss-card cloud-connection-card" aria-labelledby="cloud-connection-title">
+            <div class="cloud-card-heading">
+                <div>
+                    <h2 class="ss-card-title" id="cloud-connection-title">Your connection</h2>
+                    <p class="cloud-account-address">Connected to <strong>@account.ServiceUri.Host</strong></p>
+                </div>
+                <StatusChip Kind="@(SignIn.SignedInAs is null ? ChipKind.Neutral : ChipKind.Ok)"
+                            Text="@(SignIn.SignedInAs is null ? "Ready to sign in" : "Signed in")" />
+            </div>
+
+            @if (SignIn.SignedInAs is { } who)
+            {
+                <p>Signed in as <strong>@who</strong>. You can send files now.</p>
+                <div class="ss-row">
+                    <FluentButton Appearance="Appearance.Outline" Disabled="@busy" OnClick="SignOutAsync">Sign out</FluentButton>
+                    <FluentButton Appearance="Appearance.Stealth" Disabled="@busy" OnClick="ForgetAsync">Remove library</FluentButton>
+                </div>
+            }
+            else
+            {
+                <p class="ss-muted">Sign in so Stream Studio can reach this library. A Microsoft sign-in window opens in your browser.</p>
+                <div class="ss-row">
+                    <FluentButton Appearance="Appearance.Accent" Disabled="@busy" OnClick="SignInAsync">@(_working ? "Waiting for sign-in…" : "Sign in with Microsoft")</FluentButton>
+                    <FluentButton Appearance="Appearance.Stealth" Disabled="@busy" OnClick="ForgetAsync">Remove library</FluentButton>
+                </div>
+            }
+
+            <details class="ss-details cloud-advanced">
+                <summary>Connection details</summary>
+                <p class="ss-muted">Only change these if you received a new setup code from the same library.</p>
+                <div class="cloud-details-form">
+                    <div>
+                        <label class="ss-field-label" for="cloud-current-directory-id">Directory ID</label>
+                        <input id="cloud-current-directory-id" class="ss-input ss-input-mono" autocomplete="off" spellcheck="false" @bind="_tenant" @bind:event="oninput" />
+                    </div>
+                    <div>
+                        <label class="ss-field-label" for="cloud-current-app-id">App ID</label>
+                        <input id="cloud-current-app-id" class="ss-input ss-input-mono" autocomplete="off" spellcheck="false" @bind="_client" @bind:event="oninput" />
+                    </div>
+                    <div>
+                        <label class="ss-field-label" for="cloud-current-address">Library address</label>
+                        <input id="cloud-current-address" class="ss-input" type="url" autocomplete="off" spellcheck="false" @bind="_address" @bind:event="oninput" />
+                    </div>
+                    <div class="ss-row">
+                        <FluentButton Appearance="Appearance.Outline" OnClick="SaveDetailsAsync">Update details</FluentButton>
+                    </div>
+                </div>
+            </details>
+        </section>
+
+        <section class="ss-card ss-stack" aria-labelledby="cloud-transfer-title">
+            <div class="cloud-card-heading">
+                <div>
+                    <h2 class="ss-card-title" id="cloud-transfer-title">Send and bring back</h2>
+                    <p class="ss-muted">Files stay on this PC. Stream Studio never moves or deletes the originals.</p>
+                </div>
+            </div>
+            <div class="ss-row">
+                <FluentButton Appearance="Appearance.Accent" Disabled="@(busy || SignIn.SignedInAs is null)" OnClick="SendAsync">Send my files</FluentButton>
+                <FluentButton Appearance="Appearance.Outline" Disabled="@(busy || SignIn.SignedInAs is null)" OnClick="BringBackAsync">Bring files back</FluentButton>
+                @if (busy)
+                {
+                    <FluentButton Appearance="Appearance.Outline" OnClick="Stop">Stop</FluentButton>
+                }
+            </div>
+            @if (_working && !status.Busy)
+            {
+                <p role="status">@_workingText</p>
+            }
+            else if (status.Busy)
+            {
+                <p role="status">@(status.Current is null ? "Working…" : "Working on " + System.IO.Path.GetFileName(status.Current))</p>
+                @if (status.TotalBytes > 0)
+                {
+                    <FluentProgress Min="0" Max="100" Value="@((int)(status.SentBytes * 100 / status.TotalBytes))" aria-label="Progress" />
+                }
+            }
+            else if (status.Message is not null)
+            {
+                <p class="ss-note" role="status">@status.Message</p>
+            }
+            @if (SignIn.SignedInAs is null)
+            {
+                <p class="ss-field-hint">Sign in above before sending or bringing back files.</p>
+            }
+            <p class="ss-muted">Sent: @status.Sent · Brought back: @status.BroughtBack · Kept on this PC only: @keptHere.Count</p>
+        </section>
+
+        @if (keptHere.Count > 0)
+        {
+            <section class="ss-card ss-stack" aria-label="Files kept on this PC only">
+                <h2 class="ss-card-title">Kept on this PC only</h2>
+                <p class="ss-muted">The library turned these down. They are safe here and nothing was deleted.</p>
+                @foreach (var entry in keptHere)
+                {
+                    <div class="ss-row">
+                        <div>
+                            <p>@System.IO.Path.GetFileName(entry.Path)</p>
+                            <p class="ss-muted">@entry.Reason</p>
+                        </div>
+                        <FluentButton Appearance="Appearance.Outline" Disabled="@busy" OnClick="() => Retry(entry.Path)">Try again</FluentButton>
+                    </div>
+                }
+            </section>
+        }
+    }
+</div>
 
 @code {
     private string _tenant = "";
     private string _client = "";
     private string _address = "";
+    private string _setupCode = "";
     private string? _problem;
+    private string? _setupProblem;
+    private string? _notice;
+    private bool _working;
+    private string? _workingText;
     private CancellationTokenSource? _cts;
 
     protected override void OnInitialized()
@@ -115,17 +232,70 @@
         Watch(h => Accounts.Changed += h, h => Accounts.Changed -= h);
     }
 
-    private void SaveAsync()
+    private void ConnectSetup()
     {
-        _problem = Accounts.Save(new CloudAccount { TenantId = _tenant, ClientId = _client, ServiceAddress = _address });
+        _setupProblem = null;
+        if (!CloudAccount.TryFromSetupText(_setupCode, out var account, out var problem))
+        {
+            _setupProblem = problem;
+            return;
+        }
+
+        if (Accounts.Save(account) is { } saveProblem)
+        {
+            _setupProblem = saveProblem;
+            return;
+        }
+
+        (_tenant, _client, _address) = (account.TenantId, account.ClientId, account.ServiceAddress);
+        _setupCode = "";
+        _problem = null;
+        _notice = "Library connected. Sign in with Microsoft when you're ready.";
+    }
+
+    private async Task SaveDetailsAsync()
+    {
+        _notice = null;
+        var candidate = new CloudAccount { TenantId = _tenant.Trim(), ClientId = _client.Trim(), ServiceAddress = _address.Trim() };
+        var current = Accounts.Current;
+        var normalizedCurrent = current with
+        {
+            TenantId = current.TenantId.Trim(),
+            ClientId = current.ClientId.Trim(),
+            ServiceAddress = current.ServiceAddress.Trim(),
+        };
+        var changed = candidate != normalizedCurrent;
+        _problem = Accounts.Save(candidate);
+        if (_problem is not null) return;
+        if (changed) await SignIn.SignOutAsync();
+        (_tenant, _client, _address) = (candidate.TenantId, candidate.ClientId, candidate.ServiceAddress);
+        _notice = changed ? "Connection updated. Sign in with Microsoft again to use it." : "Your library connection is saved.";
+    }
+
+    private async Task PasteSetupAsync()
+    {
+        _setupProblem = null;
+        try
+        {
+            _setupCode = (await Clipboard.GetTextAsync())?.Trim() ?? "";
+            if (_setupCode.Length == 0)
+                _setupProblem = "Your clipboard is empty. Copy the whole setup code, then try again.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Couldn't paste the cloud library setup code.");
+            _setupProblem = "The code couldn't be pasted. Press Ctrl+V in the setup code box instead.";
+        }
     }
 
     private async Task ForgetAsync()
     {
         await SignIn.SignOutAsync();
         Accounts.Clear();
-        (_tenant, _client, _address) = ("", "", "");
+        (_tenant, _client, _address, _setupCode) = ("", "", "", "");
         _problem = null;
+        _setupProblem = null;
+        _notice = null;
     }
 
     private Task SignOutAsync() => SignIn.SignOutAsync();
@@ -138,28 +308,56 @@
 
     private void Stop() => _cts?.Cancel();
 
-    private Task SendAsync() => RunAsync(Sync.SendAsync);
-
-    private Task BringBackAsync() => RunAsync(Sync.BringBackAsync);
-
-    private async Task RunAsync(Func<CancellationToken, Task<bool>> run)
+    private Task SignInAsync() => RunAsync(async token =>
     {
+        await SignIn.GetTokenAsync(token);
+        return true;
+    }, "Waiting for Microsoft sign-in…");
+
+    private Task SendAsync() => RunAsync(Sync.SendAsync, "Getting ready to send…");
+
+    private Task BringBackAsync() => RunAsync(Sync.BringBackAsync, "Getting ready to bring files back…");
+
+    private async Task RunAsync(Func<CancellationToken, Task<bool>> run, string workingText)
+    {
+        if (_working || Sync.Status.Busy) return;
         _problem = null;
+        _notice = null;
+        _working = true;
+        _workingText = workingText;
         _cts?.Dispose();
-        _cts = new CancellationTokenSource();
+        using var cts = new CancellationTokenSource();
+        _cts = cts;
+        StateHasChanged();
         try
         {
-            if (!await run(_cts.Token)) _problem = "Something is already being sent or brought back.";
+            if (!await run(cts.Token)) _problem = "Something is already being sent or brought back.";
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
+        }
+        catch (CloudLibraryException ex)
+        {
+            _problem = ex.Message;
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Cloud library run failed.");
+            Logger.LogWarning(ex, "Cloud library action failed.");
             _problem = "That didn't work. Try again in a moment.";
+        }
+        finally
+        {
+            _cts = null;
+            _working = false;
+            _workingText = null;
         }
     }
 
-    void IDisposable.Dispose() => _cts?.Cancel();
+    private void OpenSetupGuide() => Shell.OpenExternal(CloudLibraryLinks.SetupGuide);
+
+    void IDisposable.Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
 }

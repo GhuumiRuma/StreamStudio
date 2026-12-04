@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-    Creates the Azure side of the Stream Studio cloud library in your own subscription.
+    Creates and deploys the Azure side of the Stream Studio cloud library in your own subscription.
 .DESCRIPTION
     Makes a locally redundant storage account with a private container, an Entra app registration that exposes
     the Library.ReadWrite permission, and a Function app (managed identity, no storage keys) that holds the
-    library's 1 TB rule. Prints the three values to paste into Stream Studio's Cloud library page.
-    Needs the Azure CLI (az), Azure Functions Core Tools (func) and a signed-in `az login`.
+    library's 1 TB rule. Deploys the broker and prints one setup code for Stream Studio's Cloud library page.
+    Needs the .NET 10 SDK, Azure CLI (az), Azure Functions Core Tools (func) and a signed-in `az login`.
 .EXAMPLE
     pwsh build/azure-cloud-library.ps1 -Name sscreatorlib -Location westus3
 #>
@@ -18,6 +18,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 function Az { $out = & az @args; if ($LASTEXITCODE -ne 0) { throw "az $($args[0..1] -join ' ') failed" }; $out }
+
+foreach ($command in 'az', 'func', 'dotnet')
+{
+    if (-not (Get-Command $command -ErrorAction SilentlyContinue))
+    {
+        throw "Install $command before running this setup. See the Cloud library section in MANUAL.md."
+    }
+}
 
 $account = Az account show | ConvertFrom-Json
 $tenantId = $account.tenantId
@@ -83,12 +91,51 @@ Az functionapp config appsettings set -n $functionApp -g $ResourceGroup -o none 
     "LIBRARY_TENANT_ID=$tenantId" "LIBRARY_CLIENT_ID=$clientId" "LIBRARY_OWNER_OBJECT_ID=$owner" "LIBRARY_STORAGE_ACCOUNT=$storage"
 Az functionapp update -n $functionApp -g $ResourceGroup --set httpsOnly=true -o none
 
+Write-Host 'Deploying the Stream Studio cloud library...'
+$project = Join-Path (Split-Path $PSScriptRoot -Parent) 'src\StreamStudio.CloudLibrary'
+Push-Location $project
+try
+{
+    & func azure functionapp publish $functionApp
+    if ($LASTEXITCODE -ne 0) { throw "The cloud library could not be deployed to $functionApp" }
+}
+finally
+{
+    Pop-Location
+}
+
+$serviceAddress = "https://$((Az functionapp show -n $functionApp -g $ResourceGroup --query defaultHostName -o tsv).Trim())"
+$setupJson = @{
+    version = 1
+    tenantId = $tenantId
+    clientId = $clientId
+    serviceAddress = $serviceAddress
+} | ConvertTo-Json -Compress
+$setupCode = 'streamstudio-cloud-v1:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($setupJson)).
+    TrimEnd('=').Replace('+', '-').Replace('/', '_')
+$copied = $false
+if (Get-Command Set-Clipboard -ErrorAction SilentlyContinue)
+{
+    try
+    {
+        Set-Clipboard -Value $setupCode
+        $copied = $true
+    }
+    catch
+    {
+        Write-Warning 'The clipboard was unavailable. Copy the setup code printed below.'
+    }
+}
+
 Write-Host ''
-Write-Host 'Deploy the broker next:  func azure functionapp publish' $functionApp '(from src\StreamStudio.CloudLibrary)'
+Write-Host 'Your cloud library is ready.'
+Write-Host "Setup code: $setupCode"
+if ($copied) { Write-Host 'The setup code was copied to your clipboard.' }
+Write-Host 'Open Stream Studio > Cloud library, press Paste code, then Connect library.'
 Write-Host ''
-Write-Host 'Paste these into Stream Studio > Cloud library:'
+Write-Host 'Older versions can use these details:'
 Write-Host "  Directory ID:    $tenantId"
 Write-Host "  App ID:          $clientId"
-Write-Host "  Library address: https://$((Az functionapp show -n $functionApp -g $ResourceGroup --query defaultHostName -o tsv))"
+Write-Host "  Library address: $serviceAddress"
 Write-Host ''
 Write-Host 'First sign-in may ask you to approve the app once. Only your own account can use the library.'

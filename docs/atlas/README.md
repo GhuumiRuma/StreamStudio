@@ -5,7 +5,7 @@
 Each page lists tracked files by folder. Notes come from source summaries, declarations, operations, test names, and asset descriptions. They are reading aids, not a complete API reference. Generated atlas pages are not indexed.
 
 - [Repository](Repository.md) (43 files)
-- [src/StreamStudio.App](src-StreamStudio.App.md) (268 files)
+- [src/StreamStudio.App](src-StreamStudio.App.md) (269 files)
 - [src/StreamStudio.CloudLibrary.Contracts](src-StreamStudio.CloudLibrary.Contracts.md) (3 files)
 - [src/StreamStudio.CloudLibrary](src-StreamStudio.CloudLibrary.md) (9 files)
 - [src/StreamStudio.Core](src-StreamStudio.Core.md) (393 files)

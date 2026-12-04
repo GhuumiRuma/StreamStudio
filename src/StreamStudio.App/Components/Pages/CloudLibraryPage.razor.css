@@ -1,0 +1,133 @@
+.cloud-library-page {
+    display: grid;
+    gap: var(--app-gap, 16px);
+    max-width: 860px;
+}
+
+.cloud-library-page > .ss-note,
+.cloud-library-page > .ss-problem {
+    margin: 0;
+}
+
+.cloud-setup-card,
+.cloud-connection-card {
+    display: grid;
+    gap: 18px;
+}
+
+.cloud-card-heading {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+}
+
+.cloud-card-heading > div {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.cloud-card-heading h2,
+.cloud-card-heading p {
+    margin-top: 0;
+}
+
+.cloud-card-copy {
+    max-width: 65ch;
+    margin-bottom: 0;
+}
+
+.cloud-account-address {
+    margin: 5px 0 0;
+}
+
+.cloud-steps {
+    display: grid;
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cloud-step {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px 0;
+    border-top: 1px solid var(--app-border);
+}
+
+.cloud-step:last-child {
+    padding-bottom: 0;
+}
+
+.cloud-step-number {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--app-border);
+    border-radius: 50%;
+    background: var(--app-panel-2);
+    color: var(--app-text);
+    font-weight: 700;
+}
+
+.cloud-step-body {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+    min-width: 0;
+}
+
+.cloud-step-body h3,
+.cloud-step-body p {
+    margin: 0;
+}
+
+.cloud-step-body h3 {
+    font-size: 16px;
+    line-height: 1.35;
+}
+
+.cloud-step-body > p {
+    max-width: 68ch;
+    color: var(--app-muted);
+    line-height: 1.5;
+}
+
+.cloud-setup-code {
+    min-height: 84px;
+    overflow-wrap: anywhere;
+}
+
+.cloud-step-body .ss-field-label {
+    margin-top: 3px;
+    margin-bottom: -3px;
+}
+
+.cloud-code-actions {
+    margin-top: 2px;
+}
+
+.cloud-advanced {
+    padding-top: 14px;
+    border-top: 1px solid var(--app-border);
+}
+
+.cloud-details-form {
+    display: grid;
+    gap: 12px;
+    margin-top: 12px;
+}
+
+@media (max-width: 560px) {
+    .cloud-card-heading {
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .cloud-step {
+        grid-template-columns: 30px minmax(0, 1fr);
+        gap: 10px;
+    }
+}
