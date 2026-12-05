@@ -1,0 +1,346 @@
+.cloud-files {
+    display: grid;
+    gap: var(--app-gap, 16px);
+    min-width: 0;
+    max-width: 1100px;
+}
+
+.cloud-files-checked {
+    color: var(--app-muted);
+    font-size: 12.5px;
+    white-space: nowrap;
+}
+
+.cloud-files-notice,
+.cloud-files-banner,
+.cloud-files-strip {
+    margin: 0;
+}
+
+.cloud-files-notice {
+    align-items: center;
+}
+
+.cloud-files-notice-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.cloud-files-dismiss {
+    flex: none;
+    min-width: 28px;
+    min-height: 28px;
+    margin-left: auto;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.cloud-files-dismiss:hover {
+    background: rgba(127, 127, 127, .2);
+}
+
+.cloud-files-dismiss:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 1px;
+}
+
+.cloud-files-strip-body {
+    display: grid;
+    flex: 1 1 auto;
+    gap: 8px;
+    min-width: 0;
+}
+
+.cloud-files-strip-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.cloud-files-strip-icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+}
+
+.cloud-files-strip-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* When the line gets too narrow for the message and Stop side by side, Stop drops to its own line on the right.
+   The button never shrinks: Fluent keeps its host at 32px wide, and the label would spill out of the strip. */
+.cloud-files-strip-work {
+    flex-wrap: wrap;
+}
+
+.cloud-files-strip-work .cloud-files-strip-text {
+    flex-basis: 14rem;
+}
+
+.cloud-files-strip-work ::deep fluent-button {
+    flex: none;
+    margin-left: auto;
+}
+
+.cloud-files-strip-body ::deep fluent-progress {
+    width: 100%;
+}
+
+.cloud-files-loading {
+    display: grid;
+    gap: 14px;
+}
+
+.cloud-files-loading > p {
+    margin: 0;
+}
+
+.cloud-files-skeleton {
+    display: grid;
+    gap: 10px;
+}
+
+.cloud-files-skeleton > span {
+    display: block;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--app-panel-2);
+}
+
+.cloud-files-skeleton > span:nth-child(2) { animation-delay: .12s; }
+.cloud-files-skeleton > span:nth-child(3) { animation-delay: .24s; }
+.cloud-files-skeleton > span:nth-child(4) { animation-delay: .36s; }
+.cloud-files-skeleton > span:nth-child(5) { animation-delay: .48s; }
+
+@keyframes cloud-files-shimmer {
+    0%, 100% { opacity: .55; }
+    50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .cloud-files-skeleton > span {
+        animation: cloud-files-shimmer 1.6s ease-in-out infinite;
+    }
+}
+
+.cloud-files-frame {
+    padding: 0;
+    container-type: inline-size;
+}
+
+.cloud-files-usage {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--app-border);
+    font-size: 14px;
+}
+
+.cloud-files-meter {
+    flex: 0 1 180px;
+    min-width: 96px;
+    height: 8px;
+    overflow: hidden;
+    border: 1px solid var(--app-border);
+    border-radius: 999px;
+    background: var(--app-panel-2);
+}
+
+.cloud-files-meter-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--app-accent);
+}
+
+.cloud-files-meter-fill.is-full {
+    background: var(--app-warn);
+}
+
+.cloud-files-full {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--app-warn-text);
+    font-weight: 600;
+}
+
+.cloud-files-panes {
+    display: grid;
+    grid-template-columns: minmax(180px, 220px) minmax(0, 1fr);
+}
+
+.cloud-files-tree {
+    padding: 14px 12px;
+    border-right: 1px solid var(--app-border);
+}
+
+.cloud-files-tree ul {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cloud-files-tree ul ul {
+    margin: 2px 0 0 18px;
+}
+
+.cloud-folder {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 34px;
+    padding: 4px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--app-text);
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.cloud-folder:hover {
+    background: var(--app-panel-2);
+}
+
+.cloud-folder:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 1px;
+}
+
+.cloud-folder-on {
+    border-color: var(--app-accent);
+    box-shadow: 0 0 0 1px var(--app-accent);
+    background: var(--app-panel-2);
+    font-weight: 650;
+}
+
+.cloud-folder-icon {
+    display: inline-flex;
+    flex: none;
+}
+
+.cloud-folder-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cloud-folder-count {
+    flex: none;
+    color: var(--app-muted);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.cloud-files-main {
+    display: grid;
+    align-content: start;
+    gap: 14px;
+    min-width: 0;
+    padding: 16px 20px 20px;
+}
+
+.cloud-files-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.cloud-files-search {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.cloud-files-sort {
+    flex: 0 0 auto;
+    width: 170px;
+}
+
+.cloud-files-videos {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 14px 28px;
+}
+
+.cloud-files-action {
+    flex: 1 1 240px;
+    max-width: 360px;
+    min-width: 0;
+}
+
+.cloud-files-action .ss-field-hint {
+    margin: 6px 0 0;
+}
+
+.cloud-files-plan {
+    margin: 0;
+    font-weight: 600;
+}
+
+.cloud-files-para {
+    margin: 0;
+}
+
+.cloud-files-option {
+    align-items: flex-start;
+}
+
+.cloud-files-option > input {
+    flex: none;
+    margin-top: 2px;
+}
+
+/* A narrow window puts the folders above the list as a wrapping row of buttons. */
+@container (max-width: 760px) {
+    .cloud-files-panes {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cloud-files-tree {
+        padding: 12px 20px;
+        border-right: 0;
+        border-bottom: 1px solid var(--app-border);
+    }
+
+    .cloud-files-tree ul {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .cloud-files-tree li,
+    .cloud-files-tree ul ul {
+        display: contents;
+    }
+
+    .cloud-folder {
+        width: auto;
+        border-color: var(--app-border);
+    }
+
+    .cloud-folder-on {
+        border-color: var(--app-accent);
+    }
+}

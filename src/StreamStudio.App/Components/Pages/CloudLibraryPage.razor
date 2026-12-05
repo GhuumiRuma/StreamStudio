@@ -1,11 +1,13 @@
 @page "/cloud-library"
 @inherits SubscribingComponent
 @using StreamStudio.Core.CloudLibrary
+@using StreamStudio.Core.Presentation.CloudLibrary
 @implements IDisposable
 @inject ICloudAccountStore Accounts
 @inject MsalCloudSignIn SignIn
 @inject CloudSyncService Sync
 @inject CloudSyncJournal Journal
+@inject IStudioActivity Activity
 @inject IClipboardService Clipboard
 @inject IShellService Shell
 @inject ILogger<CloudLibraryPage> Logger
@@ -13,6 +15,12 @@
 <PageTitle>Cloud library</PageTitle>
 <PageHeader Title="Cloud library">
     <Description>Keep a private copy of your finished videos, clips, sounds and artwork in your own cloud storage. Nothing is sent until you choose Send.</Description>
+    <Actions>
+        @if (Accounts.Current.IsComplete)
+        {
+            <FluentAnchor Href="/cloud-files" Appearance="Appearance.Outline">@CloudFilesWords.SeeFiles</FluentAnchor>
+        }
+    </Actions>
 </PageHeader>
 
 @{
@@ -20,6 +28,7 @@
     var account = Accounts.Current;
     var ready = account.IsComplete;
     var busy = status.Busy || _working;
+    var waiting = Sync.WaitingFor;
     var keptHere = Journal.Entries().Where(e => e.State == CloudSyncState.KeptHere).ToList();
 }
 
@@ -161,8 +170,8 @@
                 </div>
             </div>
             <div class="ss-row">
-                <FluentButton Appearance="Appearance.Accent" Disabled="@(busy || SignIn.SignedInAs is null)" OnClick="SendAsync">Send my files</FluentButton>
-                <FluentButton Appearance="Appearance.Outline" Disabled="@(busy || SignIn.SignedInAs is null)" OnClick="BringBackAsync">Bring files back</FluentButton>
+                <FluentButton Appearance="Appearance.Accent" Disabled="@(busy || waiting is not null || SignIn.SignedInAs is null)" OnClick="SendAsync">Send my files</FluentButton>
+                <FluentButton Appearance="Appearance.Outline" Disabled="@(busy || waiting is not null || SignIn.SignedInAs is null)" OnClick="BringBackAsync">Bring files back</FluentButton>
                 @if (busy)
                 {
                     <FluentButton Appearance="Appearance.Outline" OnClick="Stop">Stop</FluentButton>
@@ -174,10 +183,10 @@
             }
             else if (status.Busy)
             {
-                <p role="status">@(status.Current is null ? "Working…" : "Working on " + System.IO.Path.GetFileName(status.Current))</p>
+                <p role="status">@CloudFilesPresenter.Work(status)</p>
                 @if (status.TotalBytes > 0)
                 {
-                    <FluentProgress Min="0" Max="100" Value="@((int)(status.SentBytes * 100 / status.TotalBytes))" aria-label="Progress" />
+                    <FluentProgress Min="0" Max="100" Value="@CloudFilesPresenter.Percent(status)" aria-label="Progress" />
                 }
             }
             else if (status.Message is not null)
@@ -188,7 +197,12 @@
             {
                 <p class="ss-field-hint">Sign in above before sending or bringing back files.</p>
             }
+            @if (waiting is not null)
+            {
+                <p class="ss-field-hint" role="status">@waiting</p>
+            }
             <p class="ss-muted">Sent: @status.Sent · Brought back: @status.BroughtBack · Kept on this PC only: @keptHere.Count</p>
+            <p class="ss-field-hint">@CloudFilesWords.FormatsNote</p>
         </section>
 
         @if (keptHere.Count > 0)
@@ -230,6 +244,7 @@
         Watch(h => Sync.Changed += h, h => Sync.Changed -= h);
         Watch(h => SignIn.Changed += h, h => SignIn.Changed -= h);
         Watch(h => Accounts.Changed += h, h => Accounts.Changed -= h);
+        Watch(Activity);
     }
 
     private void ConnectSetup()
@@ -307,7 +322,12 @@
         _problem = null;
     }
 
-    private void Stop() => _cts?.Cancel();
+    // Stops a sign-in this page is waiting on, and a send or bring-back from any page (the Cloud files page can start one too).
+    private void Stop()
+    {
+        _cts?.Cancel();
+        Sync.Stop();
+    }
 
     private Task SignInAsync() => RunAsync(async token =>
     {

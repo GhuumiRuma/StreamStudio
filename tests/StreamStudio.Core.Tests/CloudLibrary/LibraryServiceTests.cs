@@ -28,9 +28,54 @@ public sealed class LibraryServiceTests
 
         Assert.Equal(CloudAssetState.Pending, started.Asset.State);
         Assert.NotNull(started.Grant);
-        Assert.Contains($"assets/{started.Asset.AssetId}/v1", started.Grant!.Url);
+        Assert.Contains($"assets/{started.Asset.AssetId}/v2.mp4", started.Grant!.Url);
         Assert.Equal(_clock.GetUtcNow() + CloudLibraryRules.GrantLifetime, started.Grant.ExpiresAt);
         Assert.Equal(1000, (await Service().ListAsync(CancellationToken.None)).UsedBytes);
+    }
+
+    [Theory]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Clip, "video/mp4", "Clip.mp4", ".mp4")]
+    [InlineData(CloudAssetKind.Audio, CloudAssetRole.Sound, "audio/mpeg", "Cheer.mp3", ".mp3")]
+    [InlineData(CloudAssetKind.Image, CloudAssetRole.Artwork, "image/png", "Logo.png", ".png")]
+    [InlineData(CloudAssetKind.Image, CloudAssetRole.Artwork, "image/jpeg", "Photo.jpeg", ".jpg")]
+    [InlineData(CloudAssetKind.Image, CloudAssetRole.Artwork, "image/gif", "Wave.gif", ".gif")]
+    public async Task Every_kind_of_file_is_stored_under_a_name_that_ends_with_its_format(
+        CloudAssetKind kind, CloudAssetRole role, string mime, string name, string extension)
+    {
+        var started = await Service().StartAsync(Request() with { Kind = kind, Role = role, MimeType = mime, Name = name }, CancellationToken.None);
+
+        Assert.Equal(2, started.Asset.AssetVersion);
+        Assert.EndsWith($"assets/{started.Asset.AssetId}/v2{extension}", started.Grant!.Url);
+    }
+
+    [Fact]
+    public async Task A_file_stored_before_the_formats_were_kept_to_is_still_read_by_its_old_name()
+    {
+        var legacy = new CloudAsset
+        {
+            AssetId = new string('c', 32),
+            AssetVersion = 1,
+            Kind = CloudAssetKind.Video,
+            Role = CloudAssetRole.Recording,
+            Name = "Old stream.mp4",
+            MimeType = "video/mp4",
+            Bytes = 1000,
+            Sha256 = new string('d', 64),
+            State = CloudAssetState.Committed,
+            CreatedAt = _clock.GetUtcNow()
+        };
+        await _catalog.UpdateAsync(assets =>
+        {
+            assets.Add(legacy);
+            return 0;
+        }, CancellationToken.None);
+        _store.Lengths[$"assets/{legacy.AssetId}/v1"] = 1000;
+
+        var grant = await Service().DownloadAsync(legacy.AssetId, CancellationToken.None);
+        Assert.Equal($"read:assets/{legacy.AssetId}/v1", grant.Url);
+
+        await Service().DeleteAsync(legacy.AssetId, CancellationToken.None);
+        Assert.Empty(_store.Lengths);
     }
 
     [Fact]
@@ -65,17 +110,35 @@ public sealed class LibraryServiceTests
         await Assert.ThrowsAsync<LibraryException>(() => service.StartAsync(Request(CloudLibraryRules.MaxAssetBytes + 1), CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Artwork, "video/webm", "Sticker.webm")]
+    [InlineData(CloudAssetKind.Audio, CloudAssetRole.Sound, "audio/wav", "Cheer.wav")]
+    [InlineData(CloudAssetKind.Audio, CloudAssetRole.Sound, "audio/ogg", "Cheer.ogg")]
+    [InlineData(CloudAssetKind.Image, CloudAssetRole.Artwork, "image/webp", "Logo.webp")]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Recording, "video/mp4", "Stream.mov")]
+    [InlineData(CloudAssetKind.Audio, CloudAssetRole.Sound, "audio/mpeg", "Cheer.wav")]
+    [InlineData(CloudAssetKind.Image, CloudAssetRole.Artwork, "image/png", "Logo")]
+    public async Task Start_only_takes_the_formats_the_library_keeps_under_a_name_that_says_so(
+        CloudAssetKind kind, CloudAssetRole role, string mime, string name)
+    {
+        var ex = await Assert.ThrowsAsync<LibraryException>(() =>
+            Service().StartAsync(Request() with { Kind = kind, Role = role, MimeType = mime, Name = name }, CancellationToken.None));
+
+        Assert.Equal(CloudProblemKind.Invalid, ex.Kind);
+        Assert.Empty((await Service().ListAsync(CancellationToken.None)).Assets);
+    }
+
     [Fact]
     public async Task Complete_seals_the_object_and_commits_when_the_length_matches()
     {
         var service = Service();
         var started = await service.StartAsync(Request(), CancellationToken.None);
-        _store.Lengths[CloudLibraryRules.BlobName(started.Asset.AssetId, 1)] = 1000;
+        _store.Lengths[CloudLibraryRules.BlobName(started.Asset)] = 1000;
 
         var done = await service.CompleteAsync(started.Asset.AssetId, CancellationToken.None);
 
         Assert.Equal(CloudAssetState.Committed, done.State);
-        Assert.Contains(CloudLibraryRules.BlobName(started.Asset.AssetId, 1), _store.Sealed);
+        Assert.Contains(CloudLibraryRules.BlobName(started.Asset), _store.Sealed);
         Assert.Null((await service.StartAsync(Request(), CancellationToken.None)).Grant);
     }
 
@@ -84,7 +147,7 @@ public sealed class LibraryServiceTests
     {
         var service = Service();
         var started = await service.StartAsync(Request(), CancellationToken.None);
-        var name = CloudLibraryRules.BlobName(started.Asset.AssetId, 1);
+        var name = CloudLibraryRules.BlobName(started.Asset);
 
         Assert.Equal(CloudProblemKind.NotReady,
             (await Assert.ThrowsAsync<LibraryException>(() => service.CompleteAsync(started.Asset.AssetId, CancellationToken.None))).Kind);
@@ -103,7 +166,7 @@ public sealed class LibraryServiceTests
         var id = started.Asset.AssetId;
         await Assert.ThrowsAsync<LibraryException>(() => service.DownloadAsync(id, CancellationToken.None));
 
-        _store.Lengths[CloudLibraryRules.BlobName(id, 1)] = 1000;
+        _store.Lengths[CloudLibraryRules.BlobName(started.Asset)] = 1000;
         await service.CompleteAsync(id, CancellationToken.None);
         Assert.StartsWith("read:", (await service.DownloadAsync(id, CancellationToken.None)).Url);
 

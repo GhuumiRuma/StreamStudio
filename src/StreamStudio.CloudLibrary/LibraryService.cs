@@ -4,7 +4,8 @@ namespace StreamStudio.CloudLibrary;
 /// reaches it: the caller has already been checked.</summary>
 internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store, TimeProvider clock)
 {
-    private const int Version = 1;
+    // Version 2 keeps each file in an object whose name ends with its format ("v2.mp4"). Files stored as version 1 are still read the old way.
+    private const int Version = 2;
 
     public async Task<CloudLibraryListing> ListAsync(CancellationToken cancellationToken)
     {
@@ -67,7 +68,7 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
         var asset = await FindAsync(assetId, cancellationToken);
         if (asset.State == CloudAssetState.Committed) return asset;
 
-        var name = CloudLibraryRules.BlobName(asset.AssetId, asset.AssetVersion);
+        var name = CloudLibraryRules.BlobName(asset);
         var length = await store.LengthAsync(name, cancellationToken)
             ?? throw new LibraryException(CloudProblemKind.NotReady, "The upload hasn't finished yet.");
         if (length != asset.Bytes)
@@ -96,7 +97,7 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
         {
             AssetId = asset.AssetId,
             AssetVersion = asset.AssetVersion,
-            Url = await store.ReadUrlAsync(CloudLibraryRules.BlobName(asset.AssetId, asset.AssetVersion), expires, cancellationToken),
+            Url = await store.ReadUrlAsync(CloudLibraryRules.BlobName(asset), expires, cancellationToken),
             ExpiresAt = expires
         };
     }
@@ -105,7 +106,7 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
     {
         var asset = await FindAsync(assetId, cancellationToken);
         // The bytes go first: if this fails the entry stays and the delete can be tried again.
-        await store.DeleteAsync(CloudLibraryRules.BlobName(asset.AssetId, asset.AssetVersion), cancellationToken);
+        await store.DeleteAsync(CloudLibraryRules.BlobName(asset), cancellationToken);
         await catalog.UpdateAsync(assets => assets.RemoveAll(a => a.AssetId == assetId), cancellationToken);
     }
 
@@ -116,7 +117,7 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
         {
             AssetId = asset.AssetId,
             AssetVersion = asset.AssetVersion,
-            Url = await store.WriteUrlAsync(CloudLibraryRules.BlobName(asset.AssetId, asset.AssetVersion), expires, cancellationToken),
+            Url = await store.WriteUrlAsync(CloudLibraryRules.BlobName(asset), expires, cancellationToken),
             ExpiresAt = expires
         };
     }
@@ -136,7 +137,7 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
             assets => assets.Where(a => a.State == CloudAssetState.Pending && a.CreatedAt < cutoff).ToList(), cancellationToken);
         foreach (var asset in expired)
         {
-            await store.DeleteAsync(CloudLibraryRules.BlobName(asset.AssetId, asset.AssetVersion), cancellationToken);
+            await store.DeleteAsync(CloudLibraryRules.BlobName(asset), cancellationToken);
             await catalog.UpdateAsync(assets => assets.RemoveAll(a => a.AssetId == asset.AssetId && a.State == CloudAssetState.Pending),
                 cancellationToken);
         }

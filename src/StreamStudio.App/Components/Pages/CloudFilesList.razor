@@ -1,0 +1,93 @@
+@* The files in the folder chosen on the Cloud files page. It redraws only when the list, folder, search or order changes,
+   so upload progress elsewhere on the page never repaints a long table. *@
+@using StreamStudio.CloudLibrary
+@using StreamStudio.Core.Presentation.CloudLibrary
+
+@{
+    _drawn = (Rows, Folder, Search, Sort);
+    var shown = CloudFilesPresenter.Visible(Rows, Folder, Search, Sort);
+    var total = CloudFilesPresenter.Count(Rows, Folder);
+}
+<div class="cloud-list">
+    <p class="cloud-list-count" role="status">@CloudFilesWords.Showing(shown.Count, total)</p>
+    @if (total == 0)
+    {
+        <p class="cloud-list-empty">@(CloudFilesPresenter.IsVideoFolder(Folder) && Folder != CloudFolder.Exports ? CloudFilesWords.EmptyVideos : CloudFilesWords.EmptyFolder(Folder))</p>
+    }
+    else if (shown.Count == 0)
+    {
+        <p class="cloud-list-empty">@CloudFilesWords.NoMatches(Search)</p>
+    }
+    else
+    {
+        <table class="cloud-table">
+            <caption class="ss-visually-hidden">@CloudFilesWords.TableCaption(Folder, shown.Count)</caption>
+            <thead>
+                <tr>
+                    <th scope="col">@CloudFilesWords.ColumnName</th>
+                    <th scope="col" class="cloud-col-type">@CloudFilesWords.ColumnType</th>
+                    <th scope="col" class="cloud-num">@CloudFilesWords.ColumnSize</th>
+                    <th scope="col">@CloudFilesWords.ColumnAdded</th>
+                    <th scope="col">@CloudFilesWords.ColumnStatus</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in shown)
+                {
+                    <tr @key="row.AssetId">
+                        <th scope="row" class="cloud-name">
+                            <span class="cloud-with-glyph">
+                                @Glyph(KindIcon(row.Asset.Kind))
+                                <span class="cloud-name-text">@row.Name</span>
+                            </span>
+                        </th>
+                        <td class="cloud-col-type">@row.TypeTag</td>
+                        <td class="cloud-num">@row.SizeText</td>
+                        <td>@row.AddedText</td>
+                        <td>
+                            <span class="cloud-with-glyph">
+                                @Glyph(StatusIcon(row))
+                                <span>@CloudFilesPresenter.Status(row)</span>
+                            </span>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private static readonly Icon VideoIcon = new Icons.Regular.Size16.Video();
+    private static readonly Icon AudioIcon = new Icons.Regular.Size16.MusicNote2();
+    private static readonly Icon ImageIcon = new Icons.Regular.Size16.Image();
+    private static readonly Icon SendingIcon = new Icons.Regular.Size16.CloudArrowUp();
+    private static readonly Icon OnThisPcIcon = new Icons.Regular.Size16.CloudCheckmark();
+    private static readonly Icon OnlyInLibraryIcon = new Icons.Regular.Size16.Cloud();
+
+    private (IReadOnlyList<CloudFileRow>? Rows, CloudFolder Folder, string? Search, CloudSort Sort) _drawn;
+
+    /// <summary>Every file in the library. The page keeps the same list until the library's files change.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<CloudFileRow> Rows { get; set; } = [];
+
+    [Parameter] public CloudFolder Folder { get; set; }
+
+    [Parameter] public string Search { get; set; } = "";
+
+    [Parameter] public CloudSort Sort { get; set; }
+
+    protected override bool ShouldRender() =>
+        !ReferenceEquals(_drawn.Rows, Rows) || _drawn.Folder != Folder || _drawn.Search != Search || _drawn.Sort != Sort;
+
+    private static Icon KindIcon(CloudAssetKind kind) => kind switch
+    {
+        CloudAssetKind.Video => VideoIcon,
+        CloudAssetKind.Audio => AudioIcon,
+        _ => ImageIcon,
+    };
+
+    private static Icon StatusIcon(CloudFileRow row) => !row.Ready ? SendingIcon : row.OnThisPc ? OnThisPcIcon : OnlyInLibraryIcon;
+
+    // Plain inline SVG rather than a FluentIcon per cell, so a long list isn't thousands of extra components.
+    private static RenderFragment Glyph(Icon icon) => @<svg class="cloud-glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false">@((MarkupString)icon.Content)</svg>;
+}

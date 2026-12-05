@@ -1,0 +1,277 @@
+@* Cloud files: everything the cloud library holds, as folders and a list that keeps itself up to date while the page is open.
+   Looking only reads the library's list. Resync videos and Clear videos start from here, and sending is held while a stream or recording is running. *@
+@page "/cloud-files"
+@inherits ModelComponent<CloudFilesModel>
+@using System.Globalization
+@using StreamStudio.CloudLibrary
+@using StreamStudio.Core.CloudLibrary
+@using StreamStudio.Core.Presentation.CloudLibrary
+
+<PageTitle>@CloudFilesWords.PageName</PageTitle>
+
+@{
+    var state = Model.State;
+    var ready = state.Phase == CloudFilesPhase.Ready;
+    var stale = ready && state.Problem is not null;
+    var clock = state.UpdatedAt is { } looked ? CloudFilesPresenter.Clock(looked, TimeZoneInfo.Local, CultureInfo.CurrentCulture) : null;
+    var busy = state.Working || state.Sync.Busy;
+    var showStrip = ready && (busy || state.Sync.Message is not null || state.WaitingFor is not null);
+
+    // The window must not outlive the list it was worked out from, and it always shows the list as it is now.
+    if (!ready) _clearOpen = false;
+    if (_clearOpen) _plan = CloudFilesPresenter.Plan(state.Rows, _includeOnlyInLibrary);
+}
+<PageHeader Title="@CloudFilesWords.PageName">
+    <Description>@CloudFilesWords.PageDescription</Description>
+    <Actions>
+        @if (ready)
+        {
+            <StatusChip Kind="@(stale ? ChipKind.Warning : ChipKind.Ok)" Text="@(stale ? CloudFilesWords.NotUpToDate : CloudFilesWords.UpToDate)" />
+            @if (clock is not null)
+            {
+                <span class="cloud-files-checked">@CloudFilesWords.Checked(clock)</span>
+            }
+            <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.ArrowClockwise())" OnClick="@Model.RefreshNow">@(state.Refreshing ? CloudFilesWords.Refreshing : CloudFilesWords.Refresh)</FluentButton>
+        }
+    </Actions>
+</PageHeader>
+
+<div class="cloud-files">
+    @if (state.Notice is { } notice)
+    {
+        <div class="ss-warning cloud-files-notice" role="alert">
+            <span class="cloud-files-notice-text">@notice</span>
+            <button type="button" class="cloud-files-dismiss" aria-label="@CloudFilesWords.DismissLabel" title="@CloudFilesWords.DismissLabel" @onclick="Model.DismissNotice">×</button>
+        </div>
+    }
+
+    @if (ready && state.Problem is { } problem)
+    {
+        <p class="ss-warning cloud-files-banner" role="status">@CloudFilesWords.StaleProblem(problem, clock)</p>
+    }
+
+    @if (showStrip)
+    {
+        <div class="ss-note cloud-files-strip">
+            <div class="cloud-files-strip-body">
+                @if (busy)
+                {
+                    <div class="cloud-files-strip-line cloud-files-strip-work">
+                        <span class="cloud-files-strip-icon" aria-hidden="true"><FluentProgressRing Style="width: 16px; height: 16px;" /></span>
+                        <span class="cloud-files-strip-text" role="status">@CloudFilesPresenter.Work(state.Sync)</span>
+                        @if (state.Sync.Busy)
+                        {
+                            <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Stop())" OnClick="@Model.StopWork">@CloudFilesWords.Stop</FluentButton>
+                        }
+                    </div>
+                    @if (state.Sync.Busy && state.Sync.TotalBytes > 0)
+                    {
+                        <FluentProgress Min="0" Max="100" Value="@CloudFilesPresenter.Percent(state.Sync)" aria-label="Progress" />
+                    }
+                }
+                else if (state.Sync.Message is { } message)
+                {
+                    <div class="cloud-files-strip-line">
+                        <span class="cloud-files-strip-icon" aria-hidden="true"><FluentIcon Value="@InfoIcon" Color="Color.Custom" CustomColor="currentColor" /></span>
+                        <span class="cloud-files-strip-text" role="status">@message</span>
+                    </div>
+                }
+                @if (state.WaitingFor is { } holdText)
+                {
+                    <div class="cloud-files-strip-line">
+                        <span class="cloud-files-strip-icon" aria-hidden="true"><FluentIcon Value="@ClockIcon" Color="Color.Custom" CustomColor="currentColor" /></span>
+                        <span class="cloud-files-strip-text" role="status">@holdText</span>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    @if (state.Phase == CloudFilesPhase.NotSetUp)
+    {
+        <EmptyState Title="@CloudFilesWords.NotSetUpTitle" Emoji="☁️">
+            <ChildContent><p>@CloudFilesWords.NotSetUpBody</p></ChildContent>
+            <Actions><FluentAnchor Href="/cloud-library" Appearance="Appearance.Accent">@CloudFilesWords.SetUp</FluentAnchor></Actions>
+        </EmptyState>
+    }
+    else if (state.Phase == CloudFilesPhase.SignedOut)
+    {
+        <EmptyState Title="@CloudFilesWords.SignedOutTitle" Emoji="☁️">
+            <ChildContent><p>@CloudFilesWords.SignedOutBody</p></ChildContent>
+            <Actions><FluentButton Appearance="Appearance.Accent" Disabled="@state.SigningIn" OnClick="@Model.SignInAsync">@(state.SigningIn ? CloudFilesWords.SigningIn : CloudFilesWords.SignIn)</FluentButton></Actions>
+        </EmptyState>
+    }
+    else if (state.Phase == CloudFilesPhase.Loading)
+    {
+        <div class="cloud-files-loading">
+            <p class="ss-muted" role="status">@CloudFilesWords.Loading</p>
+            <div class="cloud-files-skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+        </div>
+    }
+    else if (state.Phase == CloudFilesPhase.Unavailable)
+    {
+        <EmptyState Title="@CloudFilesWords.UnavailableTitle" Emoji="☁️">
+            <ChildContent><p>@(state.Problem ?? CloudFilesWords.CouldNotReach)</p></ChildContent>
+            <Actions><FluentButton Appearance="Appearance.Accent" OnClick="@Model.RefreshNow">@(state.Refreshing ? CloudFilesWords.Refreshing : CloudFilesWords.TryAgain)</FluentButton></Actions>
+        </EmptyState>
+    }
+    else if (state.Rows.Count == 0)
+    {
+        <EmptyState Title="@CloudFilesWords.EmptyLibraryTitle" Emoji="📂">
+            <ChildContent><p>@CloudFilesWords.EmptyLibraryBody</p></ChildContent>
+            <Actions>
+                <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size16.ArrowSync())" Disabled="@(busy || state.WaitingFor is not null)" OnClick="@Model.ResyncAsync">@CloudFilesWords.Resync</FluentButton>
+                <FluentAnchor Href="/cloud-library">@CloudFilesWords.OpenLibrary</FluentAnchor>
+            </Actions>
+        </EmptyState>
+    }
+    else
+    {
+        var almostFull = state.LimitBytes > 0 && state.UsedBytes * 10 >= state.LimitBytes * 9;
+        <div class="ss-card cloud-files-frame">
+            <div class="cloud-files-usage">
+                <span>@CloudFilesWords.Usage(state.UsedBytes, state.LimitBytes)</span>
+                @if (state.LimitBytes > 0)
+                {
+                    <span class="cloud-files-meter" aria-hidden="true"><span class="@(almostFull ? "cloud-files-meter-fill is-full" : "cloud-files-meter-fill")" style="width: @MeterPercent(state)%"></span></span>
+                }
+                @if (almostFull)
+                {
+                    <span class="cloud-files-full"><FluentIcon Value="@WarningIcon" Color="Color.Custom" CustomColor="currentColor" /> @CloudFilesWords.AlmostFull</span>
+                }
+            </div>
+            <div class="cloud-files-panes">
+                <nav class="cloud-files-tree" aria-label="@CloudFilesWords.FoldersLabel">
+                    <ul role="list">
+                        @foreach (var folder in TopFolders)
+                        {
+                            <li @key="folder">
+                                @FolderButton(state, folder)
+                                @if (folder == CloudFolder.Videos)
+                                {
+                                    <ul role="list">
+                                        @foreach (var inner in VideoFolders)
+                                        {
+                                            <li @key="inner">@FolderButton(state, inner)</li>
+                                        }
+                                    </ul>
+                                }
+                            </li>
+                        }
+                    </ul>
+                </nav>
+                <div class="cloud-files-main">
+                    <div class="cloud-files-controls">
+                        <div class="cloud-files-search">
+                            <label class="ss-visually-hidden" for="cloud-files-search">@CloudFilesWords.SearchLabel</label>
+                            <input id="cloud-files-search" type="search" class="ss-input" maxlength="100" autocomplete="off" spellcheck="false"
+                                   placeholder="@CloudFilesWords.SearchPlaceholder"
+                                   @bind:get="state.Search" @bind:set="Model.SetSearch" @bind:event="oninput" />
+                        </div>
+                        <div class="cloud-files-sort">
+                            <label class="ss-visually-hidden" for="cloud-files-sort">@CloudFilesWords.SortLabel</label>
+                            <EnumSelect TEnum="CloudSort" id="cloud-files-sort" Value="state.Sort" Label="CloudFilesWords.SortName" ValueChanged="Model.SetSort" />
+                        </div>
+                    </div>
+                    @if (CloudFilesPresenter.IsVideoFolder(state.Folder))
+                    {
+                        <div class="cloud-files-videos">
+                            <div class="cloud-files-action">
+                                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.ArrowSync())" Disabled="@(busy || state.WaitingFor is not null)" OnClick="@Model.ResyncAsync">@CloudFilesWords.Resync</FluentButton>
+                                <p class="ss-field-hint">@CloudFilesWords.ResyncHint</p>
+                            </div>
+                            <div class="cloud-files-action">
+                                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Delete())" Disabled="@(busy || CloudFilesPresenter.Count(state.Rows, CloudFolder.Videos) == 0)" OnClick="OpenClear">@CloudFilesWords.Clear</FluentButton>
+                                <p class="ss-field-hint">@CloudFilesWords.ClearHint</p>
+                            </div>
+                        </div>
+                    }
+                    <CloudFilesList Rows="@state.Rows" Folder="@state.Folder" Search="@state.Search" Sort="@state.Sort" />
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<StudioDialog Open="@_clearOpen" Title="@CloudFilesWords.ClearTitle" OnClose="CloseClear">
+    <ChildContent>
+        <div class="ss-stack">
+            <p class="cloud-files-plan">@CloudFilesWords.ClearPlan(_plan.Count, _plan.Bytes)</p>
+            <p class="ss-muted cloud-files-para">@CloudFilesWords.ClearSafe</p>
+            @if (_plan.OnlyInLibraryCount > 0)
+            {
+                <label class="ss-check cloud-files-option">
+                    <input type="checkbox" checked="@_includeOnlyInLibrary" @onchange="e => _includeOnlyInLibrary = e.Value is true" />
+                    <span>@CloudFilesWords.CloudOnlyOption(_plan.OnlyInLibraryCount, _plan.OnlyInLibraryBytes)</span>
+                </label>
+                @if (!_includeOnlyInLibrary)
+                {
+                    <p class="ss-field-hint cloud-files-para">@CloudFilesWords.CloudOnlyStays(_plan.OnlyInLibraryCount)</p>
+                }
+            }
+            @if (state.WaitingFor is { } holdNote)
+            {
+                <p class="ss-field-hint cloud-files-para">@holdNote</p>
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        <FluentButton Appearance="Appearance.Stealth" OnClick="CloseClear">@CloudFilesWords.Cancel</FluentButton>
+        <FluentButton Appearance="Appearance.Outline" Disabled="@(busy || _plan.Count == 0)" OnClick="() => Clear(false)">@CloudFilesWords.Remove</FluentButton>
+        <FluentButton Appearance="Appearance.Accent" Disabled="@(busy || _plan.Count == 0 || state.WaitingFor is not null)" OnClick="() => Clear(true)">@CloudFilesWords.RemoveAndResync</FluentButton>
+    </Footer>
+</StudioDialog>
+
+@code {
+    private static readonly CloudFolder[] TopFolders = [CloudFolder.All, CloudFolder.Videos, CloudFolder.Sounds, CloudFolder.Artwork];
+    private static readonly CloudFolder[] VideoFolders = [CloudFolder.Recordings, CloudFolder.Clips, CloudFolder.Exports];
+    private static readonly Icon FolderIcon = new Icons.Regular.Size16.Folder();
+    private static readonly Icon OpenFolderIcon = new Icons.Regular.Size16.FolderOpen();
+    private static readonly Icon InfoIcon = new Icons.Regular.Size16.Info();
+    private static readonly Icon ClockIcon = new Icons.Regular.Size16.Clock();
+    private static readonly Icon WarningIcon = new Icons.Regular.Size16.Warning();
+
+    private bool _clearOpen;
+    private bool _includeOnlyInLibrary;
+    private CloudClearPlan _plan = CloudFilesPresenter.Plan([], false);
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Model.Start();
+    }
+
+    private void OpenClear()
+    {
+        _includeOnlyInLibrary = false;
+        _clearOpen = true;
+    }
+
+    private void CloseClear()
+    {
+        _clearOpen = false;
+        _includeOnlyInLibrary = false;
+    }
+
+    // The window closes first and progress shows above the list. The model catches everything, so nothing is left unobserved.
+    private void Clear(bool resync)
+    {
+        var plan = _plan;
+        CloseClear();
+        _ = Model.ClearAsync(plan, resync);
+    }
+
+    // A whole number keeps the width valid in every culture, and a library with anything in it always shows a sliver.
+    private static int MeterPercent(CloudFilesState state) =>
+        state.LimitBytes <= 0 ? 0 : (int)Math.Clamp(state.UsedBytes * 100 / state.LimitBytes, state.UsedBytes > 0 ? 1 : 0, 100);
+
+    private RenderFragment FolderButton(CloudFilesState state, CloudFolder folder)
+    {
+        var on = state.Folder == folder;
+        return @<button type="button" class="@(on ? "cloud-folder cloud-folder-on" : "cloud-folder")" aria-current="@(on ? "true" : null)" @onclick="() => Model.SelectFolder(folder)">
+            <span class="cloud-folder-icon" aria-hidden="true"><FluentIcon Value="@(on ? OpenFolderIcon : FolderIcon)" Color="Color.Custom" CustomColor="currentColor" /></span>
+            <span class="cloud-folder-name">@CloudFilesWords.FolderName(folder)</span>
+            <span class="cloud-folder-count">@CloudFilesPresenter.Count(state.Rows, folder)</span>
+        </button>;
+    }
+}

@@ -696,8 +696,9 @@ for you. A full disk or a recording problem is shown beside Go Live and does not
 ### Keep a private copy in your own cloud library
 
 **Cloud library** is an optional off-PC copy of finished videos, clips, sounds and artwork. Stream Studio
-never sends or moves anything by itself. After setup, you choose **Send my files** or **Bring files back**.
-The library belongs to your own Azure subscription, stays private, and accepts only your Microsoft account.
+never sends or moves anything by itself. After setup, you choose **Send my files** or **Bring files back**,
+and **Cloud files** shows you what the library holds. The library belongs to your own Azure subscription,
+stays private, and accepts only your Microsoft account.
 
 The Azure setup is a one-time operator task. It creates billable Azure resources, so check the subscription
 and estimated cost before continuing. The command needs PowerShell 7, the .NET 10 SDK, Azure CLI and Azure
@@ -714,6 +715,77 @@ Functions Core Tools. With those installed:
 The setup code contains IDs and addresses, not a password. Removing the library in Stream Studio forgets the
 connection on this PC; it does not delete the Azure resources or the files in them. Delete the resource group
 and the app registration in Azure when you no longer want to pay for or keep the cloud library.
+
+#### See what's in your library
+
+Open **Cloud files** in the sidebar to see everything the library holds, like a folder window. Pick a folder
+from the list: **All files**, **Videos** (your recordings, clips and exports together), **Recordings**, **Clips**,
+**Exports**, **Sounds** or **Artwork**. Search by name or type, and sort by **Newest first**, **Oldest first**,
+**Name (A to Z)** or **Largest first**. Each file shows its type, size, when it was added and whether it's
+**Sending…**, **On this PC too** or **Only in your library**. A line above the files shows how much of the library
+is used. Sounds and pictures you add on Stream Studio's pages are saved on your PC under a long string of letters
+and numbers, so that's the name the library shows for them.
+
+The list keeps itself up to date while the page is open: about every 15 seconds, every few seconds while
+something is being sent or stored, and every 30 seconds while a stream or a recording is running. **Refresh**
+looks straight away. The page only looks quietly in the background, so it never opens a sign-in window by itself:
+if you're signed out, it says so and offers **Sign in with Microsoft**. If the library can't be reached, the page
+keeps the last list, says when it was from, and tries again after 15 seconds, then 30, then every minute.
+
+#### Which formats are sent
+
+The library keeps only a few kinds of file, so everything in it opens on any device: videos as **MP4**, sounds
+as **MP3**, and pictures as **PNG**, **JPG** (or **JPEG**) or **GIF**. **Send my files** sends every file in one
+of those formats. Stream Studio goes by what's inside a file, not by its name, so a file with the wrong ending
+is still treated as what it really is.
+
+| On your PC | In your library |
+|---|---|
+| A finished recording or clip (`.mp4`) | Sent exactly as it is. A long video is never re-encoded. |
+| An MP3 sound | Sent as it is. |
+| A WAV or Ogg sound | Converted to MP3 first. |
+| A PNG, JPG, JPEG or GIF picture | Sent as it is. A JPEG keeps its own `.jpg` or `.jpeg` ending. |
+| A still WebP picture | Converted to PNG first. |
+| An animated WebP picture | Converted to GIF first. |
+| A WebM sticker | Not sent. The library doesn't keep WebM stickers, so it stays on this PC. |
+
+The library's copy gets the new ending (`Fight night.wav` becomes `Fight night.mp3`). Your original file is
+never changed or deleted: the converting is done on a temporary copy that's removed once it has been sent.
+Converting uses the streaming tools, so until they're installed (**Install streaming tools** on **Go Live**)
+those files stay on your PC and the run says how many are waiting. A file the library can't keep at all (it's
+empty, too large, or a kind of file it doesn't take, such as a WebM sticker) stays on your PC too. **Cloud
+library** lists it under **Kept on this PC only**, with the reason, and looks at it again only after the file
+changes or you press **Try again**.
+
+#### Sending waits while you stream or record
+
+**Send my files**, **Bring files back**, **Resync videos** and **Remove and resync** don't start while a stream
+or a recording is running. Their buttons are switched off, with a note that says why. If you go live or start
+recording while one of them is running, it stops there: what was already sent or brought back is kept, and
+nothing starts again by itself. When you're finished, press the button again and it carries on with what's left.
+
+That way Stream Studio never reads a recording that's still being written, and never competes with your stream
+for the disk or the connection. As a second safeguard, a file that another program still has open is skipped
+and tried again next time. **Bring files back** only takes files the library has finished storing, never one
+that's still being sent to it. **Clear videos…** and the **Cloud files** list keep working while you're live,
+because they don't touch anything on your PC.
+
+#### Clear your videos and send them again
+
+On **Cloud files**, **Resync videos** sends the recordings and clips on this PC that the library is missing. It
+checks the library's real list first, so a video that was removed from the library is sent again, and one the
+library turned down earlier gets another look.
+
+**Clear videos…** removes your videos (recordings, clips and exports) from the library. It asks first, and says
+how many videos and how much space will go. Your recordings and clips on this PC aren't touched, and you can send
+them again at any time. Choose **Remove** to clear them, or **Remove and resync** to clear them and send the
+recordings and clips on this PC again straight away, so the library ends up matching those folders.
+
+A video that is **only in your library** (it's no longer on this PC) would be gone for good, so it stays unless
+you tick **Also remove … only in your library**. **Remove** checks again right before each video goes, so a
+recording that was deleted or moved after the list was shown is left in your library too, and the result says
+how many were left. Sounds and artwork are never removed by **Clear videos…**.
+Nothing on these pages ever deletes a file on your PC.
 
 Stream keys are like passwords. Stream Studio hides them on screen, encrypts them on disk and masks them
 in every log and error message. It sends them to Twitch, YouTube and Kick only over a secure connection
@@ -2358,7 +2430,7 @@ send media, those files go to your library. See the [privacy notice](PRIVACY.md)
 | Folder | What's in it |
 |---|---|
 | `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private [News](#news-produce-a-news-broadcast) rundown, teleprompter scripts, transition choice, theme, network name and slogan, and links to recorded takes; the scripts and take links are never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `cloud-account.json` (the public connection details for your [cloud library](#keep-a-private-copy-in-your-own-cloud-library)), `cloud-library.json` (which files were sent and which were kept here), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch, Kick and YouTube sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
-| `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
+| `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked), the temporary copies Stream Studio converts before sending a file to your [cloud library](#keep-a-private-copy-in-your-own-cloud-library) (`runtime\cloud-convert`, deleted once sent) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
 | `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |
 
