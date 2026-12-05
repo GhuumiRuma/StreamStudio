@@ -48,6 +48,9 @@ public sealed class AppPaths
     /// <summary>Where cloud downloads wait until they've been checked and imported.</summary>
     public string CloudDownloadsDir => Path.Combine(LocalRoot, "runtime", "cloud");
 
+    /// <summary>Where a file waits while it's turned into a format the cloud library keeps, until it has been sent. Emptied at the start of every send.</summary>
+    public string CloudConvertDir => Path.Combine(LocalRoot, "runtime", "cloud-convert");
+
     /// <summary>"My recordings": every sound recorded in the app, kept until she deletes it (never cleaned up automatically, unlike media\ and runtime\).</summary>
     public string RecordingLibraryDir => Path.Combine(RoamingRoot, "recordings");
     public string RecordingLibraryIndexFile => Path.Combine(RecordingLibraryDir, "library.json");

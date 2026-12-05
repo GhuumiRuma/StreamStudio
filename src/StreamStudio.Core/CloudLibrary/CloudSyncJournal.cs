@@ -85,6 +85,31 @@ public sealed class CloudSyncJournal
         lock (_gate) return _files.Values.Any(e => e.AssetId == assetId && e.State == CloudSyncState.Sent) || _broughtBack.Contains(assetId);
     }
 
+    /// <summary>The library files that are also on this PC: sent from here or brought back here, and the file is still there,
+    /// unchanged. A file that has been moved, replaced or deleted since doesn't count, and neither does one that was only skipped.</summary>
+    public IReadOnlySet<string> AssetsOnThisPc()
+    {
+        CloudSyncEntry[] sent;
+        lock (_gate) sent = [.. _files.Values.Where(e => e.State == CloudSyncState.Sent && e.AssetId is not null)];
+
+        // The files are looked at outside the lock, so a slow disk never holds up a send.
+        var here = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in sent)
+        {
+            try
+            {
+                var info = new FileInfo(entry.Path);
+                if (info.Exists && info.Length == entry.Bytes && info.LastWriteTimeUtc.Ticks == entry.ModifiedTicks) here.Add(entry.AssetId!);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // It can't be looked at, so it isn't counted as being here.
+            }
+        }
+
+        return here;
+    }
+
     public void Set(CloudSyncEntry entry)
     {
         lock (_gate)
@@ -100,6 +125,34 @@ public sealed class CloudSyncJournal
         lock (_gate)
         {
             if (_files.Remove(Key(path))) Save();
+        }
+    }
+
+    /// <summary>Forgets every file the test picks, so each is looked at afresh next time. Only the notes go; no file is touched.
+    /// The test runs while the notes are locked, so it must be quick and must not call back in.</summary>
+    public int ForgetWhere(Func<CloudSyncEntry, bool> test)
+    {
+        lock (_gate)
+        {
+            var gone = _files.Where(p => test(p.Value)).Select(p => p.Key).ToList();
+            foreach (var key in gone) _files.Remove(key);
+            if (gone.Count > 0) Save();
+            return gone.Count;
+        }
+    }
+
+    /// <summary>Forgets what is known about library files that have been removed from the library: that they were sent, and that
+    /// they were brought back. A file that is still on this PC is sent again by the next send.</summary>
+    public void ForgetAssets(IReadOnlyCollection<string> assetIds)
+    {
+        if (assetIds.Count == 0) return;
+        var ids = assetIds.ToHashSet(StringComparer.Ordinal);
+        lock (_gate)
+        {
+            var gone = _files.Where(p => p.Value.AssetId is { } id && ids.Contains(id)).Select(p => p.Key).ToList();
+            foreach (var key in gone) _files.Remove(key);
+            var marks = _broughtBack.RemoveWhere(ids.Contains);
+            if (gone.Count + marks > 0) Save();
         }
     }
 

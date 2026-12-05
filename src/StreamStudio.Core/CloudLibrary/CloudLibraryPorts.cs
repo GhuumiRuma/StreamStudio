@@ -1,4 +1,5 @@
 using StreamStudio.CloudLibrary;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.CloudLibrary;
 
@@ -13,6 +14,52 @@ public sealed class CloudLibraryException(CloudProblemKind kind, string message)
 public interface ICloudTokenProvider
 {
     Task<string> GetTokenAsync(CancellationToken cancellationToken);
+
+    /// <summary>A token only when one is ready without showing anything, or null when the person would have to sign in. For work
+    /// nobody asked for, like keeping a screen up to date: it never opens a sign-in window by itself.</summary>
+    Task<string?> GetTokenQuietlyAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>Looks at what the library holds without ever asking the person to sign in, so a screen can keep itself up to date.
+/// The real one is <see cref="CloudLibraryClient"/>.</summary>
+public interface ICloudLibraryLister
+{
+    /// <exception cref="CloudLibraryException">Of kind <see cref="CloudProblemKind.SignInRequired"/> when that needs a visible sign-in.</exception>
+    Task<CloudLibraryListing> ListQuietlyAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>The sign-in the library screens show and start. The real one is <see cref="MsalCloudSignIn"/>.</summary>
+public interface ICloudSignIn : INotifyChanged
+{
+    /// <summary>Who is signed in, or null when nobody is.</summary>
+    string? SignedInAs { get; }
+
+    /// <summary>Opens the Microsoft sign-in in the person's browser, and finishes when they are signed in.</summary>
+    Task SignInAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>What the library's file view needs from the sync: what it is doing, which library files are also on this PC, and the
+/// clean-up of the library's videos. The real one is <see cref="CloudSyncService"/>.</summary>
+public interface ICloudLibrarySync : INotifyChanged
+{
+    CloudSyncStatus Status { get; }
+
+    /// <summary>What is running that holds sending and bringing files back, in plain words, or null when they can go ahead. It is
+    /// worked out each time it is asked.</summary>
+    string? WaitingFor { get; }
+
+    /// <summary>The library files that are also on this PC: a file that was sent from here or brought back here, and still is
+    /// there, unchanged.</summary>
+    IReadOnlySet<string> AssetsOnThisPc();
+
+    Task<bool> ResyncVideosAsync(CancellationToken cancellationToken);
+
+    Task<bool> ClearVideosAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken);
+
+    Task<bool> ClearAndResyncVideosAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken);
+
+    /// <summary>Stops whatever is running, whichever screen started it. Nothing happens when nothing is running.</summary>
+    void Stop();
 }
 
 /// <summary>The calls the upload and download code makes to the library service. The real one is <see cref="CloudLibraryClient"/>.</summary>

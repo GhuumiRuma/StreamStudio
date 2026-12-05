@@ -8,7 +8,7 @@ namespace StreamStudio.Core.CloudLibrary;
 
 /// <summary>Talks to the cloud library service. Only HTTPS, never follows a redirect (so the sign-in token can't be sent
 /// anywhere else), and checks that every signed address points at Azure storage before it is used.</summary>
-public sealed class CloudLibraryClient : ICloudLibraryApi
+public sealed class CloudLibraryClient : ICloudLibraryApi, ICloudLibraryLister
 {
     private readonly HttpClient _http;
     private readonly ICloudTokenProvider _tokens;
@@ -31,6 +31,9 @@ public sealed class CloudLibraryClient : ICloudLibraryApi
 
     public Task<CloudLibraryListing> ListAsync(CancellationToken cancellationToken) =>
         SendAsync<CloudLibraryListing>(HttpMethod.Get, "library/assets", null, cancellationToken);
+
+    public Task<CloudLibraryListing> ListQuietlyAsync(CancellationToken cancellationToken) =>
+        SendAsync<CloudLibraryListing>(HttpMethod.Get, "library/assets", null, cancellationToken, quiet: true);
 
     public async Task<StartUploadResponse> StartUploadAsync(StartUploadRequest request, CancellationToken cancellationToken)
     {
@@ -62,10 +65,15 @@ public sealed class CloudLibraryClient : ICloudLibraryApi
     private static string Segment(string assetId) =>
         CloudLibraryRules.IsAssetId(assetId) ? assetId : throw new CloudLibraryException(CloudProblemKind.Invalid, "That file name isn't valid.");
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    // A quiet call never opens a sign-in window: with no token ready it says so instead.
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken, bool quiet = false)
     {
+        var token = quiet
+            ? await _tokens.GetTokenQuietlyAsync(cancellationToken)
+                ?? throw new CloudLibraryException(CloudProblemKind.SignInRequired, "Sign in to see your library.")
+            : await _tokens.GetTokenAsync(cancellationToken);
         using var request = new HttpRequestMessage(method, path);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await _tokens.GetTokenAsync(cancellationToken));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: CloudLibraryJson.Options);
 
         HttpResponseMessage response;

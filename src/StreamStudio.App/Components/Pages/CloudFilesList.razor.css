@@ -1,0 +1,157 @@
+.cloud-list {
+    min-width: 0;
+    container-type: inline-size;
+}
+
+.cloud-list-count {
+    margin: 0 0 6px;
+    font-size: 12.5px;
+    color: var(--app-muted);
+}
+
+.cloud-list-empty {
+    margin: 0;
+    padding: 28px 16px;
+    text-align: center;
+    line-height: 1.5;
+    color: var(--app-muted);
+    border: 1px dashed var(--app-border);
+    border-radius: 10px;
+}
+
+.cloud-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+.cloud-table th,
+.cloud-table td {
+    padding: 9px 12px;
+    text-align: left;
+    vertical-align: middle;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.cloud-table thead th {
+    padding-top: 6px;
+    padding-bottom: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--app-muted);
+    white-space: nowrap;
+}
+
+.cloud-table tbody tr:last-child > th,
+.cloud-table tbody tr:last-child > td {
+    border-bottom: 0;
+}
+
+.cloud-name {
+    font-weight: 500;
+}
+
+.cloud-name-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.cloud-with-glyph {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.cloud-glyph {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+    color: var(--app-muted);
+}
+
+.cloud-table .cloud-num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.cloud-table td:last-child {
+    white-space: nowrap;
+}
+
+/* Narrower, the Type column goes first. */
+@container (580px < width <= 640px) {
+    .cloud-col-type {
+        display: none;
+    }
+}
+
+/* Narrower still, each file becomes two lines: the name across the full width, then its details underneath.
+   Squeezing the columns into this width left the name a few letters wide. */
+@container (width <= 580px) {
+    /* The column headings stay for screen readers. */
+    .cloud-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .cloud-table,
+    .cloud-table tbody {
+        display: block;
+    }
+
+    /* The left padding lines the details up under the name text, past the glyph. */
+    .cloud-table tr {
+        display: block;
+        padding: 9px 12px 9px 36px;
+        border-bottom: 1px solid var(--app-border);
+    }
+
+    .cloud-table tbody tr:last-child {
+        border-bottom: 0;
+    }
+
+    .cloud-table th,
+    .cloud-table td {
+        padding: 0;
+        border-bottom: 0;
+    }
+
+    .cloud-table th.cloud-name {
+        display: block;
+        margin-left: -24px;
+    }
+
+    .cloud-name .cloud-with-glyph {
+        align-items: flex-start;
+    }
+
+    .cloud-name .cloud-glyph {
+        margin-top: 2px;
+    }
+
+    .cloud-table td {
+        display: inline-block;
+        margin: 3px 14px 0 0;
+        font-size: 12.5px;
+        color: var(--app-muted);
+        vertical-align: top;
+    }
+
+    .cloud-table .cloud-num {
+        text-align: left;
+    }
+
+    .cloud-table td:last-child {
+        white-space: normal;
+    }
+}

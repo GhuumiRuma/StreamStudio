@@ -5,7 +5,7 @@ namespace StreamStudio.Core.CloudLibrary;
 
 /// <summary>Microsoft sign-in for the library, in the person's own browser. The sign-in is kept in memory only: it is gone
 /// when the app closes, and it is never written to disk, logged, or given to the editor.</summary>
-public sealed class MsalCloudSignIn(ICloudAccountStore accounts) : ICloudTokenProvider, IDisposable
+public sealed class MsalCloudSignIn(ICloudAccountStore accounts) : ICloudTokenProvider, ICloudSignIn, IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IPublicClientApplication? _app;
@@ -14,6 +14,36 @@ public sealed class MsalCloudSignIn(ICloudAccountStore accounts) : ICloudTokenPr
     public string? SignedInAs { get; private set; }
 
     public event EventHandler? Changed;
+
+    public async Task SignInAsync(CancellationToken cancellationToken) => _ = await GetTokenAsync(cancellationToken);
+
+    public async Task<string?> GetTokenQuietlyAsync(CancellationToken cancellationToken)
+    {
+        var (app, scopes) = Prepare();
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if ((await app.GetAccountsAsync()).FirstOrDefault() is not { } account) return null;
+            return Remember(await app.AcquireTokenSilent(scopes, account).ExecuteAsync(cancellationToken));
+        }
+        catch (MsalUiRequiredException)
+        {
+            // Needs the person to sign in again. This never shows that by itself.
+            return null;
+        }
+        catch (MsalServiceException)
+        {
+            throw new CloudLibraryException(CloudProblemKind.Unavailable, "Your library can't be reached right now.");
+        }
+        catch (MsalException)
+        {
+            return null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
     public async Task<string> GetTokenAsync(CancellationToken cancellationToken)
     {

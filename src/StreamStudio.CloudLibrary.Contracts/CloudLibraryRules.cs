@@ -37,6 +37,7 @@ public static partial class CloudLibraryRules
         if (!Enum.IsDefined(request.Kind) || !Enum.IsDefined(request.Role)) return "The kind of file isn't supported.";
         if (!RoleMatchesKind(request.Role, request.Kind)) return "The file's use doesn't match its kind.";
         if (!MimeAllowed(request.Kind, request.MimeType)) return "That file format isn't supported.";
+        if (!CloudFileFormats.NameMatches(request.Name, request.MimeType)) return "The file name doesn't match its format.";
         return null;
     }
 
@@ -48,17 +49,23 @@ public static partial class CloudLibraryRules
         _ => false
     };
 
-    /// <summary>Only formats Stream Studio can already handle. Video is MP4 (and WebM for stickers); nothing executable or scriptable.</summary>
-    public static bool MimeAllowed(CloudAssetKind kind, string? mimeType) => kind switch
-    {
-        CloudAssetKind.Video => mimeType is "video/mp4" or "video/webm",
-        CloudAssetKind.Audio => mimeType is "audio/wav" or "audio/mpeg" or "audio/ogg",
-        CloudAssetKind.Image => mimeType is "image/png" or "image/jpeg" or "image/gif" or "image/webp",
-        _ => false
-    };
+    /// <summary>Only <see cref="CloudFileFormats"/>: MP4 video, MP3 sound, and PNG, JPEG or GIF pictures. Nothing executable or scriptable.</summary>
+    public static bool MimeAllowed(CloudAssetKind kind, string? mimeType) => CloudFileFormats.IsAllowed(kind, mimeType);
 
-    /// <summary>The object name inside the private container. It is built from the asset ID alone, never from a file name.</summary>
+    /// <summary>The first layout, which named every object "v1" with no extension. Files sent before the library kept to
+    /// <see cref="CloudFileFormats"/> still use it.</summary>
+    public const int ExtensionlessVersion = 1;
+
+    /// <summary>The object name inside the private container, in the first layout. See <see cref="BlobName(CloudAsset)"/> for any file.</summary>
     public static string BlobName(string assetId, int version) => $"assets/{assetId}/v{version}";
+
+    /// <summary>
+    /// The object name inside the private container: the asset ID, the layout version and the extension of its format, so
+    /// the storage itself shows ".mp4" or ".mp3". It is built from the ID and the type alone, never from a file name.
+    /// </summary>
+    public static string BlobName(CloudAsset asset) => asset.AssetVersion <= ExtensionlessVersion
+        ? BlobName(asset.AssetId, asset.AssetVersion)
+        : BlobName(asset.AssetId, asset.AssetVersion) + CloudFileFormats.ExtensionFor(asset.MimeType);
 
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]*$")]
     private static partial Regex AssetIdPattern();

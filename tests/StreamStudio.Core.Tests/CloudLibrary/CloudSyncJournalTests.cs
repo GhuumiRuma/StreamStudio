@@ -1,0 +1,227 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.Core.CloudLibrary;
+using StreamStudio.Core.Storage;
+
+namespace StreamStudio.Core.Tests.CloudLibrary;
+
+public sealed class CloudSyncJournalTests : IDisposable
+{
+    private static readonly string AssetA = new('a', 32);
+    private static readonly string AssetB = new('b', 32);
+    private static readonly string AssetC = new('c', 32);
+    private static readonly string AssetD = new('d', 32);
+    private static readonly DateTime Stamp = new(2025, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "ss-journal-" + Guid.NewGuid().ToString("N"));
+    private readonly AppPaths _paths;
+    private readonly CloudSyncJournal _journal;
+
+    public CloudSyncJournalTests()
+    {
+        _paths = AppPaths.ForRoot(_root);
+        _journal = Open();
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private CloudSyncJournal Open() => new(_paths, NullLogger<CloudSyncJournal>.Instance);
+
+    private string Write(string name, int length = 10)
+    {
+        var folder = Path.Combine(_root, "files");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, name);
+        File.WriteAllBytes(path, new byte[length]);
+        File.SetLastWriteTimeUtc(path, Stamp);
+        return path;
+    }
+
+    // Describes the file as it is now, the way a send does once it has dealt with it.
+    private static CloudSyncEntry Entry(string path, CloudSyncState state, string? assetId = null)
+    {
+        var info = new FileInfo(path);
+        return new CloudSyncEntry
+        {
+            Path = path,
+            Bytes = info.Length,
+            ModifiedTicks = info.LastWriteTimeUtc.Ticks,
+            State = state,
+            AssetId = assetId,
+        };
+    }
+
+    [Fact]
+    public void What_is_noted_is_still_there_after_a_restart()
+    {
+        var path = Write("a.mp4");
+        _journal.Set(Entry(path, CloudSyncState.Sent, AssetA));
+        _journal.MarkBroughtBack(AssetB);
+
+        var reopened = Open();
+
+        var entry = Assert.Single(reopened.Entries());
+        Assert.Equal((path, CloudSyncState.Sent, AssetA), (entry.Path, entry.State, entry.AssetId));
+        Assert.True(reopened.Has(AssetB));
+    }
+
+    [Fact]
+    public void A_file_is_found_however_its_path_is_cased_and_noting_it_again_replaces_the_note()
+    {
+        var path = Write("Take 1.mp4");
+        _journal.Set(Entry(path, CloudSyncState.Sending, AssetA));
+        _journal.Set(Entry(path.ToLowerInvariant(), CloudSyncState.Sent, AssetA));
+
+        Assert.Single(_journal.Entries());
+        Assert.Equal(CloudSyncState.Sent, _journal.Find(path.ToUpperInvariant())?.State);
+        Assert.Null(_journal.Find(Path.Combine(_root, "files", "other.mp4")));
+    }
+
+    [Theory]
+    [InlineData(CloudSyncState.Sent, 0, 0, true)]
+    [InlineData(CloudSyncState.KeptHere, 0, 0, true)]
+    [InlineData(CloudSyncState.Sending, 0, 0, false)]
+    [InlineData(CloudSyncState.Sent, 1, 0, false)]
+    [InlineData(CloudSyncState.Sent, 0, 1, false)]
+    [InlineData(CloudSyncState.KeptHere, 1, 0, false)]
+    public void A_file_is_settled_only_when_it_was_sent_or_turned_down_and_has_not_changed(
+        CloudSyncState state, int moreBytes, int laterTicks, bool settled)
+    {
+        var path = Write("a.mp4");
+        var entry = Entry(path, state, state == CloudSyncState.Sent ? AssetA : null);
+        _journal.Set(entry);
+
+        Assert.Equal(settled, _journal.IsSettled(path, entry.Bytes + moreBytes, entry.ModifiedTicks + laterTicks));
+    }
+
+    [Fact]
+    public void A_library_file_is_here_when_it_was_sent_or_brought_back_but_not_while_it_is_still_going_up()
+    {
+        _journal.Set(Entry(Write("sent.mp4"), CloudSyncState.Sent, AssetA));
+        _journal.Set(Entry(Write("going.mp4"), CloudSyncState.Sending, AssetB));
+        _journal.MarkBroughtBack(AssetC);
+
+        Assert.True(_journal.Has(AssetA));
+        Assert.False(_journal.Has(AssetB));
+        Assert.True(_journal.Has(AssetC));
+        Assert.False(_journal.Has(AssetD));
+    }
+
+    [Fact]
+    public void A_library_file_counts_as_on_this_pc_only_while_the_file_it_was_sent_from_is_still_here_unchanged()
+    {
+        var same = Write("same.mp4");
+        var longer = Write("longer.mp4");
+        var touched = Write("touched.mp4");
+        var gone = Write("gone.mp4");
+        _journal.Set(Entry(same, CloudSyncState.Sent, AssetA));
+        _journal.Set(Entry(longer, CloudSyncState.Sent, AssetB));
+        _journal.Set(Entry(touched, CloudSyncState.Sent, AssetC));
+        _journal.Set(Entry(gone, CloudSyncState.Sent, AssetD));
+        _journal.Set(Entry(Write("going.mp4"), CloudSyncState.Sending, new string('e', 32)));
+        _journal.Set(Entry(Write("skipped.mp4"), CloudSyncState.KeptHere));
+        _journal.Set(Entry(Write("old.mp4"), CloudSyncState.Sent));
+        _journal.MarkBroughtBack(new string('f', 32));
+
+        File.AppendAllText(longer, "x");
+        File.SetLastWriteTimeUtc(longer, Stamp);
+        File.SetLastWriteTimeUtc(touched, Stamp.AddSeconds(1));
+        File.Delete(gone);
+
+        Assert.Equal([AssetA], _journal.AssetsOnThisPc().Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Forgetting_by_a_test_removes_only_what_it_picks_and_says_how_many()
+    {
+        var a = Write("a.mp4");
+        var b = Write("b.mp4");
+        var c = Write("c.mp3");
+        _journal.Set(Entry(a, CloudSyncState.Sent, AssetA));
+        _journal.Set(Entry(b, CloudSyncState.KeptHere));
+        _journal.Set(Entry(c, CloudSyncState.Sent, AssetB));
+
+        var count = _journal.ForgetWhere(e => e.Path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase));
+
+        Assert.Equal(2, count);
+        Assert.Equal([c], _journal.Entries().Select(e => e.Path));
+        Assert.Equal([c], Open().Entries().Select(e => e.Path));
+        Assert.True(File.Exists(a));
+        Assert.True(File.Exists(b));
+        Assert.True(File.Exists(c));
+    }
+
+    [Fact]
+    public void Forgetting_when_the_test_picks_nothing_changes_nothing()
+    {
+        _journal.Set(Entry(Write("a.mp4"), CloudSyncState.Sent, AssetA));
+
+        Assert.Equal(0, _journal.ForgetWhere(_ => false));
+        Assert.Single(_journal.Entries());
+    }
+
+    [Fact]
+    public void Forgetting_library_files_clears_that_they_were_sent_and_that_they_were_brought_back()
+    {
+        var a = Write("a.mp4");
+        var b = Write("b.mp4");
+        var c = Write("c.mp4");
+        var d = Write("d.mp4");
+        _journal.Set(Entry(a, CloudSyncState.Sent, AssetA));
+        _journal.Set(Entry(b, CloudSyncState.Sent, AssetB));
+        _journal.Set(Entry(c, CloudSyncState.KeptHere));
+        _journal.Set(Entry(d, CloudSyncState.Sending, AssetD));
+        _journal.MarkBroughtBack(AssetA);
+        _journal.MarkBroughtBack(AssetC);
+        var forgotten = Entry(a, CloudSyncState.Sent, AssetA);
+
+        _journal.ForgetAssets([AssetA, AssetC, AssetD]);
+
+        foreach (var journal in new[] { _journal, Open() })
+        {
+            Assert.Equal([b, c], journal.Entries().Select(e => e.Path));
+            Assert.False(journal.Has(AssetA));
+            Assert.False(journal.Has(AssetC));
+            Assert.True(journal.Has(AssetB));
+            // The file is still on this PC, so the next send looks at it afresh.
+            Assert.False(journal.IsSettled(a, forgotten.Bytes, forgotten.ModifiedTicks));
+        }
+
+        Assert.True(File.Exists(a));
+        Assert.True(File.Exists(d));
+    }
+
+    [Fact]
+    public void Forgetting_nothing_or_files_that_were_never_noted_changes_nothing()
+    {
+        _journal.Set(Entry(Write("a.mp4"), CloudSyncState.Sent, AssetA));
+        _journal.MarkBroughtBack(AssetB);
+
+        _journal.ForgetAssets([]);
+        _journal.ForgetAssets([AssetC]);
+
+        Assert.Single(_journal.Entries());
+        Assert.True(_journal.Has(AssetA));
+        Assert.True(_journal.Has(AssetB));
+    }
+
+    [Fact]
+    public void A_brought_back_mark_that_is_not_a_library_file_name_is_ignored_after_a_restart()
+    {
+        _journal.MarkBroughtBack("../outside");
+        _journal.MarkBroughtBack(AssetA);
+
+        var reopened = Open();
+
+        Assert.False(reopened.Has("../outside"));
+        Assert.True(reopened.Has(AssetA));
+    }
+}

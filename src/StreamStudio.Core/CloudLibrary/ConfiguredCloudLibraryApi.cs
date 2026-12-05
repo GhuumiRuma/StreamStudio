@@ -3,7 +3,7 @@ using StreamStudio.CloudLibrary;
 namespace StreamStudio.Core.CloudLibrary;
 
 /// <summary>The library calls, aimed at whichever library is set up right now. Until one is, every call says so in plain words.</summary>
-public sealed class ConfiguredCloudLibraryApi(ICloudAccountStore accounts, ICloudTokenProvider tokens) : ICloudLibraryApi, IDisposable
+public sealed class ConfiguredCloudLibraryApi(ICloudAccountStore accounts, ICloudTokenProvider tokens) : ICloudLibraryApi, ICloudLibraryLister, IDisposable
 {
     private readonly Lock _gate = new();
     private CloudLibraryClient? _client;
@@ -11,6 +11,8 @@ public sealed class ConfiguredCloudLibraryApi(ICloudAccountStore accounts, IClou
     private string? _key;
 
     public Task<CloudLibraryListing> ListAsync(CancellationToken cancellationToken) => Client().ListAsync(cancellationToken);
+
+    public Task<CloudLibraryListing> ListQuietlyAsync(CancellationToken cancellationToken) => Client().ListQuietlyAsync(cancellationToken);
 
     public Task<StartUploadResponse> StartUploadAsync(StartUploadRequest request, CancellationToken cancellationToken) => Client().StartUploadAsync(request, cancellationToken);
 

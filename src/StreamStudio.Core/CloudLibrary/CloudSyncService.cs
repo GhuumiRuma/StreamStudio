@@ -1,18 +1,32 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.CloudLibrary;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.CloudLibrary;
 
 /// <summary>What the sync is doing, in a form the screen can show. Messages are plain words.</summary>
-public sealed record CloudSyncStatus(bool Busy, string? Current, long SentBytes, long TotalBytes, int Sent, int KeptHere, int BroughtBack, string? Message)
+/// <param name="Preparing">True while a file is being converted into a format the library keeps, before it is sent.</param>
+public sealed record CloudSyncStatus(bool Busy, string? Current, long SentBytes, long TotalBytes, int Sent, int KeptHere, int BroughtBack, string? Message, bool Preparing = false)
 {
     public static CloudSyncStatus Idle { get; } = new(false, null, 0, 0, 0, 0, 0, null);
 }
 
-/// <summary>Sends the creator's own files to the library, and brings library files back. It only runs when asked.
-/// A file the library turns down just stays on this PC, so recording, editing and exporting are never held up.</summary>
+/// <summary>Which of this PC's files a send looks at.</summary>
+public enum CloudSendScope
+{
+    /// <summary>Recordings, clips, sounds and artwork.</summary>
+    Everything,
+
+    /// <summary>Only the recordings and clips.</summary>
+    Videos
+}
+
+/// <summary>Sends the creator's own files to the library, and brings library files back. It only runs when asked, and it
+/// holds off while a stream or a recording is running (it won't start, and a run that is under way stops), so it never reads a
+/// file that is still being written or competes with a broadcast for the disk and the connection. A file the library turns down
+/// just stays on this PC, so recording, editing and exporting are never held up. Nothing here changes or removes a file on this PC.</summary>
 public sealed class CloudSyncService(
     AppPaths paths,
     CloudUploadEligibility eligibility,
@@ -21,11 +35,14 @@ public sealed class CloudSyncService(
     ICloudLibraryApi api,
     IMediaLibrary media,
     CloudSyncJournal journal,
-    ILogger<CloudSyncService> logger)
+    ICloudFileConverter converter,
+    IStudioActivity activity,
+    ILogger<CloudSyncService> logger) : ICloudLibrarySync
 {
     private readonly SemaphoreSlim _busy = new(1, 1);
     private readonly Lock _gate = new();
     private CloudSyncStatus _status = CloudSyncStatus.Idle;
+    private CancellationTokenSource? _running;
 
     public event EventHandler? Changed;
 
@@ -34,71 +51,161 @@ public sealed class CloudSyncService(
         get { lock (_gate) return _status; }
     }
 
+    /// <summary>What is running that holds sending and bringing back, in plain words, or null when they can go ahead. It is worked out
+    /// each time it is asked, so a screen showing it never has an out-of-date reason on it.</summary>
+    public string? WaitingFor => WaitReason();
+
+    /// <summary>The library files that are also on this PC: sent from here or brought back here, and still there, unchanged.</summary>
+    public IReadOnlySet<string> AssetsOnThisPc() => journal.AssetsOnThisPc();
+
     /// <summary>The files this PC would send, in the order they would go.</summary>
-    public IEnumerable<(string Path, CloudAssetRole Role)> Sources()
+    public IEnumerable<(string Path, CloudAssetRole Role)> Sources(CloudSendScope scope = CloudSendScope.Everything)
     {
         foreach (var file in Files(paths.StreamRecordingsDir, ".mp4")) yield return (file, CloudAssetRole.Recording);
         foreach (var file in Files(paths.StreamClipsDir, ".mp4")) yield return (file, CloudAssetRole.Clip);
+        if (scope == CloudSendScope.Videos) yield break;
+
         foreach (var file in Files(paths.RecordingLibraryDir, ".wav", ".mp3", ".ogg")) yield return (file, CloudAssetRole.Sound);
         foreach (var file in Files(paths.MediaDir, ".wav", ".mp3", ".ogg")) yield return (file, CloudAssetRole.Sound);
-        foreach (var file in Files(paths.MediaDir, ".png", ".jpg", ".gif", ".webp", ".webm")) yield return (file, CloudAssetRole.Artwork);
+        foreach (var file in Files(paths.MediaDir, ".png", ".jpg", ".jpeg", ".gif", ".webp", ".webm")) yield return (file, CloudAssetRole.Artwork);
     }
 
-    /// <summary>Sends every file that hasn't been sent yet. Returns false when another sync is already running.</summary>
-    public async Task<bool> SendAsync(CancellationToken cancellationToken)
+    /// <summary>Sends every file that hasn't been sent yet. Returns false when another sync is already running. While a stream or a
+    /// recording is running it does nothing (see <see cref="WaitingFor"/>).</summary>
+    public Task<bool> SendAsync(CancellationToken cancellationToken) =>
+        RunAsync(pausesWhenLive: true, token => SendCoreAsync(CloudSendScope.Everything, token), cancellationToken);
+
+    /// <summary>Makes the library's videos match the recordings and clips on this PC: a video the library no longer has is sent
+    /// again, and one it turned down gets another look. Returns false when another sync is already running. While a stream or a
+    /// recording is running it does nothing (see <see cref="WaitingFor"/>).</summary>
+    public Task<bool> ResyncVideosAsync(CancellationToken cancellationToken) =>
+        RunAsync(pausesWhenLive: true, async token => await ResyncCoreAsync(token) ?? SentText(Status.Sent, again: false), cancellationToken);
+
+    /// <summary>Removes these videos (recordings, clips and exports) from the library. Files on this PC are never touched, so a
+    /// later send puts them back. Anything that isn't a video is left alone, whatever is passed in.</summary>
+    public Task<bool> ClearVideosAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken) =>
+        RunAsync(pausesWhenLive: false, async token => RemovedText(await ClearCoreAsync(assets, token)), cancellationToken);
+
+    /// <summary>Removes these videos from the library and then sends the recordings and clips again. It doesn't start at all while a
+    /// stream or a recording is running, so the library is never emptied when it can't be filled again straight away.</summary>
+    public Task<bool> ClearAndResyncVideosAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken) =>
+        RunAsync(pausesWhenLive: true, async token =>
+        {
+            var cleared = await ClearCoreAsync(assets, token);
+            var stop = await ResyncCoreAsync(token);
+            return stop ?? $"{RemovedText(cleared)} {SentText(Status.Sent, again: true)}";
+        }, cancellationToken);
+
+    /// <summary>Stops whatever is running, from any screen. What was already sent or removed stays that way, and the next run
+    /// carries on from there.</summary>
+    public void Stop()
     {
-        if (!await _busy.WaitAsync(0, cancellationToken)) return false;
+        CancellationTokenSource? running;
+        lock (_gate) running = _running;
         try
         {
-            Set(CloudSyncStatus.Idle with { Busy = true });
-            var stop = await SendCoreAsync(cancellationToken);
-            Set(Status with { Busy = false, Current = null, Message = stop });
-            return true;
+            running?.Cancel();
         }
-        catch (OperationCanceledException)
+        catch (ObjectDisposedException)
         {
-            Set(Status with { Busy = false, Current = null, Message = "Stopped." });
-            throw;
-        }
-        finally
-        {
-            _busy.Release();
+            // The work has already ended.
         }
     }
 
     /// <summary>Lets a file the library turned down be looked at again.</summary>
     public void Retry(string path) => journal.Forget(path);
 
-    /// <summary>Brings back library files that aren't on this PC yet. Anything that doesn't pass the usual checks stays in the library only.</summary>
-    public async Task<bool> BringBackAsync(CancellationToken cancellationToken)
+    /// <summary>Brings back library files that aren't on this PC yet. Anything that doesn't pass the usual checks stays in the library only.
+    /// Only files the library has finished storing are brought back, never one that is still being sent to it. While a stream or a
+    /// recording is running it does nothing (see <see cref="WaitingFor"/>).</summary>
+    public Task<bool> BringBackAsync(CancellationToken cancellationToken) =>
+        RunAsync(pausesWhenLive: true, BringBackCoreAsync, cancellationToken);
+
+    // The one place that runs a piece of work: one at a time, from a clean status, and (for work that reads or writes this PC's
+    // media) not started while a stream or a recording is running, and stopped if one starts.
+    private async Task<bool> RunAsync(bool pausesWhenLive, Func<CancellationToken, Task<string?>> work, CancellationToken cancellationToken)
     {
         if (!await _busy.WaitAsync(0, cancellationToken)) return false;
         try
         {
-            Set(CloudSyncStatus.Idle with { Busy = true });
-            string? message = null;
-            try
+            var live = activity.Busy;
+            if (pausesWhenLive && live != StudioBusy.Nothing)
             {
-                var listing = await api.ListAsync(cancellationToken);
-                foreach (var asset in listing.Assets.Where(a => a.State == CloudAssetState.Committed && !journal.Has(a.AssetId)))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    Set(Status with { Current = asset.Name, SentBytes = 0, TotalBytes = asset.Bytes });
-                    if (await TryBringBackAsync(asset, cancellationToken)) Set(Status with { BroughtBack = Status.BroughtBack + 1 });
-                }
-            }
-            catch (CloudLibraryException ex)
-            {
-                message = ex.Message;
+                Set(CloudSyncStatus.Idle with { Message = NotStartedText(live) });
+                return true;
             }
 
-            Set(Status with { Busy = false, Current = null, Message = message });
+            using var pause = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+            // Stop() can reach the work from the moment a screen shows it as busy.
+            lock (_gate) _running = pause;
+            Set(CloudSyncStatus.Idle with { Busy = true });
+            string? stoppedFor = null;
+            void OnActivity(object? sender, EventArgs e)
+            {
+                var now = activity.Busy;
+                if (now == StudioBusy.Nothing) return;
+                stoppedFor = StoppedText(now);
+                try
+                {
+                    pause.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The work has already ended.
+                }
+            }
+
+            if (pausesWhenLive)
+            {
+                activity.Changed += OnActivity;
+
+                // Something may have started after the check above and before this was listening.
+                OnActivity(this, EventArgs.Empty);
+            }
+
+            try
+            {
+                string? message;
+                try
+                {
+                    message = await work(pause.Token);
+                }
+                catch (CloudLibraryException ex)
+                {
+                    message = ex.Message;
+                }
+
+                Update(s => s with { Busy = false, Current = null, Preparing = false, Message = message });
+            }
+            catch (OperationCanceledException) when (stoppedFor is not null && !cancellationToken.IsCancellationRequested)
+            {
+                // A stream or a recording started. What was done is safe, and the next run carries on from there.
+                Update(s => s with { Busy = false, Current = null, Preparing = false, Message = stoppedFor });
+            }
+            catch (OperationCanceledException) when (pause.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                // Stopped from a screen with Stop(), not by the caller's own token, so it ends quietly.
+                Update(s => s with { Busy = false, Current = null, Preparing = false, Message = "Stopped." });
+            }
+            catch (OperationCanceledException)
+            {
+                Update(s => s with { Busy = false, Current = null, Preparing = false, Message = "Stopped." });
+                throw;
+            }
+            catch (Exception)
+            {
+                // Whatever went wrong, the screen must not be left showing work that has stopped.
+                Update(s => s with { Busy = false, Current = null, Preparing = false, Message = "That didn't finish. Try again in a moment." });
+                throw;
+            }
+            finally
+            {
+                lock (_gate) _running = null;
+                if (pausesWhenLive) activity.Changed -= OnActivity;
+            }
+
             return true;
-        }
-        catch (OperationCanceledException)
-        {
-            Set(Status with { Busy = false, Current = null, Message = "Stopped." });
-            throw;
         }
         finally
         {
@@ -106,9 +213,119 @@ public sealed class CloudSyncService(
         }
     }
 
-    private async Task<string?> SendCoreAsync(CancellationToken cancellationToken)
+    // What is going on right now, worked out each time it is asked so a screen never shows a reason that has ended.
+    private string? WaitReason() => activity.Busy switch
     {
-        foreach (var (path, role) in Sources().ToList())
+        StudioBusy.Streaming => "A stream is live, so sending and bringing files back are switched off until it ends.",
+        StudioBusy.Recording => "A recording is running, so sending and bringing files back are switched off until it stops.",
+        _ => null,
+    };
+
+    // What is kept once a run was held back or stopped. These are in the past tense, so they are still true whenever they are read.
+    private static string NotStartedText(StudioBusy busy) => busy == StudioBusy.Streaming
+        ? "Nothing was changed because a stream was live. Try again once it has ended."
+        : "Nothing was changed because a recording was running. Try again once it has stopped.";
+
+    private static string StoppedText(StudioBusy busy) => busy == StudioBusy.Streaming
+        ? "Stopped because a stream started. Everything done so far is kept. Start it again once the stream has ended."
+        : "Stopped because a recording started. Everything done so far is kept. Start it again once the recording has stopped.";
+
+    private async Task<string?> BringBackCoreAsync(CancellationToken cancellationToken)
+    {
+        var listing = await api.ListAsync(cancellationToken);
+        foreach (var asset in listing.Assets.Where(a => a.State == CloudAssetState.Committed && !journal.Has(a.AssetId)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Update(s => s with { Current = asset.Name, SentBytes = 0, TotalBytes = asset.Bytes });
+            if (await TryBringBackAsync(asset, cancellationToken)) Update(s => s with { BroughtBack = s.BroughtBack + 1 });
+        }
+
+        return null;
+    }
+
+    private async Task<string?> ResyncCoreAsync(CancellationToken cancellationToken)
+    {
+        // A recording or clip this PC has notes about is looked at again when the library no longer has it, or had turned it down.
+        // One that is still there is left alone, so nothing already stored is read or sent twice.
+        var listing = await api.ListAsync(cancellationToken);
+        var held = listing.Assets.Where(a => a.State == CloudAssetState.Committed).Select(a => a.AssetId).ToHashSet(StringComparer.Ordinal);
+        journal.ForgetWhere(e => IsVideoFile(e.Path)
+            && (e.State == CloudSyncState.KeptHere || (e.State == CloudSyncState.Sent && (e.AssetId is null || !held.Contains(e.AssetId)))));
+        return await SendCoreAsync(CloudSendScope.Videos, cancellationToken);
+    }
+
+    private async Task<(int Removed, int CouldNot)> ClearCoreAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken)
+    {
+        var videos = assets
+            .Where(a => a.Role is CloudAssetRole.Recording or CloudAssetRole.Clip or CloudAssetRole.Export)
+            .DistinctBy(a => a.AssetId)
+            .ToList();
+        var removed = new List<string>(videos.Count);
+        var couldNot = 0;
+        try
+        {
+            foreach (var asset in videos)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Update(s => s with { Current = asset.Name, SentBytes = 0, TotalBytes = 0 });
+                try
+                {
+                    await api.DeleteAsync(asset.AssetId, cancellationToken);
+                    removed.Add(asset.AssetId);
+                }
+                catch (CloudLibraryException ex) when (ex.Kind == CloudProblemKind.NotFound)
+                {
+                    removed.Add(asset.AssetId);
+                }
+                catch (CloudLibraryException ex) when (ex.Kind is CloudProblemKind.Busy or CloudProblemKind.NotReady or CloudProblemKind.Invalid)
+                {
+                    couldNot++;
+                    logger.LogInformation("A library video couldn't be removed right now: {Kind}", ex.Kind);
+                }
+            }
+        }
+        finally
+        {
+            // What was removed is forgotten even when the rest is stopped, so a later send puts those videos back.
+            journal.ForgetAssets(removed);
+        }
+
+        return (removed.Count, couldNot);
+    }
+
+    private static string RemovedText((int Removed, int CouldNot) result)
+    {
+        var (removed, couldNot) = result;
+        var left = couldNot == 1 ? "1 video couldn't be removed right now." : $"{couldNot} videos couldn't be removed right now.";
+        return (removed, couldNot) switch
+        {
+            (0, 0) => "There are no videos to remove.",
+            (0, _) => left,
+            (1, 0) => "Removed 1 video from your library.",
+            (_, 0) => $"Removed {removed} videos from your library.",
+            (1, _) => $"Removed 1 video from your library. {left}",
+            _ => $"Removed {removed} videos from your library. {left}",
+        };
+    }
+
+    private static string SentText(int sent, bool again) => (sent, again) switch
+    {
+        (0, false) => "Nothing new needed sending.",
+        (0, true) => "There was nothing on this PC to send again.",
+        (1, false) => "1 recording or clip was sent.",
+        (1, true) => "1 recording or clip was sent again.",
+        (_, false) => $"{sent} recordings and clips were sent.",
+        _ => $"{sent} recordings and clips were sent again.",
+    };
+
+    private bool IsVideoFile(string path) => PathGuard.IsUnder(path, paths.StreamRecordingsDir) || PathGuard.IsUnder(path, paths.StreamClipsDir);
+
+    private async Task<string?> SendCoreAsync(CloudSendScope scope, CancellationToken cancellationToken)
+    {
+        // Anything an earlier send left in the working folder, for example when the app was closed part way through, goes first.
+        converter.Sweep();
+        var waitingForTools = 0;
+        foreach (var (path, role) in Sources(scope).ToList())
         {
             cancellationToken.ThrowIfCancellationRequested();
             var info = new FileInfo(path);
@@ -121,10 +338,26 @@ public sealed class CloudSyncService(
                 continue;
             }
 
+            string? converted = null;
             try
             {
-                if (!await SendOneAsync(candidate, info, cancellationToken)) continue;
-                Set(Status with { Sent = Status.Sent + 1 });
+                var upload = candidate;
+                if (candidate.Conversion != CloudConversion.None)
+                {
+                    // Not remembered: once the tools are there, the file is looked at again.
+                    if (!converter.IsAvailable)
+                    {
+                        waitingForTools++;
+                        continue;
+                    }
+
+                    Update(s => s with { Current = candidate.Name, Preparing = true, SentBytes = 0, TotalBytes = 0 });
+                    converted = await converter.ConvertAsync(candidate.Path, candidate.Conversion, cancellationToken);
+                    upload = candidate with { Path = converted, Bytes = new FileInfo(converted).Length };
+                }
+
+                if (!await SendOneAsync(candidate, upload, info, cancellationToken)) continue;
+                Update(s => s with { Sent = s.Sent + 1 });
             }
             catch (CloudLibraryException ex) when (ex.Kind is CloudProblemKind.Invalid or CloudProblemKind.OverLimit)
             {
@@ -132,6 +365,7 @@ public sealed class CloudSyncService(
             }
             catch (CloudLibraryException ex) when (ex.Kind is CloudProblemKind.Busy or CloudProblemKind.NotReady)
             {
+                if (ex.Kind == CloudProblemKind.NotReady && candidate.Conversion != CloudConversion.None && converted is null) waitingForTools++;
                 logger.LogInformation("A file will be sent later: {Kind}", ex.Kind);
             }
             catch (CloudLibraryException ex)
@@ -143,48 +377,59 @@ public sealed class CloudSyncService(
             {
                 logger.LogInformation("A file couldn't be read and will be tried again later.");
             }
+            finally
+            {
+                if (converted is not null) Common.SafeFile.TryDelete(converted);
+            }
         }
 
-        return null;
+        return waitingForTools switch
+        {
+            0 => null,
+            1 => "1 file needs the streaming tools before it can be sent.",
+            _ => $"{waitingForTools} files need the streaming tools before they can be sent.",
+        };
     }
 
-    private async Task<bool> SendOneAsync(CloudUploadCandidate file, FileInfo info, CancellationToken cancellationToken)
+    /// <param name="source">The file on this PC, which is what the notes and the change check are about.</param>
+    /// <param name="upload">What is sent: the same file, or the converted copy of it.</param>
+    private async Task<bool> SendOneAsync(CloudUploadCandidate source, CloudUploadCandidate upload, FileInfo info, CancellationToken cancellationToken)
     {
         var modified = info.LastWriteTimeUtc.Ticks;
-        var earlier = journal.Find(file.Path);
-        var resume = earlier is { State: CloudSyncState.Sending } && earlier.Bytes == file.Bytes && earlier.ModifiedTicks == modified
+        var earlier = journal.Find(source.Path);
+        var resume = earlier is { State: CloudSyncState.Sending } && earlier.Bytes == source.Bytes && earlier.ModifiedTicks == modified
             ? earlier.AssetId
             : null;
 
         for (var attempt = 0; ; attempt++)
         {
-            Set(Status with { Current = file.Name, SentBytes = 0, TotalBytes = file.Bytes });
+            Update(s => s with { Current = upload.Name, Preparing = false, SentBytes = 0, TotalBytes = upload.Bytes });
             string? assetId = resume;
             try
             {
-                var asset = await uploader.UploadAsync(file, resume,
-                    new Progress<long>(sent => Set(Status with { SentBytes = sent })),
+                var asset = await uploader.UploadAsync(upload, resume,
+                    new Progress<long>(sent => Update(s => s with { SentBytes = sent })),
                     id =>
                     {
                         assetId = id;
-                        journal.Set(Entry(file.Path, file.Bytes, modified, CloudSyncState.Sending, id, null));
+                        journal.Set(Entry(source.Path, source.Bytes, modified, CloudSyncState.Sending, id, null));
                     }, cancellationToken);
 
                 // A file that changed while it was being sent isn't what was stored; it will be looked at again.
                 info.Refresh();
-                if (!info.Exists || info.Length != file.Bytes || info.LastWriteTimeUtc.Ticks != modified)
+                if (!info.Exists || info.Length != source.Bytes || info.LastWriteTimeUtc.Ticks != modified)
                 {
-                    journal.Forget(file.Path);
+                    journal.Forget(source.Path);
                     return false;
                 }
 
-                journal.Set(Entry(file.Path, file.Bytes, modified, CloudSyncState.Sent, asset.AssetId, null));
+                journal.Set(Entry(source.Path, source.Bytes, modified, CloudSyncState.Sent, asset.AssetId, null));
                 return true;
             }
             catch (CloudLibraryException ex) when (ex.Kind == CloudProblemKind.NotFound && assetId is not null && attempt == 0)
             {
                 // The library has let the earlier, half-finished try go. Start it again from the beginning.
-                journal.Forget(file.Path);
+                journal.Forget(source.Path);
                 resume = null;
             }
         }
@@ -195,7 +440,7 @@ public sealed class CloudSyncService(
         string? downloaded = null;
         try
         {
-            downloaded = await downloader.DownloadAsync(asset, paths.CloudDownloadsDir, new Progress<long>(n => Set(Status with { SentBytes = n })), cancellationToken);
+            downloaded = await downloader.DownloadAsync(asset, paths.CloudDownloadsDir, new Progress<long>(n => Update(s => s with { SentBytes = n })), cancellationToken);
             var placed = await PlaceAsync(asset, downloaded, cancellationToken);
             if (placed is null)
             {
@@ -276,6 +521,13 @@ public sealed class CloudSyncService(
     private void Set(CloudSyncStatus next)
     {
         lock (_gate) _status = next;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Progress arrives on other threads while the run moves on, so each change starts from the status as it is at that moment.
+    private void Update(Func<CloudSyncStatus, CloudSyncStatus> change)
+    {
+        lock (_gate) _status = change(_status);
         Changed?.Invoke(this, EventArgs.Empty);
     }
 }
