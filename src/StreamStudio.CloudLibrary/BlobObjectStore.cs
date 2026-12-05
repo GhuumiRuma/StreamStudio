@@ -13,8 +13,10 @@ internal sealed class BlobObjectStore(BlobServiceClient service, BlobContainerCl
     private readonly SemaphoreSlim _keyGate = new(1, 1);
     private UserDelegationKey? _key;
 
+    /// <summary>Read is included because the app first asks which blocks already arrived (Azure's Get Block List needs it),
+    /// so a stopped upload carries on. Without it, storage refuses every upload before its first block.</summary>
     public Task<string> WriteUrlAsync(string blobName, DateTimeOffset expiresAt, CancellationToken cancellationToken) =>
-        SignAsync(blobName, expiresAt, BlobSasPermissions.Create | BlobSasPermissions.Write, cancellationToken);
+        SignAsync(blobName, expiresAt, BlobSasPermissions.Read | BlobSasPermissions.Create | BlobSasPermissions.Write, cancellationToken);
 
     public Task<string> ReadUrlAsync(string blobName, DateTimeOffset expiresAt, CancellationToken cancellationToken) =>
         SignAsync(blobName, expiresAt, BlobSasPermissions.Read, cancellationToken);

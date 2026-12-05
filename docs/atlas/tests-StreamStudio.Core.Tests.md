@@ -40,6 +40,7 @@
 
 | File | How to read it |
 |---|---|
+| [BlobObjectStoreTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/BlobObjectStoreTests.cs) | Declares BlobObjectStoreTests. Methods to explore: The\_upload\_address\_can\_list\_the\_blocks\_already\_sent, KeyService. |
 | [CloudAccountTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudAccountTests.cs) | Declares CloudAccountTests. Methods to explore: Good, A\_complete\_account\_has\_no\_problem, An\_unsafe\_address\_is\_refused. |
 | [CloudSyncServiceTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudSyncServiceTests.cs) | Declares CloudSyncServiceTests. Methods to explore: Dispose, Service, Write. |
 | [LibraryServiceTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/LibraryServiceTests.cs) | Declares LibraryServiceTests. Methods to explore: Service, Request, Start\_reserves\_space\_and\_grants\_a\_write\_address\_for\_one\_blob. |
