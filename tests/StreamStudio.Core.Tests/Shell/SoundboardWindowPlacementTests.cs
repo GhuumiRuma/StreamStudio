@@ -4,9 +4,9 @@ using StreamStudio.Core.Shell;
 namespace StreamStudio.Core.Tests.Shell;
 
 /// <summary>
-/// Where the pop-out soundboard opens (0.10.0). Her screens (synthetic copies of the real layout): the main screen,
-/// 3440×1440 at 100% where WoW runs, and a 3840×2160 screen at 150% above it at (-169, -2160), so everything on it has
-/// negative Top. Placements are in screen pixels.
+/// Where the pop-out soundboard opens (0.10.0). Two made-up screens: the main screen, 3440×1440 at 100% where a game
+/// runs, and a 3840×2160 screen at 150% above it at (-169, -2160), so everything on it has negative Top. Placements
+/// are in screen pixels.
 /// </summary>
 public sealed class SoundboardWindowPlacementTests
 {

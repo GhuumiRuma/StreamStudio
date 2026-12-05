@@ -3,8 +3,8 @@ using StreamStudio.Core.Shell;
 namespace StreamStudio.Core.Tests.Shell;
 
 /// <summary>
-/// Where the chat window goes while she drags it. Her screens (synthetic copies of the real layout): the main screen,
-/// 3440×1440 at 100% where WoW runs, and a 3840×2160 screen at 150% above it, so everything on it has negative Top.
+/// Where the chat window goes while the streamer drags it. Two made-up screens: the main screen, 3440×1440 at 100%
+/// where a game runs, and a 3840×2160 screen at 150% above it, so everything on it has negative Top.
 /// Everything is in screen pixels: the window is 380×520 at 100% and 570×780 at 150%.
 /// </summary>
 public sealed class ChatWindowDragTests
