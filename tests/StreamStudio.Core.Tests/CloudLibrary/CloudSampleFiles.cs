@@ -16,6 +16,9 @@ internal static class CloudSampleFiles
     /// <summary>Sound in an ADTS stream. It starts like an MP3 frame, but it isn't one.</summary>
     public static byte[] Aac(byte salt = 0) => [0xFF, 0xF1, 0x50, 0x80, salt];
 
+    /// <summary>Sound in MPEG audio layer II. It starts like an MP3 frame, which is layer III, but it isn't one.</summary>
+    public static byte[] Mp2Frame(byte salt = 0) => [0xFF, 0xFD, 0x90, 0x00, salt];
+
     public static byte[] Wav(byte salt = 0) => [.. "RIFF"u8, 0x24, 0, 0, 0, .. "WAVE"u8, .. "fmt "u8, 1, 2, 3, salt];
 
     public static byte[] Ogg(byte salt = 0) => [.. "OggS"u8, 0, 2, 0, 0, 0, 0, 0, 0, salt];
@@ -46,6 +49,7 @@ internal static class CloudSampleFiles
         "mp3" => Mp3(salt),
         "mp3-frame" => Mp3Frame(salt),
         "aac" => Aac(salt),
+        "mp2-frame" => Mp2Frame(salt),
         "wav" => Wav(salt),
         "ogg" => Ogg(salt),
         "webm" => Webm(salt),

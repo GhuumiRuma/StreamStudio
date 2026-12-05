@@ -747,13 +747,15 @@ is still treated as what it really is.
 | A PNG, JPG, JPEG or GIF picture | Sent as it is. A JPEG keeps its own `.jpg` or `.jpeg` ending. |
 | A still WebP picture | Converted to PNG first. |
 | An animated WebP picture | Converted to GIF first. |
-| A WebM sticker | Converted to MP4 first. MP4 can't keep see-through areas, so they come out solid in the library's copy. |
+| A WebM sticker | Not sent. The library doesn't keep WebM stickers, so it stays on this PC. |
 
-The library's copy gets the new ending (`Fight night.webm` becomes `Fight night.mp4`). Your original file is
+The library's copy gets the new ending (`Fight night.wav` becomes `Fight night.mp3`). Your original file is
 never changed or deleted: the converting is done on a temporary copy that's removed once it has been sent.
 Converting uses the streaming tools, so until they're installed (**Install streaming tools** on **Go Live**)
 those files stay on your PC and the run says how many are waiting. A file the library can't keep at all (it's
-empty, too large, or a kind of file it doesn't take) stays on your PC too.
+empty, too large, or a kind of file it doesn't take, such as a WebM sticker) stays on your PC too. **Cloud
+library** lists it under **Kept on this PC only**, with the reason, and looks at it again only after the file
+changes or you press **Try again**.
 
 #### Sending waits while you stream or record
 
@@ -780,7 +782,9 @@ them again at any time. Choose **Remove** to clear them, or **Remove and resync*
 recordings and clips on this PC again straight away, so the library ends up matching those folders.
 
 A video that is **only in your library** (it's no longer on this PC) would be gone for good, so it stays unless
-you tick **Also remove … only in your library**. Sounds and artwork are never removed by **Clear videos…**.
+you tick **Also remove … only in your library**. **Remove** checks again right before each video goes, so a
+recording that was deleted or moved after the list was shown is left in your library too, and the result says
+how many were left. Sounds and artwork are never removed by **Clear videos…**.
 Nothing on these pages ever deletes a file on your PC.
 
 Stream keys are like passwords. Stream Studio hides them on screen, encrypts them on disk and masks them

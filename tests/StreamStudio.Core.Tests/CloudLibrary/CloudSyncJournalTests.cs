@@ -137,6 +137,33 @@ public sealed class CloudSyncJournalTests : IDisposable
         File.Delete(gone);
 
         Assert.Equal([AssetA], _journal.AssetsOnThisPc().Order(StringComparer.Ordinal));
+
+        // Asking about one library file gives the same answer, and looks at the disk again each time.
+        Assert.True(_journal.IsOnThisPc(AssetA));
+        Assert.All(
+            new[] { AssetB, AssetC, AssetD, new string('e', 32), new string('f', 32), new string('9', 32) },
+            id => Assert.False(_journal.IsOnThisPc(id)));
+        File.Delete(same);
+        Assert.False(_journal.IsOnThisPc(AssetA));
+    }
+
+    [Fact]
+    public void A_library_file_that_two_identical_recordings_share_is_on_this_pc_while_either_is_left()
+    {
+        var first = Write("first.mp4");
+        var second = Write("second.mp4");
+        _journal.Set(Entry(first, CloudSyncState.Sent, AssetA));
+        _journal.Set(Entry(second, CloudSyncState.Sent, AssetA));
+
+        File.Delete(first);
+
+        Assert.True(_journal.IsOnThisPc(AssetA));
+        Assert.Contains(AssetA, _journal.AssetsOnThisPc());
+
+        File.Delete(second);
+
+        Assert.False(_journal.IsOnThisPc(AssetA));
+        Assert.DoesNotContain(AssetA, _journal.AssetsOnThisPc());
     }
 
     [Fact]

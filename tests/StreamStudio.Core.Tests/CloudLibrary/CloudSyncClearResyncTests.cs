@@ -33,7 +33,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
         var sound = _rig.Api.Seed(CloudAssetRole.Sound, "d.mp3");
         var artwork = _rig.Api.Seed(CloudAssetRole.Artwork, "e.png");
 
-        Assert.True(await _rig.Service.ClearVideosAsync(_rig.Api.Assets, CancellationToken.None));
+        Assert.True(await _rig.Service.ClearVideosAsync(_rig.Api.Assets, includeOnlyInLibrary: true, CancellationToken.None));
 
         Assert.Equal(new[] { recording.AssetId, clip.AssetId, export.AssetId }, _rig.Api.Deleted);
         Assert.Equal(new[] { sound.AssetId, artwork.AssetId }, _rig.Api.Assets.Select(a => a.AssetId).ToArray());
@@ -46,7 +46,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
         var a = _rig.Api.Seed(CloudAssetRole.Recording, "a.mp4");
         var b = _rig.Api.Seed(CloudAssetRole.Clip, "b.mp4");
 
-        Assert.True(await _rig.Service.ClearVideosAsync([a, b, a], CancellationToken.None));
+        Assert.True(await _rig.Service.ClearVideosAsync([a, b, a], includeOnlyInLibrary: true, CancellationToken.None));
 
         Assert.Equal(new[] { a.AssetId, b.AssetId }, _rig.Api.Deleted);
         Assert.Equal("Removed 2 videos from your library.", _rig.Service.Status.Message);
@@ -67,7 +67,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
         foreach (var video in videos.Skip(removed))
             _rig.Api.DeleteFails[video.AssetId] = new CloudLibraryException(CloudProblemKind.Busy, "Busy.");
 
-        Assert.True(await _rig.Service.ClearVideosAsync([sound, .. videos], CancellationToken.None));
+        Assert.True(await _rig.Service.ClearVideosAsync([sound, .. videos], includeOnlyInLibrary: true, CancellationToken.None));
 
         Assert.Equal(expected, _rig.Service.Status.Message);
         Assert.Equal(videos.Take(removed).Select(v => v.AssetId).ToArray(), _rig.Api.Deleted);
@@ -88,7 +88,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
         var secondId = IdOf(second);
         _rig.Api.DeleteFails[firstId] = new CloudLibraryException(problem, "Not now.");
 
-        Assert.True(await _rig.Service.ClearVideosAsync(Held(firstId, secondId), CancellationToken.None));
+        Assert.True(await _rig.Service.ClearVideosAsync(Held(firstId, secondId), includeOnlyInLibrary: false, CancellationToken.None));
 
         Assert.Equal("Removed 1 video from your library. 1 video couldn't be removed right now.", _rig.Service.Status.Message);
         Assert.Equal(new[] { secondId }, _rig.Api.Deleted);
@@ -105,7 +105,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
         var stale = _rig.Api.Assets;
         _rig.Api.Remove(IdOf(path));
 
-        Assert.True(await _rig.Service.ClearVideosAsync(stale, CancellationToken.None));
+        Assert.True(await _rig.Service.ClearVideosAsync(stale, includeOnlyInLibrary: false, CancellationToken.None));
 
         Assert.Equal("Removed 1 video from your library.", _rig.Service.Status.Message);
         Assert.Empty(_rig.Api.Deleted);
@@ -122,7 +122,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
         var ids = new[] { first, second, third }.Select(IdOf).ToArray();
         _rig.Api.DeleteFails[ids[1]] = new CloudLibraryException(CloudProblemKind.SignInRequired, SignIn);
 
-        Assert.True(await _rig.Service.ClearVideosAsync(Held(ids), CancellationToken.None));
+        Assert.True(await _rig.Service.ClearVideosAsync(Held(ids), includeOnlyInLibrary: false, CancellationToken.None));
 
         Assert.Equal(SignIn, _rig.Service.Status.Message);
         Assert.False(_rig.Service.Status.Busy);
@@ -146,7 +146,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
             return Task.CompletedTask;
         };
 
-        Assert.True(await _rig.Service.ClearVideosAsync(Held(ids), CancellationToken.None));
+        Assert.True(await _rig.Service.ClearVideosAsync(Held(ids), includeOnlyInLibrary: false, CancellationToken.None));
 
         Assert.Equal("Stopped.", _rig.Service.Status.Message);
         Assert.Equal(new[] { ids[0] }, _rig.Api.Deleted);
@@ -155,7 +155,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
         Assert.Equal(CloudSyncState.Sent, _rig.Journal.Find(third)!.State);
 
         _rig.Api.OnDelete = null;
-        Assert.True(await _rig.Service.ClearVideosAsync(_rig.Api.Assets, CancellationToken.None));
+        Assert.True(await _rig.Service.ClearVideosAsync(_rig.Api.Assets, includeOnlyInLibrary: false, CancellationToken.None));
 
         Assert.Equal("Removed 2 videos from your library.", _rig.Service.Status.Message);
         Assert.Empty(_rig.Api.Assets);
@@ -173,7 +173,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
             return Task.CompletedTask;
         };
 
-        await _rig.Service.ClearVideosAsync([first, second], CancellationToken.None);
+        await _rig.Service.ClearVideosAsync([first, second], includeOnlyInLibrary: true, CancellationToken.None);
 
         Assert.Equal(new[] { "True: first.mp4", "True: second.mp4" }, seen);
         Assert.False(_rig.Service.Status.Busy);
@@ -188,7 +188,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
         var recordingBytes = await File.ReadAllBytesAsync(recording);
         var clipBytes = await File.ReadAllBytesAsync(clip);
 
-        Assert.True(await _rig.Service.ClearVideosAsync(_rig.Api.Assets, CancellationToken.None));
+        Assert.True(await _rig.Service.ClearVideosAsync(_rig.Api.Assets, includeOnlyInLibrary: false, CancellationToken.None));
 
         Assert.Empty(_rig.Api.Assets);
         Assert.Empty(_rig.Service.AssetsOnThisPc());
@@ -202,6 +202,92 @@ public sealed class CloudSyncClearResyncTests : IDisposable
     }
 
     [Fact]
+    public async Task A_video_whose_copy_on_this_PC_has_gone_since_the_page_looked_stays_in_the_library_unless_she_agreed_to_lose_it()
+    {
+        var here = Recording("r1.mp4", 1);
+        var gone = Recording("r2.mp4", 2);
+        await SendAsync();
+        var hereId = IdOf(here);
+        var goneId = IdOf(gone);
+        var shown = Held(hereId, goneId);
+        File.Delete(gone);
+
+        Assert.True(await _rig.Service.ClearVideosAsync(shown, includeOnlyInLibrary: false, CancellationToken.None));
+
+        Assert.Equal(new[] { hereId }, _rig.Api.Deleted);
+        Assert.Equal(new[] { goneId }, _rig.Api.Assets.Select(a => a.AssetId).ToArray());
+        Assert.Equal("Removed 1 video from your library. 1 video was left in your library because it is no longer on this PC.", _rig.Service.Status.Message);
+        Assert.Null(_rig.Journal.Find(here));
+        Assert.Equal(CloudSyncState.Sent, _rig.Journal.Find(gone)!.State);
+        Assert.False(_rig.Service.Status.Busy);
+    }
+
+    [Fact]
+    public async Task A_video_whose_copy_on_this_PC_has_gone_is_removed_when_she_agreed_to_lose_it()
+    {
+        var gone = Recording("r.mp4", 1);
+        await SendAsync();
+        var goneId = IdOf(gone);
+        var shown = Held(goneId);
+        File.Delete(gone);
+
+        Assert.True(await _rig.Service.ClearVideosAsync(shown, includeOnlyInLibrary: true, CancellationToken.None));
+
+        Assert.Equal(new[] { goneId }, _rig.Api.Deleted);
+        Assert.Empty(_rig.Api.Assets);
+        Assert.Equal("Removed 1 video from your library.", _rig.Service.Status.Message);
+        Assert.Null(_rig.Journal.Find(gone));
+    }
+
+    [Fact]
+    public async Task A_recording_replaced_on_this_PC_since_it_was_sent_counts_as_gone()
+    {
+        var path = Recording("r.mp4", 1);
+        await SendAsync();
+        var id = IdOf(path);
+        var shown = Held(id);
+        await File.WriteAllBytesAsync(path, [.. CloudSampleFiles.Mp4(9), 0]);
+
+        Assert.True(await _rig.Service.ClearVideosAsync(shown, includeOnlyInLibrary: false, CancellationToken.None));
+
+        Assert.Empty(_rig.Api.Deleted);
+        Assert.Equal("1 video was left in your library because it is no longer on this PC.", _rig.Service.Status.Message);
+        Assert.Equal(id, Assert.Single(_rig.Api.Assets).AssetId);
+    }
+
+    [Fact]
+    public async Task A_video_still_being_sent_is_removed_without_asking_where_it_came_from()
+    {
+        var sending = _rig.Api.Seed(CloudAssetRole.Recording, "a.mp4", CloudAssetState.Pending);
+
+        Assert.True(await _rig.Service.ClearVideosAsync([sending], includeOnlyInLibrary: false, CancellationToken.None));
+
+        Assert.Equal(new[] { sending.AssetId }, _rig.Api.Deleted);
+        Assert.Equal("Removed 1 video from your library.", _rig.Service.Status.Message);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 1, "1 video was left in your library because it is no longer on this PC.")]
+    [InlineData(0, 0, 2, "2 videos were left in your library because they are no longer on this PC.")]
+    [InlineData(1, 0, 1, "Removed 1 video from your library. 1 video was left in your library because it is no longer on this PC.")]
+    [InlineData(2, 1, 3, "Removed 2 videos from your library. 1 video couldn't be removed right now. 3 videos were left in your library because they are no longer on this PC.")]
+    public async Task What_was_left_because_it_is_no_longer_on_this_PC_is_said_in_plain_words(int removed, int stuck, int left, string expected)
+    {
+        var paths = Enumerable.Range(0, removed + stuck + left).Select(i => Recording($"r{i}.mp4", i + 1)).ToList();
+        await SendAsync();
+        var ids = paths.Select(IdOf).ToArray();
+        foreach (var path in paths.Skip(removed + stuck)) File.Delete(path);
+        foreach (var id in ids.Skip(removed).Take(stuck))
+            _rig.Api.DeleteFails[id] = new CloudLibraryException(CloudProblemKind.Busy, "Busy.");
+
+        Assert.True(await _rig.Service.ClearVideosAsync(Held(ids), includeOnlyInLibrary: false, CancellationToken.None));
+
+        Assert.Equal(expected, _rig.Service.Status.Message);
+        Assert.Equal(ids.Take(removed).ToArray(), _rig.Api.Deleted);
+        Assert.Equal(ids.Skip(removed).Order(StringComparer.Ordinal), _rig.Api.Assets.Select(a => a.AssetId).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Clear_and_resync_sends_this_PCs_videos_again_and_says_what_it_did()
     {
         var first = Recording("r1.mp4", 1);
@@ -211,7 +297,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
         var before = new[] { first, second, clip }.Select(IdOf).ToArray();
         _rig.Api.Seed(CloudAssetRole.Export, "somewhere-else.mp4");
 
-        Assert.True(await _rig.Service.ClearAndResyncVideosAsync(_rig.Api.Assets, CancellationToken.None));
+        Assert.True(await _rig.Service.ClearAndResyncVideosAsync(_rig.Api.Assets, includeOnlyInLibrary: true, CancellationToken.None));
 
         Assert.Equal("Removed 4 videos from your library. 3 recordings and clips were sent again.", _rig.Service.Status.Message);
         Assert.Equal(4, _rig.Api.Deleted.Count);
@@ -228,12 +314,36 @@ public sealed class CloudSyncClearResyncTests : IDisposable
     }
 
     [Fact]
+    public async Task Clear_and_resync_leaves_a_video_that_is_no_longer_on_this_PC_and_sends_the_rest_again()
+    {
+        var here = Recording("r1.mp4", 1);
+        var gone = Recording("r2.mp4", 2);
+        await SendAsync();
+        var hereId = IdOf(here);
+        var goneId = IdOf(gone);
+        var shown = Held(hereId, goneId);
+        File.Delete(gone);
+
+        Assert.True(await _rig.Service.ClearAndResyncVideosAsync(shown, includeOnlyInLibrary: false, CancellationToken.None));
+
+        Assert.Equal(
+            "Removed 1 video from your library. 1 video was left in your library because it is no longer on this PC. 1 recording or clip was sent again.",
+            _rig.Service.Status.Message);
+        Assert.Equal(new[] { hereId }, _rig.Api.Deleted);
+        Assert.Equal(2, _rig.Api.Assets.Count);
+        Assert.Contains(_rig.Api.Assets, a => a.AssetId == goneId);
+        Assert.NotEqual(hereId, IdOf(here));
+        Assert.Equal(CloudSyncState.Sent, _rig.Journal.Find(here)!.State);
+        Assert.Equal(CloudSyncState.Sent, _rig.Journal.Find(gone)!.State);
+    }
+
+    [Fact]
     public async Task Clear_and_resync_with_nothing_on_this_PC_to_send_says_so()
     {
         var recording = _rig.Api.Seed(CloudAssetRole.Recording, "a.mp4");
         var export = _rig.Api.Seed(CloudAssetRole.Export, "b.mp4");
 
-        Assert.True(await _rig.Service.ClearAndResyncVideosAsync([recording, export], CancellationToken.None));
+        Assert.True(await _rig.Service.ClearAndResyncVideosAsync([recording, export], includeOnlyInLibrary: true, CancellationToken.None));
 
         Assert.Equal("Removed 2 videos from your library. There was nothing on this PC to send again.", _rig.Service.Status.Message);
         Assert.Empty(_rig.Api.Assets);
@@ -246,7 +356,7 @@ public sealed class CloudSyncClearResyncTests : IDisposable
         await SendAsync();
         _rig.Api.Refuse = new CloudLibraryException(CloudProblemKind.SignInRequired, SignIn);
 
-        Assert.True(await _rig.Service.ClearAndResyncVideosAsync(_rig.Api.Assets, CancellationToken.None));
+        Assert.True(await _rig.Service.ClearAndResyncVideosAsync(_rig.Api.Assets, includeOnlyInLibrary: false, CancellationToken.None));
 
         Assert.Equal(SignIn, _rig.Service.Status.Message);
         Assert.Empty(_rig.Api.Assets);

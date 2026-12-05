@@ -54,9 +54,12 @@ public interface ICloudLibrarySync : INotifyChanged
 
     Task<bool> ResyncVideosAsync(CancellationToken cancellationToken);
 
-    Task<bool> ClearVideosAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken);
+    /// <summary>Removes these videos from the library. A finished video that is no longer on this PC is left alone unless
+    /// <paramref name="includeOnlyInLibrary"/> says the person agreed to lose it, because nothing could bring it back.</summary>
+    Task<bool> ClearVideosAsync(IReadOnlyCollection<CloudAsset> assets, bool includeOnlyInLibrary, CancellationToken cancellationToken);
 
-    Task<bool> ClearAndResyncVideosAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken);
+    /// <summary>Removes these videos the same way, then sends the recordings and clips on this PC again.</summary>
+    Task<bool> ClearAndResyncVideosAsync(IReadOnlyCollection<CloudAsset> assets, bool includeOnlyInLibrary, CancellationToken cancellationToken);
 
     /// <summary>Stops whatever is running, whichever screen started it. Nothing happens when nothing is running.</summary>
     void Stop();

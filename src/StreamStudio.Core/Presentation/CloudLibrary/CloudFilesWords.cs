@@ -109,7 +109,7 @@ public static class CloudFilesWords
     public const string SeeFiles = "See what's in your library";
 
     /// <summary>What the Cloud library page says about the kinds of file that go up, and what happens to the ones that aren't already in them.</summary>
-    public const string FormatsNote = "Videos are sent as MP4, sounds as MP3, and pictures as PNG, JPG or GIF. Recordings and clips are sent just as they are. Other sounds and pictures are converted on this PC first, and your originals aren't changed.";
+    public const string FormatsNote = "Videos are sent as MP4, sounds as MP3, and pictures as PNG, JPG or GIF. Recordings and clips are sent just as they are. Other sounds and pictures are converted on this PC first, and your originals aren't changed. WebM stickers aren't sent and stay on this PC.";
 
     /// <summary>When the list was last checked successfully, in the person's own time style.</summary>
     public static string Checked(string time) => $"Checked {time}";

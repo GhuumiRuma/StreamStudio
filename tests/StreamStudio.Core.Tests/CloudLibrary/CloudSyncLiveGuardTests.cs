@@ -29,7 +29,7 @@ public sealed class CloudSyncLiveGuardTests : IDisposable
         "send" => _rig.Service.SendAsync(CancellationToken.None),
         "resync" => _rig.Service.ResyncVideosAsync(CancellationToken.None),
         "bring back" => _rig.Service.BringBackAsync(CancellationToken.None),
-        "clear and resync" => _rig.Service.ClearAndResyncVideosAsync(assets, CancellationToken.None),
+        "clear and resync" => _rig.Service.ClearAndResyncVideosAsync(assets, includeOnlyInLibrary: true, CancellationToken.None),
         _ => throw new ArgumentOutOfRangeException(nameof(entry), entry, "There is no such way to start a run."),
     };
 
@@ -85,7 +85,7 @@ public sealed class CloudSyncLiveGuardTests : IDisposable
         };
         _rig.Activity.Set(busy);
 
-        Assert.True(await _rig.Service.ClearVideosAsync(assets, CancellationToken.None));
+        Assert.True(await _rig.Service.ClearVideosAsync(assets, includeOnlyInLibrary: true, CancellationToken.None));
 
         Assert.Equal(assets.Select(a => a.AssetId).ToArray(), _rig.Api.Deleted);
         Assert.Equal("Removed 3 videos from your library.", _rig.Service.Status.Message);
@@ -107,7 +107,7 @@ public sealed class CloudSyncLiveGuardTests : IDisposable
             return Task.CompletedTask;
         };
 
-        Assert.True(await _rig.Service.ClearVideosAsync(assets, CancellationToken.None));
+        Assert.True(await _rig.Service.ClearVideosAsync(assets, includeOnlyInLibrary: true, CancellationToken.None));
 
         Assert.Equal(3, _rig.Api.Deleted.Count);
         Assert.Equal("Removed 3 videos from your library.", _rig.Service.Status.Message);
@@ -199,7 +199,7 @@ public sealed class CloudSyncLiveGuardTests : IDisposable
             return Task.CompletedTask;
         };
 
-        Assert.True(await _rig.Service.ClearAndResyncVideosAsync(_rig.Api.Assets, CancellationToken.None));
+        Assert.True(await _rig.Service.ClearAndResyncVideosAsync(_rig.Api.Assets, includeOnlyInLibrary: false, CancellationToken.None));
 
         Assert.Equal(StoppedByStream, _rig.Service.Status.Message);
         Assert.Equal(new[] { firstId }, _rig.Api.Deleted);
@@ -289,8 +289,8 @@ public sealed class CloudSyncLiveGuardTests : IDisposable
             turnedAway.Add(await _rig.Service.SendAsync(CancellationToken.None));
             turnedAway.Add(await _rig.Service.ResyncVideosAsync(CancellationToken.None));
             turnedAway.Add(await _rig.Service.BringBackAsync(CancellationToken.None));
-            turnedAway.Add(await _rig.Service.ClearVideosAsync([], CancellationToken.None));
-            turnedAway.Add(await _rig.Service.ClearAndResyncVideosAsync([], CancellationToken.None));
+            turnedAway.Add(await _rig.Service.ClearVideosAsync([], includeOnlyInLibrary: false, CancellationToken.None));
+            turnedAway.Add(await _rig.Service.ClearAndResyncVideosAsync([], includeOnlyInLibrary: false, CancellationToken.None));
         };
 
         Assert.True(await _rig.Service.SendAsync(CancellationToken.None));

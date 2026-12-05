@@ -313,7 +313,6 @@ internal sealed class FakeConverter(AppPaths paths) : ICloudFileConverter
         var fingerprint = SHA256.HashData(await File.ReadAllBytesAsync(source, cancellationToken));
         var (extension, start) = conversion switch
         {
-            CloudConversion.WebmToMp4 => (".mp4", (byte[])[0, 0, 0, 0x18, .. "ftypmp42"u8, 0, 0, 0, 0]),
             CloudConversion.SoundToMp3 => (".mp3", (byte[])[.. "ID3"u8, 4, 0, 0, 0, 0, 0, 0]),
             CloudConversion.WebpToPng => (".png", (byte[])[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
             CloudConversion.WebpToGif => (".gif", (byte[])[.. "GIF89a"u8]),

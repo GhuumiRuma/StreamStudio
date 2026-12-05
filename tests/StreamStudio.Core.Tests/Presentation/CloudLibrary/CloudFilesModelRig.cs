@@ -255,8 +255,8 @@ internal enum SyncAction
     ClearAndResync,
 }
 
-/// <summary>One request to the sync: which one, the videos it was told to remove, and the token it was given.</summary>
-internal sealed record SyncCall(SyncAction Action, IReadOnlyCollection<CloudAsset>? Assets, CancellationToken Token);
+/// <summary>One request to the sync: which one, the videos it was told to remove, whether it was told library-only videos may go, and the token it was given.</summary>
+internal sealed record SyncCall(SyncAction Action, IReadOnlyCollection<CloudAsset>? Assets, bool IncludesOnlyInLibrary, CancellationToken Token);
 
 /// <summary>The send and bring-back. It records what it is asked and answers as the test says (true unless told otherwise).</summary>
 internal sealed class FakeSync(CountedActivity activity) : ICloudLibrarySync
@@ -337,17 +337,19 @@ internal sealed class FakeSync(CountedActivity activity) : ICloudLibrarySync
         lock (_gate) return _onThisPc;
     }
 
-    public Task<bool> ResyncVideosAsync(CancellationToken cancellationToken) => Record(SyncAction.Resync, null, cancellationToken);
+    public Task<bool> ResyncVideosAsync(CancellationToken cancellationToken) => Record(SyncAction.Resync, null, false, cancellationToken);
 
-    public Task<bool> ClearVideosAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken) => Record(SyncAction.Clear, assets, cancellationToken);
+    public Task<bool> ClearVideosAsync(IReadOnlyCollection<CloudAsset> assets, bool includeOnlyInLibrary, CancellationToken cancellationToken) =>
+        Record(SyncAction.Clear, assets, includeOnlyInLibrary, cancellationToken);
 
-    public Task<bool> ClearAndResyncVideosAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken) => Record(SyncAction.ClearAndResync, assets, cancellationToken);
+    public Task<bool> ClearAndResyncVideosAsync(IReadOnlyCollection<CloudAsset> assets, bool includeOnlyInLibrary, CancellationToken cancellationToken) =>
+        Record(SyncAction.ClearAndResync, assets, includeOnlyInLibrary, cancellationToken);
 
     public void Stop() => Interlocked.Increment(ref _stops);
 
-    private Task<bool> Record(SyncAction action, IReadOnlyCollection<CloudAsset>? assets, CancellationToken token)
+    private Task<bool> Record(SyncAction action, IReadOnlyCollection<CloudAsset>? assets, bool includeOnlyInLibrary, CancellationToken token)
     {
-        var call = new SyncCall(action, assets, token);
+        var call = new SyncCall(action, assets, includeOnlyInLibrary, token);
         Func<SyncCall, Task<bool>> behaviour;
         lock (_gate)
         {

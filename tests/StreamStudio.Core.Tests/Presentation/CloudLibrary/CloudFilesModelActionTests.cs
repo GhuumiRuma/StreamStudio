@@ -252,6 +252,21 @@ public sealed class CloudFilesModelActionTests
         Assert.All(calls, call => Assert.False(call.Token.CanBeCanceled));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Whether_videos_that_are_only_in_the_library_may_go_is_passed_on_exactly_as_she_chose(bool includeOnlyInLibrary)
+    {
+        using var rig = await CloudFilesRig.ReadyAsync(Asset("a"));
+        var plan = new CloudClearPlan([Asset("a")], 1024, 1, 1024, includeOnlyInLibrary);
+
+        await rig.Model.ClearAsync(plan, resync: false);
+        await rig.Model.ClearAsync(plan, resync: true);
+
+        Assert.Equal(new[] { SyncAction.Clear, SyncAction.ClearAndResync }, rig.Sync.Calls.Select(static call => call.Action));
+        Assert.All(rig.Sync.Calls, call => Assert.Equal(includeOnlyInLibrary, call.IncludesOnlyInLibrary));
+    }
+
     [Fact]
     public async Task A_run_that_the_sync_turns_away_says_something_else_is_running()
     {

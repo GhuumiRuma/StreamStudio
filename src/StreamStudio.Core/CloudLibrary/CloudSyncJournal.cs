@@ -85,8 +85,9 @@ public sealed class CloudSyncJournal
         lock (_gate) return _files.Values.Any(e => e.AssetId == assetId && e.State == CloudSyncState.Sent) || _broughtBack.Contains(assetId);
     }
 
-    /// <summary>The library files that are also on this PC: sent from here or brought back here, and the file is still there,
-    /// unchanged. A file that has been moved, replaced or deleted since doesn't count, and neither does one that was only skipped.</summary>
+    /// <summary>The library files that are also on this PC: sent from here, and the file they were sent from is still there,
+    /// unchanged. A file that has been moved, replaced or deleted since doesn't count, and neither does one that was only skipped
+    /// or only brought back here.</summary>
     public IReadOnlySet<string> AssetsOnThisPc()
     {
         CloudSyncEntry[] sent;
@@ -96,18 +97,33 @@ public sealed class CloudSyncJournal
         var here = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in sent)
         {
-            try
-            {
-                var info = new FileInfo(entry.Path);
-                if (info.Exists && info.Length == entry.Bytes && info.LastWriteTimeUtc.Ticks == entry.ModifiedTicks) here.Add(entry.AssetId!);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // It can't be looked at, so it isn't counted as being here.
-            }
+            if (IsStillHere(entry)) here.Add(entry.AssetId!);
         }
 
         return here;
+    }
+
+    /// <summary>Whether this one library file is on this PC right now, by the same rule as <see cref="AssetsOnThisPc"/>. It looks
+    /// at the file each time it is asked, so it is the one to use just before something that can't be undone.</summary>
+    public bool IsOnThisPc(string assetId)
+    {
+        CloudSyncEntry[] sent;
+        lock (_gate) sent = [.. _files.Values.Where(e => e.State == CloudSyncState.Sent && e.AssetId == assetId)];
+        return sent.Any(IsStillHere);
+    }
+
+    private static bool IsStillHere(CloudSyncEntry entry)
+    {
+        try
+        {
+            var info = new FileInfo(entry.Path);
+            return info.Exists && info.Length == entry.Bytes && info.LastWriteTimeUtc.Ticks == entry.ModifiedTicks;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // It can't be looked at, so it isn't counted as being here.
+            return false;
+        }
     }
 
     public void Set(CloudSyncEntry entry)

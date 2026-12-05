@@ -82,16 +82,18 @@ public sealed class CloudSyncService(
         RunAsync(pausesWhenLive: true, async token => await ResyncCoreAsync(token) ?? SentText(Status.Sent, again: false), cancellationToken);
 
     /// <summary>Removes these videos (recordings, clips and exports) from the library. Files on this PC are never touched, so a
-    /// later send puts them back. Anything that isn't a video is left alone, whatever is passed in.</summary>
-    public Task<bool> ClearVideosAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken) =>
-        RunAsync(pausesWhenLive: false, async token => RemovedText(await ClearCoreAsync(assets, token)), cancellationToken);
+    /// later send puts them back. Anything that isn't a video is left alone, whatever is passed in. A finished video whose copy on
+    /// this PC has gone is checked for right before it would be removed, and is kept unless <paramref name="includeOnlyInLibrary"/>
+    /// says the person agreed to lose it for good.</summary>
+    public Task<bool> ClearVideosAsync(IReadOnlyCollection<CloudAsset> assets, bool includeOnlyInLibrary, CancellationToken cancellationToken) =>
+        RunAsync(pausesWhenLive: false, async token => RemovedText(await ClearCoreAsync(assets, includeOnlyInLibrary, token)), cancellationToken);
 
-    /// <summary>Removes these videos from the library and then sends the recordings and clips again. It doesn't start at all while a
-    /// stream or a recording is running, so the library is never emptied when it can't be filled again straight away.</summary>
-    public Task<bool> ClearAndResyncVideosAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken) =>
+    /// <summary>Removes these videos from the library, by the same rules, and then sends the recordings and clips again. It doesn't
+    /// start at all while a stream or a recording is running, so the library is never emptied when it can't be filled again straight away.</summary>
+    public Task<bool> ClearAndResyncVideosAsync(IReadOnlyCollection<CloudAsset> assets, bool includeOnlyInLibrary, CancellationToken cancellationToken) =>
         RunAsync(pausesWhenLive: true, async token =>
         {
-            var cleared = await ClearCoreAsync(assets, token);
+            var cleared = await ClearCoreAsync(assets, includeOnlyInLibrary, token);
             var stop = await ResyncCoreAsync(token);
             return stop ?? $"{RemovedText(cleared)} {SentText(Status.Sent, again: true)}";
         }, cancellationToken);
@@ -254,7 +256,7 @@ public sealed class CloudSyncService(
         return await SendCoreAsync(CloudSendScope.Videos, cancellationToken);
     }
 
-    private async Task<(int Removed, int CouldNot)> ClearCoreAsync(IReadOnlyCollection<CloudAsset> assets, CancellationToken cancellationToken)
+    private async Task<(int Removed, int CouldNot, int Kept)> ClearCoreAsync(IReadOnlyCollection<CloudAsset> assets, bool includeOnlyInLibrary, CancellationToken cancellationToken)
     {
         var videos = assets
             .Where(a => a.Role is CloudAssetRole.Recording or CloudAssetRole.Clip or CloudAssetRole.Export)
@@ -262,11 +264,22 @@ public sealed class CloudSyncService(
             .ToList();
         var removed = new List<string>(videos.Count);
         var couldNot = 0;
+        var kept = 0;
         try
         {
             foreach (var asset in videos)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
+                // The list the person confirmed can be a few seconds old, and a recording may have been deleted, moved or replaced
+                // since. A finished video that has no copy on this PC any more would be lost for good, so unless they agreed to that
+                // it is looked at again right before it goes, and stays when it has become library-only.
+                if (!includeOnlyInLibrary && asset.State == CloudAssetState.Committed && !journal.IsOnThisPc(asset.AssetId))
+                {
+                    kept++;
+                    continue;
+                }
+
                 Update(s => s with { Current = asset.Name, SentBytes = 0, TotalBytes = 0 });
                 try
                 {
@@ -290,22 +303,17 @@ public sealed class CloudSyncService(
             journal.ForgetAssets(removed);
         }
 
-        return (removed.Count, couldNot);
+        return (removed.Count, couldNot, kept);
     }
 
-    private static string RemovedText((int Removed, int CouldNot) result)
+    private static string RemovedText((int Removed, int CouldNot, int Kept) result)
     {
-        var (removed, couldNot) = result;
-        var left = couldNot == 1 ? "1 video couldn't be removed right now." : $"{couldNot} videos couldn't be removed right now.";
-        return (removed, couldNot) switch
-        {
-            (0, 0) => "There are no videos to remove.",
-            (0, _) => left,
-            (1, 0) => "Removed 1 video from your library.",
-            (_, 0) => $"Removed {removed} videos from your library.",
-            (1, _) => $"Removed 1 video from your library. {left}",
-            _ => $"Removed {removed} videos from your library. {left}",
-        };
+        var (removed, couldNot, kept) = result;
+        var parts = new List<string>(3);
+        if (removed > 0) parts.Add(removed == 1 ? "Removed 1 video from your library." : $"Removed {removed} videos from your library.");
+        if (couldNot > 0) parts.Add(couldNot == 1 ? "1 video couldn't be removed right now." : $"{couldNot} videos couldn't be removed right now.");
+        if (kept > 0) parts.Add(kept == 1 ? "1 video was left in your library because it is no longer on this PC." : $"{kept} videos were left in your library because they are no longer on this PC.");
+        return parts.Count == 0 ? "There are no videos to remove." : string.Join(' ', parts);
     }
 
     private static string SentText(int sent, bool again) => (sent, again) switch

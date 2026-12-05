@@ -152,14 +152,6 @@ public sealed class CloudSyncServiceTests : IDisposable
     public void Restored_names_are_made_safe(string name, string expected) => Assert.Equal(expected, CloudSyncService.SafeStem(name));
 
     [Fact]
-    public void WebM_stickers_are_recognised_as_artwork()
-    {
-        var found = CloudUploadEligibility.Sniff([0x1A, 0x45, 0xDF, 0xA3, 0, 0, 0, 0, 0, 0, 0, 0]);
-        Assert.Equal((CloudAssetKind.Video, "video/webm"), found);
-        Assert.True(CloudLibraryRules.RoleMatchesKind(CloudAssetRole.Artwork, CloudAssetKind.Video));
-    }
-
-    [Fact]
     public void Only_recordings_and_clips_are_listed_when_the_scope_is_videos()
     {
         var recording = _rig.Write(_rig.Paths.StreamRecordingsDir, "r.mp4", CloudSampleFiles.Mp4(1));

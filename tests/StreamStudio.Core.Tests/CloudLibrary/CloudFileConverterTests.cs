@@ -38,8 +38,8 @@ public sealed class CloudFileConverterTests : IDisposable
     {
         var folder = Path.Combine(_root, "in");
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, "sticker.webm");
-        File.WriteAllBytes(path, CloudSampleFiles.Webm());
+        var path = Path.Combine(folder, "sound.wav");
+        File.WriteAllBytes(path, CloudSampleFiles.Wav());
         return path;
     }
 
@@ -48,7 +48,6 @@ public sealed class CloudFileConverterTests : IDisposable
 
     [Theory]
     [InlineData(CloudConversion.SoundToMp3, ".mp3", "libmp3lame")]
-    [InlineData(CloudConversion.WebmToMp4, ".mp4", "libx264")]
     [InlineData(CloudConversion.WebpToPng, ".png", "png")]
     [InlineData(CloudConversion.WebpToGif, ".gif", "-filter_complex")]
     public async Task A_file_is_converted_into_a_new_copy_and_the_original_is_left_alone(
@@ -98,7 +97,7 @@ public sealed class CloudFileConverterTests : IDisposable
         _tools.FfmpegPath = null;
         var source = WriteSource();
 
-        var problem = await Assert.ThrowsAsync<CloudLibraryException>(() => ConvertAsync(source, CloudConversion.WebmToMp4));
+        var problem = await Assert.ThrowsAsync<CloudLibraryException>(() => ConvertAsync(source, CloudConversion.SoundToMp3));
 
         Assert.Equal((CloudProblemKind.NotReady, CloudFileConverter.ToolsMissing), (problem.Kind, problem.Message));
         Assert.Empty(_runner.Runs);
@@ -189,7 +188,7 @@ public sealed class CloudFileConverterTests : IDisposable
         _runner.Throw = new OperationCanceledException();
         var source = WriteSource();
 
-        var problem = await Assert.ThrowsAsync<CloudLibraryException>(() => ConvertAsync(source, CloudConversion.WebmToMp4));
+        var problem = await Assert.ThrowsAsync<CloudLibraryException>(() => ConvertAsync(source, CloudConversion.SoundToMp3));
 
         Assert.Equal((CloudProblemKind.Invalid, CloudFileConverter.ConversionFailed), (problem.Kind, problem.Message));
         Assert.Empty(Directory.EnumerateFiles(_paths.CloudConvertDir));
@@ -233,9 +232,9 @@ public sealed class CloudFileConverterTests : IDisposable
     }
 
     [Theory]
-    [InlineData("video/webm", CloudConversion.WebmToMp4)]
     [InlineData("audio/wav", CloudConversion.SoundToMp3)]
     [InlineData("audio/ogg", CloudConversion.SoundToMp3)]
+    [InlineData("video/webm", CloudConversion.None)]
     [InlineData("video/mp4", CloudConversion.None)]
     [InlineData("audio/mpeg", CloudConversion.None)]
     [InlineData("image/png", CloudConversion.None)]
@@ -252,7 +251,6 @@ public sealed class CloudFileConverterTests : IDisposable
     }
 
     [Theory]
-    [InlineData(CloudConversion.WebmToMp4, "video/webm", "video/mp4")]
     [InlineData(CloudConversion.SoundToMp3, "audio/wav", "audio/mpeg")]
     [InlineData(CloudConversion.SoundToMp3, "audio/ogg", "audio/mpeg")]
     [InlineData(CloudConversion.WebpToPng, "image/webp", "image/png")]
@@ -293,7 +291,6 @@ public sealed class CloudFileConverterTests : IDisposable
         public static byte[]? SampleFor(string output) => Path.GetExtension(output) switch
         {
             ".mp3" => CloudSampleFiles.Mp3(),
-            ".mp4" => CloudSampleFiles.Mp4(),
             ".png" => CloudSampleFiles.Png(),
             ".gif" => CloudSampleFiles.Gif(),
             _ => null,

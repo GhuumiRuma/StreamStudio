@@ -51,7 +51,7 @@ public static class CloudFileFormats
         mimeType is not null && MimeForExtension(Path.GetExtension(name)) == mimeType;
 
     /// <summary>
-    /// The file's name with the extension its type needs: "Fight night.webm" becomes "Fight night.mp4", and a JPEG keeps
+    /// The file's name with the extension its type needs: "Fight night.wav" becomes "Fight night.mp3", and a JPEG keeps
     /// its own ".jpg" or ".jpeg". The name is cut short when it would be longer than the library allows.
     /// </summary>
     public static string NameFor(string fileName, string mimeType)

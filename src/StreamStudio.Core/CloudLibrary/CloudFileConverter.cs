@@ -15,9 +15,6 @@ public enum CloudConversion
     /// <summary>It's kept as it is.</summary>
     None,
 
-    /// <summary>A WebM video (a sticker) becomes an MP4.</summary>
-    WebmToMp4,
-
     /// <summary>A WAV or Ogg sound becomes an MP3.</summary>
     SoundToMp3,
 
@@ -53,7 +50,6 @@ internal static class CloudConversions
 
     public static CloudConversion For(string sniffedMime, ReadOnlySpan<byte> header) => sniffedMime switch
     {
-        "video/webm" => CloudConversion.WebmToMp4,
         "audio/wav" or "audio/ogg" => CloudConversion.SoundToMp3,
         "image/webp" => IsAnimatedWebp(header) ? CloudConversion.WebpToGif : CloudConversion.WebpToPng,
         _ => CloudConversion.None,
@@ -62,7 +58,6 @@ internal static class CloudConversions
     /// <summary>What the file is once converted. It's the same thing when nothing needs converting.</summary>
     public static string MimeAfter(CloudConversion conversion, string sniffedMime) => conversion switch
     {
-        CloudConversion.WebmToMp4 => CloudFileFormats.Mp4,
         CloudConversion.SoundToMp3 => CloudFileFormats.Mp3,
         CloudConversion.WebpToPng => CloudFileFormats.Png,
         CloudConversion.WebpToGif => CloudFileFormats.Gif,
@@ -79,7 +74,7 @@ internal static class CloudConversions
 internal sealed class CloudFileConverter(
     IToolLocator tools, AppPaths paths, IToolRunner runner, ISecretMasker masker, ILogger<CloudFileConverter> logger) : ICloudFileConverter
 {
-    // A sticker or a sound takes seconds. This only ends a program that has stopped making progress.
+    // A sound or a picture takes seconds. This only ends a program that has stopped making progress.
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(30);
 
     public bool IsAvailable => tools.FfmpegPath is not null;
@@ -183,14 +178,6 @@ internal sealed class CloudFileConverter(
 
     private static (string Extension, string Mime, string[] Options) Describe(CloudConversion conversion) => conversion switch
     {
-        // Sizes are kept even, which H.264 needs. A picture that carries transparency loses it.
-        CloudConversion.WebmToMp4 => (".mp4", CloudFileFormats.Mp4, new[]
-        {
-            "-map", "0:v:0", "-map", "0:a:0?",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", "2", "-pix_fmt", "yuv420p",
-            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-flags:v", "+bitexact",
-            "-c:a", "aac", "-b:a", "192k", "-flags:a", "+bitexact", "-movflags", "+faststart",
-        }),
         CloudConversion.SoundToMp3 => (".mp3", CloudFileFormats.Mp3, new[] { "-vn", "-c:a", "libmp3lame", "-q:a", "2", "-flags:a", "+bitexact" }),
         CloudConversion.WebpToPng => (".png", CloudFileFormats.Png, new[] { "-frames:v", "1", "-c:v", "png" }),
         CloudConversion.WebpToGif => (".gif", CloudFileFormats.Gif, new[]

@@ -54,7 +54,6 @@ public sealed class CloudSyncConversionTests : IDisposable
     [Theory]
     [InlineData("wav", "a.wav", "a.mp3", CloudAssetKind.Audio, CloudAssetRole.Sound, "audio/mpeg", CloudConversion.SoundToMp3)]
     [InlineData("ogg", "a.ogg", "a.mp3", CloudAssetKind.Audio, CloudAssetRole.Sound, "audio/mpeg", CloudConversion.SoundToMp3)]
-    [InlineData("webm", "sticker.webm", "sticker.mp4", CloudAssetKind.Video, CloudAssetRole.Artwork, "video/mp4", CloudConversion.WebmToMp4)]
     [InlineData("webp", "pic.webp", "pic.png", CloudAssetKind.Image, CloudAssetRole.Artwork, "image/png", CloudConversion.WebpToPng)]
     [InlineData("webp-animated", "anim.webp", "anim.gif", CloudAssetKind.Image, CloudAssetRole.Artwork, "image/gif", CloudConversion.WebpToGif)]
     public async Task Each_kind_is_sent_in_the_format_the_library_keeps(
@@ -72,6 +71,26 @@ public sealed class CloudSyncConversionTests : IDisposable
         Assert.Equal(CloudSyncState.Sent, _rig.Journal.Find(path)!.State);
         Assert.True(File.Exists(path));
         Assert.Empty(Leftovers());
+    }
+
+    [Fact]
+    public async Task A_WebM_sticker_stays_on_this_PC_with_the_reason_and_the_other_files_are_still_sent()
+    {
+        var original = CloudSampleFiles.Webm();
+        var sticker = _rig.Write(_rig.Paths.MediaDir, "sticker.webm", original);
+        var picture = _rig.Write(_rig.Paths.MediaDir, "pic.png", CloudSampleFiles.Png());
+
+        await SendAsync();
+        await SendAsync();
+
+        var entry = _rig.Journal.Find(sticker)!;
+        Assert.Equal((CloudSyncState.KeptHere, "The library doesn't keep WebM stickers, so this one stays on this PC."), (entry.State, entry.Reason));
+        Assert.Equal("pic.png", Assert.Single(_rig.Api.Requests).Name);
+        Assert.Equal(CloudSyncState.Sent, _rig.Journal.Find(picture)!.State);
+        Assert.Empty(_rig.Converter.Converted);
+        Assert.Equal(original, File.ReadAllBytes(sticker));
+        Assert.Empty(Leftovers());
+        Assert.Null(_rig.Service.Status.Message);
     }
 
     [Theory]
@@ -208,10 +227,10 @@ public sealed class CloudSyncConversionTests : IDisposable
         await _rig.Service.ResyncVideosAsync(CancellationToken.None);
         Assert.Equal(2, _rig.Converter.Sweeps);
 
-        await _rig.Service.ClearAndResyncVideosAsync([], CancellationToken.None);
+        await _rig.Service.ClearAndResyncVideosAsync([], includeOnlyInLibrary: false, CancellationToken.None);
         Assert.Equal(3, _rig.Converter.Sweeps);
 
-        await _rig.Service.ClearVideosAsync([], CancellationToken.None);
+        await _rig.Service.ClearVideosAsync([], includeOnlyInLibrary: false, CancellationToken.None);
         Assert.Equal(3, _rig.Converter.Sweeps);
     }
 

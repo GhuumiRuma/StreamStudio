@@ -8,6 +8,7 @@ public sealed class CloudUploadEligibilityTests : IDisposable
     private const string OnlyFinished = "Only finished recordings and clips can be sent.";
     private const string NotSupported = "That kind of file isn't supported.";
     private const string DoesNotFit = "That file doesn't fit where it was chosen.";
+    private const string StickerStaysHere = "The library doesn't keep WebM stickers, so this one stays on this PC.";
 
     private readonly CloudSyncRig _rig = new();
     private readonly CloudUploadEligibility _eligibility;
@@ -63,7 +64,6 @@ public sealed class CloudUploadEligibilityTests : IDisposable
     [Theory]
     [InlineData("wav", "a.wav", CloudAssetRole.Sound, CloudConversion.SoundToMp3, CloudAssetKind.Audio, "audio/mpeg", "a.mp3")]
     [InlineData("ogg", "a.ogg", CloudAssetRole.Sound, CloudConversion.SoundToMp3, CloudAssetKind.Audio, "audio/mpeg", "a.mp3")]
-    [InlineData("webm", "sticker.webm", CloudAssetRole.Artwork, CloudConversion.WebmToMp4, CloudAssetKind.Video, "video/mp4", "sticker.mp4")]
     [InlineData("webp", "pic.webp", CloudAssetRole.Artwork, CloudConversion.WebpToPng, CloudAssetKind.Image, "image/png", "pic.png")]
     [InlineData("webp-animated", "anim.webp", CloudAssetRole.Artwork, CloudConversion.WebpToGif, CloudAssetKind.Image, "image/gif", "anim.gif")]
     public void A_format_the_library_does_not_keep_comes_back_with_the_conversion_it_needs(
@@ -79,6 +79,20 @@ public sealed class CloudUploadEligibilityTests : IDisposable
         Assert.Equal((conversion, kind, mime, name), (candidate.Conversion, candidate.Kind, candidate.MimeType, candidate.Name));
         // The path and size are still those of the file on this PC. They change once it has been converted.
         Assert.Equal((Path.GetFullPath(path), (long)bytes.Length), (candidate.Path, candidate.Bytes));
+    }
+
+    [Theory]
+    [InlineData("sticker.webm")]
+    [InlineData("sticker.png")]
+    [InlineData("sticker")]
+    public void A_WebM_sticker_is_turned_away_with_its_own_reason_whatever_it_is_called(string file)
+    {
+        var path = InMedia(file, CloudSampleFiles.Webm());
+
+        var candidate = _eligibility.Check(path, CloudAssetRole.Artwork, out var problem);
+
+        Assert.Null(candidate);
+        Assert.Equal(StickerStaysHere, problem);
     }
 
     [Theory]
@@ -212,12 +226,15 @@ public sealed class CloudUploadEligibilityTests : IDisposable
     {
         var text = InMedia("a.png", "not really a picture"u8.ToArray());
         var aac = InMedia("b.mp3", CloudSampleFiles.Aac());
+        var layerTwo = InMedia("c.mp3", CloudSampleFiles.Mp2Frame());
 
         Assert.Null(_eligibility.Check(text, CloudAssetRole.Artwork, out var first));
         Assert.Null(_eligibility.Check(aac, CloudAssetRole.Sound, out var second));
+        Assert.Null(_eligibility.Check(layerTwo, CloudAssetRole.Sound, out var third));
 
         Assert.Equal(NotSupported, first);
         Assert.Equal(NotSupported, second);
+        Assert.Equal(NotSupported, third);
     }
 
     [Fact]
@@ -277,6 +294,23 @@ public sealed class CloudUploadEligibilityTests : IDisposable
     [InlineData("webp-animated", CloudAssetKind.Image, "image/webp")]
     public void The_first_bytes_say_what_a_file_is(string sample, CloudAssetKind kind, string mime) =>
         Assert.Equal((kind, mime), CloudUploadEligibility.Sniff(CloudSampleFiles.Named(sample)));
+
+    [Theory]
+    [InlineData(0xFB)] // MPEG 1
+    [InlineData(0xFA)] // MPEG 1, with a checksum
+    [InlineData(0xF3)] // MPEG 2
+    [InlineData(0xE3)] // MPEG 2.5
+    public void A_frame_header_that_says_layer_three_is_an_mp3(int second) =>
+        Assert.Equal((CloudAssetKind.Audio, "audio/mpeg"), CloudUploadEligibility.Sniff([0xFF, (byte)second, 0x90, 0x00]));
+
+    [Theory]
+    [InlineData(0xFF)] // layer I
+    [InlineData(0xFD)] // layer II
+    [InlineData(0xF9)] // AAC, which has zeros where the layer goes
+    [InlineData(0xF1)] // AAC
+    [InlineData(0xEB)] // a version that doesn't exist
+    public void A_frame_header_that_says_anything_but_layer_three_is_not_an_mp3(int second) =>
+        Assert.Null(CloudUploadEligibility.Sniff([0xFF, (byte)second, 0x90, 0x00]));
 
     [Fact]
     public void Bytes_that_are_not_a_format_we_know_are_not_recognised()

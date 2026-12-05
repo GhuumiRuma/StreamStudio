@@ -236,9 +236,11 @@ public sealed class CloudFilesModel : PageModel<CloudFilesState>, IDisposable
     }
 
     /// <summary>
-    /// Removes exactly the videos in <paramref name="plan"/> from the library, then sends the recordings and clips on this PC again when
+    /// Removes the videos in <paramref name="plan"/> from the library, then sends the recordings and clips on this PC again when
     /// <paramref name="resync"/> is set. The plan is what the page showed her, so nothing is removed that she wasn't told about.
-    /// Files on this PC are never touched. It runs on if she leaves the page.
+    /// The page's list can be a few seconds old, so the sync looks at each finished video again right before it goes: one that is no
+    /// longer on this PC stays unless she chose to remove library-only videos. Files on this PC are never touched. It runs on if she
+    /// leaves the page.
     /// </summary>
     public async Task ClearAsync(CloudClearPlan plan, bool resync)
     {
@@ -251,8 +253,8 @@ public sealed class CloudFilesModel : PageModel<CloudFilesState>, IDisposable
 
         if (!BeginWork()) return;
         await RunWorkAsync(token => resync
-            ? _sync.ClearAndResyncVideosAsync(plan.Assets, token)
-            : _sync.ClearVideosAsync(plan.Assets, token)).ConfigureAwait(false);
+            ? _sync.ClearAndResyncVideosAsync(plan.Assets, plan.IncludesOnlyInLibrary, token)
+            : _sync.ClearVideosAsync(plan.Assets, plan.IncludesOnlyInLibrary, token)).ConfigureAwait(false);
     }
 
     public void Dispose()
