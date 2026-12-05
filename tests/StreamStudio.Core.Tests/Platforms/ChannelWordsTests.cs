@@ -162,7 +162,7 @@ public sealed class ChannelWordsTests
     [Theory]
     [InlineData(null, "0 / 140")]
     [InlineData("", "0 / 140")]
-    [InlineData("Cozy WoW evening", "16 / 140")]
+    [InlineData("Chill game night", "16 / 140")]
     [InlineData("  Raid night  ", "10 / 140")]
     [InlineData("Raid night \U0001F409", "13 / 140")]
     public void The_counter_counts_what_Twitch_will_get(string? title, string counter) =>

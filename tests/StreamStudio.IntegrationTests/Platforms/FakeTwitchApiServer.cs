@@ -36,7 +36,7 @@ internal sealed class FakeTwitchApiServer : IAsyncDisposable
     public const string Login = "cozyfakestreamer";
     public const string UserCode = "QJKT7RMX";
     public const string VerificationUri = "https://www.twitch.tv/activate?public=true&device-code=" + UserCode;
-    public const string FirstTitle = "Cozy WoW evening";
+    public const string FirstTitle = "Chill game night";
     public const string Scopes = "channel:manage:broadcast";
     public const string DeviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -518,8 +518,8 @@ internal sealed class FakeTwitchApiServer : IAsyncDisposable
             ["broadcaster_login"] = Login,
             ["broadcaster_name"] = Login,
             ["broadcaster_language"] = "en",
-            ["game_id"] = "18122",
-            ["game_name"] = "World of Warcraft",
+            ["game_id"] = "509658",
+            ["game_name"] = "Just Chatting",
             ["title"] = _title,
             ["delay"] = 0,
             ["tags"] = new JsonArray("Cozy"),
@@ -719,8 +719,8 @@ internal sealed class FakeTwitchApiServer : IAsyncDisposable
         ["user_id"] = UserId,
         ["user_login"] = Login,
         ["user_name"] = Login,
-        ["game_id"] = "18122",
-        ["game_name"] = "World of Warcraft",
+        ["game_id"] = "509658",
+        ["game_name"] = "Just Chatting",
         ["type"] = "live",
         ["title"] = _title,
         ["viewer_count"] = _viewers,

@@ -2760,7 +2760,7 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
       (or makes the page that size) with the engine at 60 fps. It sits still for 10 seconds, then drags
       the logo around a circle three times, and reports the page's frame times, how often it told .NET,
       the live picture's frame rate and the CPU and GPU use. It takes about 35 seconds.
-    - On the developer's PC in 0.5.0 (a 2560x1440 screen at 150 %), both
+    - On a test PC in 0.5.0 (a 2560x1440 screen at 150 %), both
       passed. Live, the engine kept 60 fps, with no lagged, skipped or dropped frames while still or while
       things moved, and used about 1 % of the PC. In the app, dragging drew every frame 16.7–16.8 ms apart
       (60 fps), told .NET about 8 times a second, and used about 4 % of the PC (2.5 % sitting still). The
@@ -2799,7 +2799,7 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   (Twitch 1920x1080 at 60 fps and 6000 kbps on NVENC) and TikTok's Best picture (1080x1920 at up to
   60 fps and 6000 kbps). It also fails if, from going live to stopping, TikTok's stream lagged or dropped
   a frame or an encoder fell behind (read from the engine's log). Both live measurements also report
-  how busy the graphics card's video encoder was. On the developer's PC in 0.7.0, run on
+  how busy the graphics card's video encoder was. On a test PC in 0.7.0, run on
   `127.0.0.1:19900-19999` (`STREAMSTUDIO_TEST_PORT_BASE=19900`), both passed with 2 encoding sessions,
   60 fps and no lagged, skipped or dropped frames on either stream:
   - Sharp and smooth with TikTok's Best picture: the engine used 1.6–2.0 % of the PC (0.25–0.31 of a

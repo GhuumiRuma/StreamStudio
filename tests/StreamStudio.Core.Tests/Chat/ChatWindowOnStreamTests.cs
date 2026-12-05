@@ -61,12 +61,12 @@ public sealed class ChatWindowOnStreamTests : IDisposable
     {
         var state = State(
             [
-                Scene("Gaming", Item("Screen", ObsSourceKind.Screen), Item("Game", ObsSourceKind.Game), Item("Hidden screen", ObsSourceKind.Screen, enabled: false), Item("WoW window", ObsSourceKind.Window)),
+                Scene("Gaming", Item("Screen", ObsSourceKind.Screen), Item("Game", ObsSourceKind.Game), Item("Hidden screen", ObsSourceKind.Screen, enabled: false), Item("Game window", ObsSourceKind.Window)),
                 Scene("BRB", Item("Screen", ObsSourceKind.Screen), Item("Draft screen", ObsSourceKind.Screen), Item("Hidden group", ObsSourceKind.Group, enabled: false, isGroup: true)),
             ],
             [
                 Input("Screen", ObsSourceKind.Screen), Input("Game", ObsSourceKind.Game), Input("Hidden screen", ObsSourceKind.Screen),
-                Input("WoW window", ObsSourceKind.Window), Input("Draft screen", ObsSourceKind.Screen),
+                Input("Game window", ObsSourceKind.Window), Input("Draft screen", ObsSourceKind.Screen),
                 Input("A grouped screen", ObsSourceKind.Screen), Input("A spare camera", ObsSourceKind.Camera),
             ],
             drafts: ["Draft screen"]);

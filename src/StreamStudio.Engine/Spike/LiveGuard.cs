@@ -13,7 +13,7 @@ internal sealed record LiveState(bool Live, int? EncoderSessions, string Reason)
 }
 
 /// <summary>
-/// Spike only: makes sure the owner isn't live before the check streams (she streams from this PC). Same rules
+/// Spike only: makes sure the owner isn't live before the check streams (it may run on the PC the owner streams from). Same rules
 /// as the development live check, but stricter: an FFmpeg whose path can't be read counts as hers.
 /// </summary>
 internal static class LiveGuard

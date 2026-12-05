@@ -379,7 +379,7 @@ internal sealed class FakeTwitchApi(WatchedTime time) : HttpMessageHandler
     public const string DeviceCodePrefix = "fake-device-code-7f3a9c2e5b";
     public const string AccessPrefix = "fakeaccess";
     public const string RefreshPrefix = "fakerefresh";
-    public const string FirstTitle = "Cozy WoW evening";
+    public const string FirstTitle = "Chill game night";
     public const string Scopes = "channel:manage:broadcast";
     public const string DeviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
     public const int TooBigSize = 70_000;
@@ -898,8 +898,8 @@ internal sealed class FakeTwitchApi(WatchedTime time) : HttpMessageHandler
                 user_id = grant.UserId,
                 user_login = grant.Login,
                 user_name = grant.Login,
-                game_id = "18122",
-                game_name = "World of Warcraft",
+                game_id = "509658",
+                game_name = "Just Chatting",
                 type = "live",
                 title = _title,
                 viewer_count = _viewers,
@@ -923,8 +923,8 @@ internal sealed class FakeTwitchApi(WatchedTime time) : HttpMessageHandler
                 broadcaster_login = grant.Login,
                 broadcaster_name = grant.Login,
                 broadcaster_language = "en",
-                game_id = "18122",
-                game_name = "World of Warcraft",
+                game_id = "509658",
+                game_name = "Just Chatting",
                 title = _title,
                 delay = 0,
                 tags = new[] { "Cozy" },

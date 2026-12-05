@@ -4,8 +4,8 @@ using StreamStudio.Core.Shell;
 namespace StreamStudio.Core.Tests.Shell;
 
 /// <summary>
-/// Where the camera window opens and how it resizes. Her screens (synthetic copies of the real layout): the main screen,
-/// 3440×1440 at 100%, and a 3840×2160 screen at 150% above it at (-169, -2160). Everything is in screen pixels.
+/// Where the camera window opens and how it resizes. Two made-up screens: the main screen, 3440×1440 at 100%, and a
+/// 3840×2160 screen at 150% above it at (-169, -2160). Everything is in screen pixels.
 /// </summary>
 public sealed class CameraWindowPlacementTests
 {
