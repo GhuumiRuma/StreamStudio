@@ -29,6 +29,8 @@ public sealed class YouTubeChatTests
         source.SetWanted(true);
         var message = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("Hello", message.PlainText);
+        Assert.Equal("viewer-id", message.UserLogin);
+        Assert.Equal("Viewer", message.DisplayName);
         Assert.Equal(ChatConnectionState.Connected, source.Status.State);
         source.SetWanted(false);
         Assert.True((await removed.Task.WaitAsync(TimeSpan.FromSeconds(5))).All);

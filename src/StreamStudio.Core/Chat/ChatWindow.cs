@@ -6,7 +6,7 @@ using StreamStudio.Core.Shell;
 namespace StreamStudio.Core.Chat;
 
 /// <summary>
-/// The chat window she can put over a game (0.9.0): Twitch chat in a small window that stays on top. It pops out
+/// The chat window she can put over a game (0.9.0): combined chat in a small window that stays on top. It pops out
 /// unlocked, so she can put it where she wants. Locked, clicks and the mouse wheel go straight through it to the game.
 /// Unlocked, she can move, resize and scroll it. <see cref="INotifyChanged.Changed"/> is raised on any thread when it
 /// opens, closes, locks or unlocks, or moves to another screen.
@@ -73,7 +73,7 @@ public sealed record ChatWindowScreen(bool KeptOut, IReadOnlyList<string> Screen
 /// <summary>
 /// What the chat window does, apart from drawing it. It opens and closes, locks and unlocks, and remembers whether it
 /// was open and locked for next time. While it's open it holds one <see cref="IChatFeed.Watch"/> lease, so chat keeps
-/// coming over the same Twitch connection the chat panel uses, even with the panel folded or the main window hidden.
+/// coming over the same platform connections the chat panel uses, even with the panel folded or the main window hidden.
 /// </summary>
 public sealed class ChatWindowController : PopOutWindowController<ChatWindowState>, IChatWindow
 {

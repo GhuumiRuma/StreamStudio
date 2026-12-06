@@ -65,6 +65,7 @@ public sealed class YouTubeCallbackTests
         public string? State { get; private set; }
         public string? Code { get; private set; }
         public YouTubeAccountStatus Status => new(ChannelConnection.Connecting);
+        public YouTubeAppCredentials? SavedCredentials => null;
         public string? SelectedBroadcastId => null;
         public event EventHandler? Changed;
         public Task<bool> CompleteConnectAsync(string? state, string? code, CancellationToken cancellationToken = default)

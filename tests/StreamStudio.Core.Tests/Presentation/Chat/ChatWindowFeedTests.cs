@@ -7,8 +7,8 @@ using StreamStudio.Core.Tests.Chat;
 namespace StreamStudio.Core.Tests.Presentation.Chat;
 
 /// <summary>
-/// What the chat window over a game shows, kept up to date from the shared chat feed (a fake Twitch source behind the
-/// real feed, so the panel's filters and removals apply). Redraws are batched so the window stays light while she plays.
+/// What the chat window over a game shows, kept up to date from the shared chat feed (fake Twitch and YouTube sources
+/// behind the real feed, so the panel's filters and removals apply). Redraws are batched so the window stays light.
 /// </summary>
 public sealed class ChatWindowFeedTests : IDisposable
 {
@@ -110,22 +110,24 @@ public sealed class ChatWindowFeedTests : IDisposable
     }
 
     [Fact]
-    public void Other_platforms_chat_doesnt_show_or_cause_redraws()
+    public void Chat_from_every_platform_shows_and_platform_removals_apply()
     {
         using var window = NewWindowFeed();
 
         _youtube.Say("1", "viewer", "hello from youtube");
+        _time.Advance(Interval);
+        Assert.Equal(1, window.Redraws);
+        Assert.Equal(["1"], window.Messages.Shown.Select(m => m.Id));
+
         _youtube.Remove(new ChatDeletion(null, null, true, ChatPlatform.YouTube));
-        _time.Advance(TimeSpan.FromSeconds(1));
-
-        Assert.Equal(0, window.Redraws);
         Assert.Empty(window.Messages.Shown);
-
+        _time.Advance(Interval);
         _youtube.Say("2", "viewer", "more from youtube");
         _twitch.Say("3", "viewer", "hello from twitch");
         _time.Advance(Interval);
 
-        Assert.Equal(["3"], window.Messages.Shown.Select(m => m.Id));
+        Assert.Equal(["2", "3"], window.Messages.Shown.Select(m => m.Id));
+        Assert.Equal(3, window.Redraws);
     }
 
     [Fact]

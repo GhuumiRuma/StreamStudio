@@ -340,7 +340,7 @@
 | File | How to read it |
 |---|---|
 | [GameChatWindow.xaml](../../src/StreamStudio.App/Shell/Windows/GameChatWindow.xaml) | WPF local for GameChatWindow; defines native resources or visual structure. |
-| [GameChatWindow.xaml.cs](../../src/StreamStudio.App/Shell/Windows/GameChatWindow.xaml.cs) | The chat window she puts over her game (an OverlayGameWindow): Twitch chat as plain words on a see-through background, always on top. Locked, clicks and the mouse wheel go straight through it. Declares GameChatWindow. |
+| [GameChatWindow.xaml.cs](../../src/StreamStudio.App/Shell/Windows/GameChatWindow.xaml.cs) | The chat window she puts over her game (an OverlayGameWindow): combined chat as plain words on a see-through background, always on top. Locked, clicks and the mouse wheel go straight through it. Declares GameChatWindow. |
 | [GameSoundboardWindow.xaml](../../src/StreamStudio.App/Shell/Windows/GameSoundboardWindow.xaml) | WPF local for GameSoundboardWindow; defines native resources or visual structure. |
 | [GameSoundboardWindow.xaml.cs](../../src/StreamStudio.App/Shell/Windows/GameSoundboardWindow.xaml.cs) | The pop-out soundboard (0.10.0): her sound buttons in a small window on top of her game, out of its way like every OverlayGameWindow. A click plays the sound the same way the Soundboard page does. Declares GameSoundboardWindow. |
 | [OverlayGameWindow.Drag.cs](../../src/StreamStudio.App/Shell/Windows/OverlayGameWindow.Drag.cs) | Where a window over a game goes: it sits where she left it, fully on one screen, and she moves and resizes it by hand. It never becomes the active window, so Windows' own dragging can't be used (it would take the keyboard from the game): the mouse is followed here instead. Declares ResizeEdges, OverlayGameWindow. |
