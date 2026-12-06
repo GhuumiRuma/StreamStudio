@@ -200,7 +200,7 @@ internal sealed partial class RecordingStorage
     private static string FormatGb(long bytes) =>
         (bytes / 1024d / 1024d / 1024d).ToString("0.0", System.Globalization.CultureInfo.CurrentCulture);
 
-    [GeneratedRegex(@"^Stream-\d{4}-\d{2}-\d{2}-\d{6}-[0-9a-f]{32}\.mp4$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^Stream-\d{4}-\d{2}-\d{2}-\d{6}-.+\.mp4$", RegexOptions.CultureInvariant)]
     private static partial Regex ManagedRecordingName();
 }
 

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Platforms;
 using StreamStudio.Core.Platforms.Twitch;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
 
@@ -309,6 +310,30 @@ public sealed class TwitchChannelTests
         Assert.Equal("Bearer " + rig.Saved!.Access, asked.Authorization);
         Assert.Null(asked.Body);
         Assert.Equal(0, rig.Fake.Count("streams"));
+        rig.AssertClean();
+    }
+
+    [Fact]
+    public async Task Stream_recordings_read_the_title_when_Twitch_is_turned_on()
+    {
+        using var rig = await ConnectedAsync();
+        var source = new TwitchStreamRecordingTitle(rig.Account, rig.Api, rig.Settings,
+            new Recorder<TwitchStreamRecordingTitle>(rig.Log));
+
+        Assert.Equal(FakeTwitchApi.FirstTitle, await source.ReadAsync());
+        Assert.Equal(1, rig.Fake.Count("channels"));
+        rig.AssertClean();
+    }
+
+    [Fact]
+    public async Task Stream_recordings_do_not_ask_Twitch_for_a_title_when_it_is_turned_off()
+    {
+        using var rig = await ConnectedAsync(twitchOn: false);
+        var source = new TwitchStreamRecordingTitle(rig.Account, rig.Api, rig.Settings,
+            new Recorder<TwitchStreamRecordingTitle>(rig.Log));
+
+        Assert.Null(await source.ReadAsync());
+        Assert.Equal(0, rig.Fake.Count("channels"));
         rig.AssertClean();
     }
 
