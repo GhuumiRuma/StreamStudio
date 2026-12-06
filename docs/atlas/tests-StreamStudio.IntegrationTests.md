@@ -28,6 +28,7 @@
 | File | How to read it |
 |---|---|
 | [JsModuleTests.cs](../../tests/StreamStudio.IntegrationTests/Components/JsModuleTests.cs) | How a component's script (the app's JsModule ) is let go of while the page is still busy with it: a call that hasn't gone yet never reaches the page afterwards, letting go never waits for the page, and the last call goes after the ones before it. Declares JsModuleTests. |
+| [YouTubeConnectTests.cs](../../tests/StreamStudio.IntegrationTests/Components/YouTubeConnectTests.cs) | Declares YouTubeConnectTests. Methods to explore: Saved\_credentials\_are\_restored\_only\_after\_leaving\_an\_active\_connection. |
 
 ## tests/StreamStudio.IntegrationTests/Engine
 

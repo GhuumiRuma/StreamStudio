@@ -15,7 +15,7 @@ Each page lists tracked files by folder. Notes come from source summaries, decla
 - [src/StreamStudio.Overlay](src-StreamStudio.Overlay.md) (21 files)
 - [tests/StreamStudio.Core.Tests](tests-StreamStudio.Core.Tests.md) (330 files)
 - [tests/StreamStudio.Engine.Tests](tests-StreamStudio.Engine.Tests.md) (51 files)
-- [tests/StreamStudio.IntegrationTests](tests-StreamStudio.IntegrationTests.md) (80 files)
+- [tests/StreamStudio.IntegrationTests](tests-StreamStudio.IntegrationTests.md) (81 files)
 - [tests/StreamStudio.Overlay.Tests](tests-StreamStudio.Overlay.Tests.md) (5 files)
 - [tests/StreamStudio.TestGame](tests-StreamStudio.TestGame.md) (2 files)
 - [tests/StreamStudio.VelopackUpdateTestApp](tests-StreamStudio.VelopackUpdateTestApp.md) (2 files)
