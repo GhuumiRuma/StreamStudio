@@ -76,6 +76,25 @@ public sealed class YouTubeAccountTests
     }
 
     [Fact]
+    public void Invalid_connection_attempt_only_changes_the_problem()
+    {
+        var saved = new YouTubeAppCredentials("saved-client", "saved-secret");
+        var secrets = new TestSecrets();
+        secrets.Set("youtube.app", JsonSerializer.Serialize(saved));
+        using var api = new YouTubeApi(new SecretMasker(null), TimeProvider.System, new Handler());
+        using var account = new YouTubeAccount(api, secrets, new SecretMasker(null), TimeProvider.System);
+        var changes = 0;
+        account.Changed += (_, _) => changes++;
+
+        Assert.Null(account.BeginConnect("edited-client", "invalid\nsecret", Callback));
+
+        Assert.Equal(ChannelConnection.NotConnected, account.Status.Connection);
+        Assert.NotNull(account.Status.Problem);
+        Assert.Equal(saved, account.SavedCredentials);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
     public async Task Cancelled_callback_cannot_restore_account()
     {
         var handler = new Handler { PauseExchange = true };

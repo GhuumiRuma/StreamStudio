@@ -91,7 +91,7 @@
     private string? _clientSecret;
     private string? _problem;
     private bool _busy;
-    private bool _wasConnected;
+    private ChannelConnection _accountConnection;
     private Uri? _authorize;
     private IReadOnlyList<YouTubeBroadcast>? _broadcasts;
     private bool CanConnect => !string.IsNullOrWhiteSpace(_clientId) && !string.IsNullOrWhiteSpace(_clientSecret);
@@ -100,19 +100,20 @@
     protected override async Task OnInitializedAsync()
     {
         RestoreCredentials();
+        _accountConnection = Account.Status.Connection;
         Account.Changed += OnChanged;
         Chat.StateChanged += OnChanged;
-        _wasConnected = Account.Status.Connection == ChannelConnection.Connected;
-        if (_wasConnected) await LoadBroadcastsAsync();
+        if (_accountConnection == ChannelConnection.Connected) await LoadBroadcastsAsync();
     }
 
     private void Connect()
     {
         _problem = null;
         var uri = Account.BeginConnect(_clientId, _clientSecret ?? string.Empty, Callback);
-        _clientSecret = null;
         _authorize = uri;
-        if (uri is not null) Shell.OpenExternal(uri.AbsoluteUri);
+        if (uri is null) return;
+        _clientSecret = null;
+        Shell.OpenExternal(uri.AbsoluteUri);
     }
 
     private async Task DisconnectAsync()
@@ -148,17 +149,30 @@
         finally { _busy = false; }
     }
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    private void OnChanged(object? sender, EventArgs e)
     {
-        var connected = Account.Status.Connection == ChannelConnection.Connected;
-        if (ReferenceEquals(sender, Account) && !connected && Account.Status.Connection != ChannelConnection.Connecting)
-            RestoreCredentials();
-        var justConnected = connected && !_wasConnected;
-        _wasConnected = connected;
-        if (justConnected) await LoadBroadcastsAsync();
-        if (!connected) _broadcasts = null;
-        StateHasChanged();
-    });
+        var connection = Account.Status.Connection;
+        _ = InvokeAsync(async () =>
+        {
+            var connected = connection == ChannelConnection.Connected;
+            var justConnected = false;
+            if (ReferenceEquals(sender, Account))
+            {
+                if (ShouldRestoreCredentials(_accountConnection, connection)) RestoreCredentials();
+                justConnected = connected && _accountConnection != ChannelConnection.Connected;
+                _accountConnection = connection;
+            }
+            if (justConnected) await LoadBroadcastsAsync();
+            if (!connected) _broadcasts = null;
+            StateHasChanged();
+        });
+    }
+
+    internal static bool ShouldRestoreCredentials(ChannelConnection previous, ChannelConnection current) =>
+        IsActive(previous) && !IsActive(current);
+
+    private static bool IsActive(ChannelConnection connection) =>
+        connection is ChannelConnection.Connecting or ChannelConnection.Connected;
 
     private void RestoreCredentials()
     {
