@@ -185,18 +185,26 @@ internal sealed class StreamRecording : IStreamRecording
         string? output = null;
         try
         {
-            var status = Status;
-            if (status.Phase != StreamRecordingPhase.Recording || status.FilePath is null)
-                return new(null, "Start a stream with recording turned on before making a clip.");
+            RecordingSession session;
+            await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var status = Status;
+                if (status.Phase != StreamRecordingPhase.Recording || status.FilePath is null)
+                    return new(null, "Start a stream with recording turned on before making a clip.");
+                session = new(status.FilePath, _streamTitle);
+            }
+            finally { _lifecycle.Release(); }
+
             if (_tools.FfmpegPath is not { } ffmpeg || _tools.FfprobePath is not { } ffprobe)
                 throw new InvalidOperationException("Streaming tools are not ready.");
             Update(s => s with { MakingClip = true, Problem = null });
-            var byteLimit = new FileInfo(status.FilePath).Length;
+            var byteLimit = new FileInfo(session.FilePath).Length;
             temporary = Path.Combine(_paths.RuntimeDir, "clip-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temporary);
             var snapshot = Path.Combine(temporary, "tail.mp4");
             var index = _clipIndex ??= new FragmentIndex();
-            await Task.Run(() => FragmentedMp4.SnapshotTailAsync(status.FilePath, snapshot, ClipLength, cancellationToken, byteLimit, index), cancellationToken).ConfigureAwait(false);
+            await Task.Run(() => FragmentedMp4.SnapshotTailAsync(session.FilePath, snapshot, ClipLength, cancellationToken, byteLimit, index), cancellationToken).ConfigureAwait(false);
             var normalized = Path.Combine(temporary, "timed.mp4");
             await RunAsync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-i", snapshot, "-map", "0:v:0", "-map", "0:a?",
                 "-c", "copy", "-avoid_negative_ts", "make_zero", normalized], cancellationToken).ConfigureAwait(false);
@@ -213,7 +221,7 @@ internal sealed class StreamRecording : IStreamRecording
             var start = videoStart + Math.Max(0, duration - ClipLength.TotalSeconds);
             var clips = _paths.StreamClipsDir;
             Directory.CreateDirectory(clips);
-            var finished = RecordingNames.AvailableFile(clips, RecordingNames.ClipFileName(_time.GetLocalNow(), _streamTitle));
+            var finished = RecordingNames.AvailableFile(clips, RecordingNames.ClipFileName(_time.GetLocalNow(), session.Title));
             output = finished + ".partial";
             // Limit each FFmpeg pool while the game and live encoder keep running. Precise trimming needs a new encode.
             await RunAsync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-threads", "2", "-filter_threads", "2",
@@ -252,6 +260,8 @@ internal sealed class StreamRecording : IStreamRecording
             _clip.Release();
         }
     }
+
+    private readonly record struct RecordingSession(string FilePath, string? Title);
 
     private async Task<string> RunAsync(string program, IEnumerable<string> arguments, CancellationToken ct)
     {

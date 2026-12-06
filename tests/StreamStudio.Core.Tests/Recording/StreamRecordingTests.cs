@@ -116,6 +116,49 @@ public sealed class StreamRecordingTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    [Fact]
+    public async Task A_clip_keeps_its_recordings_title_when_the_stream_restarts_while_tools_are_running()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "stream-clip-title-" + Guid.NewGuid().ToString("N"));
+        var title = new MutableTitle("First stream");
+        var launcher = new ClipTitleLauncher(Recording(40).Bytes);
+        StreamRecording? recorder = null;
+        Task<StreamClipResult>? clipping = null;
+        try
+        {
+            var paths = AppPaths.ForRoot(root);
+            var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+            var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 5, 15, 36, 51, TimeSpan.Zero));
+            recorder = new StreamRecording(settings, new ReadyTools(), paths, new SecretMasker(),
+                NullLogger<StreamRecording>.Instance, launcher: launcher, title: title, time: time);
+
+            await recorder.StartAsync("rtmp://127.0.0.1/first", CancellationToken.None);
+            await WaitForPhaseAsync(recorder, StreamRecordingPhase.Recording);
+            clipping = recorder.ClipAsync();
+            await launcher.NormalizationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            title.Value = "Second stream";
+            await recorder.StartAsync("rtmp://127.0.0.1/second", CancellationToken.None);
+            launcher.ReleaseNormalization();
+
+            var clip = await clipping;
+
+            Assert.True(clip.Success, clip.Problem);
+            Assert.Equal("Clip-2026-12-05-153651-First stream.mp4", Path.GetFileName(clip.FilePath));
+        }
+        finally
+        {
+            launcher.ReleaseNormalization();
+            if (clipping is { IsCompleted: false })
+            {
+                try { await clipping; }
+                catch { }
+            }
+            if (recorder is not null) await recorder.StopAsync();
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
     [Theory]
     [InlineData("tkhd")]
     [InlineData("mdhd")]
@@ -310,6 +353,100 @@ public sealed class StreamRecordingTests
             Calls++;
             return Task.FromResult(title);
         }
+    }
+
+    private sealed class MutableTitle(string? value) : IStreamRecordingTitle
+    {
+        public string? Value { get; set; } = value;
+
+        public Task<string?> ReadAsync(CancellationToken cancellationToken = default) => Task.FromResult(Value);
+    }
+
+    private sealed class ClipTitleLauncher(byte[] recording) : IProcessLauncher
+    {
+        private readonly TaskCompletionSource _normalization = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource NormalizationStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IChildProcess Start(string fileName, IEnumerable<string> arguments, string workingDirectory)
+        {
+            var args = arguments.ToArray();
+            if (args.Contains("-progress"))
+            {
+                File.WriteAllBytes(args[^1], recording);
+                return new HeldCapture();
+            }
+
+            if (args.Contains("-avoid_negative_ts"))
+            {
+                File.WriteAllBytes(args[^1], [1]);
+                NormalizationStarted.TrySetResult();
+                return new ScriptedClipProcess(string.Empty, _normalization.Task);
+            }
+
+            if (fileName == "ffprobe")
+                return new ScriptedClipProcess("""{"streams":[{"start_time":"0","duration":"1"}]}""");
+
+            File.WriteAllBytes(args[^1], [1]);
+            return new ScriptedClipProcess();
+        }
+
+        public void ReleaseNormalization() => _normalization.TrySetResult();
+    }
+
+    private sealed class HeldCapture : IChildProcess
+    {
+        private readonly TaskCompletionSource _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Id => 1;
+        public int ExitCode => 0;
+        public bool HasExited => _exit.Task.IsCompleted;
+        public StreamReader StandardOutput { get; } = new(new MemoryStream(Encoding.UTF8.GetBytes("out_time_us=1000000\n")));
+        public StreamReader StandardError { get; } = new(new MemoryStream());
+        public StreamWriter StandardInput { get; }
+        public Process? InnerProcess => null;
+        public HeldCapture() => StandardInput = new QuitWriter(_exit);
+        public Task WaitForExitAsync(CancellationToken cancellationToken) => _exit.Task.WaitAsync(cancellationToken);
+        public void Kill(bool entireProcessTree) => _exit.TrySetResult();
+        public void Dispose()
+        {
+            StandardOutput.Dispose();
+            StandardError.Dispose();
+            StandardInput.Dispose();
+        }
+    }
+
+    private sealed class QuitWriter(TaskCompletionSource exit) : StreamWriter(new MemoryStream())
+    {
+        public override Task WriteLineAsync(string? value)
+        {
+            exit.TrySetResult();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ScriptedClipProcess(string output = "", Task? exit = null) : IChildProcess
+    {
+        private readonly Task _exit = exit ?? Task.CompletedTask;
+        public int Id => 1;
+        public int ExitCode => 0;
+        public bool HasExited => _exit.IsCompleted;
+        public StreamReader StandardOutput { get; } = new(new MemoryStream(Encoding.UTF8.GetBytes(output)));
+        public StreamReader StandardError { get; } = new(new MemoryStream());
+        public StreamWriter StandardInput { get; } = new(new MemoryStream());
+        public Process? InnerProcess => null;
+        public Task WaitForExitAsync(CancellationToken cancellationToken) => _exit.WaitAsync(cancellationToken);
+        public void Kill(bool entireProcessTree) { }
+        public void Dispose()
+        {
+            StandardOutput.Dispose();
+            StandardError.Dispose();
+            StandardInput.Dispose();
+        }
+    }
+
+    private static async Task WaitForPhaseAsync(IStreamRecording recorder, StreamRecordingPhase phase)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (recorder.Status.Phase != phase) await Task.Delay(10, timeout.Token);
     }
 
     private sealed class CompletedCaptureLauncher : IProcessLauncher
