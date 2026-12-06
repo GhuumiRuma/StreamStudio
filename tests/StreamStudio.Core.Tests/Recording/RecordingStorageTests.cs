@@ -89,6 +89,20 @@ public sealed class RecordingStorageTests : IDisposable
     }
 
     [Fact]
+    public void Cleanup_manages_completed_recordings_with_stream_titles()
+    {
+        var file = Path.Combine(_root, RecordingNames.StreamFileName(_now, "Raid night"));
+        File.WriteAllBytes(file, [1]);
+        File.WriteAllText(file + RecordingStorage.MarkerSuffix, "Stream Studio completed recording v1");
+        SetOld(file);
+
+        var result = Storage().Cleanup(_root, null, Enabled(ageDays: 1), _now);
+
+        Assert.False(File.Exists(file));
+        Assert.Equal(1, result.DeletedCount);
+    }
+
+    [Fact]
     public void Unsafe_candidate_paths_and_invalid_limits_never_delete()
     {
         var outside = Path.Combine(Path.GetDirectoryName(_root)!, "outside-" + Guid.NewGuid().ToString("N"));

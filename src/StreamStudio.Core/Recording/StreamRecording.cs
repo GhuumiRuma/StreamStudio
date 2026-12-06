@@ -27,9 +27,12 @@ internal sealed class StreamRecording : IStreamRecording
     private readonly SemaphoreSlim _clip = new(1, 1);
     private readonly RecordingStorage _storage;
     private readonly ObservableState<StreamRecordingStatus> _status;
+    private readonly IStreamRecordingTitle? _title;
+    private readonly TimeProvider _time;
     private IChildProcess? _capture;
     private Task? _monitor;
     private volatile bool _stopping;
+    private string? _streamTitle;
     private DateTimeOffset _lastSpaceCheck;
 
     // What earlier clips found in the current recording, so the next clip only reads what was recorded since.
@@ -37,7 +40,8 @@ internal sealed class StreamRecording : IStreamRecording
 
     public StreamRecording(
         ISettingsService settings, IToolLocator tools, AppPaths paths, ISecretMasker masker,
-        ILogger<StreamRecording> logger, HelperProcesses? helpers = null, IProcessLauncher? launcher = null)
+        ILogger<StreamRecording> logger, HelperProcesses? helpers = null, IProcessLauncher? launcher = null,
+        IStreamRecordingTitle? title = null, TimeProvider? time = null)
     {
         _settings = settings;
         _tools = tools;
@@ -49,6 +53,8 @@ internal sealed class StreamRecording : IStreamRecording
         _runner = new ToolRunner(helpers, _launcher);
         _storage = new(logger);
         _status = new ObservableState<StreamRecordingStatus>(new StreamRecordingStatus(), this);
+        _title = title;
+        _time = time ?? TimeProvider.System;
     }
 
     public StreamRecordingStatus Status => _status.Current;
@@ -81,13 +87,16 @@ internal sealed class StreamRecording : IStreamRecording
                 return;
             }
 
-            var cleanup = _storage.Cleanup(Folder, Status.FilePath, _settings.Current.StreamRecording, DateTimeOffset.UtcNow);
+            var cleanup = _storage.Cleanup(Folder, Status.FilePath, _settings.Current.StreamRecording, _time.GetUtcNow());
             Update(s => s with { StorageProblem = cleanup.Problem });
             RefreshStorageWarning();
             if (_tools.FfmpegPath is not { } ffmpeg)
                 throw new InvalidOperationException("Streaming tools are not ready.");
             Directory.CreateDirectory(Folder);
-            var file = Path.Combine(Folder, $"Stream-{DateTime.Now:yyyy-MM-dd-HHmmss}-{Guid.NewGuid():N}.mp4");
+            var startedAt = _time.GetLocalNow();
+            _streamTitle = _title is null ? null : await _title.ReadAsync(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            var file = RecordingNames.AvailableFile(Folder, RecordingNames.StreamFileName(startedAt, _streamTitle));
             _stopping = false;
             Update(s => s with { Phase = StreamRecordingPhase.Starting, FilePath = file, Problem = null });
             _capture = _launcher.Start(ffmpeg, CaptureArguments(readerUrl, file), _paths.RuntimeDir);
@@ -204,7 +213,7 @@ internal sealed class StreamRecording : IStreamRecording
             var start = videoStart + Math.Max(0, duration - ClipLength.TotalSeconds);
             var clips = _paths.StreamClipsDir;
             Directory.CreateDirectory(clips);
-            var finished = Path.Combine(clips, $"Clip-{DateTime.Now:yyyy-MM-dd-HHmmss}-{Guid.NewGuid():N}.mp4");
+            var finished = RecordingNames.AvailableFile(clips, RecordingNames.ClipFileName(_time.GetLocalNow(), _streamTitle));
             output = finished + ".partial";
             // Limit each FFmpeg pool while the game and live encoder keep running. Precise trimming needs a new encode.
             await RunAsync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-threads", "2", "-filter_threads", "2",
@@ -281,7 +290,7 @@ internal sealed class StreamRecording : IStreamRecording
 
     private void RefreshStorageWarning()
     {
-        _lastSpaceCheck = DateTimeOffset.UtcNow;
+        _lastSpaceCheck = _time.GetUtcNow();
         var warning = _storage.CheckFreeSpace(Folder);
         Update(s => s.StorageWarning == warning ? s : s with { StorageWarning = warning });
     }

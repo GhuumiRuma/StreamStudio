@@ -75,6 +75,36 @@ public sealed class RecordingNamesTests
     }
 
     [Fact]
+    public void Stream_and_clip_files_put_the_timestamp_before_the_safe_stream_title()
+    {
+        var timestamp = new DateTimeOffset(2026, 12, 5, 15, 36, 51, TimeSpan.Zero);
+
+        Assert.Equal("Stream-2026-12-05-153651-Raid night cozy run 🎮.mp4",
+            RecordingNames.StreamFileName(timestamp, "  Raid night: cozy / run 🎮  "));
+        Assert.Equal("Clip-2026-12-05-153651-Raid night cozy run 🎮.mp4",
+            RecordingNames.ClipFileName(timestamp, "  Raid night: cozy / run 🎮  "));
+        Assert.Equal("Stream-2026-12-05-153651-Stream.mp4",
+            RecordingNames.StreamFileName(timestamp, null));
+    }
+
+    [Fact]
+    public void An_existing_stream_file_gets_a_number_instead_of_a_random_id()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "ss-stream-name-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            var fileName = RecordingNames.StreamFileName(
+                new DateTimeOffset(2026, 12, 5, 15, 36, 51, TimeSpan.Zero), "Raid night");
+            File.WriteAllBytes(Path.Combine(root, fileName), [1]);
+
+            var next = RecordingNames.AvailableFile(root, fileName);
+
+            Assert.Equal(Path.Combine(root, fileName[..^4] + "-2.mp4"), next);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void Whatever_she_types_the_result_is_a_name_a_file_can_have()
     {
         var invalid = Path.GetInvalidFileNameChars();

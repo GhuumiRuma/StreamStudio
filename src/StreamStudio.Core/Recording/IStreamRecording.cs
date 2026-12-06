@@ -20,6 +20,11 @@ public sealed record StreamClipResult(string? FilePath, string? Problem)
 
 public sealed record StreamRecordingFile(string FilePath, string Name, DateTime LastWritten, long Bytes, bool IsClip);
 
+internal interface IStreamRecordingTitle
+{
+    Task<string?> ReadAsync(CancellationToken cancellationToken = default);
+}
+
 public interface IStreamRecording : INotifyChanged
 {
     StreamRecordingStatus Status { get; }

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Platforms.Twitch;
 using StreamStudio.Core.Platforms.Kick;
 using StreamStudio.Core.Platforms.YouTube;
@@ -24,6 +25,7 @@ public static class PlatformRegistration
         services.TryAddSingletonAs<TwitchAccount, ITwitchAccount>();
         services.TryAddSingleton<TwitchChannel>();
         services.AddSingletonAs<TwitchChannel, IChannelPlatform>();
+        services.TryAddSingleton<IStreamRecordingTitle, TwitchStreamRecordingTitle>();
         services.TryAddSingleton<KickApi>();
         services.TryAddSingleton<KickAccount>();
         services.TryAddSingleton<IKickAccount>(static sp => sp.GetRequiredService<KickAccount>());

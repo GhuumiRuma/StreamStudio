@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
@@ -85,6 +87,31 @@ public sealed class StreamRecordingTests
             var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => failing.StartAsync("rtmp://127.0.0.1/live?pass=not-real", CancellationToken.None));
             Assert.Equal("The page broke.", thrown.Message);
             Assert.Equal(StreamRecordingPhase.Failed, failing.Status.Phase);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task A_stream_recording_uses_the_Twitch_title_instead_of_a_random_id()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-stream-record-title-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = AppPaths.ForRoot(root);
+            var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+            var title = new FixedTitle("Raid night: cozy / run 🎮");
+            var launcher = new CompletedCaptureLauncher();
+            var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 5, 15, 36, 51, TimeSpan.Zero));
+            var recorder = new StreamRecording(settings, new ReadyTools(), paths, new SecretMasker(),
+                NullLogger<StreamRecording>.Instance, launcher: launcher, title: title, time: time);
+
+            await recorder.StartAsync("rtmp://127.0.0.1/live?pass=not-real", CancellationToken.None);
+            var expected = Path.Combine(paths.StreamRecordingsDir,
+                "Stream-2026-12-05-153651-Raid night cozy run 🎮.mp4");
+            Assert.Equal(expected, recorder.Status.FilePath);
+            Assert.Equal(expected, launcher.Output);
+            Assert.Equal(1, title.Calls);
+            await recorder.StopAsync();
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
@@ -264,6 +291,59 @@ public sealed class StreamRecordingTests
         public bool IsReady => false;
         public event EventHandler? Changed { add { } remove { } }
     }
+
+    private sealed class ReadyTools : IToolLocator
+    {
+        public string? MediaMtxPath => null;
+        public string? FfmpegPath => "ffmpeg";
+        public string? FfprobePath => "ffprobe";
+        public bool IsReady => true;
+        public event EventHandler? Changed { add { } remove { } }
+    }
+
+    private sealed class FixedTitle(string? title) : IStreamRecordingTitle
+    {
+        public int Calls { get; private set; }
+
+        public Task<string?> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return Task.FromResult(title);
+        }
+    }
+
+    private sealed class CompletedCaptureLauncher : IProcessLauncher
+    {
+        private readonly CompletedCapture _capture = new();
+        public string? Output { get; private set; }
+
+        public IChildProcess Start(string fileName, IEnumerable<string> arguments, string workingDirectory)
+        {
+            Output = arguments.Last();
+            File.WriteAllBytes(Output, [1]);
+            return _capture;
+        }
+    }
+
+    private sealed class CompletedCapture : IChildProcess
+    {
+        public int Id => 1;
+        public int ExitCode => 0;
+        public bool HasExited => true;
+        public StreamReader StandardOutput { get; } = new(new MemoryStream());
+        public StreamReader StandardError { get; } = new(new MemoryStream());
+        public StreamWriter StandardInput { get; } = new(new MemoryStream());
+        public Process? InnerProcess => null;
+        public Task WaitForExitAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public void Kill(bool entireProcessTree) { }
+        public void Dispose()
+        {
+            StandardOutput.Dispose();
+            StandardError.Dispose();
+            StandardInput.Dispose();
+        }
+    }
+
     private sealed class NoProcesses : IProcessLauncher
     {
         public IChildProcess Start(string fileName, IEnumerable<string> arguments, string workingDirectory)
