@@ -8,7 +8,7 @@ Each page lists tracked files by folder. Notes come from source summaries, decla
 - [src/StreamStudio.App](src-StreamStudio.App.md) (273 files)
 - [src/StreamStudio.CloudLibrary.Contracts](src-StreamStudio.CloudLibrary.Contracts.md) (4 files)
 - [src/StreamStudio.CloudLibrary](src-StreamStudio.CloudLibrary.md) (10 files)
-- [src/StreamStudio.Core](src-StreamStudio.Core.md) (397 files)
+- [src/StreamStudio.Core](src-StreamStudio.Core.md) (398 files)
 - [src/StreamStudio.Engine.Contracts](src-StreamStudio.Engine.Contracts.md) (21 files)
 - [src/StreamStudio.Engine](src-StreamStudio.Engine.md) (115 files)
 - [src/StreamStudio.KickWebhook](src-StreamStudio.KickWebhook.md) (13 files)

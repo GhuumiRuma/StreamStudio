@@ -306,6 +306,7 @@
 | [TwitchIds.cs](../../src/StreamStudio.Core/Platforms/Twitch/TwitchIds.cs) | The Client ID of an app on Twitch's developer site: Stream Studio's own, or one she registered herself. It's public, not a password. Declares TwitchClientId, TwitchLinks, TwitchNames, TwitchSecretNames. |
 | [TwitchRetry.cs](../../src/StreamStudio.Core/Platforms/Twitch/TwitchRetry.cs) | Asks Twitch again and again until an answer settles it, waiting between tries as each one says. Declares TwitchTry, TwitchRetry. |
 | [TwitchSoundRewards.cs](../../src/StreamStudio.Core/Platforms/Twitch/TwitchSoundRewards.cs) | Declares SoundRewardView, SoundRewardResult, ITwitchSoundRewards, ITwitchSoundRewardLifecycle, TwitchSoundRewards. Methods to explore: Failed, MadeButFailed, Fingerprint. |
+| [TwitchStreamRecordingTitle.cs](../../src/StreamStudio.Core/Platforms/Twitch/TwitchStreamRecordingTitle.cs) | Declares TwitchStreamRecordingTitle. Methods to explore: ReadAsync. |
 
 ## src/StreamStudio.Core/Platforms/YouTube
 
@@ -503,7 +504,7 @@
 | [FragmentedMp4.cs](../../src/StreamStudio.Core/Recording/FragmentedMp4.cs) | Freezes only complete movie fragments near the end, without copying an hours-long recording. Declares FragmentedMp4. |
 | [IRecordingLibrary.cs](../../src/StreamStudio.Core/Recording/IRecordingLibrary.cs) | My recordings: every sound she records and keeps, in one place that every page's Record button can use (0.14.0). There is one of these for the whole app. Declares RecordingProblem, RecordingSource, SavedRecording, RecordingResult, RecordingUse, RecordingAudio, ImportCandidate, ImportOutcome, IRecordingLibrary. |
 | [IRecordingPlayer.cs](../../src/StreamStudio.Core/Recording/IRecordingPlayer.cs) | The Play and Stop buttons in My recordings. One recording plays at a time, for the whole app: starting another ends the first. Nothing here throws: a recording that can't be played comes back as a problem to show in plain words. Declares IRecordingOutput, IRecordingPlayer. |
-| [IStreamRecording.cs](../../src/StreamStudio.Core/Recording/IStreamRecording.cs) | Declares StreamRecordingPhase, StreamRecordingStatus, StreamClipResult, StreamRecordingFile, IStreamRecording. |
+| [IStreamRecording.cs](../../src/StreamStudio.Core/Recording/IStreamRecording.cs) | Declares StreamRecordingPhase, StreamRecordingStatus, StreamClipResult, StreamRecordingFile, IStreamRecordingTitle, IStreamRecording. |
 | [LibraryEntry.cs](../../src/StreamStudio.Core/Recording/LibraryEntry.cs) | One sound in the list. Declares LibraryEntry. |
 | [OfflineRecording.cs](../../src/StreamStudio.Core/Recording/OfflineRecording.cs) | Declares OfflineRecordingStatus, IOfflineRecording, OfflineRecordingVoices, OfflineRecording. Methods to explore: Names, StartAsync, StopAsync. |
 | [RecordedSound.cs](../../src/StreamStudio.Core/Recording/RecordedSound.cs) | A sound she recorded and saved: a WAV file in a temporary folder, waiting to be imported (which copies it into her library). Call Discard once it has been imported, or if it isn't going to be. Declares RecordedSound. |
@@ -512,7 +513,7 @@
 | [RecordingIndex.cs](../../src/StreamStudio.Core/Recording/RecordingIndex.cs) | What My recordings writes to its list on the drive. Nothing in it is trusted when it is read back: every id, name, date and number is checked before it is used. Declares RecordingIndexFile, RecordingIndexEntry, RecordingFiles. |
 | [RecordingIndexStore.cs](../../src/StreamStudio.Core/Recording/RecordingIndexStore.cs) | Keeps My recordings' list: what is in memory, what is saved beside the sounds, and what is found again when the list is damaged. All of it is guarded by Gate. Declares RecordingIndexStore. |
 | [RecordingLibrary.cs](../../src/StreamStudio.Core/Recording/RecordingLibrary.cs) | My recordings (0.14.0): every sound she records and keeps, in one folder (%APPDATA%\\StreamStudio\\recordings) with a small list beside them. One of these serves the whole app, so a sound recorded on one page can be used on any other. Declares RecordingLibrary. |
-| [RecordingNames.cs](../../src/StreamStudio.Core/Recording/RecordingNames.cs) | What a recorded sound is called, made safe to use as a file's name. Declares RecordingNames. |
+| [RecordingNames.cs](../../src/StreamStudio.Core/Recording/RecordingNames.cs) | Safe names for recorded sounds, streams and clips. Declares RecordingNames. |
 | [RecordingPlayer.cs](../../src/StreamStudio.Core/Recording/RecordingPlayer.cs) | Plays recordings for the picker (0.14.0): one at a time, ending the first when another starts. Declares RecordingPlayer. |
 | [RecordingReview.cs](../../src/StreamStudio.Core/Recording/RecordingReview.cs) | Where a recording starts and stops being worth keeping: the quiet before and after it is cut off. Declares TrimSuggestion. |
 | [RecordingStorage.cs](../../src/StreamStudio.Core/Recording/RecordingStorage.cs) | Declares RecordingStorage, RecordingCleanupResult. Methods to explore: MarkCompleted, Cleanup, CheckFreeSpace. |
