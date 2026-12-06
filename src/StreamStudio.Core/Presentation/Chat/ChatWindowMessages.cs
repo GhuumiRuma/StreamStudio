@@ -3,7 +3,7 @@ using StreamStudio.Core.Chat;
 namespace StreamStudio.Core.Presentation.Chat;
 
 /// <summary>
-/// The messages in the chat window over a game: Twitch only, newest at the bottom. They stay on screen until newer ones
+/// The messages in the chat window over a game, from every connected platform, newest at the bottom. They stay on screen until newer ones
 /// push them out (the feed keeps the newest 100); nothing fades. While she scrolls back (only possible unlocked), what
 /// she's reading holds still and new messages wait below, the way the chat panel does it. Locking it goes back to the
 /// newest (<see cref="Follow"/>). A message a moderator removes goes at once, even from what she's reading.
@@ -22,7 +22,7 @@ public sealed record ChatWindowMessages(IReadOnlyList<ChatMessage> Shown, IReadO
     public ChatWindowMessages With(IReadOnlyList<ChatMessage> recent)
     {
         ArgumentNullException.ThrowIfNull(recent);
-        var latest = ChatListView.Following(TwitchOnly(recent));
+        var latest = ChatListView.Following(recent);
         return Following ? this with { Shown = latest, Latest = latest } : this with { Latest = latest };
     }
 
@@ -40,7 +40,4 @@ public sealed record ChatWindowMessages(IReadOnlyList<ChatMessage> Shown, IReadO
 
     /// <summary>Back to the newest messages (she scrolled to the bottom, or locked the window). The same instance when it was following.</summary>
     public ChatWindowMessages Follow() => Following ? this : this with { Shown = Latest, Following = true };
-
-    private static IReadOnlyList<ChatMessage> TwitchOnly(IReadOnlyList<ChatMessage> recent) =>
-        recent.All(m => m.Platform == ChatPlatform.Twitch) ? recent : recent.Where(m => m.Platform == ChatPlatform.Twitch).ToArray();
 }

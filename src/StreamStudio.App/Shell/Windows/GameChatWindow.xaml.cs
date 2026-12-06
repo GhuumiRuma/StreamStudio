@@ -18,7 +18,7 @@ using StreamStudio.Core.Shell;
 namespace StreamStudio.App.Shell.Windows;
 
 /// <summary>
-/// The chat window she puts over her game (an <see cref="OverlayGameWindow"/>): Twitch chat as plain words on a
+/// The chat window she puts over her game (an <see cref="OverlayGameWindow"/>): combined chat as plain words on a
 /// see-through background, always on top. Locked, clicks and the mouse wheel go straight through it. Unlocked, she can
 /// drag it, resize it from its edges, scroll back, and change how dark it is and how big the words are. It only draws
 /// when chat changes (at most four times a second), never on a timer.

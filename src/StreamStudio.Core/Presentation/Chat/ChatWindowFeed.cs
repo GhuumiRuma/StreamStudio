@@ -4,7 +4,7 @@ using StreamStudio.Core.Common;
 namespace StreamStudio.Core.Presentation.Chat;
 
 /// <summary>
-/// What the chat window over a game shows, kept up to date from the shared chat feed: Twitch messages and the
+/// What the chat window over a game shows, kept up to date from the shared chat feed: messages from every platform and the
 /// connection line. A burst of chat is drawn once (<see cref="ChatRedraw"/>), so the window stays light while she plays.
 /// It only listens: the window's <see cref="IChatWindow"/> holds the lease that keeps chat coming.
 /// </summary>
@@ -65,12 +65,11 @@ public sealed class ChatWindowFeed : IDisposable, INotifyChanged
 
     private void OnMessageReceived(object? sender, ChatMessage message)
     {
-        if (message.Platform == ChatPlatform.Twitch) _redraw.Request();
+        _redraw.Request();
     }
 
     private void OnMessageDeleted(object? sender, ChatDeletion deletion)
     {
-        if (deletion.Platform != ChatPlatform.Twitch) return;
         lock (_gate)
         {
             if (_disposed) return;

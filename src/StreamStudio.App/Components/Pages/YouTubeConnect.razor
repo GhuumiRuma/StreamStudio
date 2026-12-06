@@ -99,6 +99,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        RestoreCredentials();
         Account.Changed += OnChanged;
         Chat.StateChanged += OnChanged;
         _wasConnected = Account.Status.Connection == ChannelConnection.Connected;
@@ -150,12 +151,21 @@
     private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
     {
         var connected = Account.Status.Connection == ChannelConnection.Connected;
+        if (ReferenceEquals(sender, Account) && !connected && Account.Status.Connection != ChannelConnection.Connecting)
+            RestoreCredentials();
         var justConnected = connected && !_wasConnected;
         _wasConnected = connected;
         if (justConnected) await LoadBroadcastsAsync();
         if (!connected) _broadcasts = null;
         StateHasChanged();
     });
+
+    private void RestoreCredentials()
+    {
+        if (Account.SavedCredentials is not { } credentials) return;
+        _clientId = credentials.ClientId;
+        _clientSecret = credentials.ClientSecret;
+    }
 
     private static ChipKind AccountChip(ChannelConnection state) => state switch
     {

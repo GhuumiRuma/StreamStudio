@@ -5,7 +5,7 @@ namespace StreamStudio.Core.Tests.Presentation.Chat;
 
 /// <summary>
 /// The chat window's message rules (her answer: messages stay on screen until newer ones push them out). Newest at the
-/// bottom, Twitch only, nothing fades; scrolling back holds what she's reading, and locking jumps back to the newest.
+/// bottom, from every platform, nothing fades; scrolling back holds what she's reading, and locking jumps back to the newest.
 /// </summary>
 public sealed class ChatWindowMessagesTests
 {
@@ -54,7 +54,7 @@ public sealed class ChatWindowMessagesTests
     }
 
     [Fact]
-    public void Only_twitch_chat_shows()
+    public void Chat_from_every_platform_shows_in_order()
     {
         var twitch = Message("1");
         var youtube = Message("2", ChatPlatform.YouTube);
@@ -64,8 +64,8 @@ public sealed class ChatWindowMessagesTests
 
         var messages = ChatWindowMessages.Empty.With([twitch, youtube, kick, tiktok, twitchAgain]);
 
-        Assert.Equal([twitch, twitchAgain], messages.Shown);
-        Assert.Equal([twitch, twitchAgain], messages.Latest);
+        Assert.Equal([twitch, youtube, kick, tiktok, twitchAgain], messages.Shown);
+        Assert.Equal([twitch, youtube, kick, tiktok, twitchAgain], messages.Latest);
     }
 
     [Fact]

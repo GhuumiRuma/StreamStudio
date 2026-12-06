@@ -12,7 +12,7 @@ public sealed class ChatWindowPresenterTests
 
     [Theory]
     [InlineData(ChatConnectionState.NotSetUp, false, ChatWindowPresenter.NotSetUp)]
-    [InlineData(ChatConnectionState.NotSetUp, true, ChatWindowPresenter.NotSetUp)]
+    [InlineData(ChatConnectionState.NotSetUp, true, null)]
     [InlineData(ChatConnectionState.Failed, false, ChatWindowPresenter.CantRead)]
     [InlineData(ChatConnectionState.Failed, true, ChatWindowPresenter.CantRead)]
     [InlineData(ChatConnectionState.Reconnecting, false, ChatWindowPresenter.Reconnecting)]
@@ -30,23 +30,25 @@ public sealed class ChatWindowPresenterTests
     }
 
     [Fact]
-    public void Without_twitch_chat_it_says_how_to_set_it_up()
+    public void Any_connected_platform_can_supply_chat()
     {
         Assert.Equal(ChatWindowPresenter.NotSetUp, ChatWindowPresenter.Status([], hasMessages: false));
-        Assert.Equal(
-            ChatWindowPresenter.NotSetUp,
+        Assert.Null(
             ChatWindowPresenter.Status([new ChatSourceStatus(ChatPlatform.YouTube, ChatConnectionState.Connected, "example_channel", null)], hasMessages: true));
-        Assert.Equal("Chat isn't set up yet. Add your Twitch channel name on Stream Studio's Chat overlay page.", ChatWindowPresenter.NotSetUp);
+        Assert.Equal(
+            ChatWindowPresenter.NoMessages,
+            ChatWindowPresenter.Status([new ChatSourceStatus(ChatPlatform.YouTube, ChatConnectionState.Connected, "example_channel", null)], hasMessages: false));
+        Assert.Equal("Chat isn't set up yet. Add a Twitch channel on the Chat page, or connect YouTube or Kick.", ChatWindowPresenter.NotSetUp);
     }
 
     [Fact]
     public void A_problem_is_said_in_one_plain_line()
     {
         Assert.Equal(
-            "Can't read Twitch chat right now. That channel doesn't exist or is suspended.",
+            "Can't read chat right now. That channel doesn't exist or is suspended.",
             ChatWindowPresenter.Status([Failed("That channel doesn't exist or is suspended.")], hasMessages: false));
         Assert.Equal(
-            "Can't read Twitch chat right now. First line second line",
+            "Can't read chat right now. First line second line",
             ChatWindowPresenter.Status([Failed("  First line\nsecond line \r\n")], hasMessages: true));
         Assert.Equal(ChatWindowPresenter.CantRead, ChatWindowPresenter.Status([Failed("   ")], hasMessages: false));
     }

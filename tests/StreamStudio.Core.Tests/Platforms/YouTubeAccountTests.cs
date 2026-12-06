@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Platforms;
@@ -31,6 +32,8 @@ public sealed class YouTubeAccountTests
         Assert.False(await account.CompleteConnectAsync(state, "auth-code"));
         Assert.Equal(new YouTubeAccountStatus(ChannelConnection.Connected, "My channel"), account.Status);
         Assert.True(secrets.Has("youtube.account"));
+        Assert.True(secrets.Has("youtube.app"));
+        Assert.Equal(new YouTubeAppCredentials("client-id", "client-secret"), account.SavedCredentials);
         Assert.DoesNotContain("client-secret", masker.Mask("client-secret"));
         clock.Advance(TimeSpan.FromHours(1));
         Assert.Equal("access-two", await account.GetAccessTokenAsync(CancellationToken.None));
@@ -41,7 +44,35 @@ public sealed class YouTubeAccountTests
         Assert.Equal("My channel", reloaded.Status.Name);
         Assert.True(await reloaded.DisconnectAsync());
         Assert.False(secrets.Has("youtube.account"));
+        Assert.True(secrets.Has("youtube.app"));
+        Assert.Equal(ChannelConnection.NotConnected, reloaded.Status.Connection);
+        Assert.Equal(new YouTubeAppCredentials("client-id", "client-secret"), reloaded.SavedCredentials);
         Assert.Contains(handler.Requests, r => r.Path == "/revoke" && r.Body.Contains("refresh-one", StringComparison.Ordinal));
+        using var afterDisconnect = new YouTubeAccount(api, secrets, masker, clock);
+        Assert.Equal(new YouTubeAppCredentials("client-id", "client-secret"), afterDisconnect.SavedCredentials);
+    }
+
+    [Fact]
+    public void Existing_sign_ins_migrate_their_app_credentials()
+    {
+        var secrets = new TestSecrets();
+        var session = new YouTubeSession(
+            "old-client",
+            "old-secret",
+            "Old channel",
+            new YouTubeTokens("access", "refresh", DateTimeOffset.UtcNow.AddHours(1)));
+        secrets.Set("youtube.account", JsonSerializer.Serialize(session));
+
+        using var api = new YouTubeApi(new SecretMasker(null), TimeProvider.System, new Handler());
+        using var account = new YouTubeAccount(
+            api,
+            secrets,
+            new SecretMasker(null),
+            TimeProvider.System);
+
+        Assert.Equal(new YouTubeAppCredentials("old-client", "old-secret"), account.SavedCredentials);
+        Assert.True(secrets.Has("youtube.app"));
+        Assert.Equal(ChannelConnection.Connected, account.Status.Connection);
     }
 
     [Fact]
@@ -57,8 +88,9 @@ public sealed class YouTubeAccountTests
         account.CancelConnect();
         handler.ContinueExchange.TrySetResult();
         Assert.False(await completing);
-        Assert.Equal(ChannelConnection.NotSetUp, account.Status.Connection);
+        Assert.Equal(ChannelConnection.NotConnected, account.Status.Connection);
         Assert.False(secrets.Has("youtube.account"));
+        Assert.Equal(new YouTubeAppCredentials("client", "secret"), account.SavedCredentials);
     }
 
     [Fact]
@@ -75,6 +107,8 @@ public sealed class YouTubeAccountTests
         await Assert.ThrowsAsync<YouTubeApiException>(() => account.GetAccessTokenAsync(CancellationToken.None));
         Assert.Equal(ChannelConnection.NeedsReconnect, account.Status.Connection);
         Assert.False(secrets.Has("youtube.account"));
+        Assert.Equal(new YouTubeAppCredentials("client", "secret"), account.SavedCredentials);
+        Assert.True(secrets.Has("youtube.app"));
     }
 
     [Fact]

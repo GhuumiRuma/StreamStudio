@@ -6,9 +6,15 @@ namespace StreamStudio.Core.Platforms.YouTube;
 
 public sealed record YouTubeAccountStatus(ChannelConnection Connection, string? Name = null, string? Problem = null);
 
+public sealed record YouTubeAppCredentials(string ClientId, string ClientSecret)
+{
+    public override string ToString() => "YouTube app credentials";
+}
+
 public interface IYouTubeAccount
 {
     YouTubeAccountStatus Status { get; }
+    YouTubeAppCredentials? SavedCredentials { get; }
     string? SelectedBroadcastId { get; }
     event EventHandler? Changed;
     Uri? BeginConnect(string clientId, string clientSecret, Uri redirect);
@@ -27,6 +33,7 @@ internal sealed record YouTubeSession(string ClientId, string Secret, string Nam
 internal sealed class YouTubeAccount : IYouTubeAccount, IDisposable
 {
     private const string SecretName = "youtube.account";
+    private const string CredentialsSecretName = "youtube.app";
     private readonly YouTubeApi _api;
     private readonly ISecretStore _secrets;
     private readonly ISecretRegistry _masker;
@@ -34,6 +41,7 @@ internal sealed class YouTubeAccount : IYouTubeAccount, IDisposable
     private readonly object _gate = new();
     private readonly SemaphoreSlim _operation = new(1, 1);
     private YouTubeSession? _session;
+    private YouTubeAppCredentials? _credentials;
     private Pending? _pending;
     private int _generation;
     private bool _disposed;
@@ -47,11 +55,19 @@ internal sealed class YouTubeAccount : IYouTubeAccount, IDisposable
         _secrets = secrets;
         _masker = masker;
         _time = time;
+        _credentials = ReadCredentials(secrets.Get(CredentialsSecretName));
+        Register(_credentials);
+        _status = Resting();
         var saved = secrets.Get(SecretName);
         if (saved is not null)
         {
             try { _session = JsonSerializer.Deserialize<YouTubeSession>(saved); }
             catch (JsonException) { _session = null; }
+            if (_session is { } existing && NormalizeCredentials(existing.ClientId, existing.Secret) is { } migrated
+                && _credentials is null)
+            {
+                SaveCredentials(migrated);
+            }
             if (_session is { } session && ValidSession(session))
             {
                 Register(session);
@@ -66,27 +82,30 @@ internal sealed class YouTubeAccount : IYouTubeAccount, IDisposable
     }
 
     public YouTubeAccountStatus Status { get { lock (_gate) return _status; } }
+    public YouTubeAppCredentials? SavedCredentials { get { lock (_gate) return _credentials; } }
     public string? SelectedBroadcastId { get { lock (_gate) return _session?.BroadcastId; } }
     public event EventHandler? Changed;
 
     public Uri? BeginConnect(string clientId, string clientSecret, Uri redirect)
     {
-        clientId = clientId.Trim();
-        clientSecret = clientSecret.Trim();
-        if (clientId.Length is 0 or > 1024 || clientSecret.Length is 0 or > 4096
-            || clientId.Any(char.IsControl) || clientSecret.Any(char.IsControl))
+        var credentials = NormalizeCredentials(clientId, clientSecret);
+        if (credentials is null)
         {
             SetProblem("Enter your Google app's client ID and client secret.");
             return null;
         }
+        clientId = credentials.ClientId;
+        clientSecret = credentials.ClientSecret;
         YouTubeAuthorization authorization;
         try { authorization = YouTubeAuthorization.Create(clientId, redirect, _time.GetUtcNow()); }
         catch (ArgumentException) { SetProblem("The local callback address isn't available."); return null; }
+        _masker.Register(clientId);
         _masker.Register(clientSecret);
         _masker.Register(authorization.State);
         lock (_gate)
         {
             if (_disposed || _session is not null) return null;
+            SaveCredentials(credentials);
             _pending = new(authorization, clientId, clientSecret, redirect, ++_generation);
             _status = new(ChannelConnection.Connecting);
         }
@@ -101,7 +120,7 @@ internal sealed class YouTubeAccount : IYouTubeAccount, IDisposable
             if (_status.Connection != ChannelConnection.Connecting) return;
             _generation++;
             _pending = null;
-            _status = new(ChannelConnection.NotSetUp);
+            _status = Resting();
         }
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -159,7 +178,7 @@ internal sealed class YouTubeAccount : IYouTubeAccount, IDisposable
                 session = _session;
                 _secrets.Set(SecretName, null);
                 _session = null;
-                _status = new(ChannelConnection.NotSetUp);
+                _status = Resting();
             }
             Changed?.Invoke(this, EventArgs.Empty);
             if (session is null) return true;
@@ -291,15 +310,51 @@ internal sealed class YouTubeAccount : IYouTubeAccount, IDisposable
     }
 
     private static bool ValidSession(YouTubeSession session) =>
-        !string.IsNullOrWhiteSpace(session.ClientId) && !string.IsNullOrWhiteSpace(session.Secret)
+        NormalizeCredentials(session.ClientId, session.Secret) is not null
         && !string.IsNullOrWhiteSpace(session.Name) && session.Tokens is not null
         && !string.IsNullOrWhiteSpace(session.Tokens.AccessToken) && !string.IsNullOrWhiteSpace(session.Tokens.RefreshToken);
 
     private void Register(YouTubeSession session)
     {
-        _masker.Register(session.Secret);
+        Register(NormalizeCredentials(session.ClientId, session.Secret));
         _masker.Register(session.Tokens.AccessToken);
         _masker.Register(session.Tokens.RefreshToken);
+    }
+
+    private void Register(YouTubeAppCredentials? credentials)
+    {
+        _masker.Register(credentials?.ClientId);
+        _masker.Register(credentials?.ClientSecret);
+    }
+
+    private static YouTubeAppCredentials? ReadCredentials(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try
+        {
+            var saved = JsonSerializer.Deserialize<YouTubeAppCredentials>(json);
+            return saved is null ? null : NormalizeCredentials(saved.ClientId, saved.ClientSecret);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static YouTubeAppCredentials? NormalizeCredentials(string? clientId, string? clientSecret)
+    {
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret)) return null;
+        var id = clientId.Trim();
+        var secret = clientSecret.Trim();
+        if (id.Length > 1024 || secret.Length > 4096 || id.Any(char.IsControl) || secret.Any(char.IsControl)) return null;
+        return new(id, secret);
+    }
+
+    private void SaveCredentials(YouTubeAppCredentials credentials)
+    {
+        Register(credentials);
+        _credentials = credentials;
+        _secrets.Set(CredentialsSecretName, JsonSerializer.Serialize(credentials));
     }
 
     private void SetProblem(string problem)
@@ -313,10 +368,13 @@ internal sealed class YouTubeAccount : IYouTubeAccount, IDisposable
         lock (_gate)
         {
             if (_disposed || generation != _generation) return;
-            _status = new(ChannelConnection.NotSetUp, Problem: "Couldn't finish YouTube sign-in. Check your Google app details and try again.");
+            _status = Resting("Couldn't finish YouTube sign-in. Check your Google app details and try again.");
         }
         Changed?.Invoke(this, EventArgs.Empty);
     }
+
+    private YouTubeAccountStatus Resting(string? problem = null) =>
+        new(_credentials is null ? ChannelConnection.NotSetUp : ChannelConnection.NotConnected, Problem: problem);
 
     public void Dispose()
     {

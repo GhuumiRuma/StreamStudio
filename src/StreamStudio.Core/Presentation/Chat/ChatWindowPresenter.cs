@@ -27,7 +27,7 @@ public static class ChatWindowPresenter
     public const string UnlockLabel = "Unlock chat window";
 
     /// <summary>What the open button explains, on the Studio page and the Chat page.</summary>
-    public const string OpenHint = "Pops your Twitch chat out into a small window that stays on top of your game.";
+    public const string OpenHint = "Pops your combined chat into a small window that stays on top of your game.";
 
     /// <summary>Dismissing the quit tip remembers this, with the chat panel's other notes.</summary>
     public const string QuitTipId = "chat-window-quit";
@@ -52,30 +52,34 @@ public static class ChatWindowPresenter
     /// <summary>The window's text colour, the same as the app's.</summary>
     public const string TextColor = "#F7F2FF";
 
-    public const string NotSetUp = "Chat isn't set up yet. Add your Twitch channel name on Stream Studio's Chat overlay page.";
-    public const string CantRead = "Can't read Twitch chat right now.";
-    public const string Reconnecting = "Reconnecting to Twitch chat…";
+    public const string NotSetUp = "Chat isn't set up yet. Add a Twitch channel on the Chat page, or connect YouTube or Kick.";
+    public const string CantRead = "Can't read chat right now.";
+    public const string Reconnecting = "Reconnecting to chat…";
     public const string NoMessages = "No chat messages yet.";
-    public const string GettingReady = "Getting Twitch chat ready…";
+    public const string GettingReady = "Getting chat ready…";
 
     /// <summary>
     /// The one line that shows when chat isn't coming in, instead of an empty box, or null when there's nothing to say.
-    /// Only Twitch chat shows in the window.
     /// </summary>
     public static string? Status(IReadOnlyList<ChatSourceStatus> sources, bool hasMessages)
     {
         ArgumentNullException.ThrowIfNull(sources);
-        var twitch = sources.FirstOrDefault(s => s.Platform == ChatPlatform.Twitch);
-        if (twitch is null) return NotSetUp;
-        return twitch.State switch
-        {
-            ChatConnectionState.NotSetUp => NotSetUp,
-            ChatConnectionState.Failed => string.IsNullOrWhiteSpace(twitch.Problem) ? CantRead : $"{CantRead} {Plain(twitch.Problem.Trim())}",
-            ChatConnectionState.Reconnecting => Reconnecting,
-            ChatConnectionState.Connected => hasMessages ? null : NoMessages,
-            _ => hasMessages ? null : GettingReady,
-        };
+        if (sources.Any(s => s.State == ChatConnectionState.Connected))
+            return hasMessages ? null : NoMessages;
+        if (sources.FirstOrDefault(s => s.State == ChatConnectionState.Reconnecting) is { } reconnecting)
+            return Problem(Reconnecting, reconnecting.Problem);
+        if (sources.FirstOrDefault(s => s.State == ChatConnectionState.Failed) is { } failed)
+            return Problem(CantRead, failed.Problem);
+        var anyNotSetUp = sources.Any(s => s.State == ChatConnectionState.NotSetUp);
+        if (hasMessages) return null;
+        if (anyNotSetUp && !sources.Any(s => s.State == ChatConnectionState.Connecting)) return NotSetUp;
+        return sources.Any(s => s.State is ChatConnectionState.Connecting or ChatConnectionState.Off)
+            ? GettingReady
+            : NotSetUp;
     }
+
+    private static string Problem(string text, string? problem) =>
+        string.IsNullOrWhiteSpace(problem) ? text : $"{text} {Plain(problem.Trim())}";
 
     /// <summary>
     /// A name colour that reads well over a busy game: Twitch's colour softened toward the text colour the way the chat
