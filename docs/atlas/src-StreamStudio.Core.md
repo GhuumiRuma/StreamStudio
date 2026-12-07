@@ -56,8 +56,8 @@
 | [CloudUploadEligibility.cs](../../src/StreamStudio.Core/CloudLibrary/CloudUploadEligibility.cs) | Decides whether a local file may go to the library. It goes by what the bytes are, never by the name, and only a finished recording or clip from the recordings folders is accepted as video. Declares CloudUploadCandidate, CloudUploadEligibility. |
 | [CloudUploader.cs](../../src/StreamStudio.Core/CloudLibrary/CloudUploader.cs) | Sends one local file to the library. The local file is never changed or removed, and nothing here blocks recording or exporting: a failed upload just leaves the file where it was. Declares CloudUploader. |
 | [ConfiguredCloudLibraryApi.cs](../../src/StreamStudio.Core/CloudLibrary/ConfiguredCloudLibraryApi.cs) | The library calls, aimed at whichever library is set up right now. Until one is, every call says so in plain words. Declares ConfiguredCloudLibraryApi. |
-| [MsalCloudSignIn.cs](../../src/StreamStudio.Core/CloudLibrary/MsalCloudSignIn.cs) | Microsoft sign-in for the library, in the person's own browser. Persists the MSAL token cache in encrypted secrets, silently restores and renews it, and clears it on sign-out. Declares MsalCloudSignIn. |
-| [MsalCloudTokenCache.cs](../../src/StreamStudio.Core/CloudLibrary/MsalCloudTokenCache.cs) | Persists the Microsoft sign-in cache through the user's encrypted secret store, scoped to the configured tenant and app. |
+| [MsalCloudSignIn.cs](../../src/StreamStudio.Core/CloudLibrary/MsalCloudSignIn.cs) | Microsoft sign-in for the library, in the person's own browser. The MSAL token cache stays in secrets.dat, encrypted for the current Windows account, so silent renewal can continue after Stream Studio restarts. Tokens never go to the editor. Declares MsalCloudSignIn. |
+| [MsalCloudTokenCache.cs](../../src/StreamStudio.Core/CloudLibrary/MsalCloudTokenCache.cs) | Declares MsalCloudTokenCache. Methods to explore: Attach, Read, Write. |
 
 ## src/StreamStudio.Core/Common
 
@@ -553,7 +553,7 @@
 | File | How to read it |
 |---|---|
 | [ISecretRegistry.cs](../../src/StreamStudio.Core/Security/ISecretRegistry.cs) | Collects every secret value (stream keys, publish key, generated passwords, OBS password) so that log output, error messages and diagnostics can be masked. Implemented by the secret masker. Declares ISecretRegistry. |
-| [ISecretStore.cs](../../src/StreamStudio.Core/Security/ISecretStore.cs) | secrets.dat: named secret values (stream keys, publish key, OBS password, overlay token, OBS backup), encrypted at rest with DPAPI (CurrentUser). Every value is registered with ISecretRegistry on load and on set, so it is masked everywhere. Thread-safe. Declares ISecretStore, ISecretMasker. |
+| [ISecretStore.cs](../../src/StreamStudio.Core/Security/ISecretStore.cs) | secrets.dat: named secret values (sign-in token caches, stream keys, publish key, OBS password, overlay token, OBS backup), encrypted at rest with DPAPI (CurrentUser). Every value is registered with ISecretRegistry on load and on set, so it is masked everywhere. Thread-safe. Declares ISecretStore, ISecretMasker. |
 | [MaskingRegistration.cs](../../src/StreamStudio.Core/Security/MaskingRegistration.cs) | Declares MaskingRegistration. Methods to explore: AddStreamStudioMasking. |
 | [SecretMasker.cs](../../src/StreamStudio.Core/Security/SecretMasker.cs) | Declares SecretMasker. Methods to explore: Register, Mask, MaskProfile. |
 | [SecretStore.cs](../../src/StreamStudio.Core/Security/SecretStore.cs) | Declares SecretStore. Methods to explore: Get, Has, Set. |
