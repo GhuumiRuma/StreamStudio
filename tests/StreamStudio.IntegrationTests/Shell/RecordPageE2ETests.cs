@@ -5,7 +5,7 @@ namespace StreamStudio.IntegrationTests.Shell;
 
 /// <summary>
 /// The Record page in the real app (opt-in): records a video without going live, marks a moment, pauses and resumes,
-/// stops, then prepares it for ReelForge from the page and finds it on Recordings &amp; clips. Pictures go to
+/// stops, then prepares it for ReelForge from the page and finds it on Editing. Pictures go to
 /// STREAMSTUDIO_SHOTS_DIR.
 /// </summary>
 public sealed class RecordPageE2ETests : StudioAppTestBase

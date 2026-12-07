@@ -9,15 +9,24 @@ public sealed class CloudLibraryException(CloudProblemKind kind, string message)
     public CloudProblemKind Kind { get; } = kind;
 }
 
-/// <summary>Gets a Microsoft sign-in token for the library, asking the person to sign in when needed. The token is only
-/// ever held in memory and sent to the library service; it never goes to the editor or to the storage address.</summary>
+/// <summary>Gets a Microsoft sign-in token for the library, asking the person to sign in when needed. The returned token
+/// is held in memory and sent only to the library service; it never goes to the editor or to the storage address. MSAL's
+/// token cache is persisted separately in secrets.dat, encrypted for the current Windows account.</summary>
 public interface ICloudTokenProvider
 {
     Task<string> GetTokenAsync(CancellationToken cancellationToken);
 
+    /// <summary>Gets a token again after the library rejected the last one, allowing a provider to bypass a stale cache.</summary>
+    Task<string> GetTokenAsync(CancellationToken cancellationToken, bool forceRefresh) =>
+        GetTokenAsync(cancellationToken);
+
     /// <summary>A token only when one is ready without showing anything, or null when the person would have to sign in. For work
     /// nobody asked for, like keeping a screen up to date: it never opens a sign-in window by itself.</summary>
     Task<string?> GetTokenQuietlyAsync(CancellationToken cancellationToken);
+
+    /// <summary>The quiet version of the same retry after the library rejected a token.</summary>
+    Task<string?> GetTokenQuietlyAsync(CancellationToken cancellationToken, bool forceRefresh) =>
+        GetTokenQuietlyAsync(cancellationToken);
 }
 
 /// <summary>Looks at what the library holds without ever asking the person to sign in, so a screen can keep itself up to date.

@@ -93,11 +93,7 @@ internal sealed class ShallotService : JsonStateStore<ShallotState>, IShallotSer
         ShallotChanges.SelectAfterReplay(state, changes, undo);
 
     protected override IReadOnlyList<PropertyChange> Diff(ShallotState before, ShallotState after) =>
-        PropertyChanges.Diff(before, after, path =>
-            ShallotChanges.IsRecorded(path)
-            && !(path.Count > 2
-                && path is ["editions", { } editionId, ..]
-                && editionId == "#" + after.ActiveEditionId));
+        PropertyChanges.Diff(before, after, ShallotChanges.IsRecorded);
 
     // The words name a story and plain field names only: scripts and take paths never reach the history.
     protected override HistoryEntry CreateEntry(string area, ShallotState next, IReadOnlyList<PropertyChange> changes, string? description, string? mergeKey) =>

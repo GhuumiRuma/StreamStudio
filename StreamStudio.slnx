@@ -8,6 +8,8 @@
     <Project Path="src/StreamStudio.KickWebhook/StreamStudio.KickWebhook.csproj" />
     <Project Path="src/StreamStudio.CloudLibrary.Contracts/StreamStudio.CloudLibrary.Contracts.csproj" />
     <Project Path="src/StreamStudio.CloudLibrary/StreamStudio.CloudLibrary.csproj" />
+    <Project Path="src/StreamStudio.StorageBuddy.Core/StreamStudio.StorageBuddy.Core.csproj" />
+    <Project Path="src/StreamStudio.StorageBuddy.App/StreamStudio.StorageBuddy.App.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/StreamStudio.Core.Tests/StreamStudio.Core.Tests.csproj" />
@@ -15,5 +17,6 @@
     <Project Path="tests/StreamStudio.IntegrationTests/StreamStudio.IntegrationTests.csproj" />
     <Project Path="tests/StreamStudio.Engine.Tests/StreamStudio.Engine.Tests.csproj" />
     <Project Path="tests/StreamStudio.TestGame/StreamStudio.TestGame.csproj" />
+    <Project Path="tests/StreamStudio.StorageBuddy.Tests/StreamStudio.StorageBuddy.Tests.csproj" />
   </Folder>
 </Solution>

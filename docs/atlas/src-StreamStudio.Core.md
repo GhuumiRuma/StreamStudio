@@ -56,7 +56,8 @@
 | [CloudUploadEligibility.cs](../../src/StreamStudio.Core/CloudLibrary/CloudUploadEligibility.cs) | Decides whether a local file may go to the library. It goes by what the bytes are, never by the name, and only a finished recording or clip from the recordings folders is accepted as video. Declares CloudUploadCandidate, CloudUploadEligibility. |
 | [CloudUploader.cs](../../src/StreamStudio.Core/CloudLibrary/CloudUploader.cs) | Sends one local file to the library. The local file is never changed or removed, and nothing here blocks recording or exporting: a failed upload just leaves the file where it was. Declares CloudUploader. |
 | [ConfiguredCloudLibraryApi.cs](../../src/StreamStudio.Core/CloudLibrary/ConfiguredCloudLibraryApi.cs) | The library calls, aimed at whichever library is set up right now. Until one is, every call says so in plain words. Declares ConfiguredCloudLibraryApi. |
-| [MsalCloudSignIn.cs](../../src/StreamStudio.Core/CloudLibrary/MsalCloudSignIn.cs) | Microsoft sign-in for the library, in the person's own browser. The sign-in is kept in memory only: it is gone when the app closes, and it is never written to disk, logged, or given to the editor. Declares MsalCloudSignIn. |
+| [MsalCloudSignIn.cs](../../src/StreamStudio.Core/CloudLibrary/MsalCloudSignIn.cs) | Microsoft sign-in for the library, in the person's own browser. The MSAL token cache stays in secrets.dat, encrypted for the current Windows account, so silent renewal can continue after Stream Studio restarts. Tokens never go to the editor. Declares MsalCloudSignIn. |
+| [MsalCloudTokenCache.cs](../../src/StreamStudio.Core/CloudLibrary/MsalCloudTokenCache.cs) | Declares MsalCloudTokenCache. Methods to explore: Attach, Read, Write. |
 
 ## src/StreamStudio.Core/Common
 
@@ -153,7 +154,7 @@
 | [RecordingLibraryChanges.cs](../../src/StreamStudio.Core/History/RecordingLibraryChanges.cs) | Renaming, deleting and bringing in sounds in My recordings, each as one undoable change. A deleted sound goes to a trash folder inside My recordings, so undo gets the very same file back. Declares RecordingLibraryChanges. |
 | [RewardChanges.cs](../../src/StreamStudio.Core/History/RewardChanges.cs) | Undo for deleting a sound reward: makes it again on Twitch with its old values (Twitch gives it a new id), and Redo deletes whichever one it made. Declares RewardChanges. |
 | [SavedLibraryChanges.cs](../../src/StreamStudio.Core/History/SavedLibraryChanges.cs) | Saving, renaming and deleting in "My layouts" or "My looks", each as one undoable change. Deleting keeps the item's data for undo. gone is what undo says when the item isn't there any more. Declares SavedLibraryChanges. |
-| [ShallotChanges.cs](../../src/StreamStudio.Core/History/ShallotChanges.cs) | What ShallotStudio records for undo. Edits are found by comparing the rundown before and after, so every field is covered by one mechanism. The words only ever hold a story's short name and plain field names: scripts and take paths stay in the entry's memory and in shallot.json. Declares ShallotChanges. |
+| [ShallotChanges.cs](../../src/StreamStudio.Core/History/ShallotChanges.cs) | What News records for undo. Edits are found by comparing the private newsroom state before and after. History words hold only story, script and edition names plus plain field names: script bodies and take paths stay in memory and shallot.json. Declares ShallotChanges. |
 | [StreamKeyChange.cs](../../src/StreamStudio.Core/History/StreamKeyChange.cs) | Undo for saving a destination's stream key. The keys live only in these closures, in memory: they never reach a log, a report or the list's words. Declares StreamKeyChange. |
 | [UndoFailures.cs](../../src/StreamStudio.Core/History/UndoFailures.cs) | Tells a lasting failure (what a change touched is gone) from a passing one (a timeout, a dropped connection, a busy engine). Declares UndoFailures. |
 | [UndoHistory.cs](../../src/StreamStudio.Core/History/UndoHistory.cs) | Declares UndoHistory. Methods to explore: WouldRecord, Record, SuppressGroup. |
@@ -552,7 +553,7 @@
 | File | How to read it |
 |---|---|
 | [ISecretRegistry.cs](../../src/StreamStudio.Core/Security/ISecretRegistry.cs) | Collects every secret value (stream keys, publish key, generated passwords, OBS password) so that log output, error messages and diagnostics can be masked. Implemented by the secret masker. Declares ISecretRegistry. |
-| [ISecretStore.cs](../../src/StreamStudio.Core/Security/ISecretStore.cs) | secrets.dat: named secret values (stream keys, publish key, OBS password, overlay token, OBS backup), encrypted at rest with DPAPI (CurrentUser). Every value is registered with ISecretRegistry on load and on set, so it is masked everywhere. Thread-safe. Declares ISecretStore, ISecretMasker. |
+| [ISecretStore.cs](../../src/StreamStudio.Core/Security/ISecretStore.cs) | secrets.dat: named secret values (sign-in token caches, stream keys, publish key, OBS password, overlay token, OBS backup), encrypted at rest with DPAPI (CurrentUser). Every value is registered with ISecretRegistry on load and on set, so it is masked everywhere. Thread-safe. Declares ISecretStore, ISecretMasker. |
 | [MaskingRegistration.cs](../../src/StreamStudio.Core/Security/MaskingRegistration.cs) | Declares MaskingRegistration. Methods to explore: AddStreamStudioMasking. |
 | [SecretMasker.cs](../../src/StreamStudio.Core/Security/SecretMasker.cs) | Declares SecretMasker. Methods to explore: Register, Mask, MaskProfile. |
 | [SecretStore.cs](../../src/StreamStudio.Core/Security/SecretStore.cs) | Declares SecretStore. Methods to explore: Get, Has, Set. |
@@ -573,7 +574,8 @@
 |---|---|
 | [IShallotService.cs](../../src/StreamStudio.Core/Shallot/IShallotService.cs) | Declares IShallotService, ShallotTakeSavedEventArgs. |
 | [ShallotBroadcast.cs](../../src/StreamStudio.Core/Shallot/ShallotBroadcast.cs) | Copies only public graphics fields, and the theme's look, into the normal overlay model. Teleprompter scripts never enter this path. Declares ShallotBroadcast. |
-| [ShallotModels.cs](../../src/StreamStudio.Core/Shallot/ShallotModels.cs) | The editorial job of one item in a news rundown. Declares ShallotSegmentKind, ShallotMode, ShallotRundownItem, ShallotGraphics, ShallotPrompter, ShallotState, ShallotRecordingAssociation. |
+| [ShallotLibraryEdits.cs](../../src/StreamStudio.Core/Shallot/ShallotLibraryEdits.cs) | Declares ShallotEditionEdits, ShallotScriptEdits. Methods to explore: Add, Activate, SynchronizeActiveView. |
+| [ShallotModels.cs](../../src/StreamStudio.Core/Shallot/ShallotModels.cs) | The editorial job of one item in a news rundown. Declares ShallotSegmentKind, ShallotMode, ShallotRundownType, ShallotRundownTypes, ShallotScriptSection, ShallotScript, ShallotEdition, ShallotRundownItem, ShallotGraphics, ShallotPrompter, ShallotState, ShallotRecordingAssociation. |
 | [ShallotRundownEdits.cs](../../src/StreamStudio.Core/Shallot/ShallotRundownEdits.cs) | Declares ShallotRundownEdits. Methods to explore: RemoveFrom. |
 | [ShallotService.cs](../../src/StreamStudio.Core/Shallot/ShallotService.cs) | shallot.json: a burst of changes is written once, half a second after the last one. Declares ShallotService. |
 | [ShallotThemes.cs](../../src/StreamStudio.Core/Shallot/ShallotThemes.cs) | Declares ShallotGraphicLook, ShallotTheme, ShallotThemes. Methods to explore: NewStyle, ApplyTo, Find. |

@@ -15,14 +15,14 @@ internal static class ShallotChanges
     /// <summary>
     /// Only what she edits is recorded. What's on air, which story is picked, the recording in progress, the ids of the text
     /// items News manages and the theme each last took on, the one-time move to The Glomerulus and a finished take's path
-    /// are bookkeeping that follows live controls, so they stay out.
+    /// are bookkeeping that follows live controls, so they stay out. The root rundown and broadcast name are projections
+    /// of the active edition; history records the edition itself so a later picker switch cannot retarget replay.
     /// </summary>
     public static bool IsRecorded(IReadOnlyList<string> path)
     {
         if (path.Count == 0) return false;
         switch (path[0])
         {
-            case "broadcastName":
             case "mode":
             case "transitionName":
             case "transitionDurationMs":
@@ -31,16 +31,15 @@ internal static class ShallotChanges
                 return true;
             case "graphics":
                 return path.Count < 2 || !IsGraphicsBookkeeping(path[1]);
-            case "rundown":
-                return path.Count < 3 || !string.Equals(path[2], "recordingPath", StringComparison.Ordinal);
             case "scripts":
                 return path.Count < 3 || !string.Equals(path[2], "lastTouchedAt", StringComparison.Ordinal);
             case "rundownTypes":
                 return path.Count < 3 || string.Equals(path[2], "name", StringComparison.Ordinal);
             case "editions":
                 return path.Count < 3
-                    || path.Contains("scriptId", StringComparer.Ordinal)
-                    || path.Contains("script", StringComparer.Ordinal);
+                    || string.Equals(path[2], "name", StringComparison.Ordinal)
+                    || (string.Equals(path[2], "rundown", StringComparison.Ordinal)
+                        && (path.Count < 5 || !string.Equals(path[4], "recordingPath", StringComparison.Ordinal)));
             default:
                 return false;
         }
@@ -101,19 +100,26 @@ internal static class ShallotChanges
         if (changes.FirstOrDefault(c => c.Kind == PropertyChangeKind.Order) is { } order) return DescribeMove(after, order);
         if (changes.Count == 1) return DescribeField(after, changes[0]);
 
-        var stories = changes.Select(c => c.Path is ["rundown", { } step, ..] && step.StartsWith('#') ? step : null).Distinct().ToList();
-        if (stories is [{ } one] && after.Rundown.FirstOrDefault(i => i.Id == one[1..]) is { } item) return HistoryWords.ChangedStory(CleanSlug(item.Slug));
+        var stories = changes.Select(change => (Change: change, Id: StoryId(change.Path)))
+            .Where(item => item.Id is not null)
+            .ToList();
+        if (stories.Select(item => item.Id).Distinct().ToList() is [{ } one]
+            && TryRundown(after, stories[0].Change.Path, out var rundown, out _)
+            && rundown.FirstOrDefault(item => item.Id == one) is { } story)
+        {
+            return HistoryWords.ChangedStory(CleanSlug(story.Slug));
+        }
         return HistoryWords.ChangedShallot;
     }
 
     private static string DescribeMove(ShallotState after, PropertyChange order)
     {
-        var id = after.SelectedRundownId;
+        if (!TryRundown(after, order.Path, out var rundown, out var id)) return HistoryWords.ReorderedRundown;
         if (id is not null)
         {
             var was = order.OrderBefore.ToList().IndexOf(id);
             var now = order.OrderAfter.ToList().IndexOf(id);
-            if (was >= 0 && now >= 0 && was != now && after.Rundown.FirstOrDefault(i => i.Id == id) is { } item)
+            if (was >= 0 && now >= 0 && was != now && rundown.FirstOrDefault(i => i.Id == id) is { } item)
             {
                 return HistoryWords.MovedStory(CleanSlug(item.Slug), up: now < was);
             }
@@ -143,18 +149,24 @@ internal static class ShallotChanges
             case ["prompter", "fontSize"]: return HistoryWords.ChangedPrompterSize;
             case ["prompter", "mirrored"]: return HistoryWords.PrompterMirrorSwitch(after.Prompter.Mirrored);
             case ["prompter", "highContrast"]: return HistoryWords.PrompterContrastSwitch(after.Prompter.HighContrast);
-            case ["rundown", { } step, { } field] when step.StartsWith('#'):
+            case ["editions", _, "name"]: return HistoryWords.RenamedBroadcast;
+        }
+
+        if (TryStoryField(after, change.Path, out var rundown, out var id, out var field))
+        {
+            var item = rundown.FirstOrDefault(i => i.Id == id);
+            var slug = CleanSlug(item?.Slug);
+            return field switch
             {
-                var item = after.Rundown.FirstOrDefault(i => i.Id == step[1..]);
-                var slug = CleanSlug(item?.Slug);
-                return field switch
-                {
-                    "slug" => HistoryWords.RenamedStory(CleanSlug(change.Before is JsonValue v && v.TryGetValue<string>(out var old) ? old : null), slug),
-                    "script" => HistoryWords.EditedScript(slug),
-                    "refined" => HistoryWords.MarkedRefined(slug, item?.Refined ?? true),
-                    _ => HistoryWords.ChangedStoryField(StoryFieldName(field), slug),
-                };
-            }
+                "slug" => HistoryWords.RenamedStory(CleanSlug(change.Before is JsonValue v && v.TryGetValue<string>(out var old) ? old : null), slug),
+                "script" => HistoryWords.EditedScript(slug),
+                "refined" => HistoryWords.MarkedRefined(slug, item?.Refined ?? true),
+                _ => HistoryWords.ChangedStoryField(StoryFieldName(field), slug),
+            };
+        }
+
+        switch (change.Path)
+        {
             case ["scripts", { } step, ..] when step.StartsWith('#'):
             {
                 var script = after.Scripts.FirstOrDefault(i => i.Id == step[1..]);
@@ -173,8 +185,58 @@ internal static class ShallotChanges
         change.Path.FirstOrDefault() == "scripts";
 
     private static bool IsEditionChange(PropertyChange change) =>
-        change.Path.FirstOrDefault() == "editions"
+        change.Path is ["editions"]
         && change.Kind is PropertyChangeKind.ItemAdded or PropertyChangeKind.ItemRemoved;
+
+    private static bool TryRundown(ShallotState state, IReadOnlyList<string> path,
+        out IReadOnlyList<ShallotRundownItem> rundown, out string? selectedId)
+    {
+        if (path.FirstOrDefault() == "rundown")
+        {
+            rundown = state.Rundown;
+            selectedId = state.SelectedRundownId;
+            return true;
+        }
+
+        if (path.Count >= 3
+            && path[0] == "editions"
+            && path[1].StartsWith('#')
+            && path[2] == "rundown"
+            && state.Editions.FirstOrDefault(edition => edition.Id == path[1][1..]) is { } owner)
+        {
+            rundown = owner.Rundown;
+            selectedId = owner.SelectedRundownId;
+            return true;
+        }
+
+        rundown = [];
+        selectedId = null;
+        return false;
+    }
+
+    private static bool TryStoryField(ShallotState state, IReadOnlyList<string> path,
+        out IReadOnlyList<ShallotRundownItem> rundown, out string id, out string field)
+    {
+        id = "";
+        field = "";
+        if (!TryRundown(state, path, out rundown, out _)) return false;
+
+        var rundownAt = path[0] == "rundown" ? 0 : 2;
+        if (path.Count != rundownAt + 3 || !path[rundownAt + 1].StartsWith('#')) return false;
+        id = path[rundownAt + 1][1..];
+        field = path[rundownAt + 2];
+        return true;
+    }
+
+    private static string? StoryId(IReadOnlyList<string> path)
+    {
+        var rundownAt = path.FirstOrDefault() == "rundown" ? 0
+            : path.Count >= 3 && path[0] == "editions" && path[2] == "rundown" ? 2
+            : -1;
+        return rundownAt >= 0 && path.Count > rundownAt + 1 && path[rundownAt + 1].StartsWith('#')
+            ? path[rundownAt + 1][1..]
+            : null;
+    }
 
     private static string StoryFieldName(string field) => field switch
     {
@@ -204,19 +266,26 @@ internal static class ShallotChanges
     /// </summary>
     public static void SelectAfterReplay(ShallotState state, IReadOnlyList<PropertyChange> changes, bool undo)
     {
+        ShallotEditionEdits.SynchronizeActiveView(state);
+
         var back = changes.LastOrDefault(c => c.Id is not null
             && (c.Kind == PropertyChangeKind.ItemAdded && !undo || c.Kind == PropertyChangeKind.ItemRemoved && undo));
-        if (back?.Id is { } id && state.Rundown.Any(i => i.Id == id))
+        if (back?.Id is { } id
+            && TryRundown(state, back.Path, out var rundown, out _)
+            && rundown.Any(i => i.Id == id))
         {
-            state.SelectedRundownId = id;
+            SelectStory(state, back.Path, id);
             return;
         }
 
         var gone = changes.FirstOrDefault(c => c.Id is not null
             && (c.Kind == PropertyChangeKind.ItemRemoved && !undo || c.Kind == PropertyChangeKind.ItemAdded && undo));
-        if (gone is not null && state.Rundown.Count > 0 && state.Rundown.All(i => i.Id != state.SelectedRundownId))
+        if (gone is not null
+            && TryRundown(state, gone.Path, out rundown, out var selectedId)
+            && rundown.Count > 0
+            && rundown.All(i => i.Id != selectedId))
         {
-            state.SelectedRundownId = state.Rundown[Math.Clamp(gone.Index, 0, state.Rundown.Count - 1)].Id;
+            SelectStory(state, gone.Path, rundown[Math.Clamp(gone.Index, 0, rundown.Count - 1)].Id);
         }
 
         state.SelectedScriptId = state.Scripts.Any(script => script.Id == state.SelectedScriptId)
@@ -225,6 +294,24 @@ internal static class ShallotChanges
         if (changes.Any(change => change.Path.FirstOrDefault() == "activeEditionId"))
         {
             state.SelectedRundownId = state.Editions.FirstOrDefault(edition => edition.Id == state.ActiveEditionId)?.SelectedRundownId;
+        }
+    }
+
+    private static void SelectStory(ShallotState state, IReadOnlyList<string> path, string id)
+    {
+        if (path.FirstOrDefault() == "rundown")
+        {
+            state.SelectedRundownId = id;
+            return;
+        }
+
+        if (path.Count >= 3
+            && path[0] == "editions"
+            && path[1].StartsWith('#')
+            && state.Editions.FirstOrDefault(edition => edition.Id == path[1][1..]) is { } owner)
+        {
+            owner.SelectedRundownId = id;
+            if (owner.Id == state.ActiveEditionId) state.SelectedRundownId = id;
         }
     }
 }

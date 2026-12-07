@@ -46,6 +46,30 @@ public sealed class ShallotHistoryTests : IDisposable
         return _shallot.Current.Rundown.Single(x => x.Slug == slug);
     }
 
+    private (string FirstEditionId, string SecondEditionId, string FirstStoryId, string SecondStoryId) SeedTwoEditions()
+    {
+        var firstEditionId = _shallot.Current.ActiveEditionId!;
+        var firstStory = new ShallotRundownItem { Slug = "Morning lead" };
+        _shallot.Update(state =>
+        {
+            state.BroadcastName = "Morning edition";
+            state.Rundown.Add(firstStory);
+            state.SelectedRundownId = firstStory.Id;
+        });
+
+        var secondEditionId = "";
+        var secondStory = new ShallotRundownItem { Slug = "Evening lead" };
+        _shallot.Update(state =>
+        {
+            var edition = ShallotEditionEdits.Add(state, "Evening edition");
+            secondEditionId = edition.Id;
+            state.Rundown.Add(secondStory);
+            state.SelectedRundownId = secondStory.Id;
+        });
+
+        return (firstEditionId, secondEditionId, firstStory.Id, secondStory.Id);
+    }
+
     [Fact]
     public async Task Removing_a_story_undoes_with_its_script_and_take_path_and_redoes()
     {
@@ -63,6 +87,48 @@ public sealed class ShallotHistoryTests : IDisposable
 
         Assert.True((await _history.RedoAsync()).Done);
         Assert.DoesNotContain(_shallot.Current.Rundown, x => x.Id == item.Id);
+    }
+
+    [Fact]
+    public async Task Story_removal_undoes_and_redoes_in_its_own_edition_after_switching_editions()
+    {
+        var setup = SeedTwoEditions();
+        _shallot.Update(state => ShallotEditionEdits.Activate(state, setup.FirstEditionId));
+        _shallot.Edit(state => ShallotRundownEdits.RemoveFrom(state, setup.FirstStoryId, 0));
+        _shallot.Update(state => ShallotEditionEdits.Activate(state, setup.SecondEditionId));
+
+        Assert.True((await _history.UndoAsync()).Done);
+        Assert.Equal(setup.SecondEditionId, _shallot.Current.ActiveEditionId);
+        Assert.Equal(setup.SecondStoryId, Assert.Single(_shallot.Current.Rundown).Id);
+        var firstEdition = _shallot.Current.Editions.Single(edition => edition.Id == setup.FirstEditionId);
+        Assert.Equal(setup.FirstStoryId, Assert.Single(firstEdition.Rundown).Id);
+        Assert.Equal(setup.FirstStoryId, firstEdition.SelectedRundownId);
+        Assert.Equal(setup.SecondStoryId, Assert.Single(_shallot.Current.Editions.Single(edition => edition.Id == setup.SecondEditionId).Rundown).Id);
+
+        Assert.True((await _history.RedoAsync()).Done);
+        Assert.Equal(setup.SecondEditionId, _shallot.Current.ActiveEditionId);
+        Assert.Equal(setup.SecondStoryId, Assert.Single(_shallot.Current.Rundown).Id);
+        firstEdition = _shallot.Current.Editions.Single(edition => edition.Id == setup.FirstEditionId);
+        Assert.Empty(firstEdition.Rundown);
+        Assert.Null(firstEdition.SelectedRundownId);
+        Assert.Equal(setup.SecondStoryId, Assert.Single(_shallot.Current.Editions.Single(edition => edition.Id == setup.SecondEditionId).Rundown).Id);
+    }
+
+    [Fact]
+    public async Task Story_edits_undo_and_redo_in_their_own_edition_after_switching_editions()
+    {
+        var setup = SeedTwoEditions();
+        _shallot.Update(state => ShallotEditionEdits.Activate(state, setup.FirstEditionId));
+        _shallot.Edit(state => state.Rundown.Single(item => item.Id == setup.FirstStoryId).Slug = "Updated morning lead");
+        _shallot.Update(state => ShallotEditionEdits.Activate(state, setup.SecondEditionId));
+
+        Assert.True((await _history.UndoAsync()).Done);
+        Assert.Equal("Morning lead", _shallot.Current.Editions.Single(edition => edition.Id == setup.FirstEditionId).Rundown.Single().Slug);
+        Assert.Equal("Evening lead", Assert.Single(_shallot.Current.Rundown).Slug);
+
+        Assert.True((await _history.RedoAsync()).Done);
+        Assert.Equal("Updated morning lead", _shallot.Current.Editions.Single(edition => edition.Id == setup.FirstEditionId).Rundown.Single().Slug);
+        Assert.Equal("Evening lead", Assert.Single(_shallot.Current.Rundown).Slug);
     }
 
     [Fact]

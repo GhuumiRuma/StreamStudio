@@ -43,7 +43,7 @@ public sealed class ShallotStudioE2ETests : StudioAppTestBase
             await ShootAsync("shallot-01-broadcast", ct);
 
             await NavigateAsync("/shallot/editions");
-            await WaitForAsync("() => location.pathname === '/shallot/editions' && document.body.innerText.includes('Build')", TimeSpan.FromSeconds(30), "the Editions page", ct);
+            await WaitForAsync("() => location.pathname === '/shallot/editions' && !!document.querySelector('.news-edition-story-list button')", TimeSpan.FromSeconds(30), "the Editions page", ct);
             await Page.Locator(".news-edition-story-list button").First.ClickAsync();
             await ShootAsync("shallot-02-edition", ct);
 

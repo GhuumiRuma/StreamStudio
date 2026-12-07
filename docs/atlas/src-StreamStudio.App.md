@@ -96,8 +96,14 @@
 | [KickConnect.razor](../../src/StreamStudio.App/Components/Pages/KickConnect.razor) | Page at /kick. Uses IKickChatSettings, IChatFeed, NavigationManager, IKickAccount, IOverlayInfo, IShellService, IClipboardService. |
 | [MagicMirrorRoot.razor](../../src/StreamStudio.App/Components/Pages/MagicMirrorRoot.razor) | Blazor component or shared Razor directives. Uses IObsStudio, ISettingsService, ILogger&lt;MagicMirrorRoot&gt;. |
 | [MagicMirrorRoot.razor.css](../../src/StreamStudio.App/Components/Pages/MagicMirrorRoot.razor.css) | Scoped styles for MagicMirrorRoot.razor. |
-| [News.razor](../../src/StreamStudio.App/Components/Pages/News.razor) | Page at /shallot. Uses IShallotService, IStudioService, IObsStudio, IOfflineRecording, IRelayEngine, IToastService, IJSRuntime, TimeProvider, ILogger&lt;News&gt;, MainWindow. |
+| [News.razor](../../src/StreamStudio.App/Components/Pages/News.razor) | Page at /shallot. Uses IShallotService, IStudioService, IObsStudio, IOfflineRecording, IRelayEngine, IToastService, IJSRuntime, TimeProvider, ILogger&lt;News&gt;, MainWindow, NavigationManager. |
 | [News.razor.css](../../src/StreamStudio.App/Components/Pages/News.razor.css) | Scoped styles for News.razor. A dim control room with a literal paper rundown: the scene, cue and script can be scanned without a cursor. Each theme only changes the custom properties below (and The Glomerulus adds its letterhead), never the layout. |
+| [NewsAbout.razor](../../src/StreamStudio.App/Components/Pages/NewsAbout.razor) | Page at /shallot/about. Uses IShallotService. |
+| [NewsAbout.razor.css](../../src/StreamStudio.App/Components/Pages/NewsAbout.razor.css) | Scoped styles for NewsAbout.razor. |
+| [NewsEditions.razor](../../src/StreamStudio.App/Components/Pages/NewsEditions.razor) | Page at /shallot/editions. Uses IShallotService, IObsStudio, IOfflineRecording, IToastService, NavigationManager, TimeProvider. |
+| [NewsEditions.razor.css](../../src/StreamStudio.App/Components/Pages/NewsEditions.razor.css) | Scoped styles for NewsEditions.razor. |
+| [NewsScripts.razor](../../src/StreamStudio.App/Components/Pages/NewsScripts.razor) | Page at /shallot/scripts. Uses IShallotService, IOfflineRecording, IJSRuntime, IToastService, TimeProvider, ILogger&lt;NewsScripts&gt;, MainWindow. |
+| [NewsScripts.razor.css](../../src/StreamStudio.App/Components/Pages/NewsScripts.razor.css) | Scoped styles for NewsScripts.razor. |
 | [ObsSetup.razor](../../src/StreamStudio.App/Components/Pages/ObsSetup.razor) | Page at /obs. Uses IObsController, IDialogService, ISettingsService, ISecretStore, ISecretMasker, IRelayEngine, IOverlayInfo, IShellService, NavigationManager, ILogger&lt;ObsSetup&gt;. |
 | [ObsSetup.razor.css](../../src/StreamStudio.App/Components/Pages/ObsSetup.razor.css) | Scoped styles for ObsSetup.razor. |
 | [Record.razor](../../src/StreamStudio.App/Components/Pages/Record.razor) | Page at /record. Uses IOfflineRecording, IObsController. |

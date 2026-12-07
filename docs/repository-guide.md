@@ -15,9 +15,12 @@ flowchart LR
     Engine -->|encoded stream| Relay["MediaMTX + FFmpeg"]
     Relay --> Dest["Selected streaming destinations"]
     Core -. optional .-> Cloud["CloudLibrary: remote media storage API"]
+    StorageBuddy["StorageBuddy: Windows + Android MAUI client"] -->|direct authenticated requests| Azure["Configured Azure Blob container"]
 ```
 
 Arrows show runtime communication, **not** project references. Start at [Program.Main](../src/StreamStudio.App/Program.cs) for startup: it handles install/update callbacks and single-instance ownership before creating the WPF app. Then read [AppHost.Build](../src/StreamStudio.App/Hosting/AppHost.cs). It registers the Core services and hosts the overlay on loopback; the UI and overlay share services rather than running two copies of the studio state.
+
+StorageBuddy has its own runtime and project boundary. Its platform-neutral [Core](../src/StreamStudio.StorageBuddy.Core) owns Blob naming and transfer rules, while the [MAUI app](../src/StreamStudio.StorageBuddy.App) owns Microsoft sign-in, secure device storage, file pickers, and the shared Windows/Android UI. It does not call Stream Studio's cloud-library broker and does not read Stream Studio or ReelForge local libraries.
 
 The [engine contracts](../src/StreamStudio.Engine.Contracts) define the messages and buffer layouts both processes understand. The [cloud contracts](../src/StreamStudio.CloudLibrary.Contracts) serve the desktop cloud client and its separate Azure service. The [Kick webhook](../src/StreamStudio.KickWebhook) is a separate service too, not the video relay. Use the [solution](../StreamStudio.slnx) to open the projects together, and each project's `.csproj` to see its actual build dependencies.
 

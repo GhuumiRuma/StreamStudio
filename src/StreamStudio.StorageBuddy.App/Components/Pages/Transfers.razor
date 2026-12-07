@@ -1,0 +1,75 @@
+@page "/transfers"
+@inherits SessionComponent
+
+<PageTitle>StorageBuddy transfers</PageTitle>
+
+<div class="storage-page transfers-page">
+    <header class="simple-heading">
+        <div>
+            <p class="account-context">Recent activity on this device</p>
+            <h1>Transfers</h1>
+        </div>
+        @if (Session.ActiveTransfer is not null)
+        {
+            <button type="button" class="button button-secondary" @onclick="Session.Stop"><AppIcon Name="stop" />Stop current transfer</button>
+        }
+    </header>
+
+    @if (Session.Problem is not null)
+    {
+        <div class="message message-error" role="alert"><AppIcon Name="warning" /><span>@Session.Problem</span></div>
+    }
+
+    @if (Session.Transfers.Count == 0)
+    {
+        <section class="empty-state transfer-empty">
+            <AppIcon Name="transfers" />
+            <h2>No transfers yet</h2>
+            <p>Uploads and downloads appear here with their progress and result.</p>
+            <NavLink class="button button-primary" href="/">Open files</NavLink>
+        </section>
+    }
+    else
+    {
+        <ol class="transfer-list" aria-label="Recent transfers">
+            @foreach (var transfer in Session.Transfers)
+            {
+                <li class="@TransferClass(transfer.State)">
+                    <span class="transfer-kind"><AppIcon Name="@(transfer.Direction == StorageTransferDirection.Upload ? "upload" : "download")" /></span>
+                    <div class="transfer-detail">
+                        <div class="transfer-title">
+                            <strong>@transfer.Name</strong>
+                            <span>@(transfer.Direction == StorageTransferDirection.Upload ? "Upload" : "Download")</span>
+                        </div>
+                        <p>@transfer.Message</p>
+                        @if (transfer.State == StorageTransferState.Working && transfer.TotalBytes > 0)
+                        {
+                            <progress max="100" value="@transfer.Percent" aria-label="@transfer.Name progress"></progress>
+                        }
+                    </div>
+                    <span class="transfer-state">
+                        @if (transfer.State == StorageTransferState.Complete)
+                        {
+                            <AppIcon Name="check" />
+                        }
+                        else if (transfer.State == StorageTransferState.Failed)
+                        {
+                            <AppIcon Name="warning" />
+                        }
+                        @transfer.State
+                    </span>
+                </li>
+            }
+        </ol>
+    }
+</div>
+
+@code {
+    private static string TransferClass(StorageTransferState state) => state switch
+    {
+        StorageTransferState.Complete => "is-complete",
+        StorageTransferState.Failed => "is-failed",
+        StorageTransferState.Canceled => "is-canceled",
+        _ => "is-active"
+    };
+}

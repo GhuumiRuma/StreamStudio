@@ -7,10 +7,11 @@ Arrange a widescreen scene for Twitch and a vertical picture for TikTok from one
 | I want to... | Start here |
 |---|---|
 | Understand the code | [Illustrated repository guide](docs/repository-guide.md): follow a live frame from the engine to the screen, then look up individual classes, files, and assets. |
+| Use a shared storage account on Windows or Android | [StorageBuddy](docs/storage-buddy/README.md): connect directly to an Azure Blob container, then upload, download, create folders, rename, and delete. |
 | Set up a stream | [First run](MANUAL.md#first-run), [arrange the TikTok picture](MANUAL.md#arrange-tiktoks-picture), or [use an existing OBS setup](MANUAL.md#my-own-obs-advanced). |
 | Explore the product | [Full manual](MANUAL.md): scenes, sources, chat, alerts, soundboards, recordings, troubleshooting, and version history. |
 | Make a change | [Contributor guide](CONTRIBUTING.md): tools, tests, project conventions, and pull requests. |
 
-The desktop shell uses WPF and Blazor. A separate process hosts libobs; it exchanges commands with the app over a named pipe and sends preview pixels through shared memory. MediaMTX and FFmpeg relay the stream to the selected destinations. See the [architecture and asset maps](docs/repository-guide.md) for what lives on each side of those boundaries.
+The desktop shell uses WPF and Blazor. A separate process hosts libobs; it exchanges commands with the app over a named pipe and sends preview pixels through shared memory. MediaMTX and FFmpeg relay the stream to the selected destinations. StorageBuddy is a separate .NET MAUI Blazor Hybrid app in the same solution: it shares no runtime, sign-in, or data with Stream Studio and ReelForge. See the [architecture and asset maps](docs/repository-guide.md) for what lives on each side of those boundaries.
 
 [Privacy](PRIVACY.md) · [Report a security issue](SECURITY.md) · [GPL-3.0-or-later](LICENSE) · [Third-party software](THIRD-PARTY-NOTICES.md)

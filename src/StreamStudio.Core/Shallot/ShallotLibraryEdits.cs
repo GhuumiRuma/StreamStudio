@@ -19,12 +19,21 @@ public static class ShallotEditionEdits
         if (edition is null) return false;
 
         state.ActiveEditionId = edition.Id;
-        state.BroadcastName = edition.Name;
-        state.Rundown = StudioJson.DeepClone(edition.Rundown);
-        state.SelectedRundownId = edition.SelectedRundownId;
+        SynchronizeActiveView(state);
         state.OnAirRundownId = null;
         state.RecordingRundownId = null;
         state.RecordingFilePath = null;
+        return true;
+    }
+
+    internal static bool SynchronizeActiveView(ShallotState state)
+    {
+        var edition = state.Editions.FirstOrDefault(candidate => candidate.Id == state.ActiveEditionId);
+        if (edition is null) return false;
+
+        state.BroadcastName = edition.Name;
+        state.Rundown = StudioJson.DeepClone(edition.Rundown);
+        state.SelectedRundownId = edition.SelectedRundownId;
         return true;
     }
 

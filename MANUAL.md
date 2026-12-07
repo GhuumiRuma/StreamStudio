@@ -559,7 +559,7 @@ sound, your scenes and a recording clock.
   **Mark this moment** on the Shortcuts page to control recording from a game.
 
 When you stop, **Edit this video** appears (it's also under **Edit in ReelForge** on
-**Recordings & clips**):
+**Editing**):
 
 - **Cut out my pauses** finds the moments you aren't talking, using the voice-only track, and removes
   pauses longer than half a second, 1 second (the default) or 2 seconds. A little time is kept before
@@ -691,7 +691,7 @@ moment before making the clip. Only one clip is made at a time. Saving a clip ca
 its decoder, filter, and encoder pools are each limited to two threads and it can finish after you stop
 streaming. Your full recording is never trimmed or replaced.
 
-Open **Recordings & clips** in the sidebar, then **Edit in ReelForge**. The real
+Open **Editing** in the sidebar, then **Edit in ReelForge**. The real
 [ReelForge editor](https://github.com/GhuumiRuma/reelforge) is included in Stream Studio and opens in its
 own in-app window, with the selected recording already on its timeline. Trim, split, add captions, text
 and music, change the canvas shape, and export there. Editing is offered after streaming so it does not
@@ -745,6 +745,9 @@ Functions Core Tools. With those installed:
 The setup code contains IDs and addresses, not a password. Removing the library in Stream Studio forgets the
 connection on this PC; it does not delete the Azure resources or the files in them. Delete the resource group
 and the app registration in Azure when you no longer want to pay for or keep the cloud library.
+Your Microsoft sign-in is encrypted in `secrets.dat` for your Windows account and survives app restarts, so
+Stream Studio can renew it quietly when you open a library page. Use **Sign out** to forget only the sign-in, or
+**Remove library** to forget both the sign-in and the connection details from this PC.
 
 #### See what's in your library
 
@@ -2459,7 +2462,7 @@ send media, those files go to your library. See the [privacy notice](PRIVACY.md)
 
 | Folder | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private [News](#news-produce-a-news-broadcast) scripts, script sections, rundown types, named editions and rundowns, teleprompter choice, transition choice, theme, network name and slogan, and links to recorded takes; the scripts and take links are never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `cloud-account.json` (the public connection details for your [cloud library](#keep-a-private-copy-in-your-own-cloud-library)), `cloud-library.json` (which files were sent and which were kept here), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch, Kick and YouTube sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
+| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private [News](#news-produce-a-news-broadcast) scripts, script sections, rundown types, named editions and rundowns, teleprompter choice, transition choice, theme, network name and slogan, and links to recorded takes; the scripts and take links are never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `cloud-account.json` (the public connection details for your [cloud library](#keep-a-private-copy-in-your-own-cloud-library)), `cloud-library.json` (which files were sent and which were kept here), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch, Kick, YouTube and cloud-library sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked), the temporary copies Stream Studio converts before sending a file to your [cloud library](#keep-a-private-copy-in-your-own-cloud-library) (`runtime\cloud-convert`, deleted once sent) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
 | `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |

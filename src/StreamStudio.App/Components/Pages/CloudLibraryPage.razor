@@ -2,7 +2,6 @@
 @inherits SubscribingComponent
 @using StreamStudio.Core.CloudLibrary
 @using StreamStudio.Core.Presentation.CloudLibrary
-@implements IDisposable
 @inject ICloudAccountStore Accounts
 @inject MsalCloudSignIn SignIn
 @inject CloudSyncService Sync
@@ -27,7 +26,7 @@
     var status = Sync.Status;
     var account = Accounts.Current;
     var ready = account.IsComplete;
-    var busy = status.Busy || _working;
+    var busy = status.Busy || _working || _restoring;
     var waiting = Sync.WaitingFor;
     var keptHere = Journal.Entries().Where(e => e.State == CloudSyncState.KeptHere).ToList();
 }
@@ -119,7 +118,7 @@
                     <p class="cloud-account-address">Connected to <strong>@account.ServiceUri.Host</strong></p>
                 </div>
                 <StatusChip Kind="@(SignIn.SignedInAs is null ? ChipKind.Neutral : ChipKind.Ok)"
-                            Text="@(SignIn.SignedInAs is null ? "Ready to sign in" : "Signed in")" />
+                            Text="@(_restoring ? "Checking sign-in…" : SignIn.SignedInAs is null ? "Ready to sign in" : "Signed in")" />
             </div>
 
             @if (SignIn.SignedInAs is { } who)
@@ -234,10 +233,12 @@
     private string? _setupProblem;
     private string? _notice;
     private bool _working;
+    private bool _restoring;
     private string? _workingText;
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _restoreCts;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         var account = Accounts.Current;
         (_tenant, _client, _address) = (account.TenantId, account.ClientId, account.ServiceAddress);
@@ -245,6 +246,33 @@
         Watch(h => SignIn.Changed += h, h => SignIn.Changed -= h);
         Watch(h => Accounts.Changed += h, h => Accounts.Changed -= h);
         Watch(Activity);
+
+        if (!account.IsComplete) return;
+        using var restore = new CancellationTokenSource();
+        _restoreCts = restore;
+        _restoring = true;
+        try
+        {
+            await SignIn.GetTokenQuietlyAsync(restore.Token);
+        }
+        catch (CloudLibraryException ex)
+        {
+            _problem = ex.Message;
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was left while Microsoft was checking the saved sign-in.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The saved cloud library sign-in couldn't be restored.");
+            _problem = "The saved sign-in couldn't be checked. Try signing in again.";
+        }
+        finally
+        {
+            _restoreCts = null;
+            _restoring = false;
+        }
     }
 
     private void ConnectSetup()
@@ -325,6 +353,7 @@
     // Stops a sign-in this page is waiting on, and a send or bring-back from any page (the Cloud files page can start one too).
     private void Stop()
     {
+        _restoreCts?.Cancel();
         _cts?.Cancel();
         Sync.Stop();
     }
@@ -376,9 +405,16 @@
 
     private void OpenSetupGuide() => Shell.OpenExternal(CloudLibraryLinks.SetupGuide);
 
-    void IDisposable.Dispose()
+    protected override void Dispose(bool disposing)
     {
-        _cts?.Cancel();
-        _cts?.Dispose();
+        if (disposing)
+        {
+            _restoreCts?.Cancel();
+            _restoreCts?.Dispose();
+            _cts?.Cancel();
+            _cts?.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 }
