@@ -1,0 +1,80 @@
+@page "/settings"
+@inherits SessionComponent
+
+<PageTitle>StorageBuddy settings</PageTitle>
+
+<div class="storage-page settings-page">
+    <header class="simple-heading">
+        <div>
+            <p class="account-context">Connection and account</p>
+            <h1>Settings</h1>
+        </div>
+    </header>
+
+    @if (Session.Problem is not null)
+    {
+        <div class="message message-error" role="alert"><AppIcon Name="warning" /><span>@Session.Problem</span><button class="message-dismiss" type="button" aria-label="Dismiss message" @onclick="Session.ClearMessages"><AppIcon Name="close" /></button></div>
+    }
+    else if (Session.Notice is not null)
+    {
+        <div class="message message-success" role="status"><AppIcon Name="check" /><span>@Session.Notice</span><button class="message-dismiss" type="button" aria-label="Dismiss message" @onclick="Session.ClearMessages"><AppIcon Name="close" /></button></div>
+    }
+
+    @if (Session.Connection is { } connection)
+    {
+        <section class="settings-summary">
+            <div class="settings-status">
+                <span class="account-light @(Session.IsSignedIn ? "is-online" : "")" aria-hidden="true"></span>
+                <div>
+                    <strong>@connection.ContainerName</strong>
+                    <span>@(Session.SignedInAs ?? "Signed out")</span>
+                </div>
+            </div>
+            <div class="button-row">
+                @if (Session.IsSignedIn)
+                {
+                    <button type="button" class="button button-secondary" disabled="@Session.IsBusy" @onclick="Session.SignOutAsync">Sign out</button>
+                }
+                else
+                {
+                    <button type="button" class="button button-primary" disabled="@Session.IsBusy" @onclick="Session.SignInAsync">Sign in</button>
+                }
+                <button type="button" class="button button-quiet is-danger-text" disabled="@Session.IsBusy" @onclick="ToggleRemove">Remove from this device</button>
+            </div>
+        </section>
+
+        @if (_confirmRemove)
+        {
+            <section class="inline-editor is-danger">
+                <div class="editor-copy">
+                    <strong>Remove this connection?</strong>
+                    <span>This signs you out and clears saved connection details from this device. Files in Azure Storage are not deleted.</span>
+                </div>
+                <div class="editor-actions">
+                    <button type="button" class="button button-secondary" @onclick="ToggleRemove">Keep connection</button>
+                    <button type="button" class="button button-danger" disabled="@Session.IsBusy" @onclick="RemoveAsync">Remove connection</button>
+                </div>
+            </section>
+        }
+    }
+
+    <ConnectionEditor Initial="@Session.Connection" />
+
+    <section class="settings-note">
+        <h2>How access is protected</h2>
+        <p>StorageBuddy signs in with Microsoft and asks Azure Storage for a token. It does not use an account key or a StreamStudio cloud service. Give the signed-in account Storage Blob Data access at the container.</p>
+        <p>Connection details stay in this device's secure storage. Sign-out clears cached accounts; removing the connection also clears the saved settings.</p>
+    </section>
+</div>
+
+@code {
+    private bool _confirmRemove;
+
+    private void ToggleRemove() => _confirmRemove = !_confirmRemove;
+
+    private async Task RemoveAsync()
+    {
+        await Session.DisconnectAsync();
+        _confirmRemove = false;
+    }
+}

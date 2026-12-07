@@ -1,0 +1,75 @@
+@using StreamStudio.StorageBuddy.Core
+
+<section class="connection-editor" aria-labelledby="connection-title">
+    <div class="connection-copy">
+        <div class="connection-mark"><AppIcon Name="cloud" /></div>
+        <div>
+            <h2 id="connection-title">@(_existing is null ? "Connect your storage" : "Change connection details")</h2>
+            <p>StorageBuddy connects this device directly to one Azure Blob container. It never receives an account key.</p>
+        </div>
+    </div>
+
+    <form class="connection-form" @onsubmit="ConnectAsync" @onsubmit:preventDefault>
+        <div class="form-field form-wide">
+            <label for="storage-address">Blob service address</label>
+            <input id="storage-address" type="url" placeholder="https://youraccount.blob.core.windows.net"
+                   autocomplete="off" spellcheck="false" @bind="_address" @bind:event="oninput" required />
+            <span class="field-help">Found on the storage account's Endpoints page.</span>
+        </div>
+        <div class="form-field">
+            <label for="storage-container">Container</label>
+            <input id="storage-container" placeholder="creator-files" autocomplete="off" spellcheck="false"
+                   @bind="_container" @bind:event="oninput" required />
+        </div>
+        <div class="form-field">
+            <label for="storage-tenant">Directory (tenant) ID</label>
+            <input id="storage-tenant" class="mono-input" placeholder="11111111-2222-3333-4444-555555555555"
+                   autocomplete="off" spellcheck="false" @bind="_tenant" @bind:event="oninput" required />
+        </div>
+        <div class="form-field">
+            <label for="storage-client">Application (client) ID</label>
+            <input id="storage-client" class="mono-input" placeholder="11111111-2222-3333-4444-555555555555"
+                   autocomplete="off" spellcheck="false" @bind="_client" @bind:event="oninput" required />
+        </div>
+
+        <div class="connection-submit">
+            <button type="submit" class="button button-primary" disabled="@Session.IsBusy">
+                @(Session.IsBusy ? Session.Activity : _existing is null ? "Connect with Microsoft" : "Save and sign in")
+            </button>
+            <span class="field-help">Your Microsoft account needs Storage Blob Data access. No files are copied until you upload them.</span>
+        </div>
+    </form>
+</section>
+
+@code {
+    [Inject]
+    public StorageBuddySession Session { get; set; } = null!;
+
+    [Parameter]
+    public StorageConnection? Initial { get; set; }
+
+    private StorageConnection? _existing;
+    private string _address = "";
+    private string _container = "";
+    private string _tenant = "";
+    private string _client = "";
+
+    protected override void OnInitialized()
+    {
+        _existing = Initial ?? Session.Connection;
+        if (_existing is not null)
+            (_address, _container, _tenant, _client) =
+                (_existing.ServiceAddress, _existing.ContainerName, _existing.TenantId, _existing.ClientId);
+    }
+
+    private async Task ConnectAsync()
+    {
+        await Session.ConnectAsync(new StorageConnection
+        {
+            ServiceAddress = _address.Trim(),
+            ContainerName = _container.Trim(),
+            TenantId = _tenant.Trim(),
+            ClientId = _client.Trim()
+        });
+    }
+}
