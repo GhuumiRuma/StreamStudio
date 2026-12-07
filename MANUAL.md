@@ -559,7 +559,7 @@ sound, your scenes and a recording clock.
   **Mark this moment** on the Shortcuts page to control recording from a game.
 
 When you stop, **Edit this video** appears (it's also under **Edit in ReelForge** on
-**Recordings & clips**):
+**Editing**):
 
 - **Cut out my pauses** finds the moments you aren't talking, using the voice-only track, and removes
   pauses longer than half a second, 1 second (the default) or 2 seconds. A little time is kept before
@@ -661,7 +661,7 @@ moment before making the clip. Only one clip is made at a time. Saving a clip ca
 its decoder, filter, and encoder pools are each limited to two threads and it can finish after you stop
 streaming. Your full recording is never trimmed or replaced.
 
-Open **Recordings & clips** in the sidebar, then **Edit in ReelForge**. The real
+Open **Editing** in the sidebar, then **Edit in ReelForge**. The real
 [ReelForge editor](https://github.com/GhuumiRuma/reelforge) is included in Stream Studio and opens in its
 own in-app window, with the selected recording already on its timeline. Trim, split, add captions, text
 and music, change the canvas shape, and export there. Editing is offered after streaming so it does not

@@ -75,7 +75,7 @@
         <FluentButton Appearance="Appearance.Outline" Disabled="@(Recording.Status.Phase != StreamRecordingPhase.Recording || Recording.Status.MakingClip)" OnClick="SaveClipAsync">
             @(Recording.Status.MakingClip ? "Saving clip..." : "Save last 5 minutes")
         </FluentButton>
-        <a href="/recordings">Recordings &amp; clips</a>
+        <a href="/recordings">Editing</a>
     </div>
     <span role="status">@StatusText</span>
     @if (Voice.Status.Listening)
