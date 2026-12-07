@@ -1,7 +1,7 @@
 namespace StreamStudio.Core.Security;
 
 /// <summary>
-/// secrets.dat: named secret values (stream keys, publish key, OBS password, overlay token, OBS backup),
+/// secrets.dat: named secret values (sign-in token caches, stream keys, publish key, OBS password, overlay token, OBS backup),
 /// encrypted at rest with DPAPI (CurrentUser). Every value is registered with <see cref="ISecretRegistry"/>
 /// on load and on set, so it is masked everywhere. Thread-safe.
 /// </summary>

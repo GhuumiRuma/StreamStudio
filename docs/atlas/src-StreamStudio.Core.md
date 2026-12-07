@@ -56,7 +56,8 @@
 | [CloudUploadEligibility.cs](../../src/StreamStudio.Core/CloudLibrary/CloudUploadEligibility.cs) | Decides whether a local file may go to the library. It goes by what the bytes are, never by the name, and only a finished recording or clip from the recordings folders is accepted as video. Declares CloudUploadCandidate, CloudUploadEligibility. |
 | [CloudUploader.cs](../../src/StreamStudio.Core/CloudLibrary/CloudUploader.cs) | Sends one local file to the library. The local file is never changed or removed, and nothing here blocks recording or exporting: a failed upload just leaves the file where it was. Declares CloudUploader. |
 | [ConfiguredCloudLibraryApi.cs](../../src/StreamStudio.Core/CloudLibrary/ConfiguredCloudLibraryApi.cs) | The library calls, aimed at whichever library is set up right now. Until one is, every call says so in plain words. Declares ConfiguredCloudLibraryApi. |
-| [MsalCloudSignIn.cs](../../src/StreamStudio.Core/CloudLibrary/MsalCloudSignIn.cs) | Microsoft sign-in for the library, in the person's own browser. The sign-in is kept in memory only: it is gone when the app closes, and it is never written to disk, logged, or given to the editor. Declares MsalCloudSignIn. |
+| [MsalCloudSignIn.cs](../../src/StreamStudio.Core/CloudLibrary/MsalCloudSignIn.cs) | Microsoft sign-in for the library, in the person's own browser. Persists the MSAL token cache in encrypted secrets, silently restores and renews it, and clears it on sign-out. Declares MsalCloudSignIn. |
+| [MsalCloudTokenCache.cs](../../src/StreamStudio.Core/CloudLibrary/MsalCloudTokenCache.cs) | Persists the Microsoft sign-in cache through the user's encrypted secret store, scoped to the configured tenant and app. |
 
 ## src/StreamStudio.Core/Common
 
