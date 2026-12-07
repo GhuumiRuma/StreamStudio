@@ -57,11 +57,13 @@
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebView" />
         <PackageReference Include="Microsoft.Maui.Controls" />
         <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" />
         <PackageReference Include="Microsoft.Extensions.Logging.Debug" />
         <PackageReference Include="Microsoft.Identity.Client" />
         <PackageReference Include="CommunityToolkit.Maui" />
+        <PackageReference Include="System.Speech" />
         <ProjectReference Include="..\StreamStudio.StorageBuddy.Core\StreamStudio.StorageBuddy.Core.csproj" />
     </ItemGroup>
 
