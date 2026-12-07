@@ -1,0 +1,320 @@
+@page "/shallot/scripts"
+@inherits SubscribingComponent
+@using StreamStudio.Core.Recording
+@using StreamStudio.Core.Shallot
+@inject IShallotService Shallot
+@inject IOfflineRecording Recorder
+@inject IJSRuntime JS
+@inject IToastService Toasts
+@inject TimeProvider Clock
+@inject ILogger<NewsScripts> Logger
+@inject MainWindow MainWindow
+
+<!--
+THESIS: News scripts are one private, notepad-like library, not a collection of formatting-heavy documents.
+OWN-WORLD: A pale ruled writing desk sits against the existing newsroom rail; The Glomerulus adds maroon and filtered gold, Classic keeps graphite and red.
+STORY: Create a script, write plain sections, assign each section a rundown type, and let editions pull the words into Broadcast.
+FIRST VIEWPORT: The current script fills the middle; a dense, recently touched file column stays on the right with New script always in reach.
+FORM: A local extension of the established three-lane News desk, using familiar file-list and editor controls instead of dashboard cards.
+-->
+
+<PageTitle>Scripts · @NewsWords.PageName</PageTitle>
+<PageHeader Title="Scripts">
+    <Description>Keep the words in one private place. Assign each plain-text section to the rundown type that should read it.</Description>
+    <Actions>
+        <a class="news-subpage-link" href="/shallot/editions">Build editions</a>
+        <button type="button" class="news-script-primary" disabled="@(State.Scripts.Count >= 100)" @onclick="CreateScript">New script</button>
+    </Actions>
+</PageHeader>
+
+<div class="news-scripts-page news-theme-@Theme.Id" id="@EditorElementId">
+    @if (Shallot.LoadWarning is { } warning)
+    {
+        <div class="ss-warning" role="alert">@warning</div>
+    }
+    @if (!_captureProtected)
+    {
+        <div class="ss-problem" role="alert">Scripts are hidden because Windows could not protect this window from screen capture. Close and reopen News to try again.</div>
+    }
+
+    <div class="news-script-workbench">
+        <main class="news-script-editor" aria-label="Script editor">
+            @if (Selected is { } script && _captureProtected)
+            {
+                <header class="news-script-editor-head">
+                    <label class="news-script-name-field">
+                        <span>Script name</span>
+                        <input class="news-script-name" value="@script.Name" maxlength="100" aria-label="Script name" @onchange="RenameScript" />
+                    </label>
+                    <div class="news-script-save-state">
+                        <strong>@LastTouchedText(script)</strong>
+                        <span>@WordCount(script) words · @script.Sections.Count @(script.Sections.Count == 1 ? "section" : "sections")</span>
+                    </div>
+                    <button type="button" class="news-script-delete" disabled="@Recorder.Status.Active" @onclick="DeleteScript">Delete</button>
+                </header>
+
+                <div class="news-script-paper">
+                    @for (var index = 0; index < script.Sections.Count; index++)
+                    {
+                        var section = script.Sections[index];
+                        <section class="news-script-section" @key="section.Id" aria-labelledby="@($"script-section-{section.Id}")">
+                            <div class="news-script-section-head">
+                                <h2 id="@($"script-section-{section.Id}")">Section @(index + 1)</h2>
+                                <label>
+                                    <span>Rundown type</span>
+                                    <select class="ss-input" value="@section.RundownTypeId" aria-label="@($"Rundown type for section {index + 1}")"
+                                            @onchange="e => SetSectionType(section.Id, e)">
+                                        @foreach (var type in State.RundownTypes)
+                                        {
+                                            <option value="@type.Id">@type.Name</option>
+                                        }
+                                    </select>
+                                </label>
+                                @if (script.Sections.Count > 1)
+                                {
+                                    <button type="button" class="news-script-section-remove" disabled="@Recorder.Status.Active"
+                                            aria-label="@($"Remove section {index + 1}")" @onclick="() => DeleteSection(section.Id)">×</button>
+                                }
+                            </div>
+                            <textarea class="news-script-text" value="@section.Text" maxlength="200000" @ref="_lastEditor"
+                                      aria-label="@($"Text for section {index + 1}")"
+                                      placeholder="Write the words the presenter should read…"
+                                      @oninput="e => SetSectionText(section.Id, e)"></textarea>
+                        </section>
+                    }
+                    <button type="button" class="news-script-add-section" disabled="@(Recorder.Status.Active || script.Sections.Count >= 40)" @onclick="AddSection">
+                        <span aria-hidden="true">+</span> Add another section
+                    </button>
+                </div>
+
+                <footer class="news-script-note">
+                    <span aria-hidden="true">↳</span>
+                    <p>In <a href="/shallot/editions">Editions</a>, link this script to a story. Broadcast reads the sections that match that story's rundown type.</p>
+                </footer>
+            }
+            else
+            {
+                <div class="news-script-empty">
+                    <span class="news-script-empty-page" aria-hidden="true"></span>
+                    <h2>Create a script</h2>
+                    <p>Start with plain text. You can split it into sections and assign each one to a rundown type as you go.</p>
+                    @if (_captureProtected)
+                    {
+                        <button type="button" class="news-script-primary" disabled="@(State.Scripts.Count >= 100)" @onclick="CreateScript">Create a script</button>
+                    }
+                </div>
+            }
+        </main>
+
+        <aside class="news-script-explorer" aria-labelledby="news-script-files-title">
+            <div class="news-script-explorer-head">
+                <div>
+                    <h2 id="news-script-files-title">Files</h2>
+                    <p>@State.Scripts.Count saved @(State.Scripts.Count == 1 ? "script" : "scripts")</p>
+                </div>
+                <button type="button" class="news-script-file-add" aria-label="Create a new script" title="New script"
+                        disabled="@(State.Scripts.Count >= 100)" @onclick="CreateScript">+</button>
+            </div>
+            <label class="news-script-search">
+                <span class="ss-visually-hidden">Find a script</span>
+                <input class="ss-input" type="search" placeholder="Find a script" @bind="_search" @bind:event="oninput" />
+            </label>
+            @if (FilteredScripts.Count == 0)
+            {
+                <div class="news-script-files-empty">
+                    <p>@(State.Scripts.Count == 0 ? "No scripts yet." : "No scripts match that search.")</p>
+                </div>
+            }
+            else
+            {
+                <nav class="news-script-files" aria-label="Saved scripts">
+                    @foreach (var file in FilteredScripts)
+                    {
+                        var active = file.Id == State.SelectedScriptId;
+                        <button type="button" class="news-script-file @(active ? "is-active" : null)" @key="file.Id"
+                                aria-current="@(active ? "page" : null)" @onclick="() => SelectScript(file.Id)">
+                            <span class="news-script-file-icon" aria-hidden="true">▤</span>
+                            <span class="news-script-file-copy">
+                                <strong>@file.Name</strong>
+                                <small>@LastTouchedText(file) · @WordCount(file) words</small>
+                            </span>
+                            <span class="news-script-file-type">@file.Sections.Count</span>
+                        </button>
+                    }
+                </nav>
+            }
+            <p class="news-script-explorer-note">Scripts stay in Stream Studio and never go into the browser overlay.</p>
+        </aside>
+    </div>
+</div>
+
+@code {
+    private readonly string EditorElementId = $"news-script-editor-{Guid.NewGuid():N}";
+    private IDisposable? _captureProtection;
+    private JsModule _privacy = default!;
+    private bool _captureProtected;
+    private string _search = "";
+    private ElementReference _lastEditor;
+    private bool _focusEditor;
+
+    private ShallotState State => Shallot.Current;
+    private ShallotTheme Theme => ShallotThemes.Get(State.Graphics.Theme);
+    private ShallotScript? Selected => State.SelectedScript;
+    private List<ShallotScript> FilteredScripts => State.Scripts
+        .OrderByDescending(script => script.LastTouchedAt)
+        .ThenBy(script => script.Name, StringComparer.OrdinalIgnoreCase)
+        .Where(script => string.IsNullOrWhiteSpace(_search)
+            || script.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    protected override void OnInitialized()
+    {
+        _privacy = new JsModule(JS, "./js/shallot-prompter.js");
+        _captureProtection = MainWindow.ProtectNewsFromCapture();
+        _captureProtected = _captureProtection is not null;
+        Watch(Shallot);
+        Watch(Recorder);
+        if (State.SelectedScriptId is null && ShallotScriptEdits.MostRecent(State.Scripts) is { } script)
+        {
+            Shallot.Update(state => state.SelectedScriptId = script.Id);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusEditor || !_captureProtected || IsDisposed) return;
+        _focusEditor = false;
+        try
+        {
+            await _lastEditor.FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+        {
+            Logger.LogDebug(ex, "The new News script could not take focus");
+        }
+    }
+
+    private void CreateScript()
+    {
+        if (State.Scripts.Count >= 100) return;
+        Shallot.Edit(state => ShallotScriptEdits.Add(state, Clock.GetUtcNow()));
+        _focusEditor = true;
+        Toasts.ShowInfo("Your new script is ready.");
+    }
+
+    private void SelectScript(string id)
+    {
+        Shallot.Update(state => ShallotScriptEdits.Select(state, id, Clock.GetUtcNow()));
+    }
+
+    private void RenameScript(ChangeEventArgs e) =>
+        EditSelected(script => script.Name = FormValues.Text(e.Value, script.Name));
+
+    private void SetSectionText(string sectionId, ChangeEventArgs e) =>
+        EditSection(sectionId, section => section.Text = FormValues.Text(e.Value, section.Text));
+
+    private void SetSectionType(string sectionId, ChangeEventArgs e)
+    {
+        var typeId = e.Value?.ToString();
+        EditSection(sectionId, section => section.RundownTypeId = State.FindRundownType(typeId)?.Id ?? section.RundownTypeId);
+    }
+
+    private void AddSection()
+    {
+        var scriptId = State.SelectedScriptId;
+        if (scriptId is null || Recorder.Status.Active) return;
+        Shallot.Edit(state =>
+        {
+            var script = state.Scripts.FirstOrDefault(item => item.Id == scriptId);
+            if (script is null || script.Sections.Count >= 40) return;
+            script.Sections.Add(new ShallotScriptSection
+            {
+                RundownTypeId = state.FindRundownType(ShallotRundownTypes.ReportId)?.Id
+                    ?? state.RundownTypes.FirstOrDefault()?.Id
+                    ?? ShallotRundownTypes.ReportId,
+            });
+            script.LastTouchedAt = Clock.GetUtcNow();
+        });
+        _focusEditor = true;
+    }
+
+    private void DeleteSection(string sectionId)
+    {
+        if (Recorder.Status.Active) return;
+        EditSelected(script =>
+        {
+            if (script.Sections.Count > 1) script.Sections.RemoveAll(section => section.Id == sectionId);
+        });
+    }
+
+    private void DeleteScript()
+    {
+        if (Recorder.Status.Active || State.SelectedScriptId is not { } id) return;
+        var name = Selected?.Name ?? "Script";
+        Shallot.Edit(state => ShallotScriptEdits.Remove(state, id));
+        Toasts.ShowSuccess($"Removed “{name}”. Use Undo to bring it back.");
+    }
+
+    private void EditSelected(Action<ShallotScript> edit)
+    {
+        var id = State.SelectedScriptId;
+        if (id is null) return;
+        Shallot.Edit(state =>
+        {
+            var script = state.Scripts.FirstOrDefault(item => item.Id == id);
+            if (script is null) return;
+            edit(script);
+            script.LastTouchedAt = Clock.GetUtcNow();
+        });
+    }
+
+    private void EditSection(string sectionId, Action<ShallotScriptSection> edit)
+    {
+        var id = State.SelectedScriptId;
+        if (id is null) return;
+        Shallot.Edit(state =>
+        {
+            var script = state.Scripts.FirstOrDefault(item => item.Id == id);
+            var section = script?.Sections.FirstOrDefault(item => item.Id == sectionId);
+            if (script is null || section is null) return;
+            edit(section);
+            script.LastTouchedAt = Clock.GetUtcNow();
+        });
+    }
+
+    private string LastTouchedText(ShallotScript script)
+    {
+        if (script.LastTouchedAt == default) return "Not edited yet";
+        var age = Clock.GetUtcNow() - script.LastTouchedAt;
+        if (age < TimeSpan.Zero || age < TimeSpan.FromMinutes(1)) return "Just now";
+        if (age < TimeSpan.FromHours(1)) return $"{Math.Max(1, (int)age.TotalMinutes)} min ago";
+        if (age < TimeSpan.FromDays(1)) return $"{(int)age.TotalHours} hr ago";
+        if (age < TimeSpan.FromDays(7)) return $"{(int)age.TotalDays} days ago";
+        return script.LastTouchedAt.ToString("MMM d");
+    }
+
+    private static int WordCount(ShallotScript script) => script.Sections
+        .SelectMany(section => section.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        .Count();
+
+    protected override async ValueTask DisposeAsyncCore()
+    {
+        if (_captureProtected)
+        {
+            try
+            {
+                await _privacy.InvokeVoidAsync("clearPrivateContent", EditorElementId, "");
+                _captureProtection?.Dispose();
+                _captureProtection = null;
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+            {
+                Logger.LogWarning(ex, "Could not clear the News script editor; capture protection remains on.");
+            }
+        }
+        if (await _privacy.ReleaseAsync() is { } releaseError)
+        {
+            Logger.LogDebug(releaseError, "Could not release the News script editor");
+        }
+    }
+}

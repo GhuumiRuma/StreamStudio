@@ -296,6 +296,16 @@ public static class HistoryWords
     public static string RenamedStory(string from, string to) => $"Renamed the story “{from}” to “{to}”";
 
     public static string EditedScript(string slug) => $"Edited the script of “{slug}”";
+    public static string AddedScript(string name) => $"Added the script “{name}”";
+    public static string RemovedScript(string name) => $"Removed the script “{name}”";
+    public static string RenamedScript(string name) => $"Renamed the script to “{name}”";
+    public static string EditedScriptFile(string name) => $"Edited “{name}”";
+    public static string AddedRundownType(string name) => $"Added the rundown type “{name}”";
+    public static string RemovedRundownType(string name) => $"Removed the rundown type “{name}”";
+    public static string RenamedRundownType(string name) => $"Renamed the rundown type to “{name}”";
+    public static string AddedEdition(string name) => $"Added the edition “{name}”";
+    public static string RemovedEdition(string name) => $"Removed the edition “{name}”";
+    public static string ChangedEdition(string name) => $"Changed the edition “{name}”";
 
     public static string MarkedRefined(string slug, bool refined) => refined ? $"Marked “{slug}” as refined" : $"Marked “{slug}” as not refined";
 

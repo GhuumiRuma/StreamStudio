@@ -1,0 +1,461 @@
+@page "/shallot/editions"
+@inherits SubscribingComponent
+@using System.IO
+@using System.Globalization
+@using StreamStudio.Core.Recording
+@using StreamStudio.Core.Shallot
+@inject IShallotService Shallot
+@inject IObsStudio ObsStudio
+@inject IOfflineRecording Recorder
+@inject IToastService Toasts
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+
+<!--
+THESIS: Editions are the producer's workbench for building a complete show; Broadcast only runs what has already been prepared here.
+OWN-WORLD: A paper rundown, a calm build sheet and a dark refinement rail extend the established News control-room language.
+STORY: Pick or create an edition, order its stories, assign a scene and script, then refine a recorded take before the next cue.
+FIRST VIEWPORT: The active edition and its rundown types sit above a three-column desk; the selected story is always editable in the center.
+FORM: A local extension of News's paper rundown and control rails, with no modal or decorative dashboard wrapper.
+-->
+
+<PageTitle>Editions · @NewsWords.PageName</PageTitle>
+<PageHeader Title="Editions">
+    <Description>Name a show, build its rundown and refine each recorded segment before Broadcast uses it.</Description>
+    <Actions>
+        <a class="news-subpage-link" href="/shallot/scripts">Open Scripts</a>
+        <button type="button" class="news-edition-primary" disabled="@(Recorder.Status.Active || State.Editions.Count >= 20)" @onclick="CreateEdition">New edition</button>
+    </Actions>
+</PageHeader>
+
+<div class="news-editions-page news-theme-@Theme.Id">
+    @if (Shallot.LoadWarning is { } warning)
+    {
+        <div class="ss-warning" role="alert">@warning</div>
+    }
+
+    <div class="news-edition-toolbar" aria-label="Edition picker">
+        <label class="news-edition-picker">
+            <span>Edition</span>
+            <select class="ss-input" value="@State.ActiveEditionId" disabled="@Recorder.Status.Active" aria-label="Edition" @onchange="SetEdition">
+                @foreach (var edition in State.Editions)
+                {
+                    <option value="@edition.Id">@edition.Name</option>
+                }
+            </select>
+        </label>
+        <label class="news-edition-name">
+            <span>Name</span>
+            <input class="ss-input" value="@State.BroadcastName" maxlength="100" aria-label="Edition name" disabled="@Recorder.Status.Active" @onchange="RenameEdition" />
+        </label>
+        <div class="news-edition-summary">
+            <strong>@State.Rundown.Count stories</strong>
+            <span>@FormatDuration(TotalDuration) planned</span>
+        </div>
+        <button type="button" class="news-edition-delete" disabled="@(Recorder.Status.Active || State.Editions.Count <= 1)" @onclick="DeleteEdition">Delete edition</button>
+    </div>
+
+    <section class="news-rundown-types" aria-labelledby="news-rundown-types-title">
+        <div>
+            <h2 id="news-rundown-types-title">Rundown types</h2>
+            <p>Use these labels to connect script sections to stories.</p>
+        </div>
+        <div class="news-rundown-type-list" role="list">
+            @foreach (var type in State.RundownTypes)
+            {
+                <span class="news-rundown-type @(type.BuiltIn ? "is-built-in" : null)" role="listitem">@type.Name</span>
+            }
+        </div>
+        <form class="news-rundown-type-add" @onsubmit="CreateRundownType">
+            <label>
+                <span class="ss-visually-hidden">New rundown type</span>
+                <input class="ss-input" value="@_newTypeName" maxlength="60" placeholder="New type" aria-label="New rundown type"
+                       disabled="@(Recorder.Status.Active || State.RundownTypes.Count >= 32)" @oninput="e => _newTypeName = FormValues.Text(e.Value)" />
+            </label>
+            <button type="submit" disabled="@(Recorder.Status.Active || State.RundownTypes.Count >= 32 || string.IsNullOrWhiteSpace(_newTypeName))">Add</button>
+        </form>
+    </section>
+
+    <div class="news-edition-desk">
+        <aside class="news-edition-rundown" aria-labelledby="news-edition-rundown-title">
+            @if (Theme.Id == ShallotThemes.GlomerulusId)
+            {
+                <div class="news-edition-letterhead">
+                    <span class="news-edition-mark"><GlomerulusMark /></span>
+                    <div>
+                        <strong>@State.Graphics.NetworkBug</strong>
+                        <span>@State.Graphics.Slogan</span>
+                    </div>
+                </div>
+            }
+            <div class="news-edition-rundown-head">
+                <div>
+                    <h2 id="news-edition-rundown-title">Rundown</h2>
+                    <p>@State.BroadcastName</p>
+                </div>
+                <button type="button" aria-label="Add a story" title="Add a story" disabled="@(Recorder.Status.Active || State.Rundown.Count >= 100)" @onclick="AddStory">+</button>
+            </div>
+
+            @if (State.Rundown.Count == 0)
+            {
+                <div class="news-edition-rundown-empty">
+                    <p>This edition needs its first story.</p>
+                    <button type="button" @onclick="AddStory">Add story</button>
+                </div>
+            }
+            else
+            {
+                <ol class="news-edition-story-list">
+                    @for (var index = 0; index < State.Rundown.Count; index++)
+                    {
+                        var item = State.Rundown[index];
+                        var active = item.Id == State.SelectedRundownId;
+                        var recording = item.Id == State.RecordingRundownId && Recorder.Status.Active;
+                        <li class="@(active ? "is-active" : null) @(recording ? "is-recording" : null)" @key="item.Id">
+                            <button type="button" aria-pressed="@(active ? "true" : "false")" disabled="@(Recorder.Status.Active && !recording)" @onclick="() => SelectStory(item.Id)">
+                                <span class="news-edition-order">@((index + 1).ToString("00", CultureInfo.InvariantCulture))</span>
+                                <span class="news-edition-story-copy">
+                                    <strong>@item.Slug</strong>
+                                    <small>@State.RundownTypeName(item.RundownTypeId) · @FormatDuration(item.DurationSeconds)</small>
+                                    <em>@ScriptLabel(item)</em>
+                                </span>
+                                <span class="news-edition-story-state">
+                                    @(recording ? "REC" : item.Refined ? "READY" : item.RecordingPath is null ? "DRAFT" : "EDIT")
+                                </span>
+                            </button>
+                        </li>
+                    }
+                </ol>
+            }
+
+            @if (Selected is { } selectedOrder)
+            {
+                <div class="news-edition-order-actions" aria-label="Story order">
+                    <button type="button" disabled="@(Recorder.Status.Active || State.Rundown.IndexOf(selectedOrder) == 0)" @onclick="() => MoveStory(-1)">Move up</button>
+                    <button type="button" disabled="@(Recorder.Status.Active || State.Rundown.IndexOf(selectedOrder) == State.Rundown.Count - 1)" @onclick="() => MoveStory(1)">Move down</button>
+                    <button type="button" class="is-danger" disabled="@(Recorder.Status.Active && selectedOrder.Id == State.RecordingRundownId)" @onclick="DeleteStory">Delete</button>
+                </div>
+            }
+        </aside>
+
+        <main class="news-edition-builder" aria-labelledby="news-edition-builder-title">
+            @if (Selected is { } story)
+            {
+                <div class="news-edition-builder-head">
+                    <div>
+                        <h2 id="news-edition-builder-title">Build “@story.Slug”</h2>
+                        <p>The name, scene, script, on-screen details and timing all stay with this edition.</p>
+                    </div>
+                    @if (story.Id == State.OnAirRundownId)
+                    {
+                        <span class="news-edition-on-air">ON AIR</span>
+                    }
+                </div>
+
+                <div class="news-edition-form">
+                    <label>
+                        <span>Slug</span>
+                        <input class="ss-input" value="@story.Slug" maxlength="80" @onchange="e => UpdateSelected(item => item.Slug = FormValues.Text(e.Value, item.Slug))" />
+                    </label>
+                    <label>
+                        <span>Rundown type</span>
+                        <select class="ss-input" value="@story.RundownTypeId" @onchange="SetStoryType">
+                            @foreach (var type in State.RundownTypes)
+                            {
+                                <option value="@type.Id">@type.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <label>
+                        <span>Scene</span>
+                        <select class="ss-input" value="@story.SceneName" @onchange="SetStoryScene">
+                            <option value="">Current scene</option>
+                            @if (story.SceneName is not null && _obs.FindScene(story.SceneName) is null)
+                            {
+                                <option value="@story.SceneName">@story.SceneName (not found)</option>
+                            }
+                            @foreach (var scene in _obs.Scenes)
+                            {
+                                <option value="@scene.Name">@scene.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <label>
+                        <span>Planned length</span>
+                        <div class="news-edition-unit"><input class="ss-input" type="number" min="5" max="3600" value="@story.DurationSeconds" @onchange="SetStoryDuration" /><small>sec</small></div>
+                    </label>
+                    <label class="news-edition-span-two">
+                        <span>Headline</span>
+                        <input class="ss-input" value="@story.Headline" maxlength="180" @onchange="e => UpdateSelected(item => item.Headline = FormValues.Text(e.Value, item.Headline))" />
+                    </label>
+                    <label>
+                        <span>Presenter</span>
+                        <input class="ss-input" value="@story.Presenter" maxlength="100" @onchange="e => UpdateSelected(item => item.Presenter = FormValues.Text(e.Value, item.Presenter))" />
+                    </label>
+                    <label>
+                        <span>Role / desk</span>
+                        <input class="ss-input" value="@story.Role" maxlength="120" @onchange="e => UpdateSelected(item => item.Role = FormValues.Text(e.Value, item.Role))" />
+                    </label>
+                    <label>
+                        <span>Location</span>
+                        <input class="ss-input" value="@story.Location" maxlength="120" placeholder="Studio, correspondent city…" @onchange="e => UpdateSelected(item => item.Location = FormValues.TrimToNull(e.Value))" />
+                    </label>
+                </div>
+
+                <section class="news-edition-script-assignment" aria-labelledby="news-edition-script-title">
+                    <div>
+                        <h3 id="news-edition-script-title">Script</h3>
+                        <p>Broadcast reads the sections tagged <strong>@State.RundownTypeName(story.RundownTypeId)</strong>.</p>
+                    </div>
+                    <label>
+                        <span>Load a script</span>
+                        <select class="ss-input" value="@story.ScriptId" @onchange="SetStoryScript">
+                            <option value="">No linked script</option>
+                            @foreach (var script in State.Scripts.OrderBy(script => script.Name, StringComparer.OrdinalIgnoreCase))
+                            {
+                                <option value="@script.Id">@script.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <a href="/shallot/scripts" @onclick="OpenSelectedScript">Edit in Scripts</a>
+                    @if (story.ScriptId is not null && State.Scripts.FirstOrDefault(script => script.Id == story.ScriptId) is { } linkedScript)
+                    {
+                        var matchingSections = linkedScript.Sections.Count(section => section.RundownTypeId == story.RundownTypeId && !string.IsNullOrWhiteSpace(section.Text));
+                        <p class="news-edition-script-summary">
+                            @if (matchingSections == 0)
+                            {
+                                <span>No matching text yet. Broadcast will show all of this script until a matching section is written.</span>
+                            }
+                            else
+                            {
+                                <span>@matchingSections @(matchingSections == 1 ? "matching section" : "matching sections") ready for the teleprompter.</span>
+                            }
+                        </p>
+                    }
+                </section>
+            }
+            else
+            {
+                <div class="news-edition-builder-empty">
+                    <h2>Choose a story to build</h2>
+                    <p>Select a rundown item, or add one to this edition.</p>
+                    <button type="button" class="news-edition-primary" disabled="@(State.Rundown.Count >= 100)" @onclick="AddStory">Add story</button>
+                </div>
+            }
+        </main>
+
+        <aside class="news-edition-refine" aria-labelledby="news-edition-refine-title">
+            <span class="news-edition-step">Recorded take</span>
+            <h2 id="news-edition-refine-title">Refine</h2>
+            @if (Selected is { } reviewStory)
+            {
+                <p class="news-edition-refine-story">@reviewStory.Slug</p>
+                @if (!string.IsNullOrWhiteSpace(reviewStory.RecordingPath) && File.Exists(reviewStory.RecordingPath))
+                {
+                    <p>@Path.GetFileName(reviewStory.RecordingPath) is linked to this story. ReelForge keeps the saved MP4 unchanged.</p>
+                    <div class="news-edition-refine-actions">
+                        <EditVideoOptions FilePath="@reviewStory.RecordingPath" ProjectName="@($"{State.BroadcastName} — {reviewStory.Slug}")" OnOpened="OnEditOpened" />
+                        <button type="button" class="news-edition-mark-refined" @onclick="MarkRefined">@(reviewStory.Refined ? "Refined" : "Mark take refined")</button>
+                        <button type="button" class="news-edition-primary" disabled="@(!reviewStory.Refined || Recorder.Status.Active)" @onclick="ContinueRecording">Record next segment</button>
+                    </div>
+                }
+                else
+                {
+                    <p>Record this story from <a href="/shallot">Broadcast</a>. Its saved take will appear here for a ReelForge pass.</p>
+                    <a class="news-edition-open-broadcast" href="/shallot">Open Broadcast</a>
+                }
+            }
+            else
+            {
+                <p>Choose a story to see its saved take and refinement actions.</p>
+            }
+            <div class="news-edition-refine-key">
+                <span><i class="is-draft"></i> Draft</span>
+                <span><i class="is-edit"></i> Needs edit</span>
+                <span><i class="is-ready"></i> Refined</span>
+            </div>
+        </aside>
+    </div>
+</div>
+
+@code {
+    private ObsStudioState _obs = ObsStudioState.Disconnected("");
+    private string _newTypeName = "";
+
+    private ShallotState State => Shallot.Current;
+    private ShallotTheme Theme => ShallotThemes.Get(State.Graphics.Theme);
+    private ShallotRundownItem? Selected => State.Selected;
+    private int TotalDuration => State.Rundown.Sum(item => item.DurationSeconds);
+
+    protected override void OnInitialized()
+    {
+        _obs = ObsStudio.State;
+        Watch(Shallot);
+        Watch(Recorder);
+        Listen(h => ObsStudio.StateChanged += h, h => ObsStudio.StateChanged -= h, (_, _) => _ = InvokeAsync(() =>
+        {
+            if (IsDisposed) return;
+            _obs = ObsStudio.State;
+            StateHasChanged();
+        }));
+    }
+
+    private void CreateEdition()
+    {
+        if (Recorder.Status.Active || State.Editions.Count >= 20) return;
+        Shallot.Edit(state => ShallotEditionEdits.Add(state, "Untitled edition"));
+        Toasts.ShowSuccess("A new edition is ready to build.");
+    }
+
+    private void SetEdition(ChangeEventArgs e)
+    {
+        if (Recorder.Status.Active || e.Value?.ToString() is not { } id) return;
+        Shallot.Update(state => ShallotEditionEdits.Activate(state, id));
+    }
+
+    private void RenameEdition(ChangeEventArgs e) =>
+        Shallot.Edit(state => state.BroadcastName = FormValues.Text(e.Value, state.BroadcastName));
+
+    private void DeleteEdition()
+    {
+        if (Recorder.Status.Active || State.ActiveEditionId is not { } id) return;
+        var name = State.BroadcastName;
+        if (Shallot.Edit(state => ShallotEditionEdits.Remove(state, id)).Editions.All(edition => edition.Id != id))
+        {
+            Toasts.ShowSuccess($"Removed “{name}”. Use Undo to bring it back.");
+        }
+    }
+
+    private void CreateRundownType()
+    {
+        if (Recorder.Status.Active || string.IsNullOrWhiteSpace(_newTypeName) || State.RundownTypes.Count >= 32) return;
+        var name = _newTypeName.Trim();
+        Shallot.Edit(state =>
+        {
+            var unique = ShallotScriptEdits.UniqueName(name, state.RundownTypes.Select(type => type.Name));
+            state.RundownTypes.Add(new ShallotRundownType { Name = unique });
+        });
+        _newTypeName = "";
+    }
+
+    private void AddStory()
+    {
+        if (Recorder.Status.Active || State.Rundown.Count >= 100) return;
+        var item = new ShallotRundownItem
+        {
+            Slug = "New story",
+            Headline = "Your headline",
+            Script = "",
+            RundownTypeId = ShallotRundownTypes.ReportId,
+        };
+        Shallot.Edit(state =>
+        {
+            state.Rundown.Add(item);
+            state.SelectedRundownId = item.Id;
+        });
+    }
+
+    private void SelectStory(string id)
+    {
+        if (Recorder.Status.Active && id != State.RecordingRundownId) return;
+        Shallot.Update(state => state.SelectedRundownId = id);
+    }
+
+    private void MoveStory(int direction)
+    {
+        if (Recorder.Status.Active) return;
+        Shallot.Edit(state =>
+        {
+            var item = state.Selected;
+            if (item is null) return;
+            var oldIndex = state.Rundown.IndexOf(item);
+            var newIndex = Math.Clamp(oldIndex + direction, 0, state.Rundown.Count - 1);
+            if (oldIndex == newIndex) return;
+            state.Rundown.RemoveAt(oldIndex);
+            state.Rundown.Insert(newIndex, item);
+        });
+    }
+
+    private void DeleteStory()
+    {
+        if (Recorder.Status.Active || Selected is not { } selected) return;
+        var index = State.Rundown.IndexOf(selected);
+        Shallot.Edit(state => ShallotRundownEdits.RemoveFrom(state, selected.Id, index));
+    }
+
+    private void UpdateSelected(Action<ShallotRundownItem> edit)
+    {
+        var id = State.SelectedRundownId;
+        if (id is null) return;
+        Shallot.Edit(state =>
+        {
+            var item = state.Rundown.FirstOrDefault(candidate => candidate.Id == id);
+            if (item is not null) edit(item);
+        });
+    }
+
+    private void SetStoryType(ChangeEventArgs e)
+    {
+        var typeId = e.Value?.ToString();
+        UpdateSelected(item =>
+        {
+            var type = State.FindRundownType(typeId);
+            if (type is null) return;
+            item.RundownTypeId = type.Id;
+            item.Kind = ShallotRundownTypes.KindFor(type.Id);
+        });
+    }
+
+    private void SetStoryScene(ChangeEventArgs e) =>
+        UpdateSelected(item => item.SceneName = FormValues.TrimToNull(e.Value));
+
+    private void SetStoryDuration(ChangeEventArgs e) =>
+        UpdateSelected(item => item.DurationSeconds = Math.Clamp(FormValues.Int(e.Value, item.DurationSeconds), 5, 3600));
+
+    private void SetStoryScript(ChangeEventArgs e) =>
+        UpdateSelected(item =>
+        {
+            item.ScriptId = e.Value?.ToString() is { Length: > 0 } id && State.Scripts.Any(script => script.Id == id) ? id : null;
+            item.Script = "";
+        });
+
+    private void OpenSelectedScript()
+    {
+        if (Selected?.ScriptId is { } id)
+        {
+            Shallot.Update(state => ShallotScriptEdits.Select(state, id, Clock.GetUtcNow()));
+        }
+    }
+
+    private void OnEditOpened() =>
+        Toasts.ShowSuccess("The segment is open in ReelForge. Refine it here, then come back to continue the edition.");
+
+    private void MarkRefined()
+    {
+        UpdateSelected(item => item.Refined = true);
+        Toasts.ShowSuccess("Take marked refined.");
+    }
+
+    private void ContinueRecording()
+    {
+        var selected = Selected;
+        if (selected is null || !selected.Refined) return;
+        var next = State.Rundown.ElementAtOrDefault(State.Rundown.IndexOf(selected) + 1);
+        if (next is null)
+        {
+            Toasts.ShowSuccess("The edition is complete.");
+            return;
+        }
+
+        Shallot.Update(state => state.SelectedRundownId = next.Id);
+        Navigation.NavigateTo("/shallot");
+        Toasts.ShowInfo($"Ready to record “{next.Slug}”.");
+    }
+
+    private string ScriptLabel(ShallotRundownItem item) =>
+        item.ScriptId is { } id && State.Scripts.FirstOrDefault(script => script.Id == id) is { } script
+            ? script.Name
+            : "No script";
+
+    private static string FormatDuration(int seconds) => TimeSpan.FromSeconds(seconds).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
+}

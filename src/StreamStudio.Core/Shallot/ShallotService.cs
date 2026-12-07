@@ -93,7 +93,11 @@ internal sealed class ShallotService : JsonStateStore<ShallotState>, IShallotSer
         ShallotChanges.SelectAfterReplay(state, changes, undo);
 
     protected override IReadOnlyList<PropertyChange> Diff(ShallotState before, ShallotState after) =>
-        PropertyChanges.Diff(before, after, ShallotChanges.IsRecorded);
+        PropertyChanges.Diff(before, after, path =>
+            ShallotChanges.IsRecorded(path)
+            && !(path.Count > 2
+                && path is ["editions", { } editionId, ..]
+                && editionId == "#" + after.ActiveEditionId));
 
     // The words name a story and plain field names only: scripts and take paths never reach the history.
     protected override HistoryEntry CreateEntry(string area, ShallotState next, IReadOnlyList<PropertyChange> changes, string? description, string? mergeKey) =>
@@ -107,29 +111,33 @@ internal sealed class ShallotService : JsonStateStore<ShallotState>, IShallotSer
     internal static ShallotState Normalize(ShallotState state)
     {
         state ??= ShallotState.CreateDefault();
-        state.SchemaVersion = Math.Max(1, state.SchemaVersion);
+        var legacy = state.SchemaVersion < CurrentSchemaVersion;
+        state.SchemaVersion = Math.Max(CurrentSchemaVersion, state.SchemaVersion);
         if (!Enum.IsDefined(state.Mode)) state.Mode = ShallotMode.Record;
         state.BroadcastName = Clean(state.BroadcastName, "Today's broadcast", 100);
         state.Graphics ??= new ShallotGraphics();
         state.Prompter ??= new ShallotPrompter();
         state.Rundown ??= [];
+        state.Editions ??= [];
+        state.Scripts ??= [];
+        state.RundownTypes ??= [];
         if (state.Rundown.Count > 100) state.Rundown = state.Rundown.Take(100).ToList();
 
-        EnsureIds(state.Rundown);
-        foreach (var item in state.Rundown)
+        NormalizeRundownTypes(state);
+        EnsureRundownIds(state.Rundown);
+        if (legacy)
         {
-            if (!Enum.IsDefined(item.Kind)) item.Kind = ShallotSegmentKind.Report;
-            item.Slug = Clean(item.Slug, "New story", 80);
-            item.Headline = Clean(item.Headline, "Your headline", 180);
-            item.Presenter = Clean(item.Presenter, "Anchor", 100);
-            item.Role = Clean(item.Role, "Studio desk", 120);
-            item.Location = CleanOptional(item.Location, 120);
-            item.SceneName = CleanOptional(item.SceneName, 300);
-            item.Script ??= "";
-            if (item.Script.Length > 200_000) item.Script = item.Script[..200_000];
-            item.RecordingPath = CleanOptional(item.RecordingPath, 2000);
-            item.DurationSeconds = Math.Clamp(item.DurationSeconds <= 0 ? 60 : item.DurationSeconds, 5, 3600);
+            foreach (var item in state.Rundown)
+            {
+                item.RundownTypeId = ShallotRundownTypes.IdFor(item.Kind);
+            }
         }
+        if ((legacy || state.Editions.Count == 0) && state.Scripts.Count == 0)
+        {
+            MigrateLegacyScripts(state);
+        }
+        NormalizeScripts(state);
+        NormalizeRundown(state.Rundown, state);
 
         state.Graphics.NetworkBug = Clean(state.Graphics.NetworkBug, ShallotGraphics.DefaultNetworkBug, 40);
         state.Graphics.Slogan = Clean(state.Graphics.Slogan, "", 80);
@@ -167,10 +175,195 @@ internal sealed class ShallotService : JsonStateStore<ShallotState>, IShallotSer
             ? null
             : CleanOptional(state.RecordingFilePath, 2000);
         if (state.RecordingFilePath is null) state.RecordingRundownId = null;
+        NormalizeEditions(state);
         return state;
     }
 
-    private static void EnsureIds(IEnumerable<ShallotRundownItem> items)
+    private const int CurrentSchemaVersion = ShallotState.CurrentSchemaVersion;
+
+    private static void NormalizeRundownTypes(ShallotState state)
+    {
+        if (state.RundownTypes.Count == 0)
+        {
+            state.RundownTypes = ShallotRundownTypes.Defaults();
+        }
+        var defaults = ShallotRundownTypes.Defaults();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var type in state.RundownTypes)
+        {
+            if (string.IsNullOrWhiteSpace(type.Id) || !seen.Add(type.Id))
+            {
+                do type.Id = StudioIds.New();
+                while (!seen.Add(type.Id));
+            }
+
+            var builtIn = defaults.FirstOrDefault(item => item.Id == type.Id);
+            type.BuiltIn = builtIn is not null;
+            type.Name = Clean(type.Name, "Rundown type", 60);
+            if (builtIn is not null) type.Name = builtIn.Name;
+        }
+
+        foreach (var missing in defaults.Where(item => !seen.Contains(item.Id)))
+        {
+            state.RundownTypes.Add(missing);
+            seen.Add(missing.Id);
+        }
+
+        if (state.RundownTypes.Count > 32)
+        {
+            var customRoom = 32 - defaults.Count;
+            state.RundownTypes = state.RundownTypes
+                .Where(type => defaults.Any(item => item.Id == type.Id))
+                .Concat(state.RundownTypes.Where(type => defaults.All(item => item.Id != type.Id)).Take(customRoom))
+                .ToList();
+        }
+
+        state.RundownTypes.Sort((left, right) =>
+        {
+            var leftIndex = defaults.FindIndex(item => item.Id == left.Id);
+            var rightIndex = defaults.FindIndex(item => item.Id == right.Id);
+            if (leftIndex < 0 && rightIndex < 0) return 0;
+            if (leftIndex < 0) return 1;
+            if (rightIndex < 0) return -1;
+            return leftIndex.CompareTo(rightIndex);
+        });
+    }
+
+    private static void MigrateLegacyScripts(ShallotState state)
+    {
+        foreach (var item in state.Rundown.Where(item => !string.IsNullOrWhiteSpace(item.Script)))
+        {
+            var script = new ShallotScript
+            {
+                Name = Clean(item.Slug, "Untitled script", 100),
+                LastTouchedAt = DateTimeOffset.MinValue.AddSeconds(state.Scripts.Count),
+                Sections =
+                [
+                    new ShallotScriptSection
+                    {
+                        RundownTypeId = ShallotRundownTypes.IdFor(item.Kind),
+                        Text = item.Script,
+                    },
+                ],
+            };
+            item.ScriptId = script.Id;
+            state.Scripts.Add(script);
+        }
+    }
+
+    private static void NormalizeScripts(ShallotState state)
+    {
+        if (state.Scripts.Count > 100)
+        {
+            state.Scripts = state.Scripts
+                .OrderByDescending(script => script.LastTouchedAt)
+                .Take(100)
+                .ToList();
+        }
+
+        EnsureIds(state.Scripts);
+        foreach (var script in state.Scripts)
+        {
+            script.Name = Clean(script.Name, "Untitled script", 100);
+            script.Sections ??= [];
+            if (script.Sections.Count == 0)
+            {
+                script.Sections.Add(new ShallotScriptSection());
+            }
+            if (script.Sections.Count > 40)
+            {
+                script.Sections = script.Sections.Take(40).ToList();
+            }
+
+            EnsureIds(script.Sections);
+            foreach (var section in script.Sections)
+            {
+                section.RundownTypeId = state.FindRundownType(section.RundownTypeId)?.Id
+                    ?? ShallotRundownTypes.ReportId;
+                section.Text ??= "";
+                if (section.Text.Length > 200_000) section.Text = section.Text[..200_000];
+            }
+        }
+
+        state.SelectedScriptId = state.Scripts.Any(script => script.Id == state.SelectedScriptId)
+            ? state.SelectedScriptId
+            : ShallotScriptEdits.MostRecent(state.Scripts)?.Id;
+    }
+
+    private static void NormalizeRundown(List<ShallotRundownItem> rundown, ShallotState state)
+    {
+        if (rundown.Count > 100) rundown.RemoveRange(100, rundown.Count - 100);
+        EnsureRundownIds(rundown);
+        foreach (var item in rundown)
+        {
+            if (!Enum.IsDefined(item.Kind)) item.Kind = ShallotSegmentKind.Report;
+            item.RundownTypeId = state.FindRundownType(item.RundownTypeId)?.Id
+                ?? ShallotRundownTypes.IdFor(item.Kind);
+            if (state.FindRundownType(item.RundownTypeId) is { BuiltIn: true })
+            {
+                item.Kind = ShallotRundownTypes.KindFor(item.RundownTypeId);
+            }
+            item.Slug = Clean(item.Slug, "New story", 80);
+            item.Headline = Clean(item.Headline, "Your headline", 180);
+            item.Presenter = Clean(item.Presenter, "Anchor", 100);
+            item.Role = Clean(item.Role, "Studio desk", 120);
+            item.Location = CleanOptional(item.Location, 120);
+            item.SceneName = CleanOptional(item.SceneName, 300);
+            item.Script ??= "";
+            if (item.Script.Length > 200_000) item.Script = item.Script[..200_000];
+            item.ScriptId = CleanId(item.ScriptId);
+            if (item.ScriptId is not null && state.Scripts.All(script => script.Id != item.ScriptId))
+            {
+                item.ScriptId = null;
+                item.Script = "";
+            }
+            item.RecordingPath = CleanOptional(item.RecordingPath, 2000);
+            item.DurationSeconds = Math.Clamp(item.DurationSeconds <= 0 ? 60 : item.DurationSeconds, 5, 3600);
+        }
+    }
+
+    private static void NormalizeEditions(ShallotState state)
+    {
+        if (state.Editions.Count > 20)
+        {
+            var activeBeforeCap = state.Editions.FirstOrDefault(edition => edition.Id == state.ActiveEditionId);
+            var kept = state.Editions.Take(20).ToList();
+            if (activeBeforeCap is not null && kept.All(edition => edition.Id != activeBeforeCap.Id))
+            {
+                kept = [.. kept.Take(19), activeBeforeCap];
+            }
+            state.Editions = kept;
+        }
+        EnsureIds(state.Editions);
+        foreach (var edition in state.Editions)
+        {
+            edition.Name = Clean(edition.Name, "Untitled edition", 100);
+            edition.Rundown ??= [];
+            NormalizeRundown(edition.Rundown, state);
+            edition.SelectedRundownId = ExistingId(edition.SelectedRundownId, edition.Rundown);
+        }
+
+        if (state.Editions.Count == 0)
+        {
+            var edition = new ShallotEdition
+            {
+                Name = state.BroadcastName,
+                Rundown = state.Rundown,
+                SelectedRundownId = state.SelectedRundownId,
+            };
+            state.Editions.Add(edition);
+            state.ActiveEditionId = edition.Id;
+        }
+
+        var active = state.Editions.FirstOrDefault(edition => edition.Id == state.ActiveEditionId)
+            ?? state.Editions[0];
+        state.ActiveEditionId = active.Id;
+        active.Name = state.BroadcastName;
+        active.Rundown = StudioJson.DeepClone(state.Rundown);
+        active.SelectedRundownId = state.SelectedRundownId;
+    }
+
+    private static void EnsureRundownIds(IEnumerable<ShallotRundownItem> items)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in items)
@@ -181,6 +374,42 @@ internal sealed class ShallotService : JsonStateStore<ShallotState>, IShallotSer
                 item.Id = StudioIds.New();
             }
             while (!seen.Add(item.Id));
+        }
+    }
+
+    private static void EnsureIds<T>(IEnumerable<T> items) where T : class
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            var id = GetId(item);
+            if (!string.IsNullOrWhiteSpace(id) && seen.Add(id)) continue;
+            do
+            {
+                id = StudioIds.New();
+                SetId(item, id);
+            }
+            while (!seen.Add(id));
+        }
+
+        static string? GetId(T item) => item switch
+        {
+            ShallotEdition edition => edition.Id,
+            ShallotScript script => script.Id,
+            ShallotScriptSection section => section.Id,
+            ShallotRundownType type => type.Id,
+            _ => null,
+        };
+
+        static void SetId(T item, string id)
+        {
+            switch (item)
+            {
+                case ShallotEdition edition: edition.Id = id; break;
+                case ShallotScript script: script.Id = id; break;
+                case ShallotScriptSection section: section.Id = id; break;
+                case ShallotRundownType type: type.Id = id; break;
+            }
         }
     }
 

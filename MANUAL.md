@@ -575,10 +575,38 @@ voice-activated clip controls apply to recorded streams, not these videos.
 
 ### News: produce a news broadcast
 
-Open **News** in the sidebar for a newsroom rundown, a program monitor, a private
-teleprompter and the controls for a network-style graphics package. It uses the same scenes and
-overlay as the rest of Stream Studio rather than making a second copy of them.
-No rundown story is selected when News opens. Choose a story in the rundown to work on it.
+Open the collapsible **News** section in the sidebar. **Broadcast** is the control room, **Scripts**
+is the private script library, **Editions** builds and refines the show, and **About** maps the
+standard broadcast pieces to the tools in Stream Studio. News uses the same scenes and overlay as the
+rest of Stream Studio rather than making a second copy of them.
+
+#### Scripts: write a reusable script
+
+Open **News → Scripts** and press **New script**. The plain-text editor fills the middle of the page,
+and saved scripts appear in the file column on the right, with the most recently touched one first.
+Name the script at the top, then write without formatting. Add more sections when different rundown
+types need different parts of the same script. Each section has a **Rundown type** chooser.
+
+When no script remains, the editor shows **Create a script**. After you make the first one, or bring
+the last deleted script back with **Undo**, that script is selected and ready in the editor. Deleting
+a script also removes its links from every edition. The file stays private to `shallot.json`; script
+words never enter the browser-source `studio.json` model.
+
+#### Editions: build and refine the show
+
+Open **News → Editions**, then choose an edition or press **New edition**. Name it in the toolbar.
+Create a custom rundown type here when the built-in open, top story, report, interview, weather,
+sports, break and close labels do not fit. The built-in types and any custom types are available in
+both story editors and script sections.
+
+Use the paper rundown to add, pick, move and delete stories. Build the selected story with a slug,
+headline, rundown type, scene, planned length, presenter, role and location. Under **Script**, link
+the story to a saved script. Broadcast reads the script sections whose rundown type matches that
+story; if no section matches yet, it reads all of the linked script.
+
+After a segment has been recorded from **Broadcast**, its saved take is linked in the **Refine**
+rail. Open it in **ReelForge**, mark it refined and continue to the next segment. Rundown links,
+recorded takes and refinement state stay with their named edition.
 
 Your network starts out as **The Glomerulus**, named after the kidney's tiny blood filters: the news
 source that filters everything so only the TRUTH gets through. Its slogan, **Your filter to the
@@ -598,13 +626,14 @@ time you take each one, and **Preview** shows it before then. Changing the theme
 
 Choose **Record segments** for a report that will be edited into one episode:
 
-1. Pick a rundown item, assign its scene, target length, presenter, role, location and headline.
+1. In **Editions**, pick a story, assign its scene and length, and link a script. In **Broadcast**,
+   select that edition and story.
 2. Press **Record this segment**. Recording starts first, then the selected scene, transition, lower
    third, network bug and ticker are taken into the saved picture.
-3. Stop the recording and open the linked take in **ReelForge**. The shared editor can cut pauses,
+3. Stop the recording, open **Editions**, and open the linked take in **ReelForge**. The shared editor can cut pauses,
    trim the package, add captions, text and music without changing the original MP4.
-4. Mark the take **refined**, then press **Record next segment**. News cues the next rundown
-   item while preserving the one you just finished.
+4. Mark the take **refined**, then press **Record next segment**. News cues the next rundown item in
+   Broadcast while preserving the one you just finished.
 
 Choose **Live newsdesk** to use the same rundown on a live broadcast. Start the platforms from
 **Go Live**, then use **Take to air** to apply the selected scene and the engine's real transition.
@@ -613,20 +642,21 @@ The bug, lower third and ticker can also be taken or removed one at a time.
 Press **Take News off air** to remove all News graphics and clear the on-air story. The current scene
 stays on and your stream keeps running.
 
-The teleprompter is centered above the scene. The script is not added to the
-broadcast picture. While News is open, Windows is asked to leave the entire Stream Studio window out
-of supported screen captures; if it cannot, the script is hidden. The script, mirroring, size and speed are saved in `shallot.json`, not
-the browser-source `studio.json` payload. Turn on **Scroll script** when the presenter is ready;
-**Edit script**, **Back to top**, **Mirror text** and **High contrast** are presenter controls, not
+The teleprompter is centered above the scene. It reads the linked script from the selected edition
+and does not add the words to the broadcast picture. While **Broadcast** or **Scripts** is open,
+Windows is asked to leave the entire Stream Studio window out of supported screen captures; if it
+cannot, script text is hidden. Script text, mirroring, size and speed are saved in `shallot.json`,
+not the browser-source `studio.json` payload. Turn on **Scroll script** when the presenter is ready;
+**Open Scripts**, **Back to top**, **Mirror text** and **High contrast** are presenter controls, not
 on-stream graphics.
 
-The **Broadcast kit** at the bottom names the standard pieces of a complete news package:
+The **Broadcast kit** under **News → About** names the standard pieces of a complete news package:
 rundown, program monitor, anchor shot, package/B-roll, lower third, network bug, headline slug,
 ticker, full screen, transition, teleprompter and audio mix. Each one points to the place where it
-is built in Stream Studio. The managed News text (**News network bug**, **News lower third** and
-**News ticker**) starts in the normal **Text & banners** model, so its position and look can still be
-refined on that page. A colour or font you set there stays until you pick another theme; its size and
-position always stay.
+is built in Stream Studio, including the new Scripts and Editions workspaces. The managed News text
+(**News network bug**, **News lower third** and **News ticker**) starts in the normal **Text &
+banners** model, so its position and look can still be refined on that page. A colour or font you set
+there stays until you pick another theme; its size and position always stay.
 
 ### Record streams, save highlights and edit in ReelForge
 
@@ -2429,7 +2459,7 @@ send media, those files go to your library. See the [privacy notice](PRIVACY.md)
 
 | Folder | What's in it |
 |---|---|
-| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private [News](#news-produce-a-news-broadcast) rundown, teleprompter scripts, transition choice, theme, network name and slogan, and links to recorded takes; the scripts and take links are never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `cloud-account.json` (the public connection details for your [cloud library](#keep-a-private-copy-in-your-own-cloud-library)), `cloud-library.json` (which files were sent and which were kept here), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch, Kick and YouTube sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
+| `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private [News](#news-produce-a-news-broadcast) scripts, script sections, rundown types, named editions and rundowns, teleprompter choice, transition choice, theme, network name and slogan, and links to recorded takes; the scripts and take links are never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `cloud-account.json` (the public connection details for your [cloud library](#keep-a-private-copy-in-your-own-cloud-library)), `cloud-library.json` (which files were sent and which were kept here), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch, Kick and YouTube sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked), the temporary copies Stream Studio converts before sending a file to your [cloud library](#keep-a-private-copy-in-your-own-cloud-library) (`runtime\cloud-convert`, deleted once sent) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
 | `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
 | `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |

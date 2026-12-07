@@ -23,11 +23,90 @@ public enum ShallotMode
     Live,
 }
 
+public sealed class ShallotRundownType
+{
+    public string Id { get; set; } = StudioIds.New();
+    public string Name { get; set; } = "Report";
+    public bool BuiltIn { get; set; }
+}
+
+public static class ShallotRundownTypes
+{
+    public const string OpenId = "open";
+    public const string TopStoryId = "top-story";
+    public const string ReportId = "report";
+    public const string GuestId = "guest";
+    public const string WeatherId = "weather";
+    public const string SportsId = "sports";
+    public const string BreakId = "break";
+    public const string CloseId = "close";
+
+    public static List<ShallotRundownType> Defaults() =>
+    [
+        new() { Id = OpenId, Name = "Open", BuiltIn = true },
+        new() { Id = TopStoryId, Name = "Top story", BuiltIn = true },
+        new() { Id = ReportId, Name = "Report", BuiltIn = true },
+        new() { Id = GuestId, Name = "Guest / interview", BuiltIn = true },
+        new() { Id = WeatherId, Name = "Weather", BuiltIn = true },
+        new() { Id = SportsId, Name = "Sports", BuiltIn = true },
+        new() { Id = BreakId, Name = "Break", BuiltIn = true },
+        new() { Id = CloseId, Name = "Close", BuiltIn = true },
+    ];
+
+    public static string IdFor(ShallotSegmentKind kind) => kind switch
+    {
+        ShallotSegmentKind.Open => OpenId,
+        ShallotSegmentKind.TopStory => TopStoryId,
+        ShallotSegmentKind.Guest => GuestId,
+        ShallotSegmentKind.Weather => WeatherId,
+        ShallotSegmentKind.Sports => SportsId,
+        ShallotSegmentKind.Break => BreakId,
+        ShallotSegmentKind.Close => CloseId,
+        _ => ReportId,
+    };
+
+    public static ShallotSegmentKind KindFor(string? id) => id switch
+    {
+        OpenId => ShallotSegmentKind.Open,
+        TopStoryId => ShallotSegmentKind.TopStory,
+        GuestId => ShallotSegmentKind.Guest,
+        WeatherId => ShallotSegmentKind.Weather,
+        SportsId => ShallotSegmentKind.Sports,
+        BreakId => ShallotSegmentKind.Break,
+        CloseId => ShallotSegmentKind.Close,
+        _ => ShallotSegmentKind.Report,
+    };
+}
+
+public sealed class ShallotScriptSection
+{
+    public string Id { get; set; } = StudioIds.New();
+    public string RundownTypeId { get; set; } = ShallotRundownTypes.ReportId;
+    public string Text { get; set; } = "";
+}
+
+public sealed class ShallotScript
+{
+    public string Id { get; set; } = StudioIds.New();
+    public string Name { get; set; } = "Untitled script";
+    public DateTimeOffset LastTouchedAt { get; set; }
+    public List<ShallotScriptSection> Sections { get; set; } = [];
+}
+
+public sealed class ShallotEdition
+{
+    public string Id { get; set; } = StudioIds.New();
+    public string Name { get; set; } = "Today's broadcast";
+    public List<ShallotRundownItem> Rundown { get; set; } = [];
+    public string? SelectedRundownId { get; set; }
+}
+
 /// <summary>One cueable news segment. Scripts and recording paths stay private to News.</summary>
 public sealed class ShallotRundownItem
 {
     public string Id { get; set; } = StudioIds.New();
     public ShallotSegmentKind Kind { get; set; } = ShallotSegmentKind.Report;
+    public string RundownTypeId { get; set; } = ShallotRundownTypes.ReportId;
     public string Slug { get; set; } = "New story";
     public string Headline { get; set; } = "Your headline";
     public string Presenter { get; set; } = "Anchor";
@@ -36,6 +115,7 @@ public sealed class ShallotRundownItem
     public int DurationSeconds { get; set; } = 60;
     public string? SceneName { get; set; }
     public string Script { get; set; } = "";
+    public string? ScriptId { get; set; }
     public string? RecordingPath { get; set; }
     public bool Refined { get; set; }
 }
@@ -136,12 +216,17 @@ public sealed class ShallotPrompter
 /// <summary>Private newsroom state. It is deliberately separate from <see cref="StudioState"/> so it is never sent to the overlay.</summary>
 public sealed class ShallotState
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string BroadcastName { get; set; } = "Today's broadcast";
     public ShallotMode Mode { get; set; } = ShallotMode.Record;
     public List<ShallotRundownItem> Rundown { get; set; } = [];
+    public List<ShallotEdition> Editions { get; set; } = [];
+    public string? ActiveEditionId { get; set; }
+    public List<ShallotScript> Scripts { get; set; } = [];
+    public string? SelectedScriptId { get; set; }
+    public List<ShallotRundownType> RundownTypes { get; set; } = ShallotRundownTypes.Defaults();
     public string? SelectedRundownId { get; set; }
     public string? OnAirRundownId { get; set; }
     public string? RecordingRundownId { get; set; }
@@ -156,6 +241,44 @@ public sealed class ShallotState
 
     public ShallotRundownItem? OnAir =>
         Rundown.FirstOrDefault(item => item.Id == OnAirRundownId);
+
+    [JsonIgnore]
+    public ShallotEdition? ActiveEdition =>
+        Editions.FirstOrDefault(edition => edition.Id == ActiveEditionId);
+
+    [JsonIgnore]
+    public ShallotScript? SelectedScript =>
+        Scripts.FirstOrDefault(script => script.Id == SelectedScriptId);
+
+    public ShallotRundownType? FindRundownType(string? id) =>
+        RundownTypes.FirstOrDefault(type => type.Id == id);
+
+    public string RundownTypeName(string? id) =>
+        FindRundownType(id)?.Name ?? RundownTypes.FirstOrDefault()?.Name ?? "Report";
+
+    public string ScriptTextFor(ShallotRundownItem item)
+    {
+        if (item.ScriptId is not { } scriptId)
+        {
+            return item.Script;
+        }
+
+        var script = Scripts.FirstOrDefault(candidate => candidate.Id == scriptId);
+        if (script is null)
+        {
+            return item.Script;
+        }
+
+        var matching = script.Sections
+            .Where(section => section.RundownTypeId == item.RundownTypeId)
+            .Select(section => section.Text.Trim())
+            .Where(static text => text.Length > 0)
+            .ToList();
+        var text = matching.Count > 0
+            ? matching
+            : script.Sections.Select(section => section.Text.Trim()).Where(static section => section.Length > 0);
+        return string.Join(Environment.NewLine + Environment.NewLine, text);
+    }
 
     public static ShallotState CreateDefault()
     {
@@ -214,9 +337,40 @@ public sealed class ShallotState
             },
         };
 
+        var scripts = new List<ShallotScript>();
+        foreach (var item in rundown)
+        {
+            item.RundownTypeId = ShallotRundownTypes.IdFor(item.Kind);
+            var script = new ShallotScript
+            {
+                Name = item.Slug,
+                Sections =
+                [
+                    new ShallotScriptSection
+                    {
+                        RundownTypeId = item.RundownTypeId,
+                        Text = item.Script,
+                    },
+                ],
+            };
+            item.ScriptId = script.Id;
+            scripts.Add(script);
+        }
+
+        var edition = new ShallotEdition
+        {
+            Name = "Today's broadcast",
+            Rundown = rundown,
+            SelectedRundownId = null,
+        };
+
         return new ShallotState
         {
             Rundown = rundown,
+            Editions = [edition],
+            ActiveEditionId = edition.Id,
+            Scripts = scripts,
+            SelectedScriptId = scripts.FirstOrDefault()?.Id,
         };
     }
 }

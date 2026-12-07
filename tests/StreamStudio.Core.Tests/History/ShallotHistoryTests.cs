@@ -103,6 +103,58 @@ public sealed class ShallotHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Removing_a_linked_script_undoes_with_its_text_and_rundown_link()
+    {
+        var story = Seed("Lead story");
+        var script = new ShallotScript
+        {
+            Name = "Lead script",
+            Sections = [new ShallotScriptSection { Text = "PRIVATE LINKED SCRIPT" }],
+        };
+        _shallot.Update(state =>
+        {
+            state.Scripts.Clear();
+            state.Scripts.Add(script);
+            state.Rundown.Single(item => item.Id == story.Id).ScriptId = script.Id;
+            state.SelectedScriptId = script.Id;
+        });
+
+        _shallot.Edit(state => ShallotScriptEdits.Remove(state, script.Id));
+        Assert.Null(_shallot.Current.SelectedScript);
+        Assert.Null(_shallot.Current.Rundown.Single(item => item.Id == story.Id).ScriptId);
+        Assert.Contains("Removed the script", _history.NextUndo!.Description);
+
+        Assert.True((await _history.UndoAsync()).Done);
+        var restored = _shallot.Current.Scripts.Single(item => item.Id == script.Id);
+        Assert.Equal("PRIVATE LINKED SCRIPT", Assert.Single(restored.Sections).Text);
+        Assert.Equal(script.Id, _shallot.Current.Rundown.Single(item => item.Id == story.Id).ScriptId);
+        Assert.Equal(script.Id, _shallot.Current.SelectedScriptId);
+    }
+
+    [Fact]
+    public async Task Removing_the_current_edition_undoes_to_that_edition_and_its_rundown()
+    {
+        _shallot.Edit(state => ShallotEditionEdits.Add(state, "Late edition"));
+        var editionId = _shallot.Current.ActiveEditionId!;
+        _shallot.Edit(state =>
+        {
+            var story = new ShallotRundownItem { Slug = "Late lead" };
+            state.Rundown.Add(story);
+            state.SelectedRundownId = story.Id;
+        });
+
+        _shallot.Edit(state => ShallotEditionEdits.Remove(state, editionId));
+        Assert.NotEqual(editionId, _shallot.Current.ActiveEditionId);
+        Assert.Contains("Removed the edition", _history.NextUndo!.Description);
+
+        Assert.True((await _history.UndoAsync()).Done);
+        Assert.Equal(editionId, _shallot.Current.ActiveEditionId);
+        Assert.Equal("Late edition", _shallot.Current.BroadcastName);
+        Assert.Equal("Late lead", Assert.Single(_shallot.Current.Rundown).Slug);
+        Assert.NotNull(_shallot.Current.SelectedRundownId);
+    }
+
+    [Fact]
     public async Task Typing_in_one_field_is_one_step_and_two_fields_are_two()
     {
         Seed("Lead story");
@@ -329,6 +381,11 @@ public sealed class ShallotHistoryTests : IDisposable
     {
         var item = Seed("Lead story");
         _shallot.Edit(state => state.Rundown.Single(x => x.Id == item.Id).Script = "PRIVATE SCRIPT 2");
+        _shallot.Edit(state =>
+        {
+            var script = state.Scripts[0];
+            script.Sections[0].Text = "PRIVATE SCRIPT LIBRARY";
+        });
         _shallot.Edit(state => ShallotRundownEdits.RemoveFrom(state, item.Id, 1));
         var text = string.Join(" ", _history.UndoItems.Select(x => x.Description + " " + x.Area));
         Assert.DoesNotContain("PRIVATE SCRIPT", text);

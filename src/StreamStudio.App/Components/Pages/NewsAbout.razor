@@ -1,0 +1,82 @@
+@page "/shallot/about"
+@using StreamStudio.Core.Shallot
+@inject IShallotService Shallot
+
+<!--
+THESIS: News About is the production map: every broadcast component points to the exact Stream Studio surface that builds or runs it.
+OWN-WORLD: A restrained editorial index with The Glomerulus letterhead and the same ink, paper, maroon and gold as the News desk.
+STORY: A producer understands how Scripts, Editions and Broadcast fit together, then jumps directly to the needed tool.
+FIRST VIEWPORT: A compact News workflow line leads into the complete 12-piece broadcast kit, with each item pairing its job to its home.
+FORM: A Read-mode extension of the established newsroom surface, using connected rows instead of repeated feature cards.
+-->
+
+<PageTitle>About News</PageTitle>
+<PageHeader Title="About News">
+    <Description>How the News workspaces fit together, and where every standard broadcast piece is built.</Description>
+    <Actions>
+        <a class="news-about-primary" href="/shallot">Open Broadcast</a>
+    </Actions>
+</PageHeader>
+
+<div class="news-about-page news-theme-@Theme.Id">
+    <section class="news-about-flow" aria-labelledby="news-about-flow-title">
+        <div class="news-about-mark"><GlomerulusMark /></div>
+        <div class="news-about-flow-copy">
+            <h2 id="news-about-flow-title">Write once. Build the edition. Cue the show.</h2>
+            <p>Scripts hold private words, Editions arrange and refine the rundown, and Broadcast previews and takes the selected story. About keeps the production map close by.</p>
+        </div>
+        <nav aria-label="News workspaces">
+            <a href="/shallot/scripts"><span>Write</span><strong>Scripts</strong></a>
+            <span aria-hidden="true">→</span>
+            <a href="/shallot/editions"><span>Build</span><strong>Editions</strong></a>
+            <span aria-hidden="true">→</span>
+            <a href="/shallot"><span>Cue</span><strong>Broadcast</strong></a>
+        </nav>
+    </section>
+
+    <section class="news-about-kit" aria-labelledby="news-about-kit-title">
+        <header>
+            <div>
+                <h2 id="news-about-kit-title">The broadcast kit</h2>
+                <p>Twelve standard pieces, translated into the places where Stream Studio builds and runs them.</p>
+            </div>
+            <span>12 pieces · 1 show</span>
+        </header>
+        <div class="news-about-kit-grid">
+            @foreach (var part in BroadcastKit)
+            {
+                <article class="news-about-kit-part">
+                    <div class="news-about-kit-title">
+                        <h3>@part.Name</h3>
+                        <span>@part.Role</span>
+                    </div>
+                    <p>@part.Standard</p>
+                    <a href="@part.Href">@part.Action <span aria-hidden="true">→</span></a>
+                </article>
+            }
+        </div>
+    </section>
+</div>
+
+@code {
+    private ShallotState State => Shallot.Current;
+    private ShallotTheme Theme => ShallotThemes.Get(State.Graphics.Theme);
+
+    private static readonly BroadcastKitPart[] BroadcastKit =
+    [
+        new("Rundown", "The run of show", "The ordered plan, target time, scene and script link for every segment.", "Build in Editions", "/shallot/editions"),
+        new("Program monitor", "The final picture", "Preview stays private; Program shows the picture that has actually been taken.", "Open Broadcast", "/shallot"),
+        new("Anchor / studio shot", "The presenter picture", "Assign a clean camera or desk scene, then cue it with the selected story.", "Open Studio", "/studio"),
+        new("Package / B-roll", "The prebuilt report", "Record the package as its own rundown item, then open the saved take for a ReelForge pass.", "Plan in Editions", "/shallot/editions"),
+        new("Lower third", "Names and roles", "Presenter, role and location come from the selected edition story when you take them.", "Adjust the graphics", "/text"),
+        new("Network bug", "The station mark", "The managed network name stays visible until you take a different look or take News off air.", "Open Graphics desk", "/shallot"),
+        new("Headline slug", "The story label", "A short internal and on-air name sits beside the full headline in Editions.", "Build the rundown", "/shallot/editions"),
+        new("Ticker", "The rolling updates", "Set one verified headline per line, choose a label and adjust the speed in Graphics desk.", "Open Graphics desk", "/shallot"),
+        new("Full screen", "The complete-frame graphic", "Build a weather card, title, break or correction in Screens, then assign its scene in Editions.", "Open Screens", "/screens"),
+        new("Transition", "The change between pictures", NewsWords.TransitionInKit, "Choose at Broadcast", "/shallot"),
+        new("Script + teleprompter", "The private words", "Write plain-text script sections, assign their rundown types, then let Broadcast scroll the linked text.", "Open Scripts", "/shallot/scripts"),
+        new("Audio mix", "Voice, room and package levels", "The scene's microphones and desktop sound stay in the main Studio mixer.", "Open Studio", "/studio"),
+    ];
+
+    private sealed record BroadcastKitPart(string Name, string Role, string Standard, string Action, string Href);
+}
