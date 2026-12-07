@@ -2,7 +2,6 @@
 @inherits SubscribingComponent
 @using StreamStudio.Core.CloudLibrary
 @using StreamStudio.Core.Presentation.CloudLibrary
-@implements IDisposable
 @inject ICloudAccountStore Accounts
 @inject MsalCloudSignIn SignIn
 @inject CloudSyncService Sync
@@ -354,6 +353,7 @@
     // Stops a sign-in this page is waiting on, and a send or bring-back from any page (the Cloud files page can start one too).
     private void Stop()
     {
+        _restoreCts?.Cancel();
         _cts?.Cancel();
         Sync.Stop();
     }
@@ -405,11 +405,16 @@
 
     private void OpenSetupGuide() => Shell.OpenExternal(CloudLibraryLinks.SetupGuide);
 
-    void IDisposable.Dispose()
+    protected override void Dispose(bool disposing)
     {
-        _restoreCts?.Cancel();
-        _restoreCts?.Dispose();
-        _cts?.Cancel();
-        _cts?.Dispose();
+        if (disposing)
+        {
+            _restoreCts?.Cancel();
+            _restoreCts?.Dispose();
+            _cts?.Cancel();
+            _cts?.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 }
