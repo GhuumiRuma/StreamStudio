@@ -1,8 +1,10 @@
 # Privacy notice
 
-*Last updated: December 5, 2026.*
+*Last updated: December 6, 2026.*
 
 Stream Studio runs on your own PC. **You choose which streaming services to connect and whether to use a cloud library.** This page says what Stream Studio keeps on your PC, who it talks to, and how to remove it all.
+
+StorageBuddy is a separate app in this repository for Windows and Android. It connects directly to the Azure Blob container you configure; see [StorageBuddy](docs/storage-buddy/README.md#privacy-and-security). It does not read Stream Studio's settings or files unless you explicitly choose those files in its upload picker.
 
 ## The short version
 

@@ -99,3 +99,10 @@
 | File | How to read it |
 |---|---|
 | [slice-0.md](../../docs/shared-library/slice-0.md) | Slice 0: shared creator library |
+
+## docs/storage-buddy
+
+| File | How to read it |
+|---|---|
+| [DESIGN.md](../../docs/storage-buddy/DESIGN.md) | StorageBuddy visual system |
+| [README.md](../../docs/storage-buddy/README.md) | StorageBuddy |

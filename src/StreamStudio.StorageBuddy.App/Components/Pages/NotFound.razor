@@ -1,0 +1,14 @@
+@page "/not-found"
+@layout MainLayout
+@inherits SessionComponent
+
+<PageTitle>StorageBuddy page not found</PageTitle>
+
+<div class="storage-page">
+    <section class="empty-state">
+        <AppIcon Name="folder" />
+        <h1>That page isn't here</h1>
+        <p role="alert">The link may be old. Your files are still available from the main explorer.</p>
+        <NavLink href="/" class="button button-primary">Open files</NavLink>
+    </section>
+</div>

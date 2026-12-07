@@ -30,6 +30,7 @@ Stream Studio runs on your own PC. These are the parts that matter most:
 - **Links.** Stream Studio only opens web and email links outside its window, and checks each one first. Its own window also doesn't let a page open other windows or programs by itself. A way to make it open anything else (a file, a program, a share on another PC) is worth reporting.
 - **Scenes you import.** When you import scenes from OBS or Streamlabs, files and web pages that live on another PC's share (an address like `\\PC\share\clip.mp4`) are left out and never contacted, so a scene file from someone else can't make your PC connect to their computer. Only import scenes you trust all the same.
 - **The video editor (ReelForge).** Its auto-captions use the speech engine that comes with the editor and only fetch the two speech models Stream Studio names, each at one fixed version, and any other address is refused. Pasting a link contacts that link's site, like a browser would. A way to make the editor load code or models from anywhere else is worth reporting.
+- **StorageBuddy sign-in and direct storage access.** StorageBuddy never asks for an Azure account key. It stores its public connection IDs and Microsoft token cache in the platform's secure storage, and sends Blob requests only to the configured HTTPS storage endpoint. A way to expose tokens, cross between containers, or turn file and folder names into a local-device path outside the user's chosen download location is worth reporting.
 
 ## What Stream Studio does not do
 
