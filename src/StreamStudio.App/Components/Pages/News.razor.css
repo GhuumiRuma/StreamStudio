@@ -87,9 +87,8 @@
     background: var(--news-strip);
 }
 .shallot-edition { min-width: 0; display: flex; align-items: center; gap: 10px; color: var(--app-muted); font-size: 12px; font-weight: 700; }
-.shallot-edition-name { min-width: 0; width: 100%; padding: 2px 0; border: 0; border-bottom: 1px solid transparent; background: transparent; color: var(--app-text); font: 700 18px/1.3 "Bahnschrift", "Segoe UI Variable", sans-serif; }
-.shallot-edition-name:hover { border-bottom-color: var(--app-border); }
-.shallot-edition-name:focus { border-bottom-color: var(--news-focus-line); outline: 0; }
+.shallot-edition-picker { min-width: 0; max-width: 260px; height: 34px; flex: 1 1 170px; font-weight: 700; }
+.shallot-edition-link { color: var(--app-accent); font-size: 11.5px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .shallot-theme { display: flex; align-items: center; gap: 8px; color: var(--app-muted); font-size: 12px; font-weight: 700; }
 .shallot-theme select { width: auto; min-width: 156px; height: 32px; font-size: 13px; }
 .shallot-mode-switch { display: inline-flex; padding: 3px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--news-strip-well); }
@@ -158,7 +157,7 @@
 .shallot-panel-head { display: flex; align-items: flex-start; gap: 10px; padding: 16px 16px 12px; border-bottom: 1px solid var(--news-rule-strong); }
 .shallot-panel-head h2, .shallot-section-head h2, .shallot-program-head h2 { margin: 0; font: 720 18px/1.15 "Bahnschrift", "Segoe UI Variable", sans-serif; }
 .shallot-panel-head p, .shallot-section-head p, .shallot-program-head p { margin: 4px 0 0; color: inherit; opacity: .68; font-size: 12.5px; line-height: 1.4; }
-.shallot-icon-button { display: grid; place-items: center; width: 30px; height: 30px; margin-left: auto; padding: 0; border: 1px solid var(--news-rule-strong); border-radius: 6px; background: var(--news-paper-button); color: var(--news-ink); font: 500 20px/1 "Segoe UI Variable", sans-serif; cursor: pointer; }
+.shallot-icon-button { display: grid; place-items: center; width: 30px; height: 30px; margin-left: auto; padding: 0; border: 1px solid var(--news-rule-strong); border-radius: 6px; background: var(--news-paper-button); color: var(--news-ink); font: 500 15px/1 "Segoe UI Variable", sans-serif; cursor: pointer; text-decoration: none; }
 .shallot-icon-button:hover { background: var(--news-paper-lift); }
 .shallot-story-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .shallot-story-row { border-bottom: 1px solid var(--news-rule); }
@@ -174,13 +173,10 @@
 .shallot-story-slug { font-size: 14px; font-weight: 750; line-height: 1.2; }
 .shallot-story-headline { margin-top: 3px; overflow: hidden; color: var(--news-ink-2); font-size: 12px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .shallot-story-meta { margin-top: 3px; color: var(--news-ink-3); font-size: 10.5px; line-height: 1.2; overflow-wrap: anywhere; }
+.shallot-story-script { margin-top: 5px; overflow: hidden; color: var(--news-pick-text); font-size: 10.5px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .shallot-story-time { grid-area: time; color: var(--news-ink-2); font: 700 12px/1.3 "Bahnschrift", "Segoe UI Variable", sans-serif; font-variant-numeric: tabular-nums; }
 .shallot-story-status { grid-area: status; justify-self: end; color: var(--news-ink-3); font-size: 8.5px; font-weight: 800; letter-spacing: .08em; }
 .shallot-story-row.is-selected .shallot-story-status, .shallot-story-row.is-on-air .shallot-story-status { color: var(--news-pick-text); }
-.shallot-rundown-actions { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--news-rule); }
-.shallot-rundown-actions .shallot-text-button { color: var(--news-ink-2); }
-.shallot-rundown-actions .shallot-text-button:disabled { opacity: .38; }
-.shallot-rundown-actions .is-danger { margin-left: auto; color: var(--news-pick-text); }
 .shallot-rundown-legend { display: flex; flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; border-top: 1px solid var(--news-rule); color: var(--news-ink-3); font-size: 10.5px; }
 .shallot-rundown-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .shallot-rundown-legend i { width: 7px; height: 7px; border-radius: 50%; background: #9a958c; }
@@ -189,7 +185,7 @@
 .shallot-empty { display: grid; place-items: center; gap: 8px; padding: 30px 16px; text-align: center; }
 .shallot-empty p { margin: 0; color: inherit; opacity: .72; }
 
-.shallot-program-panel, .shallot-graphics-desk, .shallot-prompter, .shallot-story-editor, .shallot-refine-panel, .shallot-live-panel {
+.shallot-program-panel, .shallot-graphics-desk, .shallot-prompter, .shallot-live-panel {
     border: 1px solid var(--app-border);
     border-radius: 10px;
     background: var(--app-panel);
@@ -236,7 +232,7 @@
 .shallot-control-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .shallot-control-title strong { font-size: 14px; }
 .shallot-control-copy { margin: 0; color: var(--app-muted); font-size: 12.5px; line-height: 1.45; }
-.shallot-graphic-control label, .shallot-prompter-settings label, .shallot-story-form label { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--app-muted); font-size: 12px; font-weight: 650; }
+.shallot-graphic-control label, .shallot-prompter-settings label { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--app-muted); font-size: 12px; font-weight: 650; }
 .shallot-graphic-control textarea { min-height: 80px; }
 .shallot-ticker-fields { display: grid; grid-template-columns: minmax(0, .85fr) minmax(90px, 1fr); gap: 8px; }
 .shallot-secondary, .shallot-primary-soft { min-height: 34px; padding: 0 12px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-panel-2); color: var(--app-text); font: 650 12.5px "Segoe UI Variable", sans-serif; cursor: pointer; }
@@ -255,8 +251,6 @@
 .shallot-readline { position: absolute; top: 31%; right: 10px; left: 10px; height: 1px; background: color-mix(in srgb, var(--news-readline) 72%, transparent); pointer-events: none; }
 .shallot-readline::before { content: ""; position: absolute; top: -3px; left: 0; width: 7px; height: 7px; background: var(--news-readline); transform: rotate(45deg); }
 .shallot-prompter-actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 10px; }
-.shallot-script-edit { display: block; }
-.shallot-script-edit textarea { min-height: clamp(300px, 42vh, 500px); border-radius: 4px; background: var(--news-rail-deep); color: #fff; font-family: "Bahnschrift", "Segoe UI Variable", sans-serif; font-size: 18px; line-height: 1.5; }
 .shallot-prompter-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--news-rail-line); }
 .shallot-prompter-settings label { color: var(--news-rail-muted); }
 .shallot-prompter-settings .shallot-switch-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; color: var(--news-rail-text); font-size: 12.5px; }
@@ -270,33 +264,6 @@
 .shallot-live-indicator.is-live { color: var(--app-live); }
 .shallot-primary-link { display: inline-flex; align-items: center; min-height: 36px; padding: 0 13px; border-radius: 6px; background: var(--app-accent); color: white; font-size: 13px; font-weight: 650; text-decoration: none; }
 
-.shallot-story-editor, .shallot-refine-panel, .shallot-standard { margin-top: 16px; padding: 18px 20px; }
-.shallot-story-form { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(140px, .8fr) minmax(180px, 1fr) minmax(120px, .55fr) ; gap: 12px; }
-.shallot-span-two { grid-column: span 2; }
-.shallot-unit-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
-.shallot-unit-field small { color: var(--app-muted); font-size: 11px; }
-.shallot-on-air-label, .shallot-step-label { color: var(--app-live); font-size: 11px; font-weight: 800; letter-spacing: .08em; }
-
-.shallot-refine-panel { display: grid; grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr); gap: 24px; align-items: center; border-color: color-mix(in srgb, var(--app-accent) 40%, var(--app-border)); background: color-mix(in srgb, var(--app-panel) 86%, var(--app-accent)); }
-.shallot-refine-copy h2 { margin: 5px 0 6px; font-size: 20px; }
-.shallot-refine-copy p { margin: 0; color: var(--app-muted); font-size: 13.5px; line-height: 1.5; }
-.shallot-refine-actions { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
-.shallot-refine-actions ::deep .edit-options { min-width: min(100%, 380px); margin-right: auto; }
-.shallot-next-segment { white-space: nowrap; }
-
-.shallot-standard { border: 1px solid var(--app-border); border-radius: 10px; background: color-mix(in srgb, var(--app-panel) 92%, var(--app-bg)); }
-.shallot-standard-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
-.shallot-standard-head h2 { margin: 0; font-size: 22px; }
-.shallot-standard-head p { margin: 4px 0 0; color: var(--app-muted); font-size: 13px; }
-.shallot-standard-head > span { color: var(--app-muted); font-size: 11px; font-weight: 700; }
-.shallot-kit-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 20px; }
-.shallot-kit-part { display: grid; grid-template-columns: minmax(110px, .72fr) minmax(160px, 1.1fr); gap: 8px 14px; padding: 14px 0; border-top: 1px solid var(--app-border); }
-.shallot-kit-part h3 { margin: 0; font-size: 14px; }
-.shallot-kit-part > div span { display: block; margin-top: 3px; color: var(--app-muted); font-size: 11px; }
-.shallot-kit-part p { margin: 0; color: var(--app-muted); font-size: 12px; line-height: 1.45; }
-.shallot-kit-part a { grid-column: 2; color: var(--app-accent); font-size: 11.5px; font-weight: 600; line-height: 1.35; text-decoration: none; }
-.shallot-kit-part a:hover { text-decoration: underline; text-underline-offset: 3px; }
-
 @media (prefers-reduced-motion: reduce) {
     .shallot-take, .shallot-primary-soft, .shallot-secondary, .shallot-text-button, .shallot-mode-button { transition: none; }
 }
@@ -305,8 +272,6 @@
     .shallot-desk { grid-template-columns: minmax(220px, .72fr) minmax(0, 1.75fr); }
     .shallot-rundown { position: static; }
     .shallot-prompt-column { grid-column: 1 / -1; }
-    .shallot-story-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .shallot-kit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 1180px) {
@@ -323,8 +288,6 @@
     .shallot-graphic-control:last-child { border-bottom: 0; }
     .shallot-takebar { grid-template-columns: 1fr 1fr; }
     .shallot-take-actions { grid-column: 1 / -1; }
-    .shallot-refine-panel { grid-template-columns: minmax(0, 1fr); }
-    .shallot-refine-actions { justify-content: flex-start; }
 }
 
 @media (max-width: 720px) {
@@ -334,11 +297,6 @@
     .shallot-mode-button { flex: 1 1 50%; }
     .shallot-strip-state { grid-column: auto; }
     .shallot-prompt-column { display: flex; }
-    .shallot-story-form { grid-template-columns: minmax(0, 1fr); }
-    .shallot-span-two { grid-column: auto; }
-    .shallot-kit-grid { grid-template-columns: minmax(0, 1fr); }
-    .shallot-kit-part { grid-template-columns: 115px minmax(0, 1fr); }
-    .shallot-standard-head { align-items: flex-start; flex-direction: column; }
     .shallot-takebar { grid-template-columns: minmax(0, 1fr); }
     .shallot-take-actions { grid-column: auto; }
 }

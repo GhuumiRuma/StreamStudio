@@ -94,6 +94,108 @@ public sealed class ShallotServiceTests : IDisposable
     }
 
     [Fact]
+    public void Editions_keep_their_own_names_rundowns_and_selection()
+    {
+        var state = ShallotState.CreateDefault();
+        var firstId = state.ActiveEditionId!;
+        state.BroadcastName = "Morning edition";
+        state.Rundown[0].Slug = "Morning open";
+        state.SelectedRundownId = state.Rundown[0].Id;
+        state = ShallotService.Normalize(state);
+
+        var evening = ShallotEditionEdits.Add(state, "Evening edition");
+        state.Rundown.Add(new ShallotRundownItem { Slug = "Evening lead" });
+        state.SelectedRundownId = state.Rundown[0].Id;
+        state = ShallotService.Normalize(state);
+
+        ShallotEditionEdits.Activate(state, firstId);
+        state = ShallotService.Normalize(state);
+        Assert.Equal(("Morning edition", "Morning open"), (state.BroadcastName, Assert.Single(state.Rundown, item => item.Slug == "Morning open").Slug));
+        Assert.Equal(firstId, state.ActiveEditionId);
+
+        ShallotEditionEdits.Activate(state, evening.Id);
+        state = ShallotService.Normalize(state);
+        Assert.Equal(("Evening edition", "Evening lead"), (state.BroadcastName, Assert.Single(state.Rundown).Slug));
+        Assert.Equal(evening.Id, state.ActiveEditionId);
+    }
+
+    [Fact]
+    public void Script_sections_are_resolved_by_rundown_type()
+    {
+        var script = new ShallotScript
+        {
+            Sections =
+            [
+                new ShallotScriptSection { RundownTypeId = ShallotRundownTypes.OpenId, Text = "Opening words" },
+                new ShallotScriptSection { RundownTypeId = ShallotRundownTypes.ReportId, Text = "Report words" },
+            ],
+        };
+        var state = new ShallotState { Scripts = [script] };
+        var story = new ShallotRundownItem
+        {
+            ScriptId = script.Id,
+            RundownTypeId = ShallotRundownTypes.ReportId,
+        };
+
+        Assert.Equal("Report words", state.ScriptTextFor(story));
+        story.RundownTypeId = ShallotRundownTypes.WeatherId;
+        Assert.Equal($"Opening words{Environment.NewLine}{Environment.NewLine}Report words", state.ScriptTextFor(story));
+    }
+
+    [Fact]
+    public void Removing_the_last_script_clears_links_and_picks_the_most_recent_remaining_file()
+    {
+        var older = new ShallotScript { Name = "Older", LastTouchedAt = DateTimeOffset.Parse("2026-01-01T00:00:00Z") };
+        var newer = new ShallotScript { Name = "Newer", LastTouchedAt = DateTimeOffset.Parse("2026-02-01T00:00:00Z") };
+        var story = new ShallotRundownItem { ScriptId = newer.Id };
+        var state = new ShallotState
+        {
+            Scripts = [older, newer],
+            SelectedScriptId = newer.Id,
+            Rundown = [story],
+        };
+
+        Assert.True(ShallotScriptEdits.Remove(state, newer.Id));
+
+        Assert.Equal(older.Id, state.SelectedScriptId);
+        Assert.Null(story.ScriptId);
+    }
+
+    [Fact]
+    public async Task Editions_and_script_library_survive_saving()
+    {
+        var paths = AppPaths.ForRoot(_root);
+        paths.EnsureCreated();
+        var editionId = "";
+        var scriptId = "";
+        using (var service = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance))
+        {
+            service.Update(state =>
+            {
+                var script = ShallotScriptEdits.Add(state, DateTimeOffset.Parse("2026-03-04T05:06:07Z"));
+                script.Name = "Saved script";
+                script.Sections[0].Text = "PRIVATE SAVED WORDS";
+                scriptId = script.Id;
+
+                var edition = ShallotEditionEdits.Add(state, "Late edition");
+                editionId = edition.Id;
+                state.Rundown.Add(new ShallotRundownItem
+                {
+                    Slug = "Late lead",
+                    ScriptId = scriptId,
+                });
+            });
+            await service.FlushAsync();
+        }
+
+        using var reloaded = new ShallotService(paths, new FakeTimeProvider(), NullLogger<ShallotService>.Instance);
+        Assert.Equal(editionId, reloaded.Current.ActiveEditionId);
+        Assert.Equal("Late edition", reloaded.Current.BroadcastName);
+        Assert.Equal("Late lead", Assert.Single(reloaded.Current.Rundown).Slug);
+        Assert.Equal("PRIVATE SAVED WORDS", reloaded.Current.Scripts.Single(script => script.Id == scriptId).Sections[0].Text);
+    }
+
+    [Fact]
     public void Defaults_network_bug_to_glomerulus()
     {
         var state = ShallotState.CreateDefault();
@@ -231,7 +333,7 @@ public sealed class ShallotServiceTests : IDisposable
             {
               "schemaVersion": 1,
               "broadcastName": "Made-up edition",
-              "rundown": [ { "id": "a", "slug": "Lead", "script": "PRIVATE SCRIPT" } ],
+              "rundown": [ { "id": "a", "kind": "topStory", "slug": "Lead", "script": "PRIVATE SCRIPT" } ],
               "graphics": {
                 "networkBug": "SHALLOT",
                 "tickerLabel": "HEADLINES",
@@ -249,6 +351,8 @@ public sealed class ShallotServiceTests : IDisposable
         Assert.Equal(ShallotThemes.GlomerulusId, graphics.Theme);
         Assert.Null(graphics.NetworkBugStyledWith);
         Assert.Equal(("Made-up edition", "PRIVATE SCRIPT"), (service.Current.BroadcastName, service.Current.Rundown.Single().Script));
+        Assert.Equal(ShallotRundownTypes.TopStoryId, service.Current.Rundown.Single().RundownTypeId);
+        Assert.Equal(ShallotRundownTypes.TopStoryId, Assert.Single(Assert.Single(service.Current.Scripts).Sections).RundownTypeId);
     }
 
     [Fact]

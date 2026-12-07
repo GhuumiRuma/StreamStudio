@@ -1,7 +1,7 @@
 @page "/shallot"
+@page "/shallot/broadcast"
 @inherits SubscribingComponent
 @using System.Globalization
-@using System.IO
 @using StreamStudio.App.Recording
 @using StreamStudio.Core.Presentation.Recording
 @using StreamStudio.Core.Recording
@@ -17,18 +17,19 @@
 @inject TimeProvider Clock
 @inject ILogger<News> Logger
 @inject MainWindow MainWindow
+@inject NavigationManager Navigation
 
 <!--
 THESIS: A broadcast is a cue sheet in motion, not a collection of unrelated graphics; the page refuses dashboard-card sprawl.
 OWN-WORLD: Control-room rails frame a paper rundown with one red Take. Classic: graphite and signal red. The Glomerulus: kidney maroon, filtered gold, Impact shouting, the rundown printed on its letterhead and stamped 100% FILTERED.
-STORY: Choose a story, preview its scene and themed graphics, record or take it, refine it in ReelForge, then advance the rundown.
+STORY: Choose an edition and story, preview its scene and themed graphics, read the linked script, then record or take the segment.
 FIRST VIEWPORT: The ordered rundown, 16:9 program monitor, and private scrolling script share one desk; Take is beside the monitor.
 FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (seed 28b660ec); themes reskin it, never restage it.
 -->
 
-<PageTitle>@NewsWords.PageName</PageTitle>
-<PageHeader Title="@NewsWords.PageName">
-    <Description>@NewsWords.PageDescription</Description>
+<PageTitle>Broadcast · @NewsWords.PageName</PageTitle>
+<PageHeader Title="Broadcast">
+    <Description>Pick an edition, cue its rundown, read the linked private script, then put the selected scene and graphics on tape or on air.</Description>
     <Actions>
         <a class="shallot-header-link" href="/recordings">Open recordings</a>
         <OverlayStatus />
@@ -51,8 +52,14 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 <div class="shallot-modebar" aria-label="@NewsWords.Workspace">
     <label class="shallot-edition">
         <span>Edition</span>
-        <input class="shallot-edition-name" value="@State.BroadcastName" maxlength="100" aria-label="Broadcast name"
-               @onchange="e => UpdateState(state => state.BroadcastName = FormValues.Text(e.Value, state.BroadcastName))" />
+        <select class="ss-input shallot-edition-picker" value="@State.ActiveEditionId" aria-label="Broadcast edition"
+                disabled="@Recorder.Status.Active" @onchange="SetEdition">
+            @foreach (var edition in State.Editions)
+            {
+                <option value="@edition.Id">@edition.Name</option>
+            }
+        </select>
+        <a href="/shallot/editions" class="shallot-edition-link">Edit editions</a>
     </label>
     <label class="shallot-theme" title="@NewsWords.ThemeHelp">
         <span>@NewsWords.ThemeLabel</span>
@@ -101,14 +108,14 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                 <h2 id="shallot-rundown-title">Rundown</h2>
                 <p>@State.Rundown.Count stories · @FormatDuration(TotalDuration)</p>
             </div>
-            <button type="button" class="shallot-icon-button" aria-label="Add story" title="Add story" disabled="@Recorder.Status.Active" @onclick="AddStory">+</button>
+            <a class="shallot-icon-button" href="/shallot/editions" aria-label="Build this edition" title="Build this edition">↗</a>
         </div>
 
         @if (State.Rundown.Count == 0)
         {
             <div class="shallot-empty">
                 <p>Your rundown is empty.</p>
-                <button type="button" class="shallot-secondary" @onclick="AddStory">Add the first story</button>
+                <a class="shallot-secondary" href="/shallot/editions">Build the rundown</a>
             </div>
         }
         else
@@ -126,7 +133,8 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                             <span class="shallot-story-copy">
                                 <span class="shallot-story-slug">@item.Slug</span>
                                 <span class="shallot-story-headline">@item.Headline</span>
-                                <span class="shallot-story-meta">@KindLabel(item.Kind) · @(string.IsNullOrWhiteSpace(item.SceneName) ? "Current scene" : item.SceneName)</span>
+                                <span class="shallot-story-meta">@State.RundownTypeName(item.RundownTypeId) · @(string.IsNullOrWhiteSpace(item.SceneName) ? "Current scene" : item.SceneName)</span>
+                                <span class="shallot-story-script">@ScriptLabel(item)</span>
                             </span>
                             <span class="shallot-story-time">@FormatDuration(item.DurationSeconds)</span>
                             <span class="shallot-story-status">
@@ -140,15 +148,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                     </li>
                 }
             </ol>
-        }
-
-        @if (Selected is { } selectedStory)
-        {
-            <div class="shallot-rundown-actions" role="group" aria-label="Selected story order">
-                <button type="button" class="shallot-text-button" disabled="@(Recorder.Status.Active || State.Rundown.IndexOf(selectedStory) == 0)" @onclick="() => MoveStory(-1)">Move up</button>
-                <button type="button" class="shallot-text-button" disabled="@(Recorder.Status.Active || State.Rundown.IndexOf(selectedStory) == State.Rundown.Count - 1)" @onclick="() => MoveStory(1)">Move down</button>
-                <button type="button" class="shallot-text-button is-danger" disabled="@(Recorder.Status.Active && selectedStory.Id == State.RecordingRundownId)" @onclick="DeleteStory">Delete</button>
-            </div>
         }
 
         <div class="shallot-rundown-legend">
@@ -177,31 +176,18 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
                         <h2 id="shallot-prompter-title">Teleprompter</h2>
                         <p>Windows keeps this app window out of supported screen captures while News is open.</p>
                     </div>
-                    @if (_captureProtected && Selected is not null)
-                    {
-                        <button type="button" class="shallot-text-button" @onclick="ToggleScriptEditing">@(_editingScript ? "Read script" : "Edit script")</button>
-                    }
+                    <button type="button" class="shallot-text-button" @onclick="OpenScripts">Open Scripts</button>
                 </div>
                 @if (!_captureProtected)
                 {
                     <p class="ss-problem" role="alert">The script is hidden because Windows could not protect this window from screen capture. Close and reopen News to try again.</p>
                 }
-                else if (Selected is { } promptStory)
+                else if (Selected is not null)
                 {
-                    @if (_editingScript)
-                    {
-                        <label class="shallot-script-edit">
-                            <span class="ss-visually-hidden">Script for @promptStory.Slug</span>
-                            <textarea id="@ScriptEditorId" class="ss-input" value="@promptStory.Script" placeholder="Write the words the presenter should read…" @oninput="e => UpdateSelected(item => item.Script = FormValues.Text(e.Value, item.Script))"></textarea>
-                        </label>
-                    }
-                    else
-                    {
-                        <div class="shallot-prompter-actions" role="group" aria-label="Teleprompter playback">
-                            <FluentSwitch Value="@_prompting" ValueChanged="SetPrompter">Scroll script</FluentSwitch>
-                            <button type="button" class="shallot-secondary" @onclick="ResetPrompter">Back to top</button>
-                        </div>
-                    }
+                    <div class="shallot-prompter-actions" role="group" aria-label="Teleprompter playback">
+                        <FluentSwitch Value="@_prompting" ValueChanged="SetPrompter">Scroll script</FluentSwitch>
+                        <button type="button" class="shallot-secondary" @onclick="ResetPrompter">Back to top</button>
+                    </div>
                     <div class="shallot-prompter-settings">
                         <label>
                             <span>Scroll speed</span>
@@ -222,12 +208,12 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             </section>
 
             <div class="shallot-picture">
-                @if (_captureProtected && Selected is { } readingStory && !_editingScript)
+                @if (_captureProtected && Selected is { } readingStory)
                 {
                     <div id="@PrompterElementId" class="shallot-prompter-window @(State.Prompter.HighContrast ? "is-high-contrast" : null)" tabindex="0"
                          aria-label="@($"Scrolling script for {readingStory.Slug}. Use the controls above to play, pause, or reset.")">
                         <div class="shallot-prompter-script @(State.Prompter.Mirrored ? "is-mirrored" : null)" style="@PrompterStyle">
-                            @(string.IsNullOrWhiteSpace(readingStory.Script) ? "Write the opening, facts, pronunciation notes and sign-off for this story." : readingStory.Script)
+                            @(string.IsNullOrWhiteSpace(ScriptText(readingStory)) ? "This story has no script text. Open Scripts or choose a linked script in Editions." : ScriptText(readingStory))
                         </div>
                         <span class="shallot-readline" aria-hidden="true"></span>
                     </div>
@@ -369,96 +355,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     </aside>
 </div>
 
-@if (Selected is { } editStory)
-{
-    <section class="shallot-story-editor" aria-labelledby="shallot-story-editor-title">
-        <div class="shallot-section-head">
-            <div>
-                <h2 id="shallot-story-editor-title">Build “@editStory.Slug”</h2>
-                <p>The rundown is the source of truth for the name, scene, on-screen text and take length.</p>
-            </div>
-            @if (editStory.Id == State.OnAirRundownId)
-            {
-                <span class="shallot-on-air-label">ON AIR</span>
-            }
-        </div>
-        <div class="shallot-story-form">
-            <label><span>Slug</span><input class="ss-input" value="@editStory.Slug" maxlength="80" @onchange="e => UpdateSelected(item => item.Slug = FormValues.Text(e.Value, item.Slug))" /></label>
-            <label><span>Story type</span>
-                <select class="ss-input" value="@editStory.Kind" @onchange="SetStoryKind">
-                    @foreach (var kind in Enum.GetValues<ShallotSegmentKind>()) { <option value="@kind">@KindLabel(kind)</option> }
-                </select>
-            </label>
-            <label><span>Scene</span>
-                <select class="ss-input" value="@editStory.SceneName" @onchange="SetStoryScene">
-                    <option value="">Current scene</option>
-                    @if (editStory.SceneName is not null && _obs.FindScene(editStory.SceneName) is null)
-                    {
-                        <option value="@editStory.SceneName">@editStory.SceneName (not found)</option>
-                    }
-                    @foreach (var scene in _obs.Scenes)
-                    {
-                        <option value="@scene.Name">@scene.Name</option>
-                    }
-                </select>
-            </label>
-            <label><span>Planned length</span><div class="shallot-unit-field"><input class="ss-input" type="number" min="5" max="3600" value="@editStory.DurationSeconds" @onchange="SetStoryDuration" /><small>sec</small></div></label>
-            <label class="shallot-span-two"><span>Headline</span><input class="ss-input" value="@editStory.Headline" maxlength="180" @onchange="e => UpdateSelected(item => item.Headline = FormValues.Text(e.Value, item.Headline))" /></label>
-            <label><span>Presenter</span><input class="ss-input" value="@editStory.Presenter" maxlength="100" @onchange="e => UpdateSelected(item => item.Presenter = FormValues.Text(e.Value, item.Presenter))" /></label>
-            <label><span>Role / desk</span><input class="ss-input" value="@editStory.Role" maxlength="120" @onchange="e => UpdateSelected(item => item.Role = FormValues.Text(e.Value, item.Role))" /></label>
-            <label><span>Location</span><input class="ss-input" value="@editStory.Location" maxlength="120" placeholder="Studio, correspondent city…" @onchange="e => UpdateSelected(item => item.Location = FormValues.TrimToNull(e.Value))" /></label>
-        </div>
-    </section>
-}
-
-@if (Selected is { } reviewStory && State.Mode == ShallotMode.Record)
-{
-    <section class="shallot-refine-panel" aria-labelledby="shallot-refine-title">
-        <div class="shallot-refine-copy">
-            <span class="shallot-step-label">Recorded take</span>
-            <h2 id="shallot-refine-title">Refine “@reviewStory.Slug”</h2>
-            @if (!string.IsNullOrWhiteSpace(reviewStory.RecordingPath) && File.Exists(reviewStory.RecordingPath))
-            {
-                <p>@Path.GetFileName(reviewStory.RecordingPath) is linked to this rundown item. ReelForge opens the saved MP4 and keeps the original unchanged.</p>
-            }
-            else
-            {
-                <p>Record this segment above. The saved take will appear here for a quick ReelForge edit before you move on.</p>
-            }
-        </div>
-        <div class="shallot-refine-actions">
-            @if (!string.IsNullOrWhiteSpace(reviewStory.RecordingPath) && File.Exists(reviewStory.RecordingPath))
-            {
-                <EditVideoOptions FilePath="@reviewStory.RecordingPath" ProjectName="@($"{State.BroadcastName} — {reviewStory.Slug}")" OnOpened="OnEditOpened" />
-                <button type="button" class="shallot-primary-soft" @onclick="MarkRefined">@(reviewStory.Refined ? "Refined" : "Mark take refined")</button>
-                <button type="button" class="shallot-take shallot-next-segment" disabled="@(!reviewStory.Refined || Recorder.Status.Active)" @onclick="RecordNextStory">Record next segment</button>
-            }
-        </div>
-    </section>
-}
-
-<section class="shallot-standard" aria-labelledby="shallot-standard-title">
-    <div class="shallot-standard-head">
-        <div>
-            <h2 id="shallot-standard-title">The broadcast kit</h2>
-            <p>Industry-standard pieces, translated into places in Stream Studio.</p>
-        </div>
-        <span>12 pieces · one rundown</span>
-    </div>
-    <div class="shallot-kit-grid">
-        @foreach (var part in BroadcastKit)
-        {
-            <article class="shallot-kit-part">
-                <div>
-                    <h3>@part.Name</h3>
-                    <span>@part.Job</span>
-                </div>
-                <p>@part.Standard</p>
-                <a href="@part.Href">@part.Job <span aria-hidden="true">→</span></a>
-            </article>
-        }
-    </div>
-</section>
 </div>
 
 @code {
@@ -466,13 +362,11 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private ObsSceneTransitionState _transitions = ObsSceneTransitionState.Empty;
     private JsModule _prompter = default!;
     private readonly string PrompterElementId = $"shallot-prompter-{Guid.NewGuid():N}";
-    private string ScriptEditorId => $"{PrompterElementId}-editor";
     private string? _problem;
     private string? _promptedStoryId;
     private bool _monitorPreview = true;
     private bool _captureProtected;
     private IDisposable? _captureProtection;
-    private bool _editingScript;
     private bool _prompting;
     private bool _taking;
     private string? _pendingRecordingRundownId;
@@ -511,16 +405,12 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         Watch(Recorder);
         Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h);
         Listen<ShallotTakeSavedEventArgs>(h => Shallot.TakeSaved += h, h => Shallot.TakeSaved -= h, OnTakeSaved);
-        if (State.SelectedRundownId is not null)
-        {
-            Shallot.Update(state => state.SelectedRundownId = null);
-        }
         _ = LoadTransitionsAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (IsDisposed || !_captureProtected || _editingScript || Selected is null)
+        if (IsDisposed || !_captureProtected || Selected is null)
         {
             return;
         }
@@ -613,23 +503,20 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         Shallot.Update(mutate);
     }
 
-    private void UpdateSelected(Action<ShallotRundownItem> mutate)
-    {
-        var id = State.SelectedRundownId;
-        if (id is null) return;
-        UpdateState(state =>
-        {
-            var item = state.Rundown.FirstOrDefault(candidate => candidate.Id == id);
-            if (item is not null) mutate(item);
-        });
-    }
-
     private void SelectStory(string id)
     {
         if (Recorder.Status.Active && id != State.RecordingRundownId) return;
         UpdateLive(state => state.SelectedRundownId = id);
-        _editingScript = false;
         _prompting = false;
+    }
+
+    private void SetEdition(ChangeEventArgs e)
+    {
+        if (Recorder.Status.Active) return;
+        var id = e.Value?.ToString();
+        if (id is not null) UpdateLive(state => ShallotEditionEdits.Activate(state, id));
+        _prompting = false;
+        _promptedStoryId = null;
     }
 
     private void SetMode(ShallotMode mode) => UpdateState(state => state.Mode = mode);
@@ -637,52 +524,11 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private void SetTheme(ChangeEventArgs e) =>
         UpdateState(state => state.Graphics.Theme = ShallotThemes.Get(e.Value?.ToString()).Id);
 
-    private void AddStory()
-    {
-        if (Recorder.Status.Active) return;
-        var item = new ShallotRundownItem { Slug = "New story", Headline = "Your headline", Script = "" };
-        UpdateState(state =>
-        {
-            state.Rundown.Add(item);
-        });
-    }
-
-    private void MoveStory(int direction)
-    {
-        if (Recorder.Status.Active) return;
-        UpdateState(state =>
-        {
-            var item = state.Selected;
-            if (item is null) return;
-            var oldIndex = state.Rundown.IndexOf(item);
-            var newIndex = Math.Clamp(oldIndex + direction, 0, state.Rundown.Count - 1);
-            if (oldIndex == newIndex) return;
-            state.Rundown.RemoveAt(oldIndex);
-            state.Rundown.Insert(newIndex, item);
-        });
-    }
-
-    private async Task DeleteStory()
-    {
-        if (Recorder.Status.Active) return;
-        var selected = Selected;
-        if (selected is null) return;
-        if (_prompter.IsLoaded && !_editingScript)
-        {
-            await _prompter.InvokeVoidAsync("detach", PrompterElementId);
-        }
-        _prompting = false;
-        _promptedStoryId = null;
-        var removed = StudioJson.DeepClone(selected);
-        var index = State.Rundown.IndexOf(selected);
-        UpdateState(state => ShallotRundownEdits.RemoveFrom(state, removed.Id, index));
-    }
-
     private Task PrepareRecordingAsync()
     {
         if (Selected is not { } selected)
         {
-            throw new InvalidOperationException("Add a story before recording a segment.");
+            throw new InvalidOperationException("Choose a story before recording a segment.");
         }
 
         _pendingRecordingRundownId = selected.Id;
@@ -710,33 +556,6 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             _problem = "The recording started, but its scene could not be taken. It was stopped before the wrong picture was saved.";
             await Recorder.StopAsync();
         }
-    }
-
-    private void OnEditOpened()
-    {
-        Toasts.ShowSuccess("The segment is open in ReelForge. Refine it, then return here to record the next story.");
-    }
-
-    private void MarkRefined()
-    {
-        UpdateSelected(item => item.Refined = true);
-        Toasts.ShowSuccess("Take marked refined.");
-    }
-
-    private void RecordNextStory()
-    {
-        var selected = Selected;
-        if (selected is null || !selected.Refined) return;
-        var index = State.Rundown.IndexOf(selected);
-        var next = State.Rundown.ElementAtOrDefault(index + 1);
-        if (next is null)
-        {
-            Toasts.ShowSuccess("The rundown is complete.");
-            return;
-        }
-
-        SelectStory(next.Id);
-        Toasts.ShowInfo($"Ready to record “{next.Slug}”.");
     }
 
     private async Task TakeSelectedAsync() => await TakeSelectedCoreAsync(markOnAir: State.Mode == ShallotMode.Live);
@@ -836,27 +655,11 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
 
     private async Task SetPrompter(bool value)
     {
-        if (!_prompter.IsLoaded || _editingScript) return;
+        if (!_prompter.IsLoaded) return;
         _prompting = value;
         if (!_prompting)
         {
             await _prompter.InvokeVoidAsync("pause", PrompterElementId);
-        }
-    }
-
-    private async Task ToggleScriptEditing()
-    {
-        if (!_editingScript && _prompter.IsLoaded)
-        {
-            await _prompter.InvokeVoidAsync("pause", PrompterElementId);
-            await _prompter.InvokeVoidAsync("detach", PrompterElementId);
-        }
-
-        _editingScript = !_editingScript;
-        _prompting = false;
-        if (!_editingScript)
-        {
-            _promptedStoryId = null;
         }
     }
 
@@ -889,51 +692,25 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private void SetPrompterSize(ChangeEventArgs e) =>
         UpdateState(state => state.Prompter.FontSize = Math.Clamp(Double(e, state.Prompter.FontSize), 28, 80));
 
-    private void SetStoryKind(ChangeEventArgs e)
+    private void OpenScripts()
     {
-        if (Enum.TryParse<ShallotSegmentKind>(e.Value?.ToString(), out var kind))
+        if (Selected?.ScriptId is { } scriptId)
         {
-            UpdateSelected(item => item.Kind = kind);
+            UpdateLive(state => ShallotScriptEdits.Select(state, scriptId, Clock.GetUtcNow()));
         }
+        Navigation.NavigateTo("/shallot/scripts");
     }
 
-    private void SetStoryScene(ChangeEventArgs e) =>
-        UpdateSelected(item => item.SceneName = FormValues.TrimToNull(e.Value));
+    private string ScriptText(ShallotRundownItem item) => State.ScriptTextFor(item);
 
-    private void SetStoryDuration(ChangeEventArgs e) =>
-        UpdateSelected(item => item.DurationSeconds = Math.Clamp(FormValues.Int(e.Value, item.DurationSeconds), 5, 3600));
+    private string ScriptLabel(ShallotRundownItem item) =>
+        item.ScriptId is { } id && State.Scripts.FirstOrDefault(script => script.Id == id) is { } script
+            ? script.Name
+            : "No linked script";
 
     private static double Double(ChangeEventArgs e, double fallback) =>
         double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : fallback;
-    private static string KindLabel(ShallotSegmentKind kind) => kind switch
-    {
-        ShallotSegmentKind.Open => "Open",
-        ShallotSegmentKind.TopStory => "Top story",
-        ShallotSegmentKind.Report => "Report",
-        ShallotSegmentKind.Guest => "Guest / interview",
-        ShallotSegmentKind.Weather => "Weather",
-        ShallotSegmentKind.Sports => "Sports",
-        ShallotSegmentKind.Break => "Break",
-        _ => "Close",
-    };
     private static string FormatDuration(int seconds) => TimeSpan.FromSeconds(seconds).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
-    private static readonly BroadcastKitPart[] BroadcastKit =
-    [
-        new("Rundown", "The ordered plan and target time for every segment.", "A producer-style run of show: slug, timing, scene and script.", "/shallot"),
-        new("Program monitor", "The exact composed picture that is going to viewers or tape.", "Preview is private; Program shows what has actually been taken.", "/studio"),
-        new("Anchor / studio shot", "The presenter on a clean, consistent camera composition.", "Assign a camera or desk scene and cue it from the rundown.", "/studio"),
-        new("Package / B-roll", "A prebuilt report or picture sequence introduced and closed by a presenter.", "Record the package as its own segment, then refine it in ReelForge.", "/shallot"),
-        new("Lower third", "A short name and role identifying the person on screen.", "Presenter, role and location become a managed overlay on Take.", "/text"),
-        new("Network bug", "A persistent station or channel mark, normally at a top corner.", "Set the on-screen name, then take the managed banner.", "/text"),
-        new("Headline slug", "A concise internal and on-air label that identifies the story.", "Each rundown row has its own slug and full headline.", "/shallot"),
-        new("Ticker", "A continuously rolling strip for verified, short updates.", "One headline per line, with speed and a fixed label.", "/text"),
-        new("Full screen", "A complete-frame title, weather card, break or correction.", "Build reusable full-screen covers in Screens, then cue the matching scene.", "/screens"),
-        new("Transition", "Cut, dissolve, wipe or stinger used between live pictures.", NewsWords.TransitionInKit, "/studio"),
-        new("Teleprompter", "A private, presenter-paced script with a clear reading line.", "Per-story scripts scroll, mirror and size independently of the overlay.", "/shallot"),
-        new("Audio mix", "Consistent voice, room, guest, package and music levels.", "The scene's microphones and desktop sound remain in the main mixer.", "/studio"),
-    ];
-
-    private sealed record BroadcastKitPart(string Name, string Standard, string Job, string Href);
 
     protected override async ValueTask DisposeAsyncCore()
     {
@@ -941,7 +718,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
         {
             try
             {
-                await _prompter.InvokeVoidAsync("clearPrivateContent", PrompterElementId, ScriptEditorId);
+                await _prompter.InvokeVoidAsync("clearPrivateContent", PrompterElementId, "");
                 _captureProtection?.Dispose();
                 _captureProtection = null;
             }

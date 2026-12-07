@@ -8,10 +8,10 @@ namespace StreamStudio.Core.Presentation.News;
 /// </summary>
 public static class NewsWords
 {
-    /// <summary>The page's name in the sidebar, the window title, its heading and the Recent changes list.</summary>
+    /// <summary>The workspace name in the sidebar, window titles and the Recent changes list.</summary>
     public const string PageName = "News";
 
-    public const string PageDescription = "A news desk for live reports and recorded segments: cue the scene, shape the graphics, prompt the presenter, then edit each take in ReelForge.";
+    public const string PageDescription = "Write private scripts, build named editions, cue live or recorded segments, then refine each take in ReelForge.";
 
     public const string Workspace = "News workspace";
 

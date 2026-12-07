@@ -46,6 +46,30 @@ public sealed class ShallotHistoryTests : IDisposable
         return _shallot.Current.Rundown.Single(x => x.Slug == slug);
     }
 
+    private (string FirstEditionId, string SecondEditionId, string FirstStoryId, string SecondStoryId) SeedTwoEditions()
+    {
+        var firstEditionId = _shallot.Current.ActiveEditionId!;
+        var firstStory = new ShallotRundownItem { Slug = "Morning lead" };
+        _shallot.Update(state =>
+        {
+            state.BroadcastName = "Morning edition";
+            state.Rundown.Add(firstStory);
+            state.SelectedRundownId = firstStory.Id;
+        });
+
+        var secondEditionId = "";
+        var secondStory = new ShallotRundownItem { Slug = "Evening lead" };
+        _shallot.Update(state =>
+        {
+            var edition = ShallotEditionEdits.Add(state, "Evening edition");
+            secondEditionId = edition.Id;
+            state.Rundown.Add(secondStory);
+            state.SelectedRundownId = secondStory.Id;
+        });
+
+        return (firstEditionId, secondEditionId, firstStory.Id, secondStory.Id);
+    }
+
     [Fact]
     public async Task Removing_a_story_undoes_with_its_script_and_take_path_and_redoes()
     {
@@ -63,6 +87,48 @@ public sealed class ShallotHistoryTests : IDisposable
 
         Assert.True((await _history.RedoAsync()).Done);
         Assert.DoesNotContain(_shallot.Current.Rundown, x => x.Id == item.Id);
+    }
+
+    [Fact]
+    public async Task Story_removal_undoes_and_redoes_in_its_own_edition_after_switching_editions()
+    {
+        var setup = SeedTwoEditions();
+        _shallot.Update(state => ShallotEditionEdits.Activate(state, setup.FirstEditionId));
+        _shallot.Edit(state => ShallotRundownEdits.RemoveFrom(state, setup.FirstStoryId, 0));
+        _shallot.Update(state => ShallotEditionEdits.Activate(state, setup.SecondEditionId));
+
+        Assert.True((await _history.UndoAsync()).Done);
+        Assert.Equal(setup.SecondEditionId, _shallot.Current.ActiveEditionId);
+        Assert.Equal(setup.SecondStoryId, Assert.Single(_shallot.Current.Rundown).Id);
+        var firstEdition = _shallot.Current.Editions.Single(edition => edition.Id == setup.FirstEditionId);
+        Assert.Equal(setup.FirstStoryId, Assert.Single(firstEdition.Rundown).Id);
+        Assert.Equal(setup.FirstStoryId, firstEdition.SelectedRundownId);
+        Assert.Equal(setup.SecondStoryId, Assert.Single(_shallot.Current.Editions.Single(edition => edition.Id == setup.SecondEditionId).Rundown).Id);
+
+        Assert.True((await _history.RedoAsync()).Done);
+        Assert.Equal(setup.SecondEditionId, _shallot.Current.ActiveEditionId);
+        Assert.Equal(setup.SecondStoryId, Assert.Single(_shallot.Current.Rundown).Id);
+        firstEdition = _shallot.Current.Editions.Single(edition => edition.Id == setup.FirstEditionId);
+        Assert.Empty(firstEdition.Rundown);
+        Assert.Null(firstEdition.SelectedRundownId);
+        Assert.Equal(setup.SecondStoryId, Assert.Single(_shallot.Current.Editions.Single(edition => edition.Id == setup.SecondEditionId).Rundown).Id);
+    }
+
+    [Fact]
+    public async Task Story_edits_undo_and_redo_in_their_own_edition_after_switching_editions()
+    {
+        var setup = SeedTwoEditions();
+        _shallot.Update(state => ShallotEditionEdits.Activate(state, setup.FirstEditionId));
+        _shallot.Edit(state => state.Rundown.Single(item => item.Id == setup.FirstStoryId).Slug = "Updated morning lead");
+        _shallot.Update(state => ShallotEditionEdits.Activate(state, setup.SecondEditionId));
+
+        Assert.True((await _history.UndoAsync()).Done);
+        Assert.Equal("Morning lead", _shallot.Current.Editions.Single(edition => edition.Id == setup.FirstEditionId).Rundown.Single().Slug);
+        Assert.Equal("Evening lead", Assert.Single(_shallot.Current.Rundown).Slug);
+
+        Assert.True((await _history.RedoAsync()).Done);
+        Assert.Equal("Updated morning lead", _shallot.Current.Editions.Single(edition => edition.Id == setup.FirstEditionId).Rundown.Single().Slug);
+        Assert.Equal("Evening lead", Assert.Single(_shallot.Current.Rundown).Slug);
     }
 
     [Fact]
@@ -100,6 +166,58 @@ public sealed class ShallotHistoryTests : IDisposable
         Assert.Empty(_shallot.Current.Rundown);
         await _history.RedoAsync();
         Assert.Equal("Fresh", Assert.Single(_shallot.Current.Rundown).Slug);
+    }
+
+    [Fact]
+    public async Task Removing_a_linked_script_undoes_with_its_text_and_rundown_link()
+    {
+        var story = Seed("Lead story");
+        var script = new ShallotScript
+        {
+            Name = "Lead script",
+            Sections = [new ShallotScriptSection { Text = "PRIVATE LINKED SCRIPT" }],
+        };
+        _shallot.Update(state =>
+        {
+            state.Scripts.Clear();
+            state.Scripts.Add(script);
+            state.Rundown.Single(item => item.Id == story.Id).ScriptId = script.Id;
+            state.SelectedScriptId = script.Id;
+        });
+
+        _shallot.Edit(state => ShallotScriptEdits.Remove(state, script.Id));
+        Assert.Null(_shallot.Current.SelectedScript);
+        Assert.Null(_shallot.Current.Rundown.Single(item => item.Id == story.Id).ScriptId);
+        Assert.Contains("Removed the script", _history.NextUndo!.Description);
+
+        Assert.True((await _history.UndoAsync()).Done);
+        var restored = _shallot.Current.Scripts.Single(item => item.Id == script.Id);
+        Assert.Equal("PRIVATE LINKED SCRIPT", Assert.Single(restored.Sections).Text);
+        Assert.Equal(script.Id, _shallot.Current.Rundown.Single(item => item.Id == story.Id).ScriptId);
+        Assert.Equal(script.Id, _shallot.Current.SelectedScriptId);
+    }
+
+    [Fact]
+    public async Task Removing_the_current_edition_undoes_to_that_edition_and_its_rundown()
+    {
+        _shallot.Edit(state => ShallotEditionEdits.Add(state, "Late edition"));
+        var editionId = _shallot.Current.ActiveEditionId!;
+        _shallot.Edit(state =>
+        {
+            var story = new ShallotRundownItem { Slug = "Late lead" };
+            state.Rundown.Add(story);
+            state.SelectedRundownId = story.Id;
+        });
+
+        _shallot.Edit(state => ShallotEditionEdits.Remove(state, editionId));
+        Assert.NotEqual(editionId, _shallot.Current.ActiveEditionId);
+        Assert.Contains("Removed the edition", _history.NextUndo!.Description);
+
+        Assert.True((await _history.UndoAsync()).Done);
+        Assert.Equal(editionId, _shallot.Current.ActiveEditionId);
+        Assert.Equal("Late edition", _shallot.Current.BroadcastName);
+        Assert.Equal("Late lead", Assert.Single(_shallot.Current.Rundown).Slug);
+        Assert.NotNull(_shallot.Current.SelectedRundownId);
     }
 
     [Fact]
@@ -329,6 +447,11 @@ public sealed class ShallotHistoryTests : IDisposable
     {
         var item = Seed("Lead story");
         _shallot.Edit(state => state.Rundown.Single(x => x.Id == item.Id).Script = "PRIVATE SCRIPT 2");
+        _shallot.Edit(state =>
+        {
+            var script = state.Scripts[0];
+            script.Sections[0].Text = "PRIVATE SCRIPT LIBRARY";
+        });
         _shallot.Edit(state => ShallotRundownEdits.RemoveFrom(state, item.Id, 1));
         var text = string.Join(" ", _history.UndoItems.Select(x => x.Description + " " + x.Area));
         Assert.DoesNotContain("PRIVATE SCRIPT", text);

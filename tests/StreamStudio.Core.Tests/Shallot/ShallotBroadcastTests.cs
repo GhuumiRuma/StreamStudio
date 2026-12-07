@@ -21,6 +21,8 @@ public sealed class ShallotBroadcastTests
         shallot.Graphics.UseTicker = true;
         var story = shallot.Selected!;
         story.Script = "PRIVATE SCRIPT THAT MUST STAY LOCAL";
+        Assert.NotNull(story.ScriptId);
+        shallot.Scripts.Single(script => script.Id == story.ScriptId).Sections[0].Text = story.Script;
         shallot.Graphics.NetworkBug = "SHALLOT 24";
         shallot.Graphics.TickerLabel = "LATEST";
         shallot.Graphics.TickerLines = ["First headline", "Second headline"];

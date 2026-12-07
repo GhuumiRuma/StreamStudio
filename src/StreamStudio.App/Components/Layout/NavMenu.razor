@@ -31,7 +31,12 @@
         <FluentNavLink Href="/" Match="NavLinkMatch.All" Icon="@(new Icons.Regular.Size20.Live())">Go Live</FluentNavLink>
         <FluentNavLink Href="/record" Icon="@(new Icons.Regular.Size20.Record())">Record</FluentNavLink>
         <FluentNavLink Href="/studio" Icon="@(new Icons.Regular.Size20.Video())">Studio</FluentNavLink>
-        <FluentNavLink Href="/shallot" Icon="@(new Icons.Regular.Size20.News())">@NewsWords.PageName</FluentNavLink>
+        <FluentNavGroup Title="@NewsWords.PageName" @bind-Expanded="_newsExpanded" Icon="@(new Icons.Regular.Size20.News())">
+            <FluentNavLink Href="/shallot" Match="NavLinkMatch.All" Icon="@(new Icons.Regular.Size20.Video())">Broadcast</FluentNavLink>
+            <FluentNavLink Href="/shallot/scripts" Icon="@(new Icons.Regular.Size20.DocumentText())">Scripts</FluentNavLink>
+            <FluentNavLink Href="/shallot/editions" Icon="@(new Icons.Regular.Size20.News())">Editions</FluentNavLink>
+            <FluentNavLink Href="/shallot/about" Icon="@(new Icons.Regular.Size20.Info())">About</FluentNavLink>
+        </FluentNavGroup>
         <FluentNavLink Href="/camera-window" Icon="@(new Icons.Regular.Size20.Camera())">Camera window</FluentNavLink>
         <FluentNavLink Href="@("#")" OnClick="OpenMagicMirror" Icon="@(new Icons.Regular.Size20.Sparkle())">@MagicMirrorWords.SidebarLabel</FluentNavLink>
         <FluentNavLink Href="/recordings" Icon="@(new Icons.Regular.Size20.Video())">Editing</FluentNavLink>
@@ -67,6 +72,7 @@
     private void OpenMagicMirror() => MagicMirror.Open();
 
     private System.Threading.Timer? _liveTimer;
+    private bool _newsExpanded = true;
     private bool _toolsExpanded = true;
     private bool _setupExpanded = true;
 
