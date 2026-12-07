@@ -1,0 +1,77 @@
+﻿@inherits SessionComponent
+
+<div class="app-shell">
+    <aside class="desktop-rail" aria-label="StorageBuddy navigation">
+        <a class="brand" href="/" aria-label="StorageBuddy files">
+            <span class="brand-mark"><span></span><span></span><span></span></span>
+            <span class="brand-name">StorageBuddy</span>
+        </a>
+
+        <nav class="rail-nav">
+            <NavLink class="nav-link" href="/" Match="NavLinkMatch.All">
+                <AppIcon Name="files" /> <span>Files</span>
+            </NavLink>
+            <NavLink class="nav-link" href="/transfers">
+                <AppIcon Name="transfers" /> <span>Transfers</span>
+                @if (Session.ActiveTransfer is not null)
+                {
+                    <span class="nav-live-dot" aria-label="A transfer is running"></span>
+                }
+            </NavLink>
+            <NavLink class="nav-link" href="/settings">
+                <AppIcon Name="settings" /> <span>Settings</span>
+            </NavLink>
+        </nav>
+
+        <div class="rail-account">
+            <span class="account-light @(Session.IsSignedIn ? "is-online" : "")" aria-hidden="true"></span>
+            <div>
+                <strong>@(Session.Connection?.ContainerName ?? "Not connected")</strong>
+                <span>@(Session.SignedInAs ?? "No account signed in")</span>
+            </div>
+        </div>
+    </aside>
+
+    <main class="app-main" tabindex="-1">
+        @Body
+    </main>
+
+    <nav class="mobile-nav" aria-label="StorageBuddy navigation">
+        <NavLink href="/" Match="NavLinkMatch.All">
+            <AppIcon Name="files" /><span>Files</span>
+        </NavLink>
+        <NavLink href="/transfers">
+            <span class="mobile-transfer-icon">
+                <AppIcon Name="transfers" />
+                @if (Session.ActiveTransfer is not null)
+                {
+                    <span class="nav-live-dot" aria-label="A transfer is running"></span>
+                }
+            </span>
+            <span>Transfers</span>
+        </NavLink>
+        <NavLink href="/settings">
+            <AppIcon Name="settings" /><span>Settings</span>
+        </NavLink>
+    </nav>
+
+    @if (Session.ActiveTransfer is { } active)
+    {
+        <section class="transfer-tray" aria-label="Current transfer">
+            <div class="transfer-tray-copy">
+                <AppIcon Name="@(active.Direction == StorageTransferDirection.Upload ? "upload" : "download")" />
+                <div>
+                    <strong>@active.Message @active.Name</strong>
+                    <span>@FormatHelpers.FormatSize(active.CompletedBytes)@if (active.TotalBytes > 0) { <text> of @FormatHelpers.FormatSize(active.TotalBytes)</text> }</span>
+                </div>
+            </div>
+            @if (active.TotalBytes > 0)
+            {
+                <progress max="100" value="@active.Percent" aria-label="@active.Name progress"></progress>
+            }
+            <button class="icon-button" type="button" title="Stop transfer" aria-label="Stop transfer" @onclick="Session.Stop">
+                <AppIcon Name="stop" />
+            </button>
+        </section>
+    }
+</div>

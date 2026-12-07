@@ -1,0 +1,316 @@
+<!--
+THESIS: StorageBuddy is a filing cabinet, not a cloud dashboard; it refuses metric cards and puts the path and files first.
+OWN-WORLD: porcelain surfaces, graphite rules, one deep-teal action color, tabbed folder marks, and a ruled transfer strip.
+STORY: Connect once, browse direct Azure storage, act on one item, and always see where a transfer is.
+FIRST VIEWPORT: A quiet location rail, breadcrumb-and-command line, then a full-width file table with an inline action sheet.
+FORM: Candidate 5 of the grounded filing and media-library structures; archival workbench; seed e52a57ce.
+-->
+@page "/"
+@inherits SessionComponent
+
+<PageTitle>StorageBuddy files</PageTitle>
+
+<div class="storage-page">
+    @if (Session.Problem is not null)
+    {
+        <div class="message message-error" role="alert">
+            <AppIcon Name="warning" />
+            <span>@Session.Problem</span>
+            <button class="message-dismiss" type="button" aria-label="Dismiss message" @onclick="Session.ClearMessages"><AppIcon Name="close" /></button>
+        </div>
+    }
+    else if (Session.Notice is not null)
+    {
+        <div class="message message-success" role="status">
+            <AppIcon Name="check" />
+            <span>@Session.Notice</span>
+            <button class="message-dismiss" type="button" aria-label="Dismiss message" @onclick="Session.ClearMessages"><AppIcon Name="close" /></button>
+        </div>
+    }
+
+    @if (Session.Connection is null)
+    {
+        <header class="welcome-heading">
+            <div>
+                <h1>Bring your storage home.</h1>
+                <p class="page-lead">Browse Azure Blob storage like a familiar file cabinet, from your Windows PC and Android device.</p>
+            </div>
+            <div class="welcome-cabinet" aria-hidden="true">
+                <span class="cabinet-tab">A</span>
+                <span class="cabinet-tab">M</span>
+                <span class="cabinet-tab">R</span>
+            </div>
+        </header>
+        <ConnectionEditor />
+    }
+    else if (!Session.IsSignedIn)
+    {
+        <section class="signed-out-panel">
+            <span class="signed-out-icon"><AppIcon Name="cloud" /></span>
+            <div>
+                <h1>Sign in to @Session.Connection.ContainerName</h1>
+                <p>Your connection details are saved on this device. Sign in with the Microsoft account that has access to this container.</p>
+                <div class="button-row">
+                    <button type="button" class="button button-primary" disabled="@Session.IsBusy" @onclick="Session.SignInAsync">
+                        @if (Session.IsBusy) { <span>@Session.Activity</span> } else { <span>Sign in with Microsoft</span> }
+                    </button>
+                    <NavLink class="button button-secondary" href="/settings">Change connection</NavLink>
+                </div>
+            </div>
+        </section>
+    }
+    else
+    {
+        <header class="explorer-heading">
+            <div>
+                <p class="account-context">@Session.Connection.ContainerName <span aria-hidden="true">/</span> @Session.SignedInAs</p>
+                <h1>@FormatHelpers.CurrentFolder(Session.Prefix)</h1>
+            </div>
+            <div class="heading-actions">
+                <button type="button" class="button button-secondary" disabled="@Session.IsBusy" @onclick="Session.RefreshAsync">
+                    <AppIcon Name="refresh" /><span>Refresh</span>
+                </button>
+                <button type="button" class="button button-secondary" disabled="@Session.IsBusy" @onclick="StartFolder">
+                    <AppIcon Name="plus" /><span>New folder</span>
+                </button>
+                <button type="button" class="button button-primary" disabled="@Session.IsBusy" @onclick="Session.UploadAsync">
+                    <AppIcon Name="upload" /><span>Upload</span>
+                </button>
+            </div>
+        </header>
+
+        <div class="path-toolbar">
+            <nav class="breadcrumb" aria-label="Current folder">
+                <button type="button" class="breadcrumb-home" @onclick="() => Session.NavigateAsync(string.Empty)">@Session.Connection.ContainerName</button>
+                @foreach (var path in BlobPath.Parents(Session.Prefix))
+                {
+                    <AppIcon Name="chevron" />
+                    <button type="button" @onclick="() => Session.NavigateAsync(path)">@BlobPath.Leaf(path)</button>
+                }
+            </nav>
+            <label class="file-search">
+                <span class="visually-hidden">Search this folder</span>
+                <AppIcon Name="search" />
+                <input type="search" placeholder="Find in this folder" autocomplete="off" @bind="_search" @bind:event="oninput" />
+                @if (_search.Length > 0)
+                {
+                    <button type="button" aria-label="Clear search" @onclick="ClearSearch"><AppIcon Name="close" /></button>
+                }
+            </label>
+        </div>
+
+        @if (_editor != EditorAction.None)
+        {
+            <section class="inline-editor @(_editor == EditorAction.Delete ? "is-danger" : "")" role="group" aria-label="@EditorLabel">
+                @if (_editor == EditorAction.Delete && Session.SelectedItem is { } deleting)
+                {
+                    <div class="editor-copy">
+                        <strong>Delete @deleting.Name?</strong>
+                        <span>@(deleting.IsFolder ? "Every file inside this folder will be removed." : "The file will be removed from this container.") This cannot be undone.</span>
+                    </div>
+                    <div class="editor-actions">
+                        <button type="button" class="button button-secondary" @onclick="CloseEditor">Keep it</button>
+                        <button type="button" class="button button-danger" disabled="@Session.IsBusy" @onclick="DeleteAsync">Delete @(@deleting.IsFolder ? "folder" : "file")</button>
+                    </div>
+                }
+                else
+                {
+                    <form class="editor-form" @onsubmit="SaveEditorAsync" @onsubmit:preventDefault>
+                        <div class="editor-copy">
+                            <label for="item-name">@EditorLabel</label>
+                            <span>@EditorHelp</span>
+                        </div>
+                        <input id="item-name" maxlength="255" autocomplete="off" spellcheck="false" @bind="_editorName" @bind:event="oninput" autofocus />
+                        <div class="editor-actions">
+                            <button type="button" class="button button-secondary" @onclick="CloseEditor">Cancel</button>
+                            <button type="submit" class="button button-primary" disabled="@(Session.IsBusy || string.IsNullOrWhiteSpace(_editorName))">@EditorButton</button>
+                        </div>
+                    </form>
+                }
+            </section>
+        }
+
+        @if (Session.SelectedItem is { } selected && _editor == EditorAction.None)
+        {
+            <section class="selection-bar" aria-label="Selected file actions">
+                <div class="selection-name">
+                    <AppIcon Name="@(selected.IsFolder ? "folder" : "file")" />
+                    <span><strong>@selected.Name</strong><small>@FormatHelpers.Kind(selected)</small></span>
+                </div>
+                <div class="selection-actions">
+                    @if (!selected.IsFolder)
+                    {
+                        <button type="button" class="button button-quiet" disabled="@Session.IsBusy" @onclick="Session.DownloadAsync"><AppIcon Name="download" /><span>Download</span></button>
+                    }
+                    <button type="button" class="button button-quiet" disabled="@Session.IsBusy" @onclick="StartRename"><AppIcon Name="rename" /><span>Rename</span></button>
+                    <button type="button" class="button button-quiet is-danger-text" disabled="@Session.IsBusy" @onclick="StartDelete"><AppIcon Name="trash" /><span>Delete</span></button>
+                </div>
+            </section>
+        }
+
+        <section class="file-surface" tabindex="0" @onkeydown="OnExplorerKeyAsync" aria-label="Files and folders">
+            @if (Session.IsBusy && Session.ActiveTransfer is null)
+            {
+                <div class="working-line" role="status"><span></span>@Session.Activity</div>
+            }
+
+            @if (VisibleItems.Count == 0)
+            {
+                <div class="empty-state">
+                    <AppIcon Name="@(_search.Length > 0 ? "search" : "folder")" />
+                    <h2>@(_search.Length > 0 ? "No matching files" : "This folder is empty")</h2>
+                    <p>@(_search.Length > 0 ? "Try a different name, or clear the search." : "Upload a file or create a folder to make it yours.")</p>
+                    @if (_search.Length == 0)
+                    {
+                        <button type="button" class="button button-primary" disabled="@Session.IsBusy" @onclick="Session.UploadAsync"><AppIcon Name="upload" />Upload files</button>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="file-table-wrap">
+                    <table class="file-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Name</th>
+                                <th scope="col" class="column-kind">Type</th>
+                                <th scope="col" class="column-modified">Modified</th>
+                                <th scope="col" class="column-size">Size</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in VisibleItems)
+                            {
+                                var rowSelected = Session.SelectedItem?.Path == item.Path;
+                                <tr class="@(rowSelected ? "is-selected" : null)" tabindex="0"
+                                    @onclick="() => Select(item)"
+                                    @ondblclick="() => OpenDefaultAsync(item)"
+                                    @onkeydown="e => OnRowKeyAsync(e, item)">
+                                    <td>
+                                        @if (item.IsFolder)
+                                        {
+                                            <button type="button" class="file-name is-folder" @onclick="() => OpenFolderAsync(item)" @onclick:stopPropagation>
+                                                <AppIcon Name="folder" /><span>@item.Name</span><AppIcon Name="chevron" Class="file-name-chevron" />
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <span class="file-name"><AppIcon Name="file" /><span>@item.Name</span></span>
+                                        }
+                                    </td>
+                                    <td class="column-kind">@FormatHelpers.Kind(item)</td>
+                                    <td class="column-modified">@FormatHelpers.FormatModified(item.ModifiedAt)</td>
+                                    <td class="column-size">@(item.IsFolder ? "-" : FormatHelpers.FormatSize(item.SizeBytes))</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+        <p class="folder-count">@VisibleItems.Count @(VisibleItems.Count == 1 ? "item" : "items")@if (_search.Length > 0) { <text> matching "@_search"</text> }</p>
+    }
+</div>
+
+@code {
+    private string _search = "";
+    private string _editorName = "";
+    private EditorAction _editor;
+
+    private IReadOnlyList<StorageEntry> VisibleItems =>
+        string.IsNullOrWhiteSpace(_search)
+            ? Session.Items
+            : Session.Items
+                .Where(item => item.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+    private string EditorLabel => _editor == EditorAction.CreateFolder ? "New folder name" : "New name";
+    private string EditorHelp => _editor == EditorAction.CreateFolder ? "Folders stay in this container." : "The file stays in this folder.";
+    private string EditorButton => _editor == EditorAction.CreateFolder ? "Create folder" : "Rename";
+
+    private void Select(StorageEntry item) => Session.Select(item);
+
+    private async Task OpenFolderAsync(StorageEntry item)
+    {
+        CloseEditor();
+        await Session.OpenFolderAsync(item);
+    }
+
+    private async Task OpenDefaultAsync(StorageEntry item)
+    {
+        Session.Select(item);
+        if (item.IsFolder)
+            await Session.OpenFolderAsync(item);
+        else
+            await Session.DownloadAsync();
+    }
+
+    private void StartFolder()
+    {
+        _editor = EditorAction.CreateFolder;
+        _editorName = "";
+        Session.Select(null);
+    }
+
+    private void StartRename()
+    {
+        if (Session.SelectedItem is null) return;
+        _editor = EditorAction.Rename;
+        _editorName = Session.SelectedItem.Name;
+    }
+
+    private void StartDelete()
+    {
+        if (Session.SelectedItem is not null) _editor = EditorAction.Delete;
+    }
+
+    private async Task SaveEditorAsync()
+    {
+        var done = _editor == EditorAction.CreateFolder
+            ? await Session.CreateFolderAsync(_editorName)
+            : await Session.RenameAsync(_editorName);
+        if (done) CloseEditor();
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (await Session.DeleteAsync()) CloseEditor();
+    }
+
+    private void CloseEditor()
+    {
+        _editor = EditorAction.None;
+        _editorName = "";
+    }
+
+    private void ClearSearch() => _search = "";
+
+    private async Task OnExplorerKeyAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Delete" && Session.SelectedItem is not null)
+            StartDelete();
+        else if (args.Key == "F2" && Session.SelectedItem is not null)
+            StartRename();
+        else if (args.CtrlKey && args.Key.Equals("u", StringComparison.OrdinalIgnoreCase))
+            await Session.UploadAsync();
+    }
+
+    private async Task OnRowKeyAsync(KeyboardEventArgs args, StorageEntry item)
+    {
+        Session.Select(item);
+        if (args.Key == "Enter")
+            await OpenDefaultAsync(item);
+        else if (args.Key == "F2")
+            StartRename();
+        else if (args.Key == "Delete")
+            StartDelete();
+    }
+
+    private enum EditorAction
+    {
+        None,
+        CreateFolder,
+        Rename,
+        Delete
+    }
+}
