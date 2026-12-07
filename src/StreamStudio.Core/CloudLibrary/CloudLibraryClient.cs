@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -72,34 +73,50 @@ public sealed class CloudLibraryClient : ICloudLibraryApi, ICloudLibraryLister
             ? await _tokens.GetTokenQuietlyAsync(cancellationToken)
                 ?? throw new CloudLibraryException(CloudProblemKind.SignInRequired, "Sign in to see your library.")
             : await _tokens.GetTokenAsync(cancellationToken);
-        using var request = new HttpRequestMessage(method, path);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: CloudLibraryJson.Options);
 
-        HttpResponseMessage response;
-        try
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            response = await _http.SendAsync(request, cancellationToken);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
-        {
-            throw new CloudLibraryException(CloudProblemKind.Unavailable, "Your library can't be reached right now.");
-        }
+            using var request = new HttpRequestMessage(method, path);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: CloudLibraryJson.Options);
 
-        using (response)
-        {
-            if (!response.IsSuccessStatusCode) throw await ProblemAsync(response, cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NoContent) return default!;
+            HttpResponseMessage response;
             try
             {
-                return await response.Content.ReadFromJsonAsync<T>(CloudLibraryJson.Options, cancellationToken)
-                    ?? throw new CloudLibraryException(CloudProblemKind.Unavailable, "Your library sent an answer that wasn't understood.");
+                response = await _http.SendAsync(request, cancellationToken);
             }
-            catch (JsonException)
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
             {
-                throw new CloudLibraryException(CloudProblemKind.Unavailable, "Your library sent an answer that wasn't understood.");
+                throw new CloudLibraryException(CloudProblemKind.Unavailable, "Your library can't be reached right now.");
+            }
+
+            if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
+            {
+                response.Dispose();
+                token = quiet
+                    ? await _tokens.GetTokenQuietlyAsync(cancellationToken, forceRefresh: true)
+                        ?? throw new CloudLibraryException(CloudProblemKind.SignInRequired, "Sign in to see your library.")
+                    : await _tokens.GetTokenAsync(cancellationToken, forceRefresh: true);
+                continue;
+            }
+
+            using (response)
+            {
+                if (!response.IsSuccessStatusCode) throw await ProblemAsync(response, cancellationToken);
+                if (response.StatusCode == HttpStatusCode.NoContent) return default!;
+                try
+                {
+                    return await response.Content.ReadFromJsonAsync<T>(CloudLibraryJson.Options, cancellationToken)
+                        ?? throw new CloudLibraryException(CloudProblemKind.Unavailable, "Your library sent an answer that wasn't understood.");
+                }
+                catch (JsonException)
+                {
+                    throw new CloudLibraryException(CloudProblemKind.Unavailable, "Your library sent an answer that wasn't understood.");
+                }
             }
         }
+
+        throw new UnreachableException();
     }
 
     private static async Task<CloudLibraryException> ProblemAsync(HttpResponseMessage response, CancellationToken cancellationToken)

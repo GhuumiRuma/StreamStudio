@@ -1,15 +1,35 @@
 using Microsoft.Identity.Client;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.CloudLibrary;
+using StreamStudio.Core.Security;
 
 namespace StreamStudio.Core.CloudLibrary;
 
-/// <summary>Microsoft sign-in for the library, in the person's own browser. The sign-in is kept in memory only: it is gone
-/// when the app closes, and it is never written to disk, logged, or given to the editor.</summary>
-public sealed class MsalCloudSignIn(ICloudAccountStore accounts) : ICloudTokenProvider, ICloudSignIn, IDisposable
+/// <summary>
+/// Microsoft sign-in for the library, in the person's own browser. The MSAL token cache stays in secrets.dat, encrypted for
+/// the current Windows account, so silent renewal can continue after Stream Studio restarts. Tokens never go to the editor.
+/// </summary>
+public sealed class MsalCloudSignIn : ICloudTokenProvider, ICloudSignIn, IDisposable
 {
+    private readonly ICloudAccountStore _accounts;
+    private readonly MsalCloudTokenCache? _cache;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IPublicClientApplication? _app;
     private string? _appKey;
+
+    public MsalCloudSignIn(ICloudAccountStore accounts)
+        : this(accounts, null, NullLogger<MsalCloudSignIn>.Instance)
+    {
+    }
+
+    public MsalCloudSignIn(ICloudAccountStore accounts, ISecretStore? secrets, ILogger<MsalCloudSignIn> logger)
+    {
+        ArgumentNullException.ThrowIfNull(accounts);
+        ArgumentNullException.ThrowIfNull(logger);
+        _accounts = accounts;
+        if (secrets is not null) _cache = new MsalCloudTokenCache(secrets, logger);
+    }
 
     public string? SignedInAs { get; private set; }
 
@@ -17,18 +37,28 @@ public sealed class MsalCloudSignIn(ICloudAccountStore accounts) : ICloudTokenPr
 
     public async Task SignInAsync(CancellationToken cancellationToken) => _ = await GetTokenAsync(cancellationToken);
 
-    public async Task<string?> GetTokenQuietlyAsync(CancellationToken cancellationToken)
+    public Task<string?> GetTokenQuietlyAsync(CancellationToken cancellationToken) =>
+        GetTokenQuietlyAsync(cancellationToken, forceRefresh: false);
+
+    public async Task<string?> GetTokenQuietlyAsync(CancellationToken cancellationToken, bool forceRefresh)
     {
-        var (app, scopes) = Prepare();
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if ((await app.GetAccountsAsync()).FirstOrDefault() is not { } account) return null;
-            return Remember(await app.AcquireTokenSilent(scopes, account).ExecuteAsync(cancellationToken));
+            var (app, scopes) = Prepare();
+            if ((await app.GetAccountsAsync()).FirstOrDefault() is not { } account)
+            {
+                ForgetName();
+                return null;
+            }
+
+            return Remember(await app.AcquireTokenSilent(scopes, account)
+                .WithForceRefresh(forceRefresh)
+                .ExecuteAsync(cancellationToken));
         }
         catch (MsalUiRequiredException)
         {
-            // Needs the person to sign in again. This never shows that by itself.
+            ForgetName();
             return null;
         }
         catch (MsalServiceException)
@@ -45,23 +75,32 @@ public sealed class MsalCloudSignIn(ICloudAccountStore accounts) : ICloudTokenPr
         }
     }
 
-    public async Task<string> GetTokenAsync(CancellationToken cancellationToken)
+    public Task<string> GetTokenAsync(CancellationToken cancellationToken) =>
+        GetTokenAsync(cancellationToken, forceRefresh: false);
+
+    public async Task<string> GetTokenAsync(CancellationToken cancellationToken, bool forceRefresh)
     {
-        var (app, scopes) = Prepare();
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            var (app, scopes) = Prepare();
             var account = (await app.GetAccountsAsync()).FirstOrDefault();
             if (account is not null)
             {
                 try
                 {
-                    return Remember(await app.AcquireTokenSilent(scopes, account).ExecuteAsync(cancellationToken));
+                    return Remember(await app.AcquireTokenSilent(scopes, account)
+                        .WithForceRefresh(forceRefresh)
+                        .ExecuteAsync(cancellationToken));
                 }
                 catch (MsalUiRequiredException)
                 {
-                    // Falls through to a visible sign-in below.
+                    ForgetName();
                 }
+            }
+            else
+            {
+                ForgetName();
             }
 
             return Remember(await SignInCoreAsync(app, scopes, cancellationToken));
@@ -87,14 +126,22 @@ public sealed class MsalCloudSignIn(ICloudAccountStore accounts) : ICloudTokenPr
         {
             if (_app is not null)
                 foreach (var account in await _app.GetAccountsAsync()) await _app.RemoveAsync(account);
-            SignedInAs = null;
         }
         finally
         {
-            _gate.Release();
+            try
+            {
+                _cache?.Clear();
+                _app = null;
+                _appKey = null;
+                SignedInAs = null;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+            Changed?.Invoke(this, EventArgs.Empty);
         }
-
-        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public void Dispose() => _gate.Dispose();
@@ -104,22 +151,25 @@ public sealed class MsalCloudSignIn(ICloudAccountStore accounts) : ICloudTokenPr
 
     private (IPublicClientApplication App, string[] Scopes) Prepare()
     {
-        var account = accounts.Current;
+        var account = _accounts.Current;
         if (!account.IsComplete)
             throw new CloudLibraryException(CloudProblemKind.SignInRequired, "Set up your cloud library first.");
 
-        var key = account.TenantId + "|" + account.ClientId;
+        var tenantId = Guid.Parse(account.TenantId.Trim()).ToString("D");
+        var clientId = Guid.Parse(account.ClientId.Trim()).ToString("D");
+        var key = tenantId + "|" + clientId;
         if (_app is null || _appKey != key)
         {
-            _app = PublicClientApplicationBuilder.Create(account.ClientId)
-                .WithAuthority($"https://login.microsoftonline.com/{account.TenantId}")
+            _app = PublicClientApplicationBuilder.Create(clientId)
+                .WithAuthority($"https://login.microsoftonline.com/{tenantId}")
                 .WithRedirectUri("http://localhost")
                 .Build();
+            _cache?.Attach(_app.UserTokenCache, key);
             _appKey = key;
-            SignedInAs = null;
+            ForgetName();
         }
 
-        return (_app, [$"api://{account.ClientId}/Library.ReadWrite"]);
+        return (_app, [$"api://{clientId}/Library.ReadWrite"]);
     }
 
     private string Remember(AuthenticationResult result)
@@ -132,5 +182,12 @@ public sealed class MsalCloudSignIn(ICloudAccountStore accounts) : ICloudTokenPr
         }
 
         return result.AccessToken;
+    }
+
+    private void ForgetName()
+    {
+        if (SignedInAs is null) return;
+        SignedInAs = null;
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 }
