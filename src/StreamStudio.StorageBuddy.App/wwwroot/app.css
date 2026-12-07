@@ -452,7 +452,7 @@ button:disabled {
 }
 
 .button-danger:hover:not(:disabled) {
-    background: #92190f;
+    background: color-mix(in srgb, var(--danger) 88%, #000);
 }
 
 .is-danger-text {

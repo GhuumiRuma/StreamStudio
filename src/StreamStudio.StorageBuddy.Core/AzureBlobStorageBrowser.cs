@@ -27,6 +27,9 @@ public sealed class AzureBlobStorageBrowser : IStorageBrowser
         }).GetBlobContainerClient(connection.ContainerName);
     }
 
+    internal AzureBlobStorageBrowser(BlobContainerClient container) =>
+        _container = container;
+
     public async Task<IReadOnlyList<StorageEntry>> ListAsync(
         string? prefix,
         CancellationToken cancellationToken)
@@ -183,7 +186,7 @@ public sealed class AzureBlobStorageBrowser : IStorageBrowser
             {
                 Conditions = new BlobRequestConditions { IfNoneMatch = ETag.All },
                 HttpHeaders = new BlobHttpHeaders { ContentType = "application/x-storagebuddy-folder" },
-                Metadata = new Dictionary<string, string> { ["storagebuddy-folder"] = "true" }
+                Metadata = new Dictionary<string, string> { ["storagebuddy_folder"] = "true" }
             }, cancellationToken);
         }
         catch (RequestFailedException ex)
@@ -224,7 +227,7 @@ public sealed class AzureBlobStorageBrowser : IStorageBrowser
         if (sourceNames.Count == 0)
             throw new StorageBuddyException(StorageProblem.NotFound, "That folder is no longer in storage.");
 
-        var copiedBlobs = new List<(string Path, ETag ETag)>();
+        var copiedBlobs = new List<(string SourcePath, string DestinationPath, ETag SourceETag, ETag DestinationETag)>();
         try
         {
             for (var index = 0; index < sourceNames.Count; index++)
@@ -232,8 +235,8 @@ public sealed class AzureBlobStorageBrowser : IStorageBrowser
                 cancellationToken.ThrowIfCancellationRequested();
                 var sourceName = sourceNames[index];
                 var targetName = destinationPrefix + sourceName[sourcePrefix.Length..];
-                var etag = await CopyBlobAsync(sourceName, targetName, cancellationToken);
-                copiedBlobs.Add((targetName, etag));
+                var copy = await CopyBlobAsync(sourceName, targetName, cancellationToken);
+                copiedBlobs.Add((sourceName, targetName, copy.SourceETag, copy.DestinationETag));
                 progress?.Report(new StorageTransferProgress(newName, index + 1, sourceNames.Count));
             }
         }
@@ -246,7 +249,7 @@ public sealed class AzureBlobStorageBrowser : IStorageBrowser
                 {
                     try
                     {
-                        await DeleteBlobAsync(copied.Path, copied.ETag, CancellationToken.None);
+                        await DeleteBlobAsync(copied.DestinationPath, copied.DestinationETag, CancellationToken.None);
                     }
                     catch (StorageBuddyException exception)
                     {
@@ -262,8 +265,8 @@ public sealed class AzureBlobStorageBrowser : IStorageBrowser
                 new AggregateException(copyProblem, rollbackProblem));
         }
 
-        foreach (var sourceName in sourceNames)
-            await DeleteBlobAsync(sourceName, cancellationToken);
+        foreach (var copied in copiedBlobs)
+            await DeleteBlobAsync(copied.SourcePath, copied.SourceETag, cancellationToken);
     }
 
     public async Task DeleteAsync(
@@ -273,7 +276,7 @@ public sealed class AzureBlobStorageBrowser : IStorageBrowser
     {
         if (!entry.IsFolder)
         {
-            await DeleteBlobAsync(BlobPath.NormalizePrefix(entry.Path), cancellationToken);
+            await DeleteBlobAsync(entry.Path, cancellationToken);
             progress?.Report(new StorageTransferProgress(entry.Name, 1, 1));
             return;
         }
@@ -288,26 +291,118 @@ public sealed class AzureBlobStorageBrowser : IStorageBrowser
 
     private async Task MoveBlobAsync(string sourceName, string destinationName, CancellationToken cancellationToken)
     {
-        await CopyBlobAsync(sourceName, destinationName, cancellationToken);
-        await DeleteBlobAsync(sourceName, cancellationToken);
+        var copy = await CopyBlobAsync(sourceName, destinationName, cancellationToken);
+        await DeleteBlobAsync(sourceName, copy.SourceETag, cancellationToken);
     }
 
-    private async Task<ETag> CopyBlobAsync(string sourceName, string destinationName, CancellationToken cancellationToken)
+    private async Task<(ETag SourceETag, ETag DestinationETag)> CopyBlobAsync(
+        string sourceName,
+        string destinationName,
+        CancellationToken cancellationToken)
     {
+        CopyFromUriOperation? copy = null;
         try
         {
             var source = _container.GetBlobClient(sourceName);
             var destination = _container.GetBlobClient(destinationName);
-            var operation = await destination.StartCopyFromUriAsync(source.Uri, new BlobCopyFromUriOptions
+            var sourceProperties = (await source.GetPropertiesAsync(
+                cancellationToken: cancellationToken)).Value;
+            copy = await destination.StartCopyFromUriAsync(source.Uri, new BlobCopyFromUriOptions
             {
+                SourceConditions = new BlobRequestConditions { IfMatch = sourceProperties.ETag },
                 DestinationConditions = new BlobRequestConditions { IfNoneMatch = ETag.All }
             }, cancellationToken);
-            await operation.WaitForCompletionAsync(cancellationToken);
-            return (await destination.GetPropertiesAsync(cancellationToken: cancellationToken)).Value.ETag;
+            await copy.WaitForCompletionAsync(cancellationToken);
+            var destinationProperties = (await destination.GetPropertiesAsync(
+                cancellationToken: cancellationToken)).Value;
+            return (sourceProperties.ETag, destinationProperties.ETag);
         }
-        catch (RequestFailedException ex)
+        catch (Exception copyProblem) when (copyProblem is RequestFailedException or OperationCanceledException)
         {
-            throw Map(ex);
+            if (copy is not null)
+            {
+                var destination = _container.GetBlobClient(destinationName);
+                try
+                {
+                    await CleanupCopyAsync(destination, copy);
+                }
+                catch (Exception cleanupProblem) when (
+                    cleanupProblem is RequestFailedException
+                        or OperationCanceledException
+                        or InvalidOperationException)
+                {
+                    throw new StorageBuddyException(
+                        StorageProblem.Unavailable,
+                        "The copy stopped, but the incomplete destination could not be cleaned up. Refresh storage before trying again.",
+                        new AggregateException(copyProblem, cleanupProblem));
+                }
+            }
+
+            if (copyProblem is RequestFailedException requestProblem)
+                throw Map(requestProblem);
+            throw;
+        }
+    }
+
+    private static async Task CleanupCopyAsync(
+        BlobClient destination,
+        CopyFromUriOperation copy)
+    {
+        var copyId = copy.Id;
+        if (string.IsNullOrWhiteSpace(copyId) || string.Equals(copyId, "NOT_SET", StringComparison.Ordinal))
+        {
+            var response = copy.GetRawResponse();
+            if (response is null
+                || !response.Headers.TryGetValue("x-ms-copy-id", out copyId)
+                || string.IsNullOrWhiteSpace(copyId))
+            {
+                throw new InvalidOperationException("Azure Storage did not return a copy identifier.");
+            }
+        }
+
+        try
+        {
+            await destination.AbortCopyFromUriAsync(
+                copyId,
+                cancellationToken: CancellationToken.None);
+        }
+        catch (RequestFailedException ex) when (ex.Status is 404)
+        {
+            return;
+        }
+        catch (RequestFailedException ex) when (ex.Status is 409 or 412)
+        {
+            // The copy completed or the destination changed while cleanup was starting.
+        }
+        catch (RequestFailedException)
+        {
+            // A properties check can still prove whether it is safe to remove the destination.
+        }
+
+        BlobProperties properties;
+        try
+        {
+            properties = (await destination.GetPropertiesAsync(
+                cancellationToken: CancellationToken.None)).Value;
+        }
+        catch (RequestFailedException ex) when (ex.Status is 404)
+        {
+            return;
+        }
+
+        if (!string.Equals(properties.CopyId, copyId, StringComparison.Ordinal))
+            return;
+
+        try
+        {
+            await destination.DeleteIfExistsAsync(
+                DeleteSnapshotsOption.IncludeSnapshots,
+                new BlobRequestConditions { IfMatch = properties.ETag },
+                cancellationToken: CancellationToken.None);
+        }
+        catch (RequestFailedException ex) when (ex.Status is 404 or 412)
+        {
+            // The destination is already gone or was updated by another client.
         }
     }
 

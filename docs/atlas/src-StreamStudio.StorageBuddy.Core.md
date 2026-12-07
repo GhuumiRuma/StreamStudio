@@ -12,3 +12,9 @@
 | [StorageConnection.cs](../../src/StreamStudio.StorageBuddy.Core/StorageConnection.cs) | Declares StorageConnection. Methods to explore: Problem, Normalize, ContainerPattern. |
 | [StorageModels.cs](../../src/StreamStudio.StorageBuddy.Core/StorageModels.cs) | Declares StorageEntry, StorageTransferProgress, StorageProblem, StorageBuddyException. |
 | [StreamStudio.StorageBuddy.Core.csproj](../../src/StreamStudio.StorageBuddy.Core/StreamStudio.StorageBuddy.Core.csproj) | Build definition for StreamStudio.StorageBuddy.Core. |
+
+## src/StreamStudio.StorageBuddy.Core/Properties
+
+| File | How to read it |
+|---|---|
+| [AssemblyInfo.cs](../../src/StreamStudio.StorageBuddy.Core/Properties/AssemblyInfo.cs) | using System.Runtime.CompilerServices; |

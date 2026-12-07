@@ -88,6 +88,11 @@ public sealed class StorageBuddySession(
         RunAsync("Signing in with Microsoft...", async token =>
         {
             var normalized = connection.Normalize();
+            Items = [];
+            SelectedItem = null;
+            Prefix = "";
+            _browser = null;
+            Notify();
             await signIn.SignInAsync(normalized, token);
             await connectionStore.SaveAsync(normalized);
             Connection = normalized;
@@ -102,7 +107,10 @@ public sealed class StorageBuddySession(
         return await RunAsync("Signing in with Microsoft...", async token =>
         {
             await signIn.SignInAsync(Connection, token);
+            Items = [];
+            SelectedItem = null;
             _browser = new AzureBlobStorageBrowser(Connection, signIn);
+            Notify();
             await LoadAsync(Prefix, token);
             Notice = "Signed in. Your files are ready.";
         });

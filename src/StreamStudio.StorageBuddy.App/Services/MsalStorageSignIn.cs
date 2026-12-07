@@ -96,15 +96,11 @@ public sealed class MsalStorageSignIn : TokenCredential, IDisposable
         await _gate.WaitAsync();
         try
         {
-            if (_application is not null)
-                foreach (var account in await _application.GetAccountsAsync())
-                    await _application.RemoveAsync(account);
-
+            if (_tokenCacheKey is not null)
+                SecureStorage.Default.Remove(_tokenCacheKey);
             _lastResult = null;
             _application = null;
             _connection = null;
-            if (_tokenCacheKey is not null)
-                SecureStorage.Default.Remove(_tokenCacheKey);
             _tokenCacheKey = null;
         }
         catch (MsalServiceException exception)
@@ -139,7 +135,7 @@ public sealed class MsalStorageSignIn : TokenCredential, IDisposable
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var account = (await application.GetAccountsAsync()).FirstOrDefault()
+            var account = _lastResult?.Account ?? (await application.GetAccountsAsync()).FirstOrDefault()
                 ?? throw new StorageBuddyException(StorageProblem.AccessDenied, "Sign in with Microsoft before opening storage.");
             var scopes = requestContext.Scopes.Length == 0 ? StorageScopes : requestContext.Scopes;
             var result = await application.AcquireTokenSilent(scopes, account).ExecuteAsync(cancellationToken);

@@ -49,8 +49,9 @@
 | File | How to read it |
 |---|---|
 | [AndroidManifest.xml](../../src/StreamStudio.StorageBuddy.App/Platforms/Android/AndroidManifest.xml) | See AndroidManifest.xml in src/StreamStudio.StorageBuddy.App/Platforms/Android. |
-| [MainActivity.cs](../../src/StreamStudio.StorageBuddy.App/Platforms/Android/MainActivity.cs) | Declares MainActivity. Methods to explore: OnActivityResult, OnNewIntent. |
+| [MainActivity.cs](../../src/StreamStudio.StorageBuddy.App/Platforms/Android/MainActivity.cs) | Declares MainActivity. Methods to explore: OnActivityResult. |
 | [MainApplication.cs](../../src/StreamStudio.StorageBuddy.App/Platforms/Android/MainApplication.cs) | Declares MainApplication. |
+| [StorageBuddyBrowserTabActivity.cs](../../src/StreamStudio.StorageBuddy.App/Platforms/Android/StorageBuddyBrowserTabActivity.cs) | Declares StorageBuddyBrowserTabActivity. |
 
 ## src/StreamStudio.StorageBuddy.App/Platforms/Android/Resources/values
 
