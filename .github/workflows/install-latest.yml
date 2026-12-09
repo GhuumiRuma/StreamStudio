@@ -1,0 +1,75 @@
+# Installs an official release on one Windows PC through a dedicated, approved self-hosted runner.
+# A GitHub-hosted runner cannot install software on a user's computer.
+#
+# Runner setup:
+#   1. Register the target PC's Actions runner with the custom label "streamstudio-deploy".
+#   2. Run that service as the Windows user who should own the per-user Stream Studio install.
+#   3. Protect the "streamstudio-deploy" environment with required reviewers.
+name: Install Stream Studio
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Latest stable release, or an exact tag such as v0.14.0'
+        required: true
+        default: latest
+        type: string
+      dry_run:
+        description: 'Download and verify only; do not run the installer'
+        required: true
+        default: true
+        type: boolean
+      force:
+        description: 'Reinstall or allow a rollback (normally false)'
+        required: true
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: streamstudio-deploy
+  cancel-in-progress: false
+
+jobs:
+  install:
+    name: Verify and install
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64, streamstudio-deploy]
+    environment: streamstudio-deploy
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_RELEASE: ${{ inputs.release }}
+      DEPLOY_DRY_RUN: ${{ inputs.dry_run }}
+      DEPLOY_FORCE: ${{ inputs.force }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify and install the release
+        run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/main') {
+              throw "Deployments run from main only (this run is on $env:GITHUB_REF)."
+          }
+
+          $parameters = @{
+              Repository = $env:GITHUB_REPOSITORY
+              Release = $env:DEPLOY_RELEASE
+              Confirm = $false
+          }
+          if ([Convert]::ToBoolean($env:DEPLOY_FORCE)) {
+              $parameters.Force = $true
+          }
+          if ([Convert]::ToBoolean($env:DEPLOY_DRY_RUN)) {
+              $parameters.WhatIf = $true
+          }
+
+          ./build/install-latest.ps1 @parameters

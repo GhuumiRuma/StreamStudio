@@ -52,7 +52,8 @@ Stream Studio runs on your own PC. These are the parts that matter most:
 - **Releases are built by GitHub**, not on a personal PC, from the code you can read here, and only after the owner approves each one.
 - **Pinned and scanned.** The build uses exact, reviewed versions of every GitHub Action, and packages only come from nuget.org. It stops if a package has a known high or critical vulnerability. Dependabot suggests updates every week, and GitHub's code scanner (CodeQL) checks every change.
 - **The video editor** is built from one fixed version of its code, with its packages checked against their fingerprints and without running their install scripts.
-- **Nothing updates itself.** A new version only reaches your PC when you download and install it.
+- **Nothing updates itself.** A new version only reaches your PC when you download and install it;
+  the optional managed workflow must be manually dispatched and approved.
 
 ## Verify your download
 
@@ -73,6 +74,12 @@ To check a file you downloaded, for example `StreamStudio-win-Setup.exe`, open *
    ```
 
    It should say the verification succeeded. If either check fails, **don't run the file**, and [tell us privately](#found-a-security-problem-tell-us-privately).
+
+The [managed deployment process](MANUAL.md#managed-deployment) performs both checks automatically.
+Its PowerShell script accepts only the fixed installer and checksum assets from a published stable
+release, requires an attestation from this repository's GitHub-hosted Release workflow on `main`, and
+will not run the installer if either check fails. Pass `-WhatIf` to download and verify without
+installing.
 
 ## If a secret leaks
 

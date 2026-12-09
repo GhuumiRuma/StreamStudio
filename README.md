@@ -9,6 +9,7 @@ Arrange a widescreen scene for Twitch and a vertical picture for TikTok from one
 | Understand the code | [Illustrated repository guide](docs/repository-guide.md): follow a live frame from the engine to the screen, then look up individual classes, files, and assets. |
 | Use a shared storage account on Windows or Android | [StorageBuddy](docs/storage-buddy/README.md): connect directly to an Azure Blob container, then upload, download, create folders, rename, and delete. |
 | Set up a stream | [First run](MANUAL.md#first-run), [arrange the TikTok picture](MANUAL.md#arrange-tiktoks-picture), or [use an existing OBS setup](MANUAL.md#my-own-obs-advanced). |
+| Install an approved release on a managed PC | [Managed deployment](MANUAL.md#managed-deployment): use a dedicated self-hosted runner or reuse the verified PowerShell process in endpoint management. |
 | Explore the product | [Full manual](MANUAL.md): scenes, sources, chat, alerts, soundboards, recordings, troubleshooting, and version history. |
 | Make a change | [Contributor guide](CONTRIBUTING.md): tools, tests, project conventions, and pull requests. |
 

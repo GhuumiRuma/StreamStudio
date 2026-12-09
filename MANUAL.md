@@ -419,6 +419,11 @@ Streamlabs: Stream Studio downloads OBS's video engine for you. (If you choose
 `StreamStudio-win-Portable.zip` is the same app without an installer: unzip it anywhere and run
 `StreamStudio.exe`.
 
+For a published release, `build/install-latest.ps1` can do the download, SHA-256 check, GitHub
+attestation check and per-user install in one process. See [Managed deployment](#managed-deployment)
+for the checks, runner setup and enterprise rollout steps. Run it only when Stream Studio is not live:
+the silent update closes the app and everything it started.
+
 **Updating to a new version:** do it when you're not live, because the installer closes Stream Studio
 and everything it started (and that would end your stream).
 
@@ -3488,6 +3493,56 @@ test** hasn't passed on that commit, or if the version's tag (like `v0.14.0`) al
 
 A fork can use the same workflow: run `pwsh build/github-security.ps1 -Repo your-name/your-fork -Apply` once
 to set up its **release** approval (it also switches on the repository's other GitHub protections).
+
+### Managed deployment
+
+A GitHub-hosted Actions runner cannot install software on your PC. The **Install Stream Studio**
+workflow instead targets one dedicated self-hosted Windows runner, and the runner runs
+`build/install-latest.ps1` as the Windows user who should own the app. The installer is a
+per-user Velopack package; running the job as `SYSTEM` or another service account installs it into
+that account's profile, not the person's profile.
+
+Set up the one-PC workflow:
+
+1. In GitHub, create the `streamstudio-deploy` environment, require an owner or deployment approver,
+   and don't add secrets to it. The job uses a short-lived `GITHUB_TOKEN` with read-only release and
+   attestation access.
+2. Register a self-hosted runner on the target PC. Give it the custom label `streamstudio-deploy`,
+   keep the standard `self-hosted`, `Windows` and `X64` labels, and run its service as the intended
+   Windows user. Treat this as a high-trust runner: it runs repository code. Give the label to only the
+   intended PC, because a shared label lets GitHub choose any matching runner.
+3. Open **Actions → Install Stream Studio → Run workflow**, keep the branch on `main` and leave
+   `dry_run` on for the first run. Select the pending `streamstudio-deploy` environment job and approve
+   it. The job downloads the latest published stable release, checks it and stops before installation.
+4. Review the run summary. To install, run the workflow again with `dry_run` off. Use `release` to
+   choose an exact stable tag such as `v0.14.0` instead of `latest`, and leave `force` off unless an
+   approved rollback or repair must reinstall an already-current or newer version.
+
+The script is also the package to reuse in Intune, Configuration Manager or another endpoint
+management product. It needs 64-bit Windows, PowerShell 7 and a current GitHub CLI with attestation
+verification support. Pin and approve the script as part of the deployment package rather than
+fetching unreviewed code at installation time. For a local test, sign in to GitHub CLI once, then
+run:
+
+```powershell
+pwsh .\build\install-latest.ps1 -WhatIf
+pwsh .\build\install-latest.ps1 -Release v0.14.0
+```
+
+Run it in the logged-on user's context, not as `SYSTEM`. When an install is needed, `-WhatIf` still
+downloads both fixed release assets, checks the SHA-256 and verifies the attestation; it only skips
+the final installer. If the selected version is already installed, the script exits without
+downloading or reinstalling. It refuses a draft, prerelease, missing release asset, checksum mismatch,
+attestation from any workflow other than `.github/workflows/release.yml` on GitHub-hosted
+infrastructure, a rollback without `-Force`, and a real install while `StreamStudio.exe` is
+running. `-Force` never bypasses the running-app check.
+
+For a fleet, use the existing enterprise endpoint-management tool rather than putting a shared
+self-hosted runner on every endpoint. Promote an exact version through test, pilot and production
+rings; keep the approval and workflow run as the change record; record the installed product
+version in the endpoint inventory; and use `-Force` only in a separately approved rollback or repair.
+The same script always selects the fixed `StreamStudio-win-Setup.exe` and
+`SHA256SUMS.txt` assets, deletes its temporary download directory and never uses a draft release.
 
 The installer puts the app in `%LOCALAPPDATA%\StreamStudio\current`, and the app keeps its downloaded
 tools, logs and browser data in `%LOCALAPPDATA%\StreamStudioData`, which updates leave alone. Next to
