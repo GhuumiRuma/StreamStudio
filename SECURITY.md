@@ -77,9 +77,9 @@ To check a file you downloaded, for example `StreamStudio-win-Setup.exe`, open *
 
 The [managed deployment process](MANUAL.md#managed-deployment) performs both checks automatically.
 Its PowerShell script accepts only the fixed installer and checksum assets from a published stable
-release, requires an attestation from this repository's GitHub-hosted Release workflow on `main`, and
-will not run the installer if either check fails. Pass `-WhatIf` to download and verify without
-installing.
+release, resolves that release's tag to its full commit SHA, requires an attestation from that exact
+commit and this repository's GitHub-hosted Release workflow on `main`, and will not run the installer
+if either check fails. Pass `-WhatIf` to download and verify without installing.
 
 ## If a secret leaks
 

@@ -3497,32 +3497,18 @@ to set up its **release** approval (it also switches on the repository's other G
 ### Managed deployment
 
 A GitHub-hosted Actions runner cannot install software on your PC. The **Install Stream Studio**
-workflow instead targets one dedicated self-hosted Windows runner, and the runner runs
-`build/install-latest.ps1` as the Windows user who should own the app. The installer is a
-per-user Velopack package; running the job as `SYSTEM` or another service account installs it into
-that account's profile, not the person's profile.
+workflow is available as an organization/enterprise deployment pattern, but a self-hosted runner is
+not currently an approved default for this repository. `GhuumiRuma/StreamStudio` is a user-owned public
+repository, where GitHub runner groups are unavailable. A label such as `streamstudio-deploy` is only
+job routing: it does **not** authorize which repository workflows can run as the PC's user. Do not
+register a repository-level runner or run this workflow against one here.
 
-Set up the one-PC workflow:
-
-1. In GitHub, create the `streamstudio-deploy` environment, require an owner or deployment approver,
-   and don't add secrets to it. The job uses a short-lived `GITHUB_TOKEN` with read-only release and
-   attestation access.
-2. Register a self-hosted runner on the target PC. Give it the custom label `streamstudio-deploy`,
-   keep the standard `self-hosted`, `Windows` and `X64` labels, and run its service as the intended
-   Windows user. Treat this as a high-trust runner: it runs repository code. Give the label to only the
-   intended PC, because a shared label lets GitHub choose any matching runner.
-3. Open **Actions → Install Stream Studio → Run workflow**, keep the branch on `main` and leave
-   `dry_run` on for the first run. Select the pending `streamstudio-deploy` environment job and approve
-   it. The job downloads the latest published stable release, checks it and stops before installation.
-4. Review the run summary. To install, run the workflow again with `dry_run` off. Use `release` to
-   choose an exact stable tag such as `v0.14.0` instead of `latest`, and leave `force` off unless an
-   approved rollback or repair must reinstall an already-current or newer version.
-
-The script is also the package to reuse in Intune, Configuration Manager or another endpoint
-management product. It needs 64-bit Windows, PowerShell 7 and a current GitHub CLI with attestation
-verification support. Pin and approve the script as part of the deployment package rather than
-fetching unreviewed code at installation time. For a local test, sign in to GitHub CLI once, then
-run:
+For managed PCs, package and approve `build/install-latest.ps1` in Intune, Configuration Manager or
+another endpoint-management product. The script needs 64-bit Windows, PowerShell 7 and a current
+GitHub CLI with attestation verification support. Pin it in the deployment package rather than
+fetching unreviewed code at installation time. The package runs in the logged-on user's context,
+not as `SYSTEM`, because the Velopack package installs per user. For a local test, sign in to GitHub
+CLI once, then run:
 
 ```powershell
 pwsh .\build\install-latest.ps1 -WhatIf
@@ -3530,12 +3516,36 @@ pwsh .\build\install-latest.ps1 -Release v0.14.0
 ```
 
 Run it in the logged-on user's context, not as `SYSTEM`. When an install is needed, `-WhatIf` still
-downloads both fixed release assets, checks the SHA-256 and verifies the attestation; it only skips
-the final installer. If the selected version is already installed, the script exits without
-downloading or reinstalling. It refuses a draft, prerelease, missing release asset, checksum mismatch,
-attestation from any workflow other than `.github/workflows/release.yml` on GitHub-hosted
-infrastructure, a rollback without `-Force`, and a real install while `StreamStudio.exe` is
-running. `-Force` never bypasses the running-app check.
+downloads both fixed release assets and checks the SHA-256. It resolves the selected release tag to
+its full commit SHA and verifies that the attestation came from that exact commit and
+`.github/workflows/release.yml` on `main` on GitHub-hosted infrastructure. Only then is the installer
+eligible to run; `-WhatIf` skips that final step. If the selected version is already installed, the
+script exits without downloading or reinstalling. It refuses a draft, prerelease, missing release
+asset, checksum mismatch, wrong source commit or workflow, a rollback without `-Force`, and a real
+install while `StreamStudio.exe` is running. `-Force` never bypasses these trust or running-app checks.
+
+If an organization or enterprise owns the repository and intentionally approves a self-hosted runner,
+use the checked-in workflow only after all of these controls are in place:
+
+1. Create an organization/enterprise runner group named `streamstudio-deploy`. Give it access only to
+   the deployment repository, and set workflow access to
+   `OWNER/REPOSITORY/.github/workflows/install-latest.yml@refs/heads/main`. Only jobs directly in that
+   workflow at that ref may use the group.
+2. Register the target PC with `--runnergroup streamstudio-deploy`; keep the standard `self-hosted`,
+   `Windows` and `X64` labels and add `streamstudio-deploy`. The workflow selects both the group and
+   labels, so a label-only runner in the repository's default group is ineligible. Run the service as
+   the Windows user who should own the app.
+3. Protect the `streamstudio-deploy` environment with required reviewers and a `main` deployment
+   branch rule, and do not add secrets. The job guard, environment and read-only token are additional
+   controls; none replaces the runner-group workflow restriction.
+4. Dispatch from `main` with `dry_run` on, approve the environment job and review the verification
+   summary before dispatching an installation with an exact release tag.
+
+If that runner-group setup is unavailable, use endpoint management as above. The other approved
+alternative is an isolated private deployment repository with no contribution or pull-request
+workflows, owner-controlled workflow dispatch, and no shared repository-level runners. Pin an
+approved copy of this script there; do not expose that deployment repository or its runner to
+untrusted workflows.
 
 For a fleet, use the existing enterprise endpoint-management tool rather than putting a shared
 self-hosted runner on every endpoint. Promote an exact version through test, pilot and production

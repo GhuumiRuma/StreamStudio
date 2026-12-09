@@ -4,8 +4,9 @@
 
 .DESCRIPTION
     Resolves a published, non-prerelease of Stream Studio, downloads its Windows installer and checksum list,
-    verifies the installer SHA-256 and GitHub build attestation, then runs the per-user Velopack installer.
-    GitHub CLI must be installed and authenticated (or GH_TOKEN/GITHUB_TOKEN must be set).
+    verifies the installer SHA-256 and GitHub build attestation for the exact commit named by the release tag,
+    then runs the per-user Velopack installer. GitHub CLI must be installed and authenticated (or
+    GH_TOKEN/GITHUB_TOKEN must be set).
 
     The installer runs in the current Windows user's context. It is not a machine-wide installer and must not
     run as SYSTEM unless SYSTEM is the intended user. A real install stops if Stream Studio is running.
@@ -93,6 +94,7 @@ function Get-ReleaseInfo {
     if ($info.tagName -notmatch '^v(?<version>\d+\.\d+\.\d+)$') {
         throw "Release tag '$($info.tagName)' is not a stable Stream Studio version tag such as v0.14.0."
     }
+    $releaseVersion = [version]$Matches.version
 
     foreach ($asset in @($InstallerAsset, $ChecksumAsset)) {
         $count = @($info.assets | Where-Object { $_.name -ceq $asset }).Count
@@ -101,9 +103,18 @@ function Get-ReleaseInfo {
         }
     }
 
+    $sourceDigest = ((Invoke-Gh -Arguments @(
+        'api', "repos/$Repository/commits/$($info.tagName)",
+        '--jq', '.sha'
+    ) -Operation "Resolving the release tag $($info.tagName) to a commit") -join "`n").Trim()
+    if ($sourceDigest -notmatch '^[0-9a-f]{40}$') {
+        throw "Release tag $($info.tagName) did not resolve to a full commit SHA."
+    }
+
     return [pscustomobject]@{
-        TagName = [string]$info.tagName
-        Version = [version]$Matches.version
+        TagName      = [string]$info.tagName
+        Version      = $releaseVersion
+        SourceDigest = $sourceDigest
     }
 }
 
@@ -247,6 +258,7 @@ try {
         '--repo', $Repository,
         '--signer-workflow', $ReleaseWorkflow,
         '--source-ref', 'refs/heads/main',
+        '--source-digest', $releaseInfo.SourceDigest,
         '--deny-self-hosted-runners'
     ) -Operation 'GitHub attestation verification'
     $attestationOutput | ForEach-Object { Write-Host $_ }

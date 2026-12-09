@@ -456,7 +456,7 @@
 |---|---|
 | [EnginePreviewScriptTests.cs](../../tests/StreamStudio.Core.Tests/Repo/EnginePreviewScriptTests.cs) | The page reads the live picture with its own copy of the layout; a mismatch would only show as a blank or garbled picture. Declares EnginePreviewScriptTests. |
 | [FaceModelPrivacyTests.cs](../../tests/StreamStudio.Core.Tests/Repo/FaceModelPrivacyTests.cs) | The face models run on Microsoft's ONNX Runtime, which writes usage notes about every model it opens to Windows' diagnostics log unless told not to. Telling it has to happen before the first model opens, so models are opened in one place that does it first, and nowhere else. Declares FaceModelPrivacyTests. |
-| [InstallLatestScriptTests.test.mjs](../../tests/StreamStudio.Core.Tests/Repo/InstallLatestScriptTests.test.mjs) | Start with: fixture; the installer verifies the release and attestation before the dry run; a wrong release checksum stops before attestation or installation. |
+| [InstallLatestScriptTests.test.mjs](../../tests/StreamStudio.Core.Tests/Repo/InstallLatestScriptTests.test.mjs) | Start with: productVersion; olderVersion; fixture. |
 | [StylesheetSyntaxTests.cs](../../tests/StreamStudio.Core.Tests/Repo/StylesheetSyntaxTests.cs) | Browsers drop invalid CSS without any error. One unclosed var( swallows every rule after it, and in the scoped-CSS bundle that includes every later component's styles. These checks catch that kind of typo in the build. Declares StylesheetSyntaxTests, StylesheetChecker. |
 
 ## tests/StreamStudio.Core.Tests
