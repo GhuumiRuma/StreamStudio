@@ -117,7 +117,7 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
     public Func<string, Task>? OnDelete { get; set; }
 
     /// <summary>Puts a file in the library that didn't come from this PC.</summary>
-    public CloudAsset Seed(CloudAssetRole role, string name, CloudAssetState state = CloudAssetState.Committed)
+    public CloudAsset Seed(CloudAssetRole role, string name, CloudAssetState state = CloudAssetState.Committed, bool readOnly = false)
     {
         var (kind, mime) = role switch
         {
@@ -133,7 +133,7 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
             MimeType = mime,
             Bytes = 1000,
             Sha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(name)))
-        }, state);
+        }, state, readOnly);
     }
 
     /// <summary>Takes a file out of the library, as if it was removed somewhere else.</summary>
@@ -201,10 +201,11 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
         Deleted.Add(assetId);
     }
 
-    private CloudAsset Add(StartUploadRequest request, CloudAssetState state)
+    private CloudAsset Add(StartUploadRequest request, CloudAssetState state, bool readOnly = false)
     {
         var asset = new CloudAsset
         {
+            ReadOnly = readOnly,
             AssetId = (++_next).ToString("x32"),
             AssetVersion = 2,
             Kind = request.Kind,

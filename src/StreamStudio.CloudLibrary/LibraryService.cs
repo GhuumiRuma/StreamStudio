@@ -89,6 +89,7 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
     public async Task<TransferGrant> DownloadAsync(string assetId, CancellationToken cancellationToken)
     {
         var asset = await FindAsync(assetId, cancellationToken);
+        RequireOwned(asset);
         if (asset.State != CloudAssetState.Committed)
             throw new LibraryException(CloudProblemKind.NotReady, "That file hasn't finished uploading.");
 
@@ -105,6 +106,7 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
     public async Task DeleteAsync(string assetId, CancellationToken cancellationToken)
     {
         var asset = await FindAsync(assetId, cancellationToken);
+        RequireOwned(asset);
         // The bytes go first: if this fails the entry stays and the delete can be tried again.
         await store.DeleteAsync(CloudLibraryRules.BlobName(asset), cancellationToken);
         await catalog.UpdateAsync(assets => assets.RemoveAll(a => a.AssetId == assetId), cancellationToken);
@@ -144,6 +146,12 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
     }
 
     private static long Used(IEnumerable<CloudAsset> assets) => assets.Sum(a => a.Bytes);
+
+    private static void RequireOwned(CloudAsset asset)
+    {
+        if (asset.ReadOnly)
+            throw new LibraryException(CloudProblemKind.Invalid, "ReelForge files are view-only here. Use ReelForge to download or remove them.");
+    }
 
     private static CloudLibraryListing Listing(IReadOnlyList<CloudAsset> assets) => new()
     {

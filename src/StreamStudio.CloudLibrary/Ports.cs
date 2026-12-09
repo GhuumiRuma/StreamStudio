@@ -1,7 +1,7 @@
 namespace StreamStudio.CloudLibrary;
 
-/// <summary>The list of everything in the library. One small document, changed only with a compare-and-swap, so two
-/// calls at once can't both spend the same space.</summary>
+/// <summary>The list of everything in the library, including discovered read-only files. StreamStudio's entries are
+/// saved in one document with a compare-and-swap, so two calls at once can't both spend the same space.</summary>
 internal interface ILibraryCatalog
 {
     Task<IReadOnlyList<CloudAsset>> ReadAsync(CancellationToken cancellationToken);

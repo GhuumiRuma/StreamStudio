@@ -753,11 +753,23 @@ Stream Studio can renew it quietly when you open a library page. Use **Sign out*
 
 Open **Cloud files** in the sidebar to see everything the library holds, like a folder window. Pick a folder
 from the list: **All files**, **Videos** (your recordings, clips and exports together), **Recordings**, **Clips**,
-**Exports**, **Sounds** or **Artwork**. Search by name or type, and sort by **Newest first**, **Oldest first**,
+**Exports**, **Sounds**, **Artwork** or **Other files**. Search by name or type, and sort by **Newest first**, **Oldest first**,
 **Name (A to Z)** or **Largest first**. Each file shows its type, size, when it was added and whether it's
 **Sending…**, **On this PC too** or **Only in your library**. A line above the files shows how much of the library
 is used. Sounds and pictures you add on Stream Studio's pages are saved on your PC under a long string of letters
 and numbers, so that's the name the library shows for them.
+
+The list also includes every file under `reelforge/uploads/` in the same private container, including
+dated subfolders and formats Stream Studio does not send. For the `sscreatorlibdata` account this is
+`https://sscreatorlibdata.blob.core.windows.net/creator-library/reelforge/uploads/`. These entries show
+**ReelForge (view only)**: use ReelForge to download or remove them. **Bring files back** and **Clear videos**
+leave them alone. Their sizes count toward the displayed usage and the space available for new uploads.
+ReelForge's generated date and random prefix are hidden from the displayed file name.
+
+An existing library needs the updated broker deployed before these files appear. From
+`src/StreamStudio.CloudLibrary`, run `func azure functionapp publish <your-existing-function-app>`.
+Keep the existing `LIBRARY_STORAGE_ACCOUNT` and `LIBRARY_CONTAINER` settings pointed at the shared
+account and container; no public access, storage keys or new sign-in permissions are needed.
 
 The list keeps itself up to date while the page is open: about every 15 seconds, every few seconds while
 something is being sent or stored, and every 30 seconds while a stream or a recording is running. **Refresh**
@@ -767,7 +779,7 @@ keeps the last list, says when it was from, and tries again after 15 seconds, th
 
 #### Which formats are sent
 
-The library keeps only a few kinds of file, so everything in it opens on any device: videos as **MP4**, sounds
+Stream Studio sends only a few kinds of file, so those copies open on any device: videos as **MP4**, sounds
 as **MP3**, and pictures as **PNG**, **JPG** (or **JPEG**) or **GIF**. **Send my files** sends every file in one
 of those formats. Stream Studio goes by what's inside a file, not by its name, so a file with the wrong ending
 is still treated as what it really is.

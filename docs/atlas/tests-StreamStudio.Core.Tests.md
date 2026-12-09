@@ -40,6 +40,7 @@
 
 | File | How to read it |
 |---|---|
+| [BlobLibraryCatalogTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/BlobLibraryCatalogTests.cs) | Declares BlobLibraryCatalogTests. Methods to explore: Blob, Every\_page\_and\_nested\_folder\_is\_listed\_even\_without\_a\_StreamStudio\_catalog, Names\_can\_repeat\_but\_ids\_are\_distinct\_stable\_and\_new\_files\_appear\_on\_refresh. |
 | [BlobObjectStoreTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/BlobObjectStoreTests.cs) | Declares BlobObjectStoreTests. Methods to explore: The\_upload\_address\_can\_list\_the\_blocks\_already\_sent, KeyService. |
 | [CloudAccountTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudAccountTests.cs) | Declares CloudAccountTests. Methods to explore: Good, A\_complete\_account\_has\_no\_problem, An\_unsafe\_address\_is\_refused. |
 | [CloudFileConverterTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudFileConverterTests.cs) | Declares CloudFileConverterTests. Methods to explore: Dispose, WriteSource, ConvertAsync. |
@@ -51,7 +52,7 @@
 | [CloudSyncJournalTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudSyncJournalTests.cs) | Declares CloudSyncJournalTests. Methods to explore: Dispose, Open, Write. |
 | [CloudSyncLiveGuardTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudSyncLiveGuardTests.cs) | Sending and bringing back never start while a stream or a recording is running, and stop when one starts, so a live broadcast never competes with the library for the disk or the connection. Declares CloudSyncLiveGuardTests. |
 | [CloudSyncRig.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudSyncRig.cs) | The cloud sync wired to stand-ins for everything outside this PC: an in-memory library, its storage, the file converter and the stream. This PC's files are real, in a folder that is removed afterwards. Declares CloudSyncRig, FakeLibraryApi, StoredFile, FakeBlockTransport, FakeConverter, FakeActivity, NoMediaLibrary. |
-| [CloudSyncServiceTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudSyncServiceTests.cs) | Declares CloudSyncServiceTests. Methods to explore: Dispose, Folder, A\_good\_file\_is\_sent\_once\_and\_not\_looked\_at\_again. |
+| [CloudSyncServiceTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudSyncServiceTests.cs) | Declares CloudSyncServiceTests. Methods to explore: Dispose, Bringing\_files\_back\_does\_not\_attempt\_to\_download\_ReelForge\_uploads, Folder. |
 | [CloudUploadEligibilityTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudUploadEligibilityTests.cs) | Declares CloudUploadEligibilityTests. Methods to explore: Dispose, InMedia, A\_format\_the\_library\_keeps\_is\_accepted\_as\_it\_is. |
 | [LibraryServiceTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/LibraryServiceTests.cs) | Declares LibraryServiceTests. Methods to explore: Service, Request, Start\_reserves\_space\_and\_grants\_a\_write\_address\_for\_one\_blob. |
 | [MsalCloudTokenCacheTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/MsalCloudTokenCacheTests.cs) | Declares MsalCloudTokenCacheTests. Methods to explore: A\_saved\_cache\_round\_trips\_for\_the\_same\_cloud\_app, A\_cache\_for\_different\_cloud\_details\_is\_removed, A\_damaged\_cache\_is\_removed\_instead\_of\_being\_used. |

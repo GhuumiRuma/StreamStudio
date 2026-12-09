@@ -73,6 +73,8 @@ public static class CloudFilesWords
 
     public const string OnlyInLibrary = "Only in your library";
 
+    public const string ReelForgeFile = "ReelForge (view only)";
+
     public const string AlmostFull = "Your library is almost full.";
 
     public const string Working = "Working…";
@@ -127,6 +129,7 @@ public static class CloudFilesWords
         CloudFolder.Exports => "Exports",
         CloudFolder.Sounds => "Sounds",
         CloudFolder.Artwork => "Artwork",
+        CloudFolder.Other => "Other files",
         _ => "Files",
     };
 

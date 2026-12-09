@@ -15,6 +15,7 @@ public enum CloudFolder
     Exports,
     Sounds,
     Artwork,
+    Other,
 }
 
 public enum CloudSort
@@ -55,7 +56,7 @@ public static class CloudFilesPresenter
 {
     /// <summary>The folders in the order the tree shows them.</summary>
     public static IReadOnlyList<CloudFolder> Tree { get; } =
-        [CloudFolder.All, CloudFolder.Videos, CloudFolder.Recordings, CloudFolder.Clips, CloudFolder.Exports, CloudFolder.Sounds, CloudFolder.Artwork];
+        [CloudFolder.All, CloudFolder.Videos, CloudFolder.Recordings, CloudFolder.Clips, CloudFolder.Exports, CloudFolder.Sounds, CloudFolder.Artwork, CloudFolder.Other];
 
     /// <summary>A folder drawn inside Videos.</summary>
     public static bool IsSubfolder(CloudFolder folder) => folder is CloudFolder.Recordings or CloudFolder.Clips or CloudFolder.Exports;
@@ -74,6 +75,7 @@ public static class CloudFilesPresenter
         CloudFolder.Exports => asset.Role == CloudAssetRole.Export,
         CloudFolder.Sounds => asset.Role == CloudAssetRole.Sound,
         CloudFolder.Artwork => asset.Role == CloudAssetRole.Artwork,
+        CloudFolder.Other => asset.Role == CloudAssetRole.File,
         _ => false,
     };
 
@@ -162,7 +164,8 @@ public static class CloudFilesPresenter
     public static string Status(CloudFileRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return !row.Ready ? CloudFilesWords.Sending : row.OnThisPc ? CloudFilesWords.OnThisPc : CloudFilesWords.OnlyInLibrary;
+        return row.Asset.ReadOnly ? CloudFilesWords.ReelForgeFile
+            : !row.Ready ? CloudFilesWords.Sending : row.OnThisPc ? CloudFilesWords.OnThisPc : CloudFilesWords.OnlyInLibrary;
     }
 
     /// <summary>What is being worked on right now, by file name, or plain "Working…" while nothing is named.</summary>
@@ -188,7 +191,7 @@ public static class CloudFilesPresenter
     public static CloudClearPlan Plan(IReadOnlyList<CloudFileRow> rows, bool includeOnlyInLibrary)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var videos = rows.Where(row => IsVideo(row.Asset)).ToList();
+        var videos = rows.Where(row => !row.Asset.ReadOnly && IsVideo(row.Asset)).ToList();
         var included = videos.Where(row => includeOnlyInLibrary || !row.OnlyInLibrary).ToList();
         var onlyInLibrary = videos.Where(row => row.OnlyInLibrary).ToList();
         return new CloudClearPlan(
