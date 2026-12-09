@@ -62,6 +62,16 @@
 .add-source-note { flex-direction: column; align-items: flex-start; }
 .add-source-note p { margin: 0; line-height: 1.45; }
 
+.camera-start-control {
+    display: grid;
+    gap: 4px;
+    padding: 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-panel-2);
+}
+.camera-start-control p { margin: 0; }
+
 .add-source-tight { margin: 0; line-height: 1.45; }
 
 .add-source-file {

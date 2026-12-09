@@ -508,18 +508,20 @@ your scenes (one click switches what viewers see), what viewers hear (your mic a
 with a level meter and a **Mute** button), a card for each platform, and the **Go live** /
 **Stop streaming** button.
 
-1. Open Stream Studio. The video engine starts by itself in the background, and the small pill at the
-   top of the sidebar says **Video engine: Ready** when it's done. (With your own OBS, OBS opens by
-   itself in the background instead. If it doesn't, click **Start OBS**.)
+1. Open Stream Studio. The video engine starts by itself in the background, and every camera starts
+   off. The small pill at the top of the sidebar says **Video engine: Ready** when it's done. (With
+   your own OBS, OBS opens by itself in the background instead. If it doesn't, click **Start OBS**.)
 2. On the **Go Live** page, turn on the platforms you want. The **Pre-flight checklist** shows anything
    that's missing.
 3. For TikTok, paste today's key into **Paste today's TikTok key** (see below).
-4. Click **Go live**. That's all: the video engine starts sending your picture, and Stream Studio
+4. When you're ready to be seen, turn on **Camera** beside **Go live**. It affects the scene viewers
+   currently see; switching scenes gives the new scene its own camera state.
+5. Click **Go live**. That's all: the video engine starts sending your picture, and Stream Studio
    passes it on to every platform. (With your own OBS, OBS starts streaming by itself if Stream Studio
    is connected to it. Otherwise, click **Start Streaming** in OBS.)
-5. Each platform card shows **Connecting**, **Live** (with uptime) or **Retrying** (with the reason).
+6. Each platform card shows **Connecting**, **Live** (with uptime) or **Retrying** (with the reason).
    If one platform fails, the others keep going, and Stream Studio keeps retrying it.
-6. Click **Stop streaming** when you're done (with your own OBS, **Stop Streaming** in OBS works too).
+7. Click **Stop streaming** when you're done (with your own OBS, **Stop Streaming** in OBS works too).
 
 The pill at the top of the sidebar only says **● Live on 2 of 2** (with how long you've been live) when
 your platforms really are getting your stream. If your picture is being sent but a platform isn't
@@ -1102,6 +1104,10 @@ once (it's ticked for sounds, so you're heard whichever scene is on). Pictures f
 are copied to `%APPDATA%\StreamStudio\obs-pictures`, so your scenes can still show them if you delete
 them from the library.
 
+Camera setup always starts with **Turn camera on** off. You must turn that switch on yourself, turn on
+**Camera** on the **Go Live** page, or press the eye in **What's in "…"** before the camera can appear.
+That choice prevents a camera from coming on automatically when Stream Studio starts or reconnects.
+
 If a scene doesn't have the Stream Studio overlay, Studio offers **Add the overlay to every scene**, so
 your stickers, goals, timers and text show up whichever scene is on. A text you've set to certain scenes
 only shows in those (see [Text & banners](#text--banners)).
@@ -1149,6 +1155,11 @@ built-in engine, **Add a source** and **Settings** also have its sound and pictu
 - If an HDR console or PC feeds the card and the picture looks washed out, turn HDR off on that
   device, or use the card's own HDR tone mapping.
 - **Advanced colour** has the colour space and colour range, in case the colours look off.
+
+Every camera scene item starts off when Stream Studio connects to its video engine. After that, camera
+visibility changes only when you use a switch or eye yourself. The **Camera** switch on **Go Live**
+changes all camera sources in the scene viewers are seeing; the eyes in Studio let you control them
+one at a time.
 
 ### Effects
 

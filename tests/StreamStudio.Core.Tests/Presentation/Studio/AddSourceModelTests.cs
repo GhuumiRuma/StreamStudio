@@ -22,6 +22,7 @@ public sealed class AddSourceModelTests
         public readonly StubInterface Studio = StubInterface.Of(StubInterface.Create<IObsStudio>());
         public readonly AddSourceModel Model;
         public ObsStudioState State = ObsStudioState.Disconnected("Stream Studio overlay");
+        public ObsNewSource? Added;
 
         public Rig(bool deviceAnswerAtOnce = true)
         {
@@ -38,6 +39,11 @@ public sealed class AddSourceModelTests
             {
                 Cancelled.Add((ObsSourceDraft)a[0]!);
                 return Task.CompletedTask;
+            });
+            Studio.On("AddSourceAsync", a =>
+            {
+                Added = (ObsNewSource)a[1]!;
+                return Task.FromResult(7);
             });
             var studio = (IObsStudio)(object)Studio;
             var history = new UndoHistory(new FakeTimeProvider(), NullLogger<UndoHistory>.Instance, () => 1);
@@ -77,6 +83,23 @@ public sealed class AddSourceModelTests
         Assert.False(state.DevicesLoading);
         Assert.NotNull(state.Draft);
         Assert.Null(state.MissingReason);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_camera_setup_switch_controls_whether_the_new_source_is_on(bool enabled)
+    {
+        using var rig = new Rig();
+        await rig.Model.OpenedAsync("Main");
+        await rig.Model.PickAsync(ObsNewSourceType.Camera, null);
+
+        Assert.False(rig.Model.State.CameraEnabled);
+        rig.Model.SetCameraEnabled(enabled);
+
+        Assert.Equal(7, await rig.Model.SubmitAsync());
+        Assert.NotNull(rig.Added);
+        Assert.Equal(enabled, rig.Added.Enabled);
     }
 
     [Fact]

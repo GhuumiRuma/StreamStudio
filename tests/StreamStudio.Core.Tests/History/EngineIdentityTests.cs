@@ -64,6 +64,14 @@ public sealed class EngineIdentityTests : IDisposable
         server.EmitStructureEvents = events;
         var controller = await ObsTestFactory.ConnectedControllerAsync(server);
         var studio = await StudioAsync(controller);
+        foreach (var scene in studio.State.Scenes)
+        {
+            foreach (var camera in scene.Items.Where(item => item.Kind == ObsSourceKind.Camera))
+            {
+                await studio.SetItemEnabledAsync(scene.Name, camera.Id, true, TestContext.Current.CancellationToken);
+            }
+        }
+
         var history = new UndoHistory(_time, NullLogger<UndoHistory>.Instance, () => Interlocked.Read(ref _session));
         var map = new EngineMap(() => Interlocked.Read(ref _session));
         var layout = new LayoutHistory(studio, _time, NullLogger<LayoutHistory>.Instance, null, history, map);

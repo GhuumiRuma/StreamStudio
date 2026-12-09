@@ -23,6 +23,10 @@ public static class GoLiveWords
     public const string CouldntStopInObs = "Couldn't stop streaming in OBS. Check OBS and try again.";
     public const string CouldntStartInObs = "Couldn't start streaming in OBS. Check OBS is open and try again.";
     public const string CouldntApply = "Couldn't apply that platform change. Check the platform details and try again.";
+    public const string CameraChanging = "Wait for the camera to finish changing.";
+    public const string CameraStarting = "Wait while Stream Studio turns the cameras off.";
+    public const string CouldntTurnCameraOn = "Couldn't turn the camera on. Try again.";
+    public const string CouldntTurnCameraOff = "Couldn't turn the camera off. Try again.";
 
     public static string LiveFor(string duration) => $"Live for {duration} · ";
 

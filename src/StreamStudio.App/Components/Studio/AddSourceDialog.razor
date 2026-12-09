@@ -98,6 +98,12 @@
 
                     @if (type == ObsNewSourceType.Camera)
                     {
+                        <div class="camera-start-control">
+                            <FluentSwitch Value="@S.CameraEnabled" ValueChanged="Model.SetCameraEnabled" Disabled="@S.Saving">
+                                Turn camera on
+                            </FluentSwitch>
+                            <p class="ss-field-hint">The camera starts off. Turn it on here, on the Go Live page, or with the eye in “What's in this scene”.</p>
+                        </div>
                         @foreach (var missing in S.Studio.MissingCameras.Where(n => S.Studio.FindInput(n) is not null && !S.Studio.IsDraft(n)).Order(StringComparer.CurrentCulture))
                         {
                             <div class="ss-note add-source-note">

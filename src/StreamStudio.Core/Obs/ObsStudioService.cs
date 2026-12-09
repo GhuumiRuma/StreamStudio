@@ -18,12 +18,14 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
 {
     internal static TimeSpan RefreshDebounce { get; set; } = TimeSpan.FromMilliseconds(150);
     internal static TimeSpan CameraRecheckDelay { get; set; } = TimeSpan.FromSeconds(1.5);
+    private const string CameraStartProblem = "A camera couldn't be turned off. Turn it off on the Studio page before you go live.";
 
     private readonly IObsConnection _obs;
     private readonly ISettingsService _settings;
     private readonly IOverlayInfo _overlay;
     private readonly ILogger<ObsStudioService> _logger;
     private readonly Lock _gate = new();
+    private readonly SemaphoreSlim _cameraStartGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly HashSet<string> _checkedCameras = new(StringComparer.Ordinal);
     private readonly HashSet<string> _camerasBeingChecked = new(StringComparer.Ordinal);
@@ -46,6 +48,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
     private bool _refreshRunning;
     private bool _collectionChanging;
     private int _generation;
+    private long _camerasOffGeneration = -1;
 
     private long _sessionStamp;
 
@@ -514,6 +517,7 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
                 parsedScenes.Add(new ObsScene(names[i].Name, names[i].Index, items));
             }
 
+            var cameraProblem = await TurnCamerasOffAtStartAsync(parsedScenes, generation, cancellationToken).ConfigureAwait(false);
             var applied = ApplyRefresh(generation, ticket, since, s =>
             {
                 var selected = s.SelectedScene is not null && parsedScenes.Any(p => p.Name == s.SelectedScene) ? s.SelectedScene : null;
@@ -537,9 +541,12 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
                     OverlaySourceName = overlayName,
                     Capabilities = _obs.Capabilities,
                     Drafts = DraftsSnapshot(s),
+                    CameraProblem = cameraProblem,
                 };
             });
             if (!applied) return;
+
+            if (cameraProblem is not null) _ = RetryRefreshLaterAsync();
 
             // New cameras are checked once per connection, so this is usually no requests at all.
             Task.Run(() => CheckCamerasQuietlyAsync(TimeSpan.Zero), CancellationToken.None).FireAndLog(_logger, "CheckCamerasQuietlyAsync");
@@ -563,6 +570,88 @@ internal sealed partial class ObsStudioService : IObsStudio, IDisposable
                 var oldest = _refreshesReading.Count == 0 ? long.MaxValue : _refreshesReading.Min();
                 _announced.RemoveAll(a => a.Seq <= oldest);
             }
+        }
+    }
+
+    /// <summary>
+    /// Cameras are hidden before the first scene snapshot of each engine session is published. Only an explicit
+    /// later change can show one, so reconnects and scene-collection changes cannot turn a camera back on by themselves.
+    /// </summary>
+    private async Task<string?> TurnCamerasOffAtStartAsync(List<ObsScene> scenes, int generation, CancellationToken cancellationToken)
+    {
+        if (Interlocked.Read(ref _camerasOffGeneration) == generation) return null;
+
+        await _cameraStartGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            lock (_gate)
+            {
+                if (generation != _generation) return null;
+                if (_camerasOffGeneration == generation) return null;
+            }
+
+            var cameras = scenes
+                .SelectMany((scene, sceneIndex) => scene.Items
+                    .Where(item => item.Kind == ObsSourceKind.Camera && item.Enabled && !State.IsDraft(item.SourceName))
+                    .Select(item => (SceneIndex: sceneIndex, Scene: scene.Name, Item: item)))
+                .ToArray();
+            if (cameras.Length == 0)
+            {
+                lock (_gate)
+                {
+                    if (generation == _generation) _camerasOffGeneration = generation;
+                }
+
+                return null;
+            }
+
+            var results = await _obs.RequestBatchAsync(
+                cameras.Select(camera => new ObsBatchRequest(new SetSceneItemEnabled(camera.Scene, camera.Item.Id, false))).ToArray(),
+                false,
+                cancellationToken).ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (generation != _generation) return null;
+            }
+
+            var failed = 0;
+            for (var i = 0; i < cameras.Length; i++)
+            {
+                if (i >= results.Count || !results[i].Success)
+                {
+                    failed++;
+                    continue;
+                }
+
+                var camera = cameras[i];
+                Confirm(s => ReplaceItem(s, camera.Scene, camera.Item.Id, item => item with { Enabled = false }));
+                var items = scenes[camera.SceneIndex].Items
+                    .Select(item => item.Id == camera.Item.Id ? item with { Enabled = false } : item)
+                    .ToArray();
+                scenes[camera.SceneIndex] = scenes[camera.SceneIndex] with { Items = items };
+            }
+
+            if (failed == 0)
+            {
+                lock (_gate)
+                {
+                    if (generation == _generation) _camerasOffGeneration = generation;
+                }
+
+                return null;
+            }
+
+            _logger.LogWarning("{CameraCount} camera source(s) could not be turned off at engine start.", failed);
+            return CameraStartProblem;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Camera sources could not be turned off at engine start.");
+            return CameraStartProblem;
+        }
+        finally
+        {
+            _cameraStartGate.Release();
         }
     }
 

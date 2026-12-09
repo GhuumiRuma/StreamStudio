@@ -216,6 +216,9 @@ public sealed record ObsStudioState(
     /// </summary>
     public IReadOnlySet<string> Drafts { get; init; } = NoDrafts;
 
+    /// <summary>Why cameras could not be put into the required off state when this engine session started.</summary>
+    public string? CameraProblem { get; init; }
+
     public bool IsDraft(string? name) => name is not null && Drafts.Contains(name);
 
     /// <summary>A scene's items as she should see them: front first, without the wizard's hidden helpers.</summary>
@@ -297,7 +300,8 @@ public sealed record ObsNewSource(
     ObsLayoutPreset? Placement = null,
     bool AddToAllScenes = false,
     string? CameraResolution = null,
-    ObsDShowSettings? DShow = null);
+    ObsDShowSettings? DShow = null,
+    bool Enabled = true);
 
 /// <summary>An item put back by undo: how to recreate the input (when OBS deleted it) and the scene item.</summary>
 public sealed record ObsItemRecipe(

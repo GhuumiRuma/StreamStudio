@@ -24,7 +24,9 @@ public sealed record GoLiveState(
     bool Busy,
     string? Problem,
     bool OfferObsUpdate,
-    bool ObsConnected);
+    bool ObsConnected,
+    bool CameraBusy = false,
+    string? CameraProblem = null);
 
 /// <summary>
 /// The Go Live page's logic: what each platform shows, the checklist, going live and stopping, and the stream keys.
@@ -50,6 +52,7 @@ public sealed class GoLiveModel : PageModel<GoLiveState>, IDisposable
     private readonly ILogger<GoLiveModel> _logger;
     private readonly ITimer _timer;
     private bool _offlineBusySeen;
+    private CameraStatus _cameraStatus;
 
     public GoLiveModel(
         ISettingsService settings,
@@ -86,6 +89,7 @@ public sealed class GoLiveModel : PageModel<GoLiveState>, IDisposable
         _offlineRecording = offlineRecording;
         _time = time;
         _logger = logger;
+        _cameraStatus = ReadCameraStatus(obsStudio.State);
 
         settings.Changed += OnAnyChanged;
         offlineRecording.Changed += OnOfflineChanged;
@@ -125,7 +129,18 @@ public sealed class GoLiveModel : PageModel<GoLiveState>, IDisposable
     public int EnabledPlatformCount => Estimate.CopyDestinations + Estimate.VerticalDestinations;
     public bool AnyVertical => Current.Destinations.Any(d => d.Enabled && d.Mode is DestinationMode.Vertical or DestinationMode.VerticalFit);
     public string HeaderText => GoLivePresenter.StatusHeader(_relay.Status, _time, BuiltIn);
-    public string? DisabledReason => GoLivePresenter.DisabledReason(Current, _tools.Status, KeyValue);
+    public string? DisabledReason
+    {
+        get
+        {
+            var reason = GoLivePresenter.DisabledReason(Current, _tools.Status, KeyValue);
+            if (reason is not null) return reason;
+            if (_obsStudio.State.Connected && _obsStudio.State.Loading) return GoLiveWords.CameraStarting;
+            if (CameraBusy) return GoLiveWords.CameraChanging;
+            return CameraProblem;
+        }
+    }
+
     public IReadOnlyList<PreflightItem> Checklist => GoLivePresenter.BuildChecklist(Current, _tools.Status, _relay.Status, _obs.Status, _overlay.ObsClientCount > 0, KeyValue, _time.GetUtcNow(), ChatOnStreamPresenter.GoLiveItems(Current, _studio.Current.Chat, _chatGuard.Report));
     public string TikTokAgeText => GoLivePresenter.TikTokKeyAge(TikTok?.KeyUpdatedAt, _time.GetUtcNow(), _relay.Status, TikTokStatus);
     public bool TikTokKeyIsFresh => TikTok?.KeyUpdatedAt is not null && _time.GetUtcNow() - TikTok.KeyUpdatedAt.Value <= TimeSpan.FromHours(12);
@@ -181,6 +196,13 @@ public sealed class GoLiveModel : PageModel<GoLiveState>, IDisposable
         _ => GoLiveWords.ConnectObs,
     };
 
+    public string? CameraSceneName => _cameraStatus.SceneName;
+    public bool CameraAvailable => _cameraStatus.CameraCount > 0;
+    public bool CameraOn => _cameraStatus.On;
+    public bool CameraBusy => State.CameraBusy;
+    public bool CanChangeCamera => CameraAvailable && _cameraStatus.Connected && !_cameraStatus.Loading && !CameraBusy;
+    public string? CameraProblem => State.CameraProblem ?? _cameraStatus.Problem;
+
     public string EstimateText => EnabledPlatformCount > 0
         ? GoLiveWords.UploadEstimate(Estimate.TotalKbps, UploadEstimateParts)
         : GoLiveWords.TurnOnPlatform;
@@ -208,6 +230,38 @@ public sealed class GoLiveModel : PageModel<GoLiveState>, IDisposable
     {
         _chatGuard.Refresh();
         await DetectEncoderAsync();
+    }
+
+    /// <summary>Shows or hides every camera in the scene viewers currently see.</summary>
+    public async Task SetCameraAsync(bool on)
+    {
+        if (CameraBusy) return;
+        var studio = _obsStudio.State;
+        var scene = studio.FindScene(studio.ProgramScene);
+        if (scene is null) return;
+
+        var cameras = CameraItems(studio, scene);
+        if (cameras.Count == 0) return;
+        var hadStartupProblem = studio.CameraProblem is not null;
+        Update(s => s with { CameraBusy = true, CameraProblem = null });
+        try
+        {
+            foreach (var camera in cameras.Where(camera => camera.Item.Enabled != on))
+            {
+                await _obsStudio.SetItemEnabledAsync(camera.SceneName, camera.Item.Id, on);
+            }
+
+            if (hadStartupProblem) await _obsStudio.RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not turn the current scene's camera {OnOrOff}.", on ? "on" : "off");
+            Update(s => s with { CameraProblem = on ? GoLiveWords.CouldntTurnCameraOn : GoLiveWords.CouldntTurnCameraOff });
+        }
+        finally
+        {
+            Update(s => s with { CameraBusy = false });
+        }
     }
 
     public void SetDraftKey(string id, string? value) => Update(s => s with { Keys = WithKey(s.Keys, id, value) });
@@ -421,7 +475,58 @@ public sealed class GoLiveModel : PageModel<GoLiveState>, IDisposable
 
     private void OnObsStudioChanged(object? sender, EventArgs e)
     {
-        var connected = _obsStudio.State.Connected;
-        Update(s => s.ObsConnected == connected ? s : s with { ObsConnected = connected });
+        var next = ReadCameraStatus(_obsStudio.State);
+        if (_cameraStatus == next) return;
+        _cameraStatus = next;
+        Update(s => s with { ObsConnected = next.Connected });
     }
+
+    private static CameraStatus ReadCameraStatus(ObsStudioState studio)
+    {
+        var scene = studio.FindScene(studio.ProgramScene);
+        IReadOnlyList<CameraItem> cameras = scene is null ? [] : CameraItems(studio, scene);
+        return new CameraStatus(
+            studio.Connected,
+            studio.Loading,
+            scene?.Name,
+            cameras.Count,
+            cameras.Any(camera => camera.Item.Enabled),
+            studio.CameraProblem);
+    }
+
+    private static IReadOnlyList<CameraItem> CameraItems(ObsStudioState studio, ObsScene scene)
+    {
+        var cameras = new List<CameraItem>();
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var scenes = new Queue<ObsScene>();
+        scenes.Enqueue(scene);
+        while (scenes.Count > 0)
+        {
+            var current = scenes.Dequeue();
+            if (!visited.Add(current.Name)) continue;
+            foreach (var item in current.Items)
+            {
+                if (item.Kind == ObsSourceKind.Scene)
+                {
+                    if (item.Enabled && studio.FindScene(item.SourceName) is { } nested) scenes.Enqueue(nested);
+                }
+                else if (item.Kind == ObsSourceKind.Camera && !studio.IsDraft(item.SourceName))
+                {
+                    cameras.Add(new CameraItem(current.Name, item));
+                }
+            }
+        }
+
+        return cameras;
+    }
+
+    private sealed record CameraItem(string SceneName, ObsSceneItem Item);
+
+    private sealed record CameraStatus(
+        bool Connected,
+        bool Loading,
+        string? SceneName,
+        int CameraCount,
+        bool On,
+        string? Problem);
 }

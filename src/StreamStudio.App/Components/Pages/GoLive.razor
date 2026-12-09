@@ -86,6 +86,12 @@
         }
     </div>
     <div class="hero-actions">
+        <div class="camera-live-control">
+            <FluentSwitch Value="@CameraOn" ValueChanged="Model.SetCameraAsync" Disabled="@(!CanChangeCamera)" title="@CameraSwitchHint">
+                Camera
+            </FluentSwitch>
+            <span class="camera-live-state">@CameraSwitchState</span>
+        </div>
         @if (ToolsMissing)
         {
             <FluentButton Appearance="Appearance.Accent" OnClick="NavigateTools">Install streaming tools</FluentButton>
@@ -104,7 +110,7 @@
         }
         @if (!ToolsMissing && GoLiveDisabledReason is not null)
         {
-            <span class="ss-muted">@GoLiveDisabledReason</span>
+            <span class="@(CameraProblem is not null ? "camera-live-problem" : "ss-muted")" role="@(CameraProblem is not null ? "alert" : "status")">@GoLiveDisabledReason</span>
         }
         @if (Busy)
         {
@@ -264,12 +270,25 @@
     private bool CanControlObs => Model.CanControlObs;
     private bool IsLive => Model.IsLive;
     private bool OfflineBusy => Model.OfflineBusy;
+    private bool CameraOn => Model.CameraOn;
+    private bool CanChangeCamera => Model.CanChangeCamera;
+    private string? CameraProblem => Model.CameraProblem;
     private string ControlButtonText => Model.ControlButtonText;
     private string BuiltInHeroText => Model.BuiltInHeroText;
     private string LiveDetailText => Model.LiveDetailText;
     private Icon? ObsButtonIcon => Model.ObsStatus.State == ObsConnectionState.Connected ? new Icons.Regular.Size20.CheckmarkCircle() : new Icons.Regular.Size20.PlugConnected();
     private string ObsButtonText => Model.ObsButtonText;
     private string EstimateText => Model.EstimateText;
+    private string CameraSwitchState => Model.CameraBusy
+        ? "Changing…"
+        : !Model.CameraAvailable
+            ? "Not in this scene"
+            : Model.CameraOn
+                ? $"On in {Model.CameraSceneName}"
+                : $"Off in {Model.CameraSceneName}";
+    private string CameraSwitchHint => !Model.CameraAvailable
+        ? "Add a camera on the Studio page for this scene."
+        : CameraProblem ?? (Model.CameraOn ? "Turn the camera off in the scene viewers see." : "Turn the camera on in the scene viewers see.");
 
     protected override Task OnInitializedAsync() => Model.StartAsync();
 

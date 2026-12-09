@@ -39,6 +39,7 @@ public sealed record AddSourceState(
     string Device,
     bool DeviceTouched,
     AddSourceCamera Camera,
+    bool CameraEnabled,
     string? PictureMediaId,
     string? FilePath,
     bool Loop,
@@ -55,7 +56,7 @@ public sealed record AddSourceState(
     int LoadVersion)
 {
     public static AddSourceState Initial { get; } = new(
-        ObsStudioState.Disconnected(""), "", null, null, "", false, null, [], false, null, "", false, AddSourceCamera.Initial,
+        ObsStudioState.Disconnected(""), "", null, null, "", false, null, [], false, null, "", false, AddSourceCamera.Initial, false,
         null, null, true, ObsSources.DefaultTextStyle, "", 0, 0, "", false, false, null, false, null, 0);
 
     public string Title => AddSourceWords.Title(Type, SceneName);
@@ -283,6 +284,7 @@ public sealed class AddSourceModel : PageModel<AddSourceState>, IDisposable
                 Device = "",
                 DeviceTouched = false,
                 Camera = AddSourceCamera.Initial,
+                CameraEnabled = false,
                 PictureMediaId = null,
                 FilePath = null,
                 Loop = true,
@@ -466,6 +468,8 @@ public sealed class AddSourceModel : PageModel<AddSourceState>, IDisposable
 
     public void SetCameraResolution(string? value) => Update(s => s with { Camera = s.Camera with { Resolution = value ?? "" } });
 
+    public void SetCameraEnabled(bool value) => Update(s => s with { CameraEnabled = value });
+
     /// <summary>One of the camera's own settings she changed: from then on they all go with the camera, even ones left as they were.</summary>
     public void SetCamera(CameraField field, object? value)
     {
@@ -590,7 +594,8 @@ public sealed class AddSourceModel : PageModel<AddSourceState>, IDisposable
                 Placement: start.PlacementFor(type),
                 AddToAllScenes: start.EveryScene && type != ObsNewSourceType.Overlay && start.Studio.Scenes.Count > 1,
                 CameraResolution: type == ObsNewSourceType.Camera ? start.Camera.Resolution : null,
-                DShow: CameraDShowForAdd(start, type));
+                DShow: CameraDShowForAdd(start, type),
+                Enabled: type != ObsNewSourceType.Camera || start.CameraEnabled);
 
             var itemId = await _changes.AddSourceAsync(start.SceneName, source, start.Draft);
             Update(s => s with { Draft = null, LoadVersion = s.LoadVersion + 1, Saving = false });
@@ -632,7 +637,10 @@ public sealed class AddSourceModel : PageModel<AddSourceState>, IDisposable
                 await CancelQuietlyAsync(draft);
             }
 
-            var itemId = await _changes.AddExistingSourceAsync(sceneName, sourceName);
+            var itemId = await _changes.AddExistingSourceAsync(
+                sceneName,
+                sourceName,
+                enabled: saving.Type != ObsNewSourceType.Camera || saving.CameraEnabled);
             Update(s => s with { Saving = false });
             return itemId;
         }

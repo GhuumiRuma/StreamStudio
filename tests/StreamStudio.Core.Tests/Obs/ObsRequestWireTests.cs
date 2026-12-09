@@ -784,6 +784,14 @@ public sealed class ObsRequestWireTests : IDisposable
         await using var _ = controller;
         using var __ = studio;
         await UntilSentAsync(server, "GetInputPropertiesListPropertyItems", 2);
+        foreach (var scene in studio.State.Scenes)
+        {
+            foreach (var camera in scene.Items.Where(item => item.Kind == ObsSourceKind.Camera))
+            {
+                await studio.SetItemEnabledAsync(scene.Name, camera.Id, true, Ct);
+            }
+        }
+
         server.ClearRequests();
 
         var found = Assert.Single(await studio.FindDuplicateDevicesAsync(Ct));

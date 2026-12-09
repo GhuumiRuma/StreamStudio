@@ -170,6 +170,46 @@ public sealed class GoLiveModelTests
     }
 
     [Fact]
+    public async Task Camera_switch_follows_the_scene_viewers_see_and_changes_only_its_cameras()
+    {
+        var rig = new Rig();
+        var liveCamera = new ObsSceneItem(1, "Camera", "dshow_input", ObsSourceKind.Camera, 0, false, false, false, ObsTransform.Identity);
+        var secondCamera = new ObsSceneItem(2, "Card", "dshow_input", ObsSourceKind.Camera, 1, false, false, false, ObsTransform.Identity);
+        var otherCamera = new ObsSceneItem(3, "Other camera", "dshow_input", ObsSourceKind.Camera, 0, true, false, false, ObsTransform.Identity);
+        var nestedScene = new ObsSceneItem(4, "Camera layout", null, ObsSourceKind.Scene, 2, true, false, false, ObsTransform.Identity);
+        var nestedCamera = new ObsSceneItem(5, "Nested camera", "dshow_input", ObsSourceKind.Camera, 0, false, false, false, ObsTransform.Identity);
+        rig.ObsStudioStub.Set("State", ObsStudioState.Disconnected("x") with
+        {
+            Connected = true,
+            Scenes =
+            [
+                new ObsScene("Live", 0, [liveCamera, secondCamera, nestedScene]),
+                new ObsScene("Other", 1, [otherCamera]),
+                new ObsScene("Camera layout", 2, [nestedCamera]),
+            ],
+            ProgramScene = "Live",
+        });
+        rig.ObsStudioStub.Raise("StateChanged");
+        var changed = new List<(string Scene, int Item, bool Enabled)>();
+        rig.ObsStudioStub.On("SetItemEnabledAsync", args =>
+        {
+            changed.Add(((string)args[0]!, (int)args[1]!, (bool)args[2]!));
+            return Task.CompletedTask;
+        });
+
+        Assert.True(rig.Model.CameraAvailable);
+        Assert.False(rig.Model.CameraOn);
+        Assert.True(rig.Model.CanChangeCamera);
+        Assert.Equal("Live", rig.Model.CameraSceneName);
+
+        await rig.Model.SetCameraAsync(true);
+
+        Assert.Equal([("Live", 1, true), ("Live", 2, true), ("Camera layout", 5, true)], changed);
+        Assert.False(rig.Model.CameraBusy);
+        Assert.Null(rig.Model.CameraProblem);
+    }
+
+    [Fact]
     public void Every_sentence_in_GoLiveWords_is_plain_words()
     {
         string[] banned = ["error", "exception", "http", "oauth", "token", "scope", "401", "null", "json"];
