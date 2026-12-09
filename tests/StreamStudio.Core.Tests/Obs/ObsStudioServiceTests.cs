@@ -417,6 +417,31 @@ public sealed class ObsStudioServiceTests : IDisposable
         Assert.Contains(studio.State.Scenes.Single().Items, i => i.SourceName == "Camera");
     }
 
+    [Fact]
+    public async Task EngineSessionStartsWithEveryCameraOffButKeepsALaterManualChoice()
+    {
+        await using var server = await FakeObsServer.StartAsync(configure: s =>
+        {
+            s.AddScene("Other");
+            s.AddInput("Camera", "dshow_input", new JsonObject { ["video_device_id"] = "device-1" }, "Scene");
+            s.AddSceneItem("Other", "Camera");
+        });
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        Assert.All(server.Scenes.SelectMany(scene => scene.Items).Where(item => item.SourceName == "Camera"), item => Assert.False(item.Enabled));
+        Assert.All(studio.State.Scenes.SelectMany(scene => scene.Items).Where(item => item.SourceName == "Camera"), item => Assert.False(item.Enabled));
+        Assert.Null(studio.State.CameraProblem);
+
+        var main = server.Scenes.Single(scene => scene.Name == "Scene").Items.Single(item => item.SourceName == "Camera");
+        await studio.SetItemEnabledAsync("Scene", main.Id, true, TestContext.Current.CancellationToken);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(studio.State.FindScene("Scene")!.Items.Single(item => item.SourceName == "Camera").Enabled);
+    }
+
     [Theory]
     [InlineData(ObsNewSourceType.Camera, "dshow_input", "video_device_id")]
     [InlineData(ObsNewSourceType.Screen, "monitor_capture", "monitor_id")]
@@ -470,6 +495,22 @@ public sealed class ObsStudioServiceTests : IDisposable
         var created = server.Payloads("CreateInput").Concat(server.Payloads("CreateSceneItem")).ToArray();
         Assert.Equal(2, created.Length);
         Assert.All(created, p => Assert.False(p.GetProperty("sceneItemEnabled").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task ACameraCanBeAddedOffInEverySceneWithoutShowingInBetween()
+    {
+        await using var server = await FakeObsServer.StartCurrentAsync(s => s.AddScene("Other"));
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+        server.ClearRequests();
+        var source = NewSource(ObsNewSourceType.Camera) with { AddToAllScenes = true, Enabled = false };
+
+        await studio.AddSourceAsync("Scene", source, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.All(server.Scenes.SelectMany(scene => scene.Items).Where(item => item.SourceName == source.Name), item => Assert.False(item.Enabled));
+        Assert.Empty(server.Payloads("SetSceneItemEnabled"));
     }
 
     [Fact]
@@ -1084,6 +1125,26 @@ public sealed class ObsStudioServiceTests : IDisposable
         var shown = Assert.Single(server.Payloads("SetSceneItemEnabled"));
         Assert.Equal(itemId, shown.GetProperty("sceneItemId").GetInt32());
         Assert.True(shown.GetProperty("sceneItemEnabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task AddExistingCameraCanStayOffAfterItIsPlaced()
+    {
+        await using var server = await FakeObsServer.StartAsync(configure: s =>
+        {
+            s.AddScene("Other");
+            s.AddInput("Camera", "dshow_input", new JsonObject { ["video_device_id"] = "device-1" }, "Scene");
+        });
+        await using var controller = await ObsTestFactory.ConnectedControllerAsync(server);
+        using var studio = CreateStudio(controller);
+        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+        server.ClearRequests();
+
+        var itemId = await studio.AddExistingSourceAsync("Other", "Camera", TestContext.Current.CancellationToken, enabled: false);
+
+        var added = Assert.Single(server.Scenes.Single(scene => scene.Name == "Other").Items, item => item.Id == itemId);
+        Assert.False(added.Enabled);
+        Assert.Empty(server.Payloads("SetSceneItemEnabled"));
     }
 
     [Fact]

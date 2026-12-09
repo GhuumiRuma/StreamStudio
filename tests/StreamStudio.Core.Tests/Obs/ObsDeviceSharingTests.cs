@@ -58,7 +58,16 @@ public sealed class ObsDeviceSharingTests : IDisposable
     {
         var controller = await ObsTestFactory.ConnectedControllerAsync(server);
         var studio = CreateStudio(controller);
-        await studio.RefreshAsync(TestContext.Current.CancellationToken);
+        var token = TestContext.Current.CancellationToken;
+        await studio.RefreshAsync(token);
+        foreach (var scene in studio.State.Scenes)
+        {
+            foreach (var camera in scene.Items.Where(item => item.Kind == ObsSourceKind.Camera))
+            {
+                await studio.SetItemEnabledAsync(scene.Name, camera.Id, true, token);
+            }
+        }
+
         return (studio, controller);
     }
 

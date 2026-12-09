@@ -82,7 +82,11 @@ public interface IObsStudio
 
     /// <summary>Like <see cref="RestoreItemAsync(ObsItemRecipe, CancellationToken)"/>, but records how far it got so a retry finishes the same item.</summary>
     Task<int> RestoreItemAsync(ObsItemRecipe recipe, ObsItemRestore progress, CancellationToken cancellationToken = default) => RestoreItemAsync(recipe, cancellationToken);
-    Task<int> AddExistingSourceAsync(string sceneName, string sourceName, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Adds a source from another scene. Visual sources are created hidden and placed before
+    /// <paramref name="enabled"/> decides whether viewers see them.
+    /// </summary>
+    Task<int> AddExistingSourceAsync(string sceneName, string sourceName, CancellationToken cancellationToken = default, bool enabled = true);
     Task SetTransformAsync(string sceneName, int itemId, ObsTransform transform, CancellationToken cancellationToken = default);
 
     /// <summary>

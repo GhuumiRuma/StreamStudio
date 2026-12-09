@@ -32,12 +32,12 @@ public sealed partial class EngineChanges
     }
 
     /// <summary>Puts a source that is already in another scene into this one. Returns the new item's id.</summary>
-    public Task<int> AddExistingSourceAsync(string scene, string sourceName, CancellationToken cancellationToken = default)
+    public Task<int> AddExistingSourceAsync(string scene, string sourceName, CancellationToken cancellationToken = default, bool enabled = true)
     {
         var description = Described(scene, HistoryWords.AddedSource(sourceName));
         return _history.RunActionAsync(SourcesArea, description, async ct =>
         {
-            var id = await _studio.AddExistingSourceAsync(scene, sourceName, ct).ConfigureAwait(false);
+            var id = await _studio.AddExistingSourceAsync(scene, sourceName, ct, enabled).ConfigureAwait(false);
             if (id > 0) RecordAddedItems(description, [_map.Item(_map.Scene(scene), id, _map.Source(sourceName))], everywhere: false);
             return id;
         }, cancellationToken);

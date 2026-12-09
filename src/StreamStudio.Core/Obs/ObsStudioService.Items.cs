@@ -199,7 +199,7 @@ internal sealed partial class ObsStudioService
         return id;
     }
 
-    public async Task<int> AddExistingSourceAsync(string sceneName, string sourceName, CancellationToken cancellationToken = default)
+    public async Task<int> AddExistingSourceAsync(string sceneName, string sourceName, CancellationToken cancellationToken = default, bool enabled = true)
     {
         RequireConnected();
         if (string.Equals(sourceName, State.OverlaySourceName, StringComparison.Ordinal))
@@ -209,8 +209,8 @@ internal sealed partial class ObsStudioService
             return overlayItem;
         }
 
-        // A shared source goes where it is in another scene (a camera stays in its corner), just under the overlay. It's
-        // created hidden and shown once it's there, so viewers never see it jump.
+        // A shared source goes where it is in another scene (a camera stays in its corner), just under the overlay.
+        // It is created hidden, then shown only once it is in place and the streamer asked for it.
         var state = State;
         var audioOnly = state.FindInput(sourceName) is { } input && ObsSources.IsAudioOnly(input.SourceKind);
         var model = audioOnly
@@ -236,7 +236,10 @@ internal sealed partial class ObsStudioService
             }
 
             await MoveUnderOverlayAsync(sceneName, itemId, cancellationToken).ConfigureAwait(false);
-            await _obs.SendAsync(new SetSceneItemEnabled(sceneName, itemId, true), cancellationToken).ConfigureAwait(false);
+            if (enabled)
+            {
+                await _obs.SendAsync(new SetSceneItemEnabled(sceneName, itemId, true), cancellationToken).ConfigureAwait(false);
+            }
         }
 
         await CatchUpAsync(cancellationToken).ConfigureAwait(false);
@@ -582,8 +585,11 @@ internal sealed partial class ObsStudioService
             await MoveUnderOverlayAsync(sceneName, itemId, cancellationToken).ConfigureAwait(false);
         }
 
-        // Shown only once it's in place, so viewers never see it jump.
-        await _obs.SendAsync(new SetSceneItemEnabled(sceneName, itemId, true), cancellationToken).ConfigureAwait(false);
+        // Shown only once it's in place, and only when the streamer asked for it.
+        if (source.Enabled)
+        {
+            await _obs.SendAsync(new SetSceneItemEnabled(sceneName, itemId, true), cancellationToken).ConfigureAwait(false);
+        }
 
         // A draft keeps its own name until the rest worked, so a failed add can still be cancelled by that name.
         if (renameDraftFrom is not null)
@@ -603,7 +609,7 @@ internal sealed partial class ObsStudioService
             var others = State.Scenes.Where(s => !string.Equals(s.Name, sceneName, StringComparison.Ordinal) && !s.Contains(name)).Select(s => s.Name).ToArray();
             if (others.Length > 0)
             {
-                await AddToOtherScenesAsync(others, name, sceneName, itemId, ObsSources.IsAudioOnly(ObsSources.KindFor(source.Type)), cancellationToken).ConfigureAwait(false);
+                await AddToOtherScenesAsync(others, name, sceneName, itemId, ObsSources.IsAudioOnly(ObsSources.KindFor(source.Type)), source.Enabled, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -618,9 +624,9 @@ internal sealed partial class ObsStudioService
 
     /// <summary>
     /// Shares a new source into other scenes at the same spot as in <paramref name="sceneName"/>, just under the overlay.
-    /// Visual sources are created hidden, placed, then shown, so viewers never see one appear full size in a corner first.
+    /// Visual sources are created hidden and placed first. They are shown only when <paramref name="enabled"/> is true.
     /// </summary>
-    private async Task AddToOtherScenesAsync(string[] others, string sourceName, string sceneName, int itemId, bool audioOnly, CancellationToken cancellationToken)
+    private async Task AddToOtherScenesAsync(string[] others, string sourceName, string sceneName, int itemId, bool audioOnly, bool enabled, CancellationToken cancellationToken)
     {
         ObsTransform? placed = null;
         if (!audioOnly)
@@ -654,7 +660,10 @@ internal sealed partial class ObsStudioService
         }
 
         follow.AddRange(await UnderOverlayMovesAsync(added, cancellationToken).ConfigureAwait(false));
-        follow.AddRange(added.Select(a => new ObsBatchRequest(new SetSceneItemEnabled(a.Scene, a.ItemId, true))));
+        if (enabled)
+        {
+            follow.AddRange(added.Select(a => new ObsBatchRequest(new SetSceneItemEnabled(a.Scene, a.ItemId, true))));
+        }
         if (follow.Count > 0) await _obs.RequestBatchAsync(follow, false, cancellationToken).ConfigureAwait(false);
     }
 
