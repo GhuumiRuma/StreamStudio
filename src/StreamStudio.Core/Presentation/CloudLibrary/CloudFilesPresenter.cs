@@ -5,7 +5,7 @@ using StreamStudio.Core.Presentation.Recording;
 
 namespace StreamStudio.Core.Presentation.CloudLibrary;
 
-/// <summary>The folders in the Cloud files tree. Videos holds all three kinds of video; every other folder holds one kind.</summary>
+/// <summary>The folders in the Cloud files tree. Videos holds recordings, clips, exports and reels.</summary>
 public enum CloudFolder
 {
     All,
@@ -16,6 +16,7 @@ public enum CloudFolder
     Sounds,
     Artwork,
     Other,
+    Reels,
 }
 
 public enum CloudSort
@@ -56,15 +57,15 @@ public static class CloudFilesPresenter
 {
     /// <summary>The folders in the order the tree shows them.</summary>
     public static IReadOnlyList<CloudFolder> Tree { get; } =
-        [CloudFolder.All, CloudFolder.Videos, CloudFolder.Recordings, CloudFolder.Clips, CloudFolder.Exports, CloudFolder.Sounds, CloudFolder.Artwork, CloudFolder.Other];
+        [CloudFolder.All, CloudFolder.Videos, CloudFolder.Recordings, CloudFolder.Clips, CloudFolder.Exports, CloudFolder.Reels, CloudFolder.Sounds, CloudFolder.Artwork, CloudFolder.Other];
 
     /// <summary>A folder drawn inside Videos.</summary>
-    public static bool IsSubfolder(CloudFolder folder) => folder is CloudFolder.Recordings or CloudFolder.Clips or CloudFolder.Exports;
+    public static bool IsSubfolder(CloudFolder folder) => folder is CloudFolder.Recordings or CloudFolder.Clips or CloudFolder.Exports or CloudFolder.Reels;
 
-    /// <summary>Videos, or one of the folders inside it. These are the folders where Resync videos and Clear videos are offered.</summary>
-    public static bool IsVideoFolder(CloudFolder folder) => folder == CloudFolder.Videos || IsSubfolder(folder);
+    /// <summary>The folders where Resync videos and Clear videos are offered. Reels are managed in ReelForge.</summary>
+    public static bool IsVideoFolder(CloudFolder folder) => folder == CloudFolder.Videos || (IsSubfolder(folder) && folder != CloudFolder.Reels);
 
-    public static bool IsVideo(CloudAsset asset) => asset.Role is CloudAssetRole.Recording or CloudAssetRole.Clip or CloudAssetRole.Export;
+    public static bool IsVideo(CloudAsset asset) => asset.Role is CloudAssetRole.Recording or CloudAssetRole.Clip or CloudAssetRole.Export or CloudAssetRole.Reel;
 
     public static bool InFolder(CloudAsset asset, CloudFolder folder) => folder switch
     {
@@ -73,6 +74,7 @@ public static class CloudFilesPresenter
         CloudFolder.Recordings => asset.Role == CloudAssetRole.Recording,
         CloudFolder.Clips => asset.Role == CloudAssetRole.Clip,
         CloudFolder.Exports => asset.Role == CloudAssetRole.Export,
+        CloudFolder.Reels => asset.Role == CloudAssetRole.Reel,
         CloudFolder.Sounds => asset.Role == CloudAssetRole.Sound,
         CloudFolder.Artwork => asset.Role == CloudAssetRole.Artwork,
         CloudFolder.Other => asset.Role == CloudAssetRole.File,
@@ -164,8 +166,9 @@ public static class CloudFilesPresenter
     public static string Status(CloudFileRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return row.Asset.ReadOnly ? CloudFilesWords.ReelForgeFile
-            : !row.Ready ? CloudFilesWords.Sending : row.OnThisPc ? CloudFilesWords.OnThisPc : CloudFilesWords.OnlyInLibrary;
+        return !row.Ready ? CloudFilesWords.Sending
+            : row.Asset.ReadOnly || row.Asset.Role == CloudAssetRole.Reel ? CloudFilesWords.ReelForgeFile
+            : row.OnThisPc ? CloudFilesWords.OnThisPc : CloudFilesWords.OnlyInLibrary;
     }
 
     /// <summary>What is being worked on right now, by file name, or plain "Working…" while nothing is named.</summary>
@@ -191,7 +194,7 @@ public static class CloudFilesPresenter
     public static CloudClearPlan Plan(IReadOnlyList<CloudFileRow> rows, bool includeOnlyInLibrary)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var videos = rows.Where(row => !row.Asset.ReadOnly && IsVideo(row.Asset)).ToList();
+        var videos = rows.Where(row => !row.Asset.ReadOnly && row.Asset.Role != CloudAssetRole.Reel && IsVideo(row.Asset)).ToList();
         var included = videos.Where(row => includeOnlyInLibrary || !row.OnlyInLibrary).ToList();
         var onlyInLibrary = videos.Where(row => row.OnlyInLibrary).ToList();
         return new CloudClearPlan(

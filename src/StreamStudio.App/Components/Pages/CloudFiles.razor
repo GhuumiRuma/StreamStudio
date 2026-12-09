@@ -181,10 +181,14 @@
                                 <p class="ss-field-hint">@CloudFilesWords.ResyncHint</p>
                             </div>
                             <div class="cloud-files-action">
-                                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Delete())" Disabled="@(busy || CloudFilesPresenter.Count(state.Rows, CloudFolder.Videos) == 0)" OnClick="OpenClear">@CloudFilesWords.Clear</FluentButton>
+                                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Delete())" Disabled="@(busy || CloudFilesPresenter.Plan(state.Rows, true).Count == 0)" OnClick="OpenClear">@CloudFilesWords.Clear</FluentButton>
                                 <p class="ss-field-hint">@CloudFilesWords.ClearHint</p>
                             </div>
                         </div>
+                    }
+                    @if (state.Folder == CloudFolder.Reels)
+                    {
+                        <p class="ss-field-hint">@CloudFilesWords.ReelsHint</p>
                     }
                     <CloudFilesList Rows="@state.Rows" Folder="@state.Folder" Search="@state.Search" Sort="@state.Sort" />
                 </div>
@@ -224,7 +228,7 @@
 
 @code {
     private static readonly CloudFolder[] TopFolders = [CloudFolder.All, CloudFolder.Videos, CloudFolder.Sounds, CloudFolder.Artwork, CloudFolder.Other];
-    private static readonly CloudFolder[] VideoFolders = [CloudFolder.Recordings, CloudFolder.Clips, CloudFolder.Exports];
+    private static readonly CloudFolder[] VideoFolders = [CloudFolder.Recordings, CloudFolder.Clips, CloudFolder.Exports, CloudFolder.Reels];
     private static readonly Icon FolderIcon = new Icons.Regular.Size16.Folder();
     private static readonly Icon OpenFolderIcon = new Icons.Regular.Size16.FolderOpen();
     private static readonly Icon InfoIcon = new Icons.Regular.Size16.Info();

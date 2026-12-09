@@ -44,11 +44,12 @@ public sealed class CloudSyncClearResyncTests : IDisposable
         var export = _rig.Api.Seed(CloudAssetRole.Export, "c.mp4");
         var sound = _rig.Api.Seed(CloudAssetRole.Sound, "d.mp3");
         var artwork = _rig.Api.Seed(CloudAssetRole.Artwork, "e.png");
+        var reel = _rig.Api.Seed(CloudAssetRole.Reel, "f.mp4");
 
         Assert.True(await _rig.Service.ClearVideosAsync(_rig.Api.Assets, includeOnlyInLibrary: true, CancellationToken.None));
 
         Assert.Equal(new[] { recording.AssetId, clip.AssetId, export.AssetId }, _rig.Api.Deleted);
-        Assert.Equal(new[] { sound.AssetId, artwork.AssetId }, _rig.Api.Assets.Select(a => a.AssetId).ToArray());
+        Assert.Equal(new[] { sound.AssetId, artwork.AssetId, reel.AssetId }, _rig.Api.Assets.Select(a => a.AssetId).ToArray());
         Assert.Equal("Removed 3 videos from your library.", _rig.Service.Status.Message);
     }
 

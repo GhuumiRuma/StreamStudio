@@ -74,17 +74,23 @@ public sealed class CloudFilesPresenterTests
     [Fact]
     public void ReelForge_files_are_visible_but_never_included_in_a_cleanup_plan()
     {
-        var video = Asset("rf-video", "Clip.webm", CloudAssetRole.Export) with { ReadOnly = true };
+        var video = Asset("rf-video", "Clip.webm", CloudAssetRole.Reel) with { ReadOnly = true };
+        var managed = Asset("rf-managed", "New reel.mp4", CloudAssetRole.Reel);
         var project = Asset("rf-project", "Project.rf", CloudAssetRole.File, kind: CloudAssetKind.File,
             mime: "application/octet-stream") with { ReadOnly = true };
-        var rows = RowsOf(video, project);
+        var rows = RowsOf(video, project, managed);
 
-        Assert.Equal(2, CloudFilesPresenter.Visible(rows, CloudFolder.All, "", CloudSort.Name).Count);
-        Assert.Single(CloudFilesPresenter.Visible(rows, CloudFolder.Videos, "", CloudSort.Name));
+        Assert.Equal(3, CloudFilesPresenter.Visible(rows, CloudFolder.All, "", CloudSort.Name).Count);
+        Assert.Equal(2, CloudFilesPresenter.Visible(rows, CloudFolder.Videos, "", CloudSort.Name).Count);
+        AssertIds(["rf-video", "rf-managed"], CloudFilesPresenter.Visible(rows, CloudFolder.Reels, "", CloudSort.Name));
+        Assert.Equal(2, CloudFilesPresenter.Count(rows, CloudFolder.Reels));
+        Assert.Empty(CloudFilesPresenter.Visible(rows, CloudFolder.Exports, "", CloudSort.Name));
         Assert.Single(CloudFilesPresenter.Visible(rows, CloudFolder.Other, "", CloudSort.Name));
         Assert.Single(CloudFilesPresenter.Visible(rows, CloudFolder.All, "Project", CloudSort.Name));
         Assert.All(rows, row => Assert.Equal(CloudFilesWords.ReelForgeFile, CloudFilesPresenter.Status(row)));
         Assert.Empty(CloudFilesPresenter.Plan(rows, includeOnlyInLibrary: true).Assets);
+        Assert.Equal(CloudFilesWords.Sending,
+            CloudFilesPresenter.Status(RowOf(managed with { State = CloudAssetState.Pending })));
     }
 
     [Theory]
@@ -93,6 +99,7 @@ public sealed class CloudFilesPresenterTests
     [InlineData(CloudFolder.Recordings, true, true)]
     [InlineData(CloudFolder.Clips, true, true)]
     [InlineData(CloudFolder.Exports, true, true)]
+    [InlineData(CloudFolder.Reels, true, false)]
     [InlineData(CloudFolder.Sounds, false, false)]
     [InlineData(CloudFolder.Artwork, false, false)]
     public void Only_the_video_folders_offer_resync_and_clear(CloudFolder folder, bool subfolder, bool videoFolder)
@@ -114,6 +121,7 @@ public sealed class CloudFilesPresenterTests
     [InlineData(CloudAssetRole.Recording, "All,Videos,Recordings")]
     [InlineData(CloudAssetRole.Clip, "All,Videos,Clips")]
     [InlineData(CloudAssetRole.Export, "All,Videos,Exports")]
+    [InlineData(CloudAssetRole.Reel, "All,Videos,Reels")]
     [InlineData(CloudAssetRole.Sound, "All,Sounds")]
     [InlineData(CloudAssetRole.Artwork, "All,Artwork")]
     public void A_file_is_in_All_files_and_in_the_folders_of_its_own_kind(CloudAssetRole role, string folders)

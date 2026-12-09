@@ -78,6 +78,7 @@ public sealed class CloudLibraryClient : ICloudLibraryApi, ICloudLibraryLister
         {
             using var request = new HttpRequestMessage(method, path);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            request.Headers.Add(CloudLibraryCapabilities.HeaderName, CloudLibraryCapabilities.Reels);
             if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: CloudLibraryJson.Options);
 
             HttpResponseMessage response;
