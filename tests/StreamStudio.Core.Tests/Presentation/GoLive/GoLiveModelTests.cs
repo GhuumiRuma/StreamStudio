@@ -210,6 +210,58 @@ public sealed class GoLiveModelTests
     }
 
     [Fact]
+    public async Task Camera_trouble_holds_back_going_live_but_never_stopping()
+    {
+        var rig = new Rig();
+        rig.Model.SetEnabled(DestinationSettings.YouTubeId, true);
+        rig.Model.SetDraftKey(DestinationSettings.YouTubeId, "abcd-efgh-ijkl-mnop");
+        var camera = new ObsSceneItem(1, "Camera", "dshow_input", ObsSourceKind.Camera, 0, true, false, false, ObsTransform.Identity);
+        var studio = ObsStudioState.Disconnected("x") with { Connected = true, Scenes = [new ObsScene("Live", 0, [camera])], ProgramScene = "Live" };
+        rig.ObsStudioStub.Set("State", studio);
+        rig.ObsStudioStub.Raise("StateChanged");
+        rig.ObsStudioStub.On("SetItemEnabledAsync", _ => throw new InvalidOperationException("boom"));
+        Assert.Null(rig.Model.DisabledReason);
+
+        await rig.Model.SetCameraAsync(false);
+        Assert.Equal(GoLiveWords.CouldntTurnCameraOff, rig.Model.DisabledReason);
+
+        rig.ObsStub.Set("Status", ObsStatus.Disconnected with { State = ObsConnectionState.Connected, Streaming = true });
+        Assert.True(rig.Model.IsLive);
+        Assert.Null(rig.Model.DisabledReason);
+        Assert.Equal(GoLiveWords.CouldntTurnCameraOff, rig.Model.CameraProblem);
+
+        rig.ObsStudioStub.Set("State", studio with { Loading = true, CameraProblem = "A camera couldn't be turned off." });
+        rig.ObsStudioStub.Raise("StateChanged");
+        Assert.Null(rig.Model.DisabledReason);
+    }
+
+    [Fact]
+    public async Task A_failed_camera_switch_stops_holding_back_go_live_once_viewers_see_a_scene_without_it()
+    {
+        var rig = new Rig();
+        var camera = new ObsSceneItem(1, "Camera", "dshow_input", ObsSourceKind.Camera, 0, false, false, false, ObsTransform.Identity);
+        var studio = ObsStudioState.Disconnected("x") with
+        {
+            Connected = true,
+            Scenes = [new ObsScene("Live", 0, [camera]), new ObsScene("Be right back", 1, [])],
+            ProgramScene = "Live",
+        };
+        rig.ObsStudioStub.Set("State", studio);
+        rig.ObsStudioStub.Raise("StateChanged");
+        rig.ObsStudioStub.On("SetItemEnabledAsync", _ => throw new InvalidOperationException("boom"));
+
+        await rig.Model.SetCameraAsync(true);
+        rig.ObsStudioStub.Set("State", studio with { Loading = true });
+        rig.ObsStudioStub.Raise("StateChanged");
+        Assert.Equal(GoLiveWords.CouldntTurnCameraOn, rig.Model.CameraProblem);
+
+        rig.ObsStudioStub.Set("State", studio with { ProgramScene = "Be right back" });
+        rig.ObsStudioStub.Raise("StateChanged");
+        Assert.False(rig.Model.CanChangeCamera);
+        Assert.Null(rig.Model.CameraProblem);
+    }
+
+    [Fact]
     public void Every_sentence_in_GoLiveWords_is_plain_words()
     {
         string[] banned = ["error", "exception", "http", "oauth", "token", "scope", "401", "null", "json"];

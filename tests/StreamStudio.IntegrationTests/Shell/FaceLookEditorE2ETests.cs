@@ -376,6 +376,24 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         () => (document.querySelector('section.quick-makeup')?.textContent || '').replace(/\s+/g, ' ').trim()
         """;
 
+    /// <summary>What the Camera switch beside Go live says, once it can be used (empty until then).</summary>
+    private const string CameraSwitchStateScript = """
+        () => {
+            const control = document.querySelector('.camera-live-control');
+            const sw = control?.querySelector('fluent-switch');
+            return !!sw && !sw.hasAttribute('disabled') ? (control.querySelector('.camera-live-state')?.textContent || '').trim() : '';
+        }
+        """;
+
+    private const string ClickCameraSwitchScript = """
+        () => {
+            const sw = document.querySelector('.camera-live-control fluent-switch');
+            if (!sw || sw.hasAttribute('disabled')) return false;
+            sw.click();
+            return true;
+        }
+        """;
+
     private string _faceFile = "logo.png";
 
     protected override string RootPrefix => "ss-look-";
@@ -439,6 +457,7 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
     private async Task MagicMirrorAsync(CancellationToken ct)
     {
         await NavigateAsync("/");
+        await TurnCameraOnAsync(ct);
         await WaitForAsync("() => !!document.querySelector('section.quick-makeup')", TimeSpan.FromSeconds(90), "the camera to be in the picture", ct);
         Assert.True(await Page.EvaluateAsync<bool>("""
             label => { const link = [...document.querySelectorAll('nav *')].filter(el => (el.textContent || '').trim() === label).pop(); if (!link) return false; link.click(); return true; }
@@ -510,6 +529,7 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
     private async Task QuickSwitchAsync(CancellationToken ct)
     {
         await NavigateAsync("/");
+        await TurnCameraOnAsync(ct);
         await WaitForAsync("() => !!document.querySelector('section.quick-makeup')", TimeSpan.FromSeconds(90), "the Makeup switch on Go Live (a camera has to be in the picture)", ct);
         Assert.Equal(FaceLookWords.Title, await Page.EvaluateAsync<string>("() => (document.querySelector('section.quick-makeup .quick-makeup-title')?.textContent || '').trim()"));
         await WaitUiAsync(QuickRowIsScript, "the camera's makeup to be off", ct, new object[] { CameraItem, false, false });
@@ -809,6 +829,17 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
 
     private Task WaitUiAsync(string expression, string what, CancellationToken ct, object? arg = null) =>
         WaitForAsync(expression, TimeSpan.FromSeconds(20), what, ct, arg);
+
+    /// <summary>Every camera starts off when the engine connects, so she turns hers on with the Camera switch on Go Live.</summary>
+    private async Task TurnCameraOnAsync(CancellationToken ct)
+    {
+        await WaitForAsync("() => (" + CameraSwitchStateScript + ")() !== ''", TimeSpan.FromSeconds(90), "the Camera switch on Go Live", ct);
+        var state = await Page.EvaluateAsync<string>(CameraSwitchStateScript);
+        Assert.StartsWith("Off in ", state, StringComparison.Ordinal);
+        Assert.False(await Page.EvaluateAsync<bool>("() => !!document.querySelector('section.quick-makeup')"), "The Makeup switch showed while the camera was off.");
+        await ClickAsync(ClickCameraSwitchScript, null, "turn the camera on");
+        await WaitForAsync("() => (" + CameraSwitchStateScript + ")().startsWith('On in ')", TimeSpan.FromSeconds(30), "the camera to be on", ct);
+    }
 
     private async Task ClickAsync(string script, object? arg, string what) =>
         Assert.True(await Page.EvaluateAsync<bool>(script, arg), $"Couldn't {what}.");

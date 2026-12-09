@@ -134,7 +134,8 @@ public sealed class GoLiveModel : PageModel<GoLiveState>, IDisposable
         get
         {
             var reason = GoLivePresenter.DisabledReason(Current, _tools.Status, KeyValue);
-            if (reason is not null) return reason;
+            // The camera only holds back going live: Stop streaming must always work.
+            if (reason is not null || IsLive) return reason;
             if (_obsStudio.State.Connected && _obsStudio.State.Loading) return GoLiveWords.CameraStarting;
             if (CameraBusy) return GoLiveWords.CameraChanging;
             return CameraProblem;
@@ -476,9 +477,12 @@ public sealed class GoLiveModel : PageModel<GoLiveState>, IDisposable
     private void OnObsStudioChanged(object? sender, EventArgs e)
     {
         var next = ReadCameraStatus(_obsStudio.State);
-        if (_cameraStatus == next) return;
+        var previous = _cameraStatus;
+        if (previous == next) return;
         _cameraStatus = next;
-        Update(s => s with { ObsConnected = next.Connected });
+        // A switch that failed belongs to the cameras it was tried on, so it can't hold back Go live once they're gone.
+        var sameCameras = next.CameraCount > 0 && next.Connected == previous.Connected && next.SceneName == previous.SceneName;
+        Update(s => s with { ObsConnected = next.Connected, CameraProblem = sameCameras ? s.CameraProblem : null });
     }
 
     private static CameraStatus ReadCameraStatus(ObsStudioState studio)
