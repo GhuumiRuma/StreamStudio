@@ -6,7 +6,7 @@
 
 | File | How to read it |
 |---|---|
-| [BlobLibraryCatalog.cs](../../src/StreamStudio.CloudLibrary/BlobLibraryCatalog.cs) | Declares BlobLibraryCatalog. Methods to explore: ReadAsync, UpdateAsync, UploadNamePattern. |
+| [BlobLibraryCatalog.cs](../../src/StreamStudio.CloudLibrary/BlobLibraryCatalog.cs) | Declares BlobLibraryCatalog. Methods to explore: ReadAsync, ReadOnlyBlobNameAsync, UpdateAsync. |
 | [BlobObjectStore.cs](../../src/StreamStudio.CloudLibrary/BlobObjectStore.cs) | Writes and reads the private container with the Function's own managed identity. The only thing that leaves is a signed address for one object that lasts an hour and is good for one job. Declares BlobObjectStore. |
 | [LibraryException.cs](../../src/StreamStudio.CloudLibrary/LibraryException.cs) | A refusal the caller can be told about, in plain words. It never carries a token, a signed address or a path. Declares LibraryException. |
 | [LibraryFunctions.cs](../../src/StreamStudio.CloudLibrary/LibraryFunctions.cs) | Declares LibraryFunctions. Methods to explore: ListAsync, StartAsync, RegrantAsync. |

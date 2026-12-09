@@ -20,7 +20,8 @@ public enum CloudAssetRole
     Sound,
     Artwork,
     Export,
-    File
+    File,
+    Reel
 }
 
 public enum CloudAssetState
@@ -132,4 +133,14 @@ public static class CloudLibraryJson
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
+}
+
+public static class CloudLibraryCapabilities
+{
+    public const string HeaderName = "X-StreamStudio-Library-Capabilities";
+    public const string Reels = "reels";
+
+    public static bool SupportsReels(IEnumerable<string> values) =>
+        values.SelectMany(value => value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .Contains(Reels, StringComparer.OrdinalIgnoreCase);
 }

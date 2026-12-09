@@ -26,7 +26,7 @@ public sealed class BlobLibraryCatalogTests
         var assets = await catalog.ReadAsync(CancellationToken.None);
 
         Assert.Equal(["Clip.mp4", "project.rf", "empty.txt"], assets.Select(a => a.Name));
-        Assert.Equal(CloudAssetRole.Export, assets[0].Role);
+        Assert.Equal(CloudAssetRole.Reel, assets[0].Role);
         Assert.Equal(CloudAssetKind.File, assets[1].Kind);
         Assert.Equal(CloudAssetRole.File, assets[1].Role);
         Assert.Equal(0, assets[2].Bytes);
@@ -76,21 +76,38 @@ public sealed class BlobLibraryCatalogTests
     }
 
     [Fact]
-    public async Task ReelForge_files_cannot_be_downloaded_or_deleted_through_StreamStudio()
+    public async Task ReelForge_files_can_be_downloaded_from_their_original_path_but_never_changed()
     {
-        var container = new Container([Blob("clip.mp4", "video/mp4")]);
+        var container = new Container([Blob("same.mp4", "video/mp4")],
+            [Blob("nested/20261208120000-abc123-clip.mp4", "video/mp4")]);
         var store = new LibraryServiceTests.MemoryStore();
         var service = new LibraryService(new BlobLibraryCatalog(container), store, TimeProvider.System);
-        var asset = Assert.Single((await service.ListAsync(CancellationToken.None)).Assets);
-        store.Lengths[CloudLibraryRules.BlobName(asset)] = 100;
+        var asset = (await service.ListAsync(CancellationToken.None)).Assets[1];
 
-        var download = await Assert.ThrowsAsync<LibraryException>(() => service.DownloadAsync(asset.AssetId, CancellationToken.None));
+        var download = await service.DownloadAsync(asset.AssetId, CancellationToken.None);
         var delete = await Assert.ThrowsAsync<LibraryException>(() => service.DeleteAsync(asset.AssetId, CancellationToken.None));
+        var regrant = await Assert.ThrowsAsync<LibraryException>(() => service.RegrantAsync(asset.AssetId, CancellationToken.None));
+        var complete = await Assert.ThrowsAsync<LibraryException>(() => service.CompleteAsync(asset.AssetId, CancellationToken.None));
 
-        Assert.Equal(CloudProblemKind.Invalid, download.Kind);
+        Assert.Equal($"read:{BlobLibraryCatalog.ReelForgePrefix}nested/20261208120000-abc123-clip.mp4", download.Url);
+        Assert.Equal(asset.AssetId, download.AssetId);
         Assert.Equal(CloudProblemKind.Invalid, delete.Kind);
-        Assert.Single(store.Lengths);
+        Assert.Equal(CloudProblemKind.Invalid, regrant.Kind);
+        Assert.Equal(CloudProblemKind.Invalid, complete.Kind);
+        Assert.Empty(store.Lengths);
+        Assert.Empty(store.Sealed);
         Assert.Null(container.Catalog.Saved);
+    }
+
+    [Fact]
+    public async Task External_download_resolution_never_accepts_a_missing_id_or_a_blob_path()
+    {
+        var container = new Container([Blob("clip.mp4", "video/mp4"), Blob("folder/")]);
+        var catalog = new BlobLibraryCatalog(container);
+        var first = Assert.Single(await catalog.ReadAsync(CancellationToken.None));
+        container.Pages.Clear();
+        await Assert.ThrowsAsync<LibraryException>(() => catalog.ReadOnlyBlobNameAsync(first.AssetId, CancellationToken.None));
+        await Assert.ThrowsAsync<LibraryException>(() => catalog.ReadOnlyBlobNameAsync("reelforge/uploads/clip.mp4", CancellationToken.None));
     }
 
     [Fact]

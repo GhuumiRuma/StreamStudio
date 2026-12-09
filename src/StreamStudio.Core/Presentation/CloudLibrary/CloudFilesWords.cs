@@ -75,6 +75,8 @@ public static class CloudFilesWords
 
     public const string ReelForgeFile = "ReelForge (view only)";
 
+    public const string ReelsHint = "Videos from ReelForge appear here. Open ReelForge to download or manage them. Sending, bringing files back and clearing videos in Stream Studio leave reels alone.";
+
     public const string AlmostFull = "Your library is almost full.";
 
     public const string Working = "Working…";
@@ -87,7 +89,7 @@ public static class CloudFilesWords
 
     public const string Clear = "Clear videos…";
 
-    public const string ClearHint = "Removes your videos from the library. Files on this PC stay where they are.";
+    public const string ClearHint = "Removes recordings, clips and exports from the library. Reels and files on this PC stay where they are.";
 
     public const string ClearTitle = "Clear your videos?";
 
@@ -127,6 +129,7 @@ public static class CloudFilesWords
         CloudFolder.Recordings => "Recordings",
         CloudFolder.Clips => "Clips",
         CloudFolder.Exports => "Exports",
+        CloudFolder.Reels => "Reels",
         CloudFolder.Sounds => "Sounds",
         CloudFolder.Artwork => "Artwork",
         CloudFolder.Other => "Other files",

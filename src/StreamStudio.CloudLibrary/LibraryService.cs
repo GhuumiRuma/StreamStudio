@@ -58,6 +58,7 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
     public async Task<TransferGrant> RegrantAsync(string assetId, CancellationToken cancellationToken)
     {
         var asset = await FindAsync(assetId, cancellationToken);
+        RequireOwned(asset);
         if (asset.State != CloudAssetState.Pending)
             throw new LibraryException(CloudProblemKind.Invalid, "That file has already been uploaded.");
         return await WriteGrantAsync(asset, cancellationToken);
@@ -66,6 +67,7 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
     public async Task<CloudAsset> CompleteAsync(string assetId, CancellationToken cancellationToken)
     {
         var asset = await FindAsync(assetId, cancellationToken);
+        RequireOwned(asset);
         if (asset.State == CloudAssetState.Committed) return asset;
 
         var name = CloudLibraryRules.BlobName(asset);
@@ -89,16 +91,18 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
     public async Task<TransferGrant> DownloadAsync(string assetId, CancellationToken cancellationToken)
     {
         var asset = await FindAsync(assetId, cancellationToken);
-        RequireOwned(asset);
         if (asset.State != CloudAssetState.Committed)
             throw new LibraryException(CloudProblemKind.NotReady, "That file hasn't finished uploading.");
 
         var expires = clock.GetUtcNow() + CloudLibraryRules.GrantLifetime;
+        var blobName = asset.ReadOnly
+            ? await catalog.ReadOnlyBlobNameAsync(assetId, cancellationToken)
+            : CloudLibraryRules.BlobName(asset);
         return new TransferGrant
         {
             AssetId = asset.AssetId,
             AssetVersion = asset.AssetVersion,
-            Url = await store.ReadUrlAsync(CloudLibraryRules.BlobName(asset), expires, cancellationToken),
+            Url = await store.ReadUrlAsync(blobName, expires, cancellationToken),
             ExpiresAt = expires
         };
     }
@@ -150,7 +154,7 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
     private static void RequireOwned(CloudAsset asset)
     {
         if (asset.ReadOnly)
-            throw new LibraryException(CloudProblemKind.Invalid, "ReelForge files are view-only here. Use ReelForge to download or remove them.");
+            throw new LibraryException(CloudProblemKind.Invalid, "That file belongs to ReelForge and can't be changed here.");
     }
 
     private static CloudLibraryListing Listing(IReadOnlyList<CloudAsset> assets) => new()

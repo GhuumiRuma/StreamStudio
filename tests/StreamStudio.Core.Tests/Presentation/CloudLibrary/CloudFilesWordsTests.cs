@@ -125,6 +125,7 @@ public sealed class CloudFilesWordsTests
     [InlineData(CloudFolder.Recordings, "Recordings")]
     [InlineData(CloudFolder.Clips, "Clips")]
     [InlineData(CloudFolder.Exports, "Exports")]
+    [InlineData(CloudFolder.Reels, "Reels")]
     [InlineData(CloudFolder.Sounds, "Sounds")]
     [InlineData(CloudFolder.Artwork, "Artwork")]
     public void Each_folder_has_its_own_name(CloudFolder folder, string expected)

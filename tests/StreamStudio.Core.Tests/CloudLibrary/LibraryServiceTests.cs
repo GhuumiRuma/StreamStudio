@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.CloudLibrary;
+using System.Text.Json;
 
 namespace StreamStudio.Core.Tests.CloudLibrary;
 
@@ -35,6 +36,7 @@ public sealed class LibraryServiceTests
 
     [Theory]
     [InlineData(CloudAssetKind.Video, CloudAssetRole.Clip, "video/mp4", "Clip.mp4", ".mp4")]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Reel, "video/mp4", "Reel.mp4", ".mp4")]
     [InlineData(CloudAssetKind.Audio, CloudAssetRole.Sound, "audio/mpeg", "Cheer.mp3", ".mp3")]
     [InlineData(CloudAssetKind.Image, CloudAssetRole.Artwork, "image/png", "Logo.png", ".png")]
     [InlineData(CloudAssetKind.Image, CloudAssetRole.Artwork, "image/jpeg", "Photo.jpeg", ".jpg")]
@@ -106,6 +108,10 @@ public sealed class LibraryServiceTests
         var service = Service();
         await Assert.ThrowsAsync<LibraryException>(() => service.StartAsync(Request() with { MimeType = "application/x-msdownload" }, CancellationToken.None));
         await Assert.ThrowsAsync<LibraryException>(() => service.StartAsync(Request() with { Role = CloudAssetRole.Sound }, CancellationToken.None));
+        await Assert.ThrowsAsync<LibraryException>(() => service.StartAsync(Request() with
+        {
+            Kind = CloudAssetKind.Audio, Role = CloudAssetRole.Reel, MimeType = "audio/mpeg", Name = "Sound.mp3"
+        }, CancellationToken.None));
         await Assert.ThrowsAsync<LibraryException>(() => service.StartAsync(Request() with { Sha256 = "nothex" }, CancellationToken.None));
         await Assert.ThrowsAsync<LibraryException>(() => service.StartAsync(Request(CloudLibraryRules.MaxAssetBytes + 1), CancellationToken.None));
     }
@@ -141,6 +147,67 @@ public sealed class LibraryServiceTests
         Assert.Contains(CloudLibraryRules.BlobName(started.Asset), _store.Sealed);
         Assert.Null((await service.StartAsync(Request(), CancellationToken.None)).Grant);
     }
+
+    [Fact]
+    public async Task Reels_complete_resume_download_and_delete_without_changing_other_roles()
+    {
+        var service = Service();
+        var request = Request() with { Role = CloudAssetRole.Reel };
+        var reel = await service.StartAsync(request, CancellationToken.None);
+        var recording = await service.StartAsync(Request(), CancellationToken.None);
+        Assert.NotEqual(recording.Asset.AssetId, reel.Asset.AssetId);
+        Assert.Equal(reel.Grant, await service.RegrantAsync(reel.Asset.AssetId, CancellationToken.None));
+        _store.Lengths[CloudLibraryRules.BlobName(reel.Asset)] = request.Bytes;
+
+        var committed = await service.CompleteAsync(reel.Asset.AssetId, CancellationToken.None);
+
+        Assert.Equal(CloudAssetRole.Reel, committed.Role);
+        Assert.Null((await service.StartAsync(request, CancellationToken.None)).Grant);
+        Assert.Equal($"read:{CloudLibraryRules.BlobName(reel.Asset)}",
+            (await service.DownloadAsync(reel.Asset.AssetId, CancellationToken.None)).Url);
+        await service.DeleteAsync(reel.Asset.AssetId, CancellationToken.None);
+        Assert.Equal(recording.Asset, Assert.Single((await service.ListAsync(CancellationToken.None)).Assets));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reels_are_projected_for_legacy_clients_without_rewriting_the_catalog(bool supportsReels)
+    {
+        var service = Service();
+        var started = await service.StartAsync(Request() with { Role = CloudAssetRole.Reel }, CancellationToken.None);
+        var recording = await service.StartAsync(Request(), CancellationToken.None);
+        var listing = await service.ListAsync(CancellationToken.None);
+        var expected = supportsReels ? CloudAssetRole.Reel : CloudAssetRole.Export;
+
+        var uploadResponse = Assert.IsType<StartUploadResponse>(LibraryFunctions.ResponseForClient(started, supportsReels));
+        var listResponse = Assert.IsType<CloudLibraryListing>(LibraryFunctions.ResponseForClient(listing, supportsReels));
+        var assetResponse = Assert.IsType<CloudAsset>(LibraryFunctions.ResponseForClient(started.Asset, supportsReels));
+
+        Assert.All(new[] { uploadResponse.Asset, listResponse.Assets[0], assetResponse }, asset =>
+        {
+            Assert.Equal(expected, asset.Role);
+            Assert.Equal(!supportsReels, asset.ReadOnly);
+        });
+        Assert.Equal(started.Grant, uploadResponse.Grant);
+        Assert.Equal(listing.UsedBytes, listResponse.UsedBytes);
+        Assert.Equal(listing.LimitBytes, listResponse.LimitBytes);
+        Assert.Equal(recording.Asset, listResponse.Assets[1]);
+        var json = JsonSerializer.Serialize(listResponse, CloudLibraryJson.Options);
+        Assert.Contains(supportsReels ? "\"role\":\"reel\"" : "\"role\":\"export\"", json);
+        Assert.Equal(listResponse.Assets, JsonSerializer.Deserialize<CloudLibraryListing>(json, CloudLibraryJson.Options)!.Assets);
+        Assert.Equal(CloudAssetRole.Reel, (await service.ListAsync(CancellationToken.None)).Assets[0].Role);
+        Assert.False(started.Asset.ReadOnly);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("something-else", false)]
+    [InlineData("not-reels", false)]
+    [InlineData("reels", true)]
+    [InlineData("other, REELS ", true)]
+    public void Reels_require_an_explicit_capability(string value, bool expected) =>
+        Assert.Equal(expected, CloudLibraryCapabilities.SupportsReels([value]));
 
     [Fact]
     public async Task Complete_before_the_bytes_arrive_is_not_ready_and_a_wrong_length_is_thrown_away()
@@ -201,6 +268,9 @@ public sealed class LibraryServiceTests
 
         public Task<IReadOnlyList<CloudAsset>> ReadAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<CloudAsset>>(_assets.ToList());
+
+        public Task<string> ReadOnlyBlobNameAsync(string assetId, CancellationToken cancellationToken) =>
+            throw new LibraryException(CloudProblemKind.NotFound, "That file isn't in the library.");
 
         public Task<T> UpdateAsync<T>(Func<List<CloudAsset>, T> change, CancellationToken cancellationToken)
         {

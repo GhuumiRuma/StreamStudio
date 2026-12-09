@@ -60,7 +60,12 @@ internal sealed class LibraryFunctions(OwnerAuthenticator authenticator, Library
             await authenticator.CheckAsync(values?.SingleOrDefault());
             var result = await action();
             var response = request.CreateResponse(success);
-            if (result is not null) await WriteJsonAsync(response, result);
+            if (result is not null)
+            {
+                request.Headers.TryGetValues(CloudLibraryCapabilities.HeaderName, out var capabilities);
+                await WriteJsonAsync(response, ResponseForClient(result,
+                    CloudLibraryCapabilities.SupportsReels(capabilities ?? [])));
+            }
             return response;
         }
         catch (LibraryException ex)
@@ -77,6 +82,18 @@ internal sealed class LibraryFunctions(OwnerAuthenticator authenticator, Library
             return await ProblemAsync(request, CloudProblemKind.Unavailable, "Your library is unavailable right now. Try again later.");
         }
     }
+
+    // Older clients reject unknown enum values. Only the response is projected; stored roles stay intact.
+    internal static object ResponseForClient(object value, bool supportsReels) => supportsReels ? value : value switch
+    {
+        CloudAsset asset => LegacyAsset(asset),
+        CloudLibraryListing listing => listing with { Assets = listing.Assets.Select(LegacyAsset).ToArray() },
+        StartUploadResponse started => started with { Asset = LegacyAsset(started.Asset) },
+        _ => value
+    };
+
+    private static CloudAsset LegacyAsset(CloudAsset asset) =>
+        asset.Role == CloudAssetRole.Reel ? asset with { Role = CloudAssetRole.Export, ReadOnly = true } : asset;
 
     private static async Task<HttpResponseData> ProblemAsync(HttpRequestData request, CloudProblemKind kind, string message)
     {

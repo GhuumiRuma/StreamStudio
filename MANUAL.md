@@ -754,8 +754,8 @@ Stream Studio can renew it quietly when you open a library page. Use **Sign out*
 #### See what's in your library
 
 Open **Cloud files** in the sidebar to see everything the library holds, like a folder window. Pick a folder
-from the list: **All files**, **Videos** (your recordings, clips and exports together), **Recordings**, **Clips**,
-**Exports**, **Sounds**, **Artwork** or **Other files**. Search by name or type, and sort by **Newest first**, **Oldest first**,
+from the list: **All files**, **Videos** (your recordings, clips, exports and reels together), **Recordings**, **Clips**,
+**Exports**, **Reels**, **Sounds**, **Artwork** or **Other files**. Search by name or type, and sort by **Newest first**, **Oldest first**,
 **Name (A to Z)** or **Largest first**. Each file shows its type, size, when it was added and whether it's
 **Sending…**, **On this PC too** or **Only in your library**. A line above the files shows how much of the library
 is used. Sounds and pictures you add on Stream Studio's pages are saved on your PC under a long string of letters
@@ -764,14 +764,28 @@ and numbers, so that's the name the library shows for them.
 The list also includes every file under `reelforge/uploads/` in the same private container, including
 dated subfolders and formats Stream Studio does not send. For the `sscreatorlibdata` account this is
 `https://sscreatorlibdata.blob.core.windows.net/creator-library/reelforge/uploads/`. These entries show
-**ReelForge (view only)**: use ReelForge to download or remove them. **Bring files back** and **Clear videos**
+**ReelForge (view only)**: open ReelForge to work with them. **Bring files back** and **Clear videos**
 leave them alone. Their sizes count toward the displayed usage and the space available for new uploads.
 ReelForge's generated date and random prefix are hidden from the displayed file name.
+
+**Reels** holds videos uploaded by ReelForge, both new uploads through the shared library and existing videos
+under `reelforge/uploads/`. Existing files stay exactly where they are; no migration is needed. Connect ReelForge
+with the same Stream Studio setup code and Microsoft account to browse the same library. Reels are view-only
+in Stream Studio: **Bring files back**, **Resync videos** and **Clear videos** leave them alone. Open ReelForge
+to download or manage them. Existing uploads can be downloaded there, but not removed through the shared broker.
 
 An existing library needs the updated broker deployed before these files appear. From
 `src/StreamStudio.CloudLibrary`, run `func azure functionapp publish <your-existing-function-app>`.
 Keep the existing `LIBRARY_STORAGE_ACCOUNT` and `LIBRARY_CONTAINER` settings pointed at the shared
 account and container; no public access, storage keys or new sign-in permissions are needed.
+The updated broker keeps older clients working by showing reels as view-only exports unless a client sends
+`X-StreamStudio-Library-Capabilities: reels`. Updated Stream Studio and ReelForge send this header and see the
+`reel` role instead. Catalog entries keep their actual role; the compatibility view does not rewrite files.
+For ReelForge on Android, the same Microsoft app registration also needs the mobile redirect
+`io.github.monicariverawork.reelforge://oauth2redirect` (and
+`io.github.monicariverawork.reelforge.experimental://oauth2redirect` for the experimental build);
+keep Stream Studio's `http://localhost` redirect as well. Shared-library sign-in in ReelForge currently uses
+the native Android app, not the browser; it needs no browser CORS changes.
 
 The list keeps itself up to date while the page is open: about every 15 seconds, every few seconds while
 something is being sent or stored, and every 30 seconds while a stream or a recording is running. **Refresh**

@@ -235,7 +235,8 @@ public sealed class CloudSyncService(
     private async Task<string?> BringBackCoreAsync(CancellationToken cancellationToken)
     {
         var listing = await api.ListAsync(cancellationToken);
-        foreach (var asset in listing.Assets.Where(a => !a.ReadOnly && a.State == CloudAssetState.Committed && !journal.Has(a.AssetId)))
+        foreach (var asset in listing.Assets.Where(a => !a.ReadOnly && a.Role != CloudAssetRole.Reel
+            && a.State == CloudAssetState.Committed && !journal.Has(a.AssetId)))
         {
             cancellationToken.ThrowIfCancellationRequested();
             Update(s => s with { Current = asset.Name, SentBytes = 0, TotalBytes = asset.Bytes });

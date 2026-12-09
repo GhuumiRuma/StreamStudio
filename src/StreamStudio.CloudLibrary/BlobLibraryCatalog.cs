@@ -17,6 +17,16 @@ internal sealed partial class BlobLibraryCatalog(BlobContainerClient container) 
     public async Task<IReadOnlyList<CloudAsset>> ReadAsync(CancellationToken cancellationToken) =>
         (await LoadAsync(cancellationToken)).Assets;
 
+    public async Task<string> ReadOnlyBlobNameAsync(string assetId, CancellationToken cancellationToken)
+    {
+        await foreach (var blob in container.GetBlobsAsync(prefix: ReelForgePrefix, cancellationToken: cancellationToken))
+        {
+            if (!blob.Name.EndsWith('/') && ExternalAssetId(blob.Name) == assetId) return blob.Name;
+        }
+
+        throw new LibraryException(CloudProblemKind.NotFound, "That file isn't in the library.");
+    }
+
     public async Task<T> UpdateAsync<T>(Func<List<CloudAsset>, T> change, CancellationToken cancellationToken)
     {
         for (var attempt = 0; attempt < Attempts; attempt++)
@@ -66,12 +76,12 @@ internal sealed partial class BlobLibraryCatalog(BlobContainerClient container) 
             };
             assets.Add(new CloudAsset
             {
-                AssetId = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(blob.Name))),
+                AssetId = ExternalAssetId(blob.Name),
                 AssetVersion = 1,
                 Kind = kind,
                 Role = kind switch
                 {
-                    CloudAssetKind.Video => CloudAssetRole.Export,
+                    CloudAssetKind.Video => CloudAssetRole.Reel,
                     CloudAssetKind.Audio => CloudAssetRole.Sound,
                     CloudAssetKind.Image => CloudAssetRole.Artwork,
                     _ => CloudAssetRole.File
@@ -89,6 +99,9 @@ internal sealed partial class BlobLibraryCatalog(BlobContainerClient container) 
 
         return (assets, etag);
     }
+
+    private static string ExternalAssetId(string blobName) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(blobName)));
 
     private async Task<(IReadOnlyList<CloudAsset> Assets, ETag? ETag)> ReadCatalogAsync(CancellationToken cancellationToken)
     {

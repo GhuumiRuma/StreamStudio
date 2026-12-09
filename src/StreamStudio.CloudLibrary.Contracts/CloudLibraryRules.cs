@@ -43,7 +43,7 @@ public static partial class CloudLibraryRules
 
     public static bool RoleMatchesKind(CloudAssetRole role, CloudAssetKind kind) => role switch
     {
-        CloudAssetRole.Recording or CloudAssetRole.Clip or CloudAssetRole.Export => kind == CloudAssetKind.Video,
+        CloudAssetRole.Recording or CloudAssetRole.Clip or CloudAssetRole.Export or CloudAssetRole.Reel => kind == CloudAssetKind.Video,
         CloudAssetRole.Sound => kind == CloudAssetKind.Audio,
         CloudAssetRole.Artwork => kind is CloudAssetKind.Image or CloudAssetKind.Video,
         _ => false

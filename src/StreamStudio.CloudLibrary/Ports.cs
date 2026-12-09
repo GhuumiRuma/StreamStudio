@@ -6,6 +6,9 @@ internal interface ILibraryCatalog
 {
     Task<IReadOnlyList<CloudAsset>> ReadAsync(CancellationToken cancellationToken);
 
+    /// <summary>Resolves a discovered file's opaque ID to its existing object, never to a caller-supplied path.</summary>
+    Task<string> ReadOnlyBlobNameAsync(string assetId, CancellationToken cancellationToken);
+
     /// <summary>Runs <paramref name="change"/> on the current list and saves the result, trying again if someone else saved first.
     /// The change must be safe to run more than once.</summary>
     Task<T> UpdateAsync<T>(Func<List<CloudAsset>, T> change, CancellationToken cancellationToken);

@@ -15,6 +15,7 @@ public sealed class CloudSyncServiceTests : IDisposable
     {
         _rig.Api.Seed(CloudAssetRole.Export, "ReelForge.mp4", readOnly: true);
         _rig.Api.Seed(CloudAssetRole.Sound, "ReelForge.wav", readOnly: true);
+        _rig.Api.Seed(CloudAssetRole.Reel, "Managed reel.mp4");
 
         await _rig.Service.BringBackAsync(CancellationToken.None);
 

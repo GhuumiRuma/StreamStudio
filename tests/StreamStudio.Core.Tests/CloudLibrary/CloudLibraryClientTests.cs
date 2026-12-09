@@ -72,6 +72,7 @@ public sealed class CloudLibraryClientTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Assert.Equal(["reels"], request.Headers.GetValues(StreamStudio.CloudLibrary.CloudLibraryCapabilities.HeaderName));
             Tokens.Add(request.Headers.Authorization!.Parameter!);
             if (_calls++ < rejections)
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)
