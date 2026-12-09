@@ -71,6 +71,22 @@ public sealed class CloudFilesPresenterTests
 
     // Folders
 
+    [Fact]
+    public void ReelForge_files_are_visible_but_never_included_in_a_cleanup_plan()
+    {
+        var video = Asset("rf-video", "Clip.webm", CloudAssetRole.Export) with { ReadOnly = true };
+        var project = Asset("rf-project", "Project.rf", CloudAssetRole.File, kind: CloudAssetKind.File,
+            mime: "application/octet-stream") with { ReadOnly = true };
+        var rows = RowsOf(video, project);
+
+        Assert.Equal(2, CloudFilesPresenter.Visible(rows, CloudFolder.All, "", CloudSort.Name).Count);
+        Assert.Single(CloudFilesPresenter.Visible(rows, CloudFolder.Videos, "", CloudSort.Name));
+        Assert.Single(CloudFilesPresenter.Visible(rows, CloudFolder.Other, "", CloudSort.Name));
+        Assert.Single(CloudFilesPresenter.Visible(rows, CloudFolder.All, "Project", CloudSort.Name));
+        Assert.All(rows, row => Assert.Equal(CloudFilesWords.ReelForgeFile, CloudFilesPresenter.Status(row)));
+        Assert.Empty(CloudFilesPresenter.Plan(rows, includeOnlyInLibrary: true).Assets);
+    }
+
     [Theory]
     [InlineData(CloudFolder.All, false, false)]
     [InlineData(CloudFolder.Videos, false, true)]

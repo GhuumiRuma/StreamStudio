@@ -10,6 +10,18 @@ public sealed class CloudSyncServiceTests : IDisposable
 
     public void Dispose() => _rig.Dispose();
 
+    [Fact]
+    public async Task Bringing_files_back_does_not_attempt_to_download_ReelForge_uploads()
+    {
+        _rig.Api.Seed(CloudAssetRole.Export, "ReelForge.mp4", readOnly: true);
+        _rig.Api.Seed(CloudAssetRole.Sound, "ReelForge.wav", readOnly: true);
+
+        await _rig.Service.BringBackAsync(CancellationToken.None);
+
+        Assert.Empty(_rig.Api.DownloadRequests);
+        Assert.Equal(0, _rig.Service.Status.BroughtBack);
+    }
+
     private string Folder(string place) => place switch
     {
         "recordings" => _rig.Paths.StreamRecordingsDir,

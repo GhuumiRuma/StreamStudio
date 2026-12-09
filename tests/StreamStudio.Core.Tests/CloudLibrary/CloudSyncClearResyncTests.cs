@@ -21,6 +21,18 @@ public sealed class CloudSyncClearResyncTests : IDisposable
 
     private Task<bool> SendAsync() => _rig.Service.SendAsync(CancellationToken.None);
 
+    [Fact]
+    public async Task ReelForge_videos_are_never_removed_even_when_cloud_only_deletion_is_confirmed()
+    {
+        var reelForge = _rig.Api.Seed(CloudAssetRole.Export, "ReelForge.mp4", readOnly: true);
+        var recording = _rig.Api.Seed(CloudAssetRole.Recording, "Recording.mp4");
+
+        await _rig.Service.ClearVideosAsync(_rig.Api.Assets, includeOnlyInLibrary: true, CancellationToken.None);
+
+        Assert.Equal([recording.AssetId], _rig.Api.Deleted);
+        Assert.Equal(reelForge, Assert.Single(_rig.Api.Assets));
+    }
+
     // The library's files in the order given, as a list would hold them.
     private CloudAsset[] Held(params string[] ids) => [.. ids.Select(id => _rig.Api.Assets.Single(a => a.AssetId == id))];
 

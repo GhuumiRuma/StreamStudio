@@ -235,7 +235,7 @@ public sealed class CloudSyncService(
     private async Task<string?> BringBackCoreAsync(CancellationToken cancellationToken)
     {
         var listing = await api.ListAsync(cancellationToken);
-        foreach (var asset in listing.Assets.Where(a => a.State == CloudAssetState.Committed && !journal.Has(a.AssetId)))
+        foreach (var asset in listing.Assets.Where(a => !a.ReadOnly && a.State == CloudAssetState.Committed && !journal.Has(a.AssetId)))
         {
             cancellationToken.ThrowIfCancellationRequested();
             Update(s => s with { Current = asset.Name, SentBytes = 0, TotalBytes = asset.Bytes });
@@ -259,6 +259,7 @@ public sealed class CloudSyncService(
     private async Task<(int Removed, int CouldNot, int Kept)> ClearCoreAsync(IReadOnlyCollection<CloudAsset> assets, bool includeOnlyInLibrary, CancellationToken cancellationToken)
     {
         var videos = assets
+            .Where(a => !a.ReadOnly)
             .Where(a => a.Role is CloudAssetRole.Recording or CloudAssetRole.Clip or CloudAssetRole.Export)
             .DistinctBy(a => a.AssetId)
             .ToList();

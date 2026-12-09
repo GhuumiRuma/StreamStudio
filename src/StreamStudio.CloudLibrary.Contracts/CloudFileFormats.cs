@@ -1,6 +1,6 @@
 namespace StreamStudio.CloudLibrary;
 
-/// <summary>The few file types the library keeps, so everything in it opens on any device: video is MP4, sound is MP3, and
+/// <summary>The few file types StreamStudio uploads, so those copies open on any device: video is MP4, sound is MP3, and
 /// pictures are PNG, JPEG or GIF. The app converts other files before sending, and the service refuses anything else.</summary>
 public static class CloudFileFormats
 {

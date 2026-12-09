@@ -61,6 +61,7 @@
     private static readonly Icon VideoIcon = new Icons.Regular.Size16.Video();
     private static readonly Icon AudioIcon = new Icons.Regular.Size16.MusicNote2();
     private static readonly Icon ImageIcon = new Icons.Regular.Size16.Image();
+    private static readonly Icon FileIcon = new Icons.Regular.Size16.Document();
     private static readonly Icon SendingIcon = new Icons.Regular.Size16.CloudArrowUp();
     private static readonly Icon OnThisPcIcon = new Icons.Regular.Size16.CloudCheckmark();
     private static readonly Icon OnlyInLibraryIcon = new Icons.Regular.Size16.Cloud();
@@ -83,7 +84,8 @@
     {
         CloudAssetKind.Video => VideoIcon,
         CloudAssetKind.Audio => AudioIcon,
-        _ => ImageIcon,
+        CloudAssetKind.Image => ImageIcon,
+        _ => FileIcon,
     };
 
     private static Icon StatusIcon(CloudFileRow row) => !row.Ready ? SendingIcon : row.OnThisPc ? OnThisPcIcon : OnlyInLibraryIcon;

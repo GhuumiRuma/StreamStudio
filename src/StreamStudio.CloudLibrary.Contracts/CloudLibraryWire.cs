@@ -3,22 +3,24 @@ using System.Text.Json.Serialization;
 
 namespace StreamStudio.CloudLibrary;
 
-/// <summary>The kind of file in the library. The names match the creator-library asset schema.</summary>
+/// <summary>The kind of file in the library. File is reserved for view-only entries from other apps.</summary>
 public enum CloudAssetKind
 {
     Video,
     Audio,
-    Image
+    Image,
+    File
 }
 
-/// <summary>What the file is for. The names match the creator-library asset schema.</summary>
+/// <summary>What the file is for. File is reserved for view-only entries from other apps.</summary>
 public enum CloudAssetRole
 {
     Recording,
     Clip,
     Sound,
     Artwork,
-    Export
+    Export,
+    File
 }
 
 public enum CloudAssetState
@@ -60,6 +62,10 @@ public sealed record TransferGrant
 
 public sealed record CloudAsset
 {
+    /// <summary>A file owned by another app, shown here without allowing sync or cleanup to change it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReadOnly { get; init; }
+
     public required string AssetId { get; init; }
 
     public required int AssetVersion { get; init; }
