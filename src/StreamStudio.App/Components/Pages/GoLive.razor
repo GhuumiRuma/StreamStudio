@@ -108,9 +108,9 @@
         {
             <FluentButton Appearance="Appearance.Outline" OnClick="NavigateObs">Let Stream Studio start OBS for me</FluentButton>
         }
-        @if (!ToolsMissing && GoLiveDisabledReason is not null)
+        @if (!ToolsMissing && (GoLiveDisabledReason ?? CameraProblem) is { } actionNote)
         {
-            <span class="@(CameraProblem is not null ? "camera-live-problem" : "ss-muted")" role="@(CameraProblem is not null ? "alert" : "status")">@GoLiveDisabledReason</span>
+            <span class="@(CameraProblem is not null ? "camera-live-problem" : "ss-muted")" role="@(CameraProblem is not null ? "alert" : "status")">@actionNote</span>
         }
         @if (Busy)
         {
