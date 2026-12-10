@@ -1,0 +1,84 @@
+# Installs an official release through an organization- or enterprise-managed self-hosted runner.
+# A label is only a routing hint. Before enabling this workflow, put the runner in the
+# "streamstudio-deploy" group and restrict that group to this workflow on refs/heads/main.
+#
+# Runner setup:
+#   1. Restrict the runner group to the repository and
+#      owner/repository/.github/workflows/install-latest.yml@refs/heads/main.
+#   2. Register the target PC's runner in that group and give it the labels below.
+#   3. Run the service as the Windows user who should own the per-user Stream Studio install.
+#   4. Protect the "streamstudio-deploy" environment with required reviewers.
+#
+# The public StreamStudio repository is currently owned by a user, not an organization, so runner groups
+# are unavailable here. The job is skipped in that ownership context. Use endpoint management instead,
+# or host a deployment-only workflow in an isolated private repository without contribution workflows.
+name: Install Stream Studio
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Latest stable release, or an exact tag such as v0.14.0'
+        required: true
+        default: latest
+        type: string
+      dry_run:
+        description: 'Download and verify only; do not run the installer'
+        required: true
+        default: true
+        type: boolean
+      force:
+        description: 'Reinstall or allow a rollback (normally false)'
+        required: true
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: streamstudio-deploy
+  cancel-in-progress: false
+
+jobs:
+  install:
+    name: Verify and install
+    if: github.ref == 'refs/heads/main' && github.event.repository.owner.type == 'Organization'
+    runs-on:
+      group: streamstudio-deploy
+      labels: [self-hosted, Windows, X64, streamstudio-deploy]
+    environment: streamstudio-deploy
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_RELEASE: ${{ inputs.release }}
+      DEPLOY_DRY_RUN: ${{ inputs.dry_run }}
+      DEPLOY_FORCE: ${{ inputs.force }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify and install the release
+        run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/main') {
+              throw "Deployments run from main only (this run is on $env:GITHUB_REF)."
+          }
+
+          $parameters = @{
+              Repository = $env:GITHUB_REPOSITORY
+              Release = $env:DEPLOY_RELEASE
+              Confirm = $false
+          }
+          if ([Convert]::ToBoolean($env:DEPLOY_FORCE)) {
+              $parameters.Force = $true
+          }
+          if ([Convert]::ToBoolean($env:DEPLOY_DRY_RUN)) {
+              $parameters.WhatIf = $true
+          }
+
+          ./build/install-latest.ps1 @parameters

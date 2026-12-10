@@ -19,6 +19,7 @@ const notes = {
   'overlay.css': 'Styles the overlay in both the broadcast browser source and the app preview.',
   'azure-cloud-library.ps1': 'Provisions the optional cloud library in the operator’s Azure subscription.',
   'github-security.ps1': 'Checks and configures repository security settings; intended for the repository owner.',
+  'install-latest.ps1': 'Downloads, verifies and installs a published Stream Studio release for the current Windows user.',
   'make-icon.ps1': 'Generates the Windows app and tray icon assets.',
   'package.ps1': 'Publishes and packages the desktop app and engine as a Windows installer and portable archive.',
   'reelforge.ps1': 'Prepares the pinned ReelForge editor and builds the assets bundled with Stream Studio.',
