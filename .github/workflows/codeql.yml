@@ -65,6 +65,10 @@ jobs:
         if: matrix.language == 'csharp'
         shell: pwsh
         run: dotnet workload restore src/StreamStudio.StorageBuddy.App/StreamStudio.StorageBuddy.App.csproj --version (dotnet --version)
+      - name: Install MAUI workloads (C# only)
+        if: matrix.language == 'csharp'
+        shell: pwsh
+        run: dotnet workload install maui-android maui-windows --version (dotnet --version)
       - name: Start CodeQL
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
