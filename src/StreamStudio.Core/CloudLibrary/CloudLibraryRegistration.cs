@@ -14,6 +14,7 @@ public static class CloudLibraryRegistration
     public static IServiceCollection AddStreamStudioCloudLibrary(this IServiceCollection services)
     {
         services.AddSingleton<ICloudAccountStore, CloudAccountStore>();
+        services.AddSingleton(_ => new CloudLibraryConnectionLookup());
         services.AddSingleton<MsalCloudSignIn>();
         services.AddSingletonAs<MsalCloudSignIn, ICloudTokenProvider, ICloudSignIn>();
         services.AddSingleton<ConfiguredCloudLibraryApi>();

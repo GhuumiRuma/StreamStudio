@@ -69,6 +69,7 @@ loads OBS's libobs.
 | Fluent UI Blazor components and icons | 4.14.4 | MIT | Microsoft Corporation | https://github.com/microsoft/fluentui-blazor |
 | Velopack (installer and updates) | 1.2.158 | MIT | Velopack Ltd. | https://github.com/velopack/velopack |
 | NAudio.Wasapi and NAudio.Core (the sound recorder listens to the microphone and speakers with them) | 3.3.0 | MIT | Mark Heath | https://github.com/naudio/NAudio |
+| QRCoder (draws the cloud library setup code as a code a phone can scan) | 1.9.0 | MIT | Raffael Herrmann, Shane Krueger | https://github.com/Shane32/QRCoder |
 | Microsoft.Web.WebView2 (SDK) | 1.0.3179.45 | BSD-style (below) | Microsoft Corporation | https://aka.ms/webview |
 | Simple Icons: the Twitch logo shape (`platform-twitch.svg`, see Platform logos below) | 16.35.0 | CC0-1.0 (public domain) | Simple Icons contributors | https://github.com/simple-icons/simple-icons |
 | Microsoft.ML.OnnxRuntime (runs the face models for Makeup and touch-up on the CPU, inside the video engine) | 1.32.0 | MIT | Microsoft Corporation | https://github.com/microsoft/onnxruntime |

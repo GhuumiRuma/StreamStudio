@@ -8,6 +8,7 @@
 |---|---|
 | [BlobLibraryCatalog.cs](../../src/StreamStudio.CloudLibrary/BlobLibraryCatalog.cs) | Declares BlobLibraryCatalog. Methods to explore: ReadAsync, ReadOnlyBlobNameAsync, UpdateAsync. |
 | [BlobObjectStore.cs](../../src/StreamStudio.CloudLibrary/BlobObjectStore.cs) | Writes and reads the private container with the Function's own managed identity. The only thing that leaves is a signed address for one object that lasts an hour and is good for one job. Declares BlobObjectStore. |
+| [ConnectionFunctions.cs](../../src/StreamStudio.CloudLibrary/ConnectionFunctions.cs) | Tells an app that has only the library address which Microsoft sign-in to use. Anyone may ask: the IDs aren't secret, and every library call still needs the owner's own sign-in. Declares ConnectionFunctions. |
 | [LibraryException.cs](../../src/StreamStudio.CloudLibrary/LibraryException.cs) | A refusal the caller can be told about, in plain words. It never carries a token, a signed address or a path. Declares LibraryException. |
 | [LibraryFunctions.cs](../../src/StreamStudio.CloudLibrary/LibraryFunctions.cs) | Declares LibraryFunctions. Methods to explore: ListAsync, StartAsync, RegrantAsync. |
 | [LibraryService.cs](../../src/StreamStudio.CloudLibrary/LibraryService.cs) | What the library does, apart from HTTP and Azure, so the rules can be tested alone. Only the signed-in owner reaches it: the caller has already been checked. Declares LibraryService. |

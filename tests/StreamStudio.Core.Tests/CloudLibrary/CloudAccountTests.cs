@@ -84,6 +84,28 @@ public sealed class CloudAccountTests
         Assert.NotNull(problem);
     }
 
+    [Fact]
+    public void A_copied_setup_code_reads_back_as_the_same_library()
+    {
+        var expected = Good() with { ClientId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" };
+
+        var code = expected.ToSetupCode();
+
+        Assert.Equal(Code(expected), code);
+        Assert.True(CloudAccount.TryFromSetupText(code, out var actual, out _));
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(" https://lib.azurewebsites.net ", "https://lib.azurewebsites.net")]
+    [InlineData("https://lib.azurewebsites.net/", "https://lib.azurewebsites.net/")]
+    [InlineData("http://lib.azurewebsites.net", null)]
+    [InlineData("https://lib.azurewebsites.net/?key=1", null)]
+    [InlineData("https://lib.azurewebsites.net and more", null)]
+    [InlineData("streamstudio-cloud-v1:abc", null)]
+    public void Only_a_safe_address_on_its_own_counts_as_an_address(string text, string? expected) =>
+        Assert.Equal(expected, CloudAccount.AddressOnly(text));
+
     private static string Code(CloudAccount account)
     {
         var json = JsonSerializer.SerializeToUtf8Bytes(new

@@ -10,9 +10,25 @@
 }
 
 .cloud-setup-card,
-.cloud-connection-card {
+.cloud-connection-card,
+.cloud-share-card {
     display: grid;
     gap: 18px;
+}
+
+.cloud-share-card .ss-field-hint {
+    margin: 0;
+}
+
+/* A white quiet zone round the code keeps it scannable on the dark theme. */
+.cloud-setup-qr {
+    justify-self: start;
+    width: min(260px, 100%);
+    height: auto;
+    padding: 8px;
+    border-radius: 6px;
+    background: #fff;
+    image-rendering: pixelated;
 }
 
 .cloud-card-heading {

@@ -21,10 +21,31 @@ public sealed record CloudAccount
     {
         if (!Guid.TryParseExact(account.TenantId.Trim(), "D", out _)) return "The directory ID should look like 11111111-2222-3333-4444-555555555555.";
         if (!Guid.TryParseExact(account.ClientId.Trim(), "D", out _)) return "The app ID should look like 11111111-2222-3333-4444-555555555555.";
-        if (!Uri.TryCreate(account.ServiceAddress.Trim(), UriKind.Absolute, out var uri)
+        return AddressProblem(account.ServiceAddress);
+    }
+
+    private static string? AddressProblem(string address)
+    {
+        if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
             return "The library address should start with https:// and have nothing after the name.";
         return null;
+    }
+
+    /// <summary>The trimmed library address when <paramref name="text"/> is a library address and nothing else, otherwise null.</summary>
+    public static string? AddressOnly(string? text)
+    {
+        var address = text?.Trim() ?? "";
+        if (address.Length is 0 or > 2048 || address.Any(char.IsWhiteSpace)) return null;
+        return AddressProblem(address) is null ? address : null;
+    }
+
+    /// <summary>The one-line setup code for these details, the same code the Azure setup prints.</summary>
+    public string ToSetupCode()
+    {
+        var json = JsonSerializer.SerializeToUtf8Bytes(
+            new SetupPayload(1, TenantId.Trim(), ClientId.Trim(), ServiceAddress.Trim()), StudioJson.Wire);
+        return SetupCodePrefix + Convert.ToBase64String(json).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
     public Uri ServiceUri

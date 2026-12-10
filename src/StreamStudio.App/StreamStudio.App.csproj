@@ -29,6 +29,7 @@
     <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components.Icons" />
     <!-- Only for the sound recorder (listening to the microphone and speakers); Core stays free of it. -->
     <PackageReference Include="NAudio.Wasapi" />
+    <PackageReference Include="QRCoder" />
     <PackageReference Include="System.Speech" />
     <PackageReference Include="Velopack" />
   </ItemGroup>
