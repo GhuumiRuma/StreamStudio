@@ -6,35 +6,55 @@ namespace StreamStudio.Core.CloudLibrary;
 
 /// <summary>Fills in a library's sign-in details from its address alone, by asking the library itself. Sends no sign-in,
 /// follows no redirect, and reads only a small answer.</summary>
-public sealed class CloudLibraryConnectionLookup(HttpMessageHandler? handler = null)
+public sealed class CloudLibraryConnectionLookup
 {
     private const int MaxAnswerBytes = 4 * 1024;
+    private readonly HttpMessageHandler? _handler;
+    private readonly TimeSpan _timeout;
 
     // The connection answer may gain fields later, so unlike the library calls it doesn't refuse unknown ones.
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+
+    public CloudLibraryConnectionLookup(HttpMessageHandler? handler = null)
+        : this(handler, TimeSpan.FromSeconds(20))
+    {
+    }
+
+    internal CloudLibraryConnectionLookup(HttpMessageHandler? handler, TimeSpan timeout)
+    {
+        if (timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
+        _handler = handler;
+        _timeout = timeout;
+    }
 
     public async Task<CloudAccount> LookUpAsync(string address, CancellationToken cancellationToken)
     {
         var account = new CloudAccount { ServiceAddress = CloudAccount.AddressOnly(address)
             ?? throw new CloudLibraryException(CloudProblemKind.Invalid, "The library address should start with https:// and have nothing after the name.") };
 
-        using var http = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }, disposeHandler: handler is null)
+        using var http = new HttpClient(_handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }, disposeHandler: _handler is null)
         {
             BaseAddress = account.ServiceUri,
-            Timeout = TimeSpan.FromSeconds(20)
+            Timeout = Timeout.InfiniteTimeSpan
         };
 
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_timeout);
         byte[] answer;
         try
         {
-            using var response = await http.GetAsync("library/connection", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var response = await http.GetAsync("library/connection", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode == HttpStatusCode.NotFound)
                 throw new CloudLibraryException(CloudProblemKind.NotReady,
                     "That library needs its latest update before it can connect with just its address. Paste the whole setup code instead.");
             if (!response.IsSuccessStatusCode) throw Unreachable();
-            answer = await ReadSmallAsync(response.Content, cancellationToken);
+            answer = await ReadSmallAsync(response.Content, timeout.Token);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw Unreachable();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
             throw Unreachable();
         }

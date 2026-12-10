@@ -61,6 +61,38 @@ public sealed class CloudLibraryConnectionLookupTests
         Assert.Null(handler.Request);
     }
 
+    [Fact]
+    public async Task A_stalled_response_body_is_bounded_by_the_lookup_timeout()
+    {
+        var lookup = new CloudLibraryConnectionLookup(
+            new StreamHandler(new TestStream((_, token) => WaitForCancellationAsync(token))),
+            TimeSpan.FromMilliseconds(50));
+
+        var problem = await Assert.ThrowsAsync<CloudLibraryException>(
+            () => lookup.LookUpAsync("https://lib.azurewebsites.net", CancellationToken.None));
+
+        Assert.Equal(CloudProblemKind.Unavailable, problem.Kind);
+    }
+
+    [Fact]
+    public async Task An_interrupted_response_body_is_reported_as_unavailable()
+    {
+        var lookup = new CloudLibraryConnectionLookup(
+            new StreamHandler(new TestStream((_, _) => ValueTask.FromException<int>(new IOException("connection closed")))),
+            TimeSpan.FromSeconds(1));
+
+        var problem = await Assert.ThrowsAsync<CloudLibraryException>(
+            () => lookup.LookUpAsync("https://lib.azurewebsites.net", CancellationToken.None));
+
+        Assert.Equal(CloudProblemKind.Unavailable, problem.Kind);
+    }
+
+    private static async ValueTask<int> WaitForCancellationAsync(CancellationToken cancellationToken)
+    {
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        return 0;
+    }
+
     private sealed class Handler(HttpStatusCode status, string body) : HttpMessageHandler
     {
         public HttpRequestMessage? Request { get; private set; }
@@ -70,5 +102,26 @@ public sealed class CloudLibraryConnectionLookupTests
             Request = request;
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
         }
+    }
+
+    private sealed class StreamHandler(Stream body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) });
+    }
+
+    private sealed class TestStream(Func<Memory<byte>, CancellationToken, ValueTask<int>> read) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => read(buffer, cancellationToken);
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

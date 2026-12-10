@@ -105,7 +105,7 @@
                         <input id="cloud-address" class="ss-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-library.azurewebsites.net" @bind="_address" @bind:event="oninput" />
                     </div>
                     <div class="ss-row">
-                        <FluentButton Appearance="Appearance.Accent" Disabled="@busy" OnClick="SaveDetailsAsync">Save details</FluentButton>
+                        <FluentButton Appearance="Appearance.Accent" Disabled="@(busy || _lookingUp)" OnClick="SaveDetailsAsync">Save details</FluentButton>
                     </div>
                 </div>
             </details>
@@ -323,12 +323,24 @@
         }
 
         _setupProblem = null;
+        var setupCode = _setupCode;
+        var tenant = _tenant;
+        var client = _client;
+        var serviceAddress = _address;
+        var currentAccount = Accounts.Current;
         _lookingUp = true;
         using var cts = new CancellationTokenSource();
         _lookupCts = cts;
         try
         {
-            SaveSetup(await Lookup.LookUpAsync(address, cts.Token));
+            var account = await Lookup.LookUpAsync(address, cts.Token);
+            if (_setupCode != setupCode || _tenant != tenant || _client != client || _address != serviceAddress || Accounts.Current != currentAccount)
+            {
+                _setupProblem = "The setup changed while the library was being checked. Review the details and try again.";
+                return;
+            }
+
+            SaveSetup(account);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -389,7 +401,7 @@
 
     private async Task SaveDetailsAsync()
     {
-        if (_working || Sync.Status.Busy) return;
+        if (_working || Sync.Status.Busy || _lookingUp) return;
         _notice = null;
         var candidate = new CloudAccount { TenantId = _tenant.Trim(), ClientId = _client.Trim(), ServiceAddress = _address.Trim() };
         var current = Accounts.Current;
