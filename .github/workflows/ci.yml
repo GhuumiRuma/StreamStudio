@@ -44,8 +44,6 @@ jobs:
           node-version: '22'
       - name: Restore mobile workloads
         run: dotnet workload restore src/StreamStudio.StorageBuddy.App/StreamStudio.StorageBuddy.App.csproj --version (dotnet --version)
-      - name: Install MAUI workloads
-        run: dotnet workload install maui-android maui-windows --version (dotnet --version)
       - name: Check repository atlas
         run: node build/repository-atlas.mjs --check
       - name: Build
