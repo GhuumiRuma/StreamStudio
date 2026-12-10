@@ -51,6 +51,7 @@
 | [ci.yml](../../.github/workflows/ci.yml) | GitHub workflow: Build and test. |
 | [codeql.yml](../../.github/workflows/codeql.yml) | GitHub workflow: CodeQL. |
 | [dependency-review.yml](../../.github/workflows/dependency-review.yml) | GitHub workflow: Dependency review. |
+| [install-latest.yml](../../.github/workflows/install-latest.yml) | GitHub workflow: Install Stream Studio. |
 | [main_streamstudiowebhook.yml](../../.github/workflows/main_streamstudiowebhook.yml) | GitHub workflow: Build and deploy dotnet core project to Azure Function App - streamstudiowebhook. |
 | [release.yml](../../.github/workflows/release.yml) | GitHub workflow: Release. |
 
@@ -69,6 +70,7 @@
 | [ReelForgeEntry.ts](../../build/ReelForgeEntry.ts) | Loads the editor entry point and the Stream Studio bridge in the bundled video editor. |
 | [azure-cloud-library.ps1](../../build/azure-cloud-library.ps1) | Provisions the optional cloud library in the operator’s Azure subscription. |
 | [github-security.ps1](../../build/github-security.ps1) | Checks and configures repository security settings; intended for the repository owner. |
+| [install-latest.ps1](../../build/install-latest.ps1) | Downloads, verifies and installs a published Stream Studio release for the current Windows user. |
 | [make-icon.ps1](../../build/make-icon.ps1) | Generates the Windows app and tray icon assets. |
 | [package.ps1](../../build/package.ps1) | Publishes and packages the desktop app and engine as a Windows installer and portable archive. |
 | [reelforge.ps1](../../build/reelforge.ps1) | Prepares the pinned ReelForge editor and builds the assets bundled with Stream Studio. |
