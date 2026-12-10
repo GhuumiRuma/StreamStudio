@@ -106,6 +106,19 @@ public sealed record CloudLibraryListing
     public required long LimitBytes { get; init; }
 }
 
+/// <summary>Which Microsoft sign-in a library expects, so an app given only the library address can connect. These are
+/// IDs, not secrets, and the broker shares them with anyone who asks.</summary>
+public sealed record CloudLibraryConnection
+{
+    public const int CurrentVersion = 1;
+
+    public required int Version { get; init; }
+
+    public required string TenantId { get; init; }
+
+    public required string ClientId { get; init; }
+}
+
 /// <summary>The plain problem body every failed broker call returns. It never carries a token, a signed address or a path.</summary>
 public sealed record CloudProblem
 {

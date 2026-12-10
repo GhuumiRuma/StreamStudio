@@ -18,6 +18,12 @@ static string Setting(string name) => Environment.GetEnvironmentVariable(name) i
     : throw new InvalidOperationException($"{name} is required.");
 
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(static _ => new CloudLibraryConnection
+{
+    Version = CloudLibraryConnection.CurrentVersion,
+    TenantId = Setting("LIBRARY_TENANT_ID"),
+    ClientId = Setting("LIBRARY_CLIENT_ID")
+});
 builder.Services.AddSingleton(static _ =>
 {
     var tenant = Setting("LIBRARY_TENANT_ID");

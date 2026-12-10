@@ -3,6 +3,7 @@
 @using StreamStudio.Core.CloudLibrary
 @using StreamStudio.Core.Presentation.CloudLibrary
 @inject ICloudAccountStore Accounts
+@inject CloudLibraryConnectionLookup Lookup
 @inject MsalCloudSignIn SignIn
 @inject CloudSyncService Sync
 @inject CloudSyncJournal Journal
@@ -66,10 +67,11 @@
                     <div class="cloud-step-body">
                         <h3>Paste the setup code</h3>
                         <p>The setup copies one code to your clipboard. Stream Studio fills in the connection details from it.</p>
+                        <p>Experimental: if your library has its latest update, its address on its own works too.</p>
                         <label class="ss-field-label" for="cloud-setup-code">Setup code</label>
                         <textarea id="cloud-setup-code" class="ss-input ss-input-mono cloud-setup-code"
                                   autocomplete="off" spellcheck="false" maxlength="8192"
-                                  placeholder="streamstudio-cloud-v1:…"
+                                  placeholder="streamstudio-cloud-v1:… or https://your-library.azurewebsites.net"
                                   aria-invalid="@(_setupProblem is null ? "false" : "true")"
                                   aria-describedby="@(_setupProblem is null ? "cloud-setup-code-hint" : "cloud-setup-code-hint cloud-setup-code-problem")"
                                   @bind="_setupCode" @bind:event="oninput"></textarea>
@@ -80,7 +82,7 @@
                         }
                         <div class="ss-row cloud-code-actions">
                             <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.ClipboardPaste())" OnClick="PasteSetupAsync">Paste code</FluentButton>
-                            <FluentButton Appearance="Appearance.Accent" OnClick="ConnectSetup" Disabled="@string.IsNullOrWhiteSpace(_setupCode)">Connect library</FluentButton>
+                            <FluentButton Appearance="Appearance.Accent" OnClick="ConnectSetupAsync" Disabled="@(_lookingUp || string.IsNullOrWhiteSpace(_setupCode))">@(_lookingUp ? "Finding your library…" : "Connect library")</FluentButton>
                         </div>
                     </div>
                 </li>
@@ -161,6 +163,25 @@
             </details>
         </section>
 
+        <section class="ss-card cloud-share-card" aria-labelledby="cloud-share-title">
+            <div class="cloud-card-heading">
+                <div>
+                    <h2 class="ss-card-title" id="cloud-share-title">Use this library in ReelForge</h2>
+                    <p class="ss-muted cloud-card-copy">ReelForge on your phone can use this same library. Copy the setup code, or scan it with your phone's camera and copy the text it shows. Paste it into ReelForge's cloud storage settings, then sign in with the same Microsoft account.</p>
+                </div>
+                <StatusChip Kind="ChipKind.Warning" Text="Experimental" />
+            </div>
+            <div class="ss-row">
+                <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Copy())" OnClick="CopySetupCodeAsync">Copy setup code</FluentButton>
+                <FluentButton Appearance="Appearance.Stealth" OnClick="() => _showSetupPicture = !_showSetupPicture">@(_showSetupPicture ? "Hide code to scan" : "Show code to scan")</FluentButton>
+            </div>
+            @if (_showSetupPicture)
+            {
+                <img class="cloud-setup-qr" src="@SetupPicture(account)" alt="The setup code as a square code your phone's camera can scan" />
+            }
+            <p class="ss-field-hint">The code has addresses and IDs, not a password. If ReelForge can't open the Microsoft sign-in, run the Azure setup again with -Update so the library allows ReelForge.</p>
+        </section>
+
         <section class="ss-card ss-stack" aria-labelledby="cloud-transfer-title">
             <div class="cloud-card-heading">
                 <div>
@@ -237,6 +258,11 @@
     private string? _workingText;
     private CancellationTokenSource? _cts;
     private CancellationTokenSource? _restoreCts;
+    private CancellationTokenSource? _lookupCts;
+    private bool _lookingUp;
+    private bool _showSetupPicture;
+    private string? _pictureCode;
+    private string? _picture;
 
     protected override async Task OnInitializedAsync()
     {
@@ -284,6 +310,42 @@
             return;
         }
 
+        SaveSetup(account);
+    }
+
+    private async Task ConnectSetupAsync()
+    {
+        if (_lookingUp) return;
+        if (CloudAccount.AddressOnly(_setupCode) is not { } address)
+        {
+            ConnectSetup();
+            return;
+        }
+
+        _setupProblem = null;
+        _lookingUp = true;
+        using var cts = new CancellationTokenSource();
+        _lookupCts = cts;
+        try
+        {
+            SaveSetup(await Lookup.LookUpAsync(address, cts.Token));
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+        catch (CloudLibraryException ex)
+        {
+            _setupProblem = ex.Message;
+        }
+        finally
+        {
+            _lookupCts = null;
+            _lookingUp = false;
+        }
+    }
+
+    private void SaveSetup(CloudAccount account)
+    {
         if (Accounts.Save(account) is { } saveProblem)
         {
             _setupProblem = saveProblem;
@@ -294,6 +356,35 @@
         _setupCode = "";
         _problem = null;
         _notice = "Library connected. Sign in with Microsoft when you're ready.";
+    }
+
+    private async Task CopySetupCodeAsync()
+    {
+        _problem = null;
+        _notice = null;
+        try
+        {
+            await Clipboard.SetTextAsync(Accounts.Current.ToSetupCode());
+            _notice = "Setup code copied. Paste it into ReelForge on your phone.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Couldn't copy the cloud library setup code.");
+            _problem = "The code couldn't be copied. Use the code to scan instead.";
+        }
+    }
+
+    private string SetupPicture(CloudAccount account)
+    {
+        var code = account.ToSetupCode();
+        if (code != _pictureCode)
+        {
+            _picture = "data:image/png;base64," + Convert.ToBase64String(
+                QRCoder.PngByteQRCodeHelper.GetQRCode(code, QRCoder.QRCodeGenerator.ECCLevel.M, 6));
+            _pictureCode = code;
+        }
+
+        return _picture!;
     }
 
     private async Task SaveDetailsAsync()
@@ -337,6 +428,7 @@
         await SignIn.SignOutAsync();
         Accounts.Clear();
         (_tenant, _client, _address, _setupCode) = ("", "", "", "");
+        _showSetupPicture = false;
         _problem = null;
         _setupProblem = null;
         _notice = null;
@@ -411,6 +503,8 @@
         {
             _restoreCts?.Cancel();
             _restoreCts?.Dispose();
+            _lookupCts?.Cancel();
+            _lookupCts?.Dispose();
             _cts?.Cancel();
             _cts?.Dispose();
         }

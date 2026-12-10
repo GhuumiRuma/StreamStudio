@@ -744,6 +744,12 @@ Functions Core Tools. With those installed:
 4. Open **Cloud library** in Stream Studio, press **Paste code**, then **Connect library** and
    **Sign in with Microsoft**. The first sign-in may ask you to approve the app once.
 
+The script also prints the library address. *Experimental:* with an up-to-date library, pasting just that
+address (for example `https://yourname-broker.azurewebsites.net`) instead of the setup code works too;
+Stream Studio asks the library for its two IDs, which it shares without sign-in. Older libraries
+answer that they need their latest update; use the whole setup code for those, or update them as described
+below.
+
 The setup code contains IDs and addresses, not a password. Removing the library in Stream Studio forgets the
 connection on this PC; it does not delete the Azure resources or the files in them. Delete the resource group
 and the app registration in Azure when you no longer want to pay for or keep the cloud library.
@@ -774,8 +780,12 @@ with the same Stream Studio setup code and Microsoft account to browse the same 
 in Stream Studio: **Bring files back**, **Resync videos** and **Clear videos** leave them alone. Open ReelForge
 to download or manage them. Existing uploads can be downloaded there, but not removed through the shared broker.
 
-An existing library needs the updated broker deployed before these files appear. From
-`src/StreamStudio.CloudLibrary`, run `func azure functionapp publish <your-existing-function-app>`.
+An existing library needs the updated broker deployed before these files appear. Run
+`pwsh .\build\azure-cloud-library.ps1 -Name yourname -Update` with the same name you used for setup. It
+publishes the updated cloud library to the existing function app, adds any missing sign-in redirects
+(below) to the existing app registration, and prints the setup code again. It creates nothing new and keeps
+your files. Publishing by hand from `src/StreamStudio.CloudLibrary` with
+`func azure functionapp publish <your-existing-function-app>` still works but doesn't add the redirects.
 Keep the existing `LIBRARY_STORAGE_ACCOUNT` and `LIBRARY_CONTAINER` settings pointed at the shared
 account and container; no public access, storage keys or new sign-in permissions are needed.
 The updated broker keeps older clients working by showing reels as view-only exports unless a client sends
@@ -783,9 +793,16 @@ The updated broker keeps older clients working by showing reels as view-only exp
 `reel` role instead. Catalog entries keep their actual role; the compatibility view does not rewrite files.
 For ReelForge on Android, the same Microsoft app registration also needs the mobile redirect
 `io.github.monicariverawork.reelforge://oauth2redirect` (and
-`io.github.monicariverawork.reelforge.experimental://oauth2redirect` for the experimental build);
-keep Stream Studio's `http://localhost` redirect as well. Shared-library sign-in in ReelForge currently uses
+`io.github.monicariverawork.reelforge.experimental://oauth2redirect` for the experimental build),
+alongside Stream Studio's `http://localhost` redirect. The setup script registers all three for new
+libraries, and `-Update` adds any that are missing. Shared-library sign-in in ReelForge currently uses
 the native Android app, not the browser; it needs no browser CORS changes.
+
+*Experimental:* once connected, the **Use this library in ReelForge** card on the **Cloud library** page
+gives the setup code to your phone. **Copy setup code** puts it on the clipboard, and **Show code to scan**
+shows it as a square code your phone's camera can read; copy the text it shows. Paste it into ReelForge's
+cloud storage settings and sign in with the same Microsoft account. If ReelForge can't open the Microsoft
+sign-in, run the setup script with `-Update` so the library allows ReelForge.
 
 The list keeps itself up to date while the page is open: about every 15 seconds, every few seconds while
 something is being sent or stored, and every 30 seconds while a stream or a recording is running. **Refresh**
