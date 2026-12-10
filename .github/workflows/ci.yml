@@ -44,6 +44,8 @@ jobs:
           node-version: '22'
       - name: Restore mobile workloads
         run: dotnet workload restore src/StreamStudio.StorageBuddy.App/StreamStudio.StorageBuddy.App.csproj --version (dotnet --version)
+      - name: Install Release mobile workload
+        run: dotnet workload install mobile-librarybuilder --version (dotnet --version)
       - name: Check repository atlas
         run: node build/repository-atlas.mjs --check
       - name: Build
