@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using StreamStudio.Engine.Runtime;
 
 namespace StreamStudio.Engine.Makeup;
@@ -129,6 +130,7 @@ internal sealed class MakeupWorker : IDisposable
 
             var writing = new MaskAtlas();
             var failures = 0;
+            var stats = new LookStats();
             while (true)
             {
                 _signal.Wait();
@@ -139,8 +141,11 @@ internal sealed class MakeupWorker : IDisposable
 
                 try
                 {
+                    var started = Stopwatch.GetTimestamp();
                     var frame = analyser.Analyse(Input, _capturedAt, _sourceWidth, _sourceHeight, _settings, writing);
                     writing = Handoff.Publish(frame, writing);
+                    stats.Add(frame.Faces.Count, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                        Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - _capturedAt);
                 }
                 catch (Exception ex)
                 {
