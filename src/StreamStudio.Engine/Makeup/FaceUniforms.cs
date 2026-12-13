@@ -149,16 +149,18 @@ internal sealed class FaceUniforms
     }
 
     // Smooth only the disagreement between the old and new predictions at this draw, not the movement since the last draw.
+    // The disagreement is measured at the steady middle of the face: the cells' own middles are moved about by the noisy
+    // points at the edge of the face, and gliding over that would shake a face that is holding still.
     private static void SettleIn(Fade fade, FaceFrame frame, in FaceEntry face, double now, ref Vector2 move, ref float turn, float step)
     {
-        var target = new Vector2(face.Cell.CentreX, face.Cell.CentreY) + move;
+        var target = face.Place + move;
         var targetRoll = face.Cell.Roll + turn;
         if (!ReferenceEquals(fade.Frame, frame))
         {
             if (fade.Frame is { } previous)
             {
                 var (previousMove, previousTurn) = Predict(previous, fade.Face, now);
-                var previousTarget = new Vector2(fade.Face.Cell.CentreX, fade.Face.Cell.CentreY) + previousMove;
+                var previousTarget = fade.Face.Place + previousMove;
                 var hop = previousTarget + fade.Offset - target;
                 var twist = MathF.IEEERemainder(fade.Face.Cell.Roll + previousTurn + fade.OffsetTurn - targetRoll, MathF.Tau);
                 if (hop.Length() <= LargestHop * face.Cell.FaceWidth && MathF.Abs(twist) <= LargestTwist)

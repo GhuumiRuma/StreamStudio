@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace StreamStudio.Engine.Makeup;
 
 /// <summary>Sums about the face mesh that the tracker and the masks both need.</summary>
@@ -52,12 +54,82 @@ internal static class FaceGeometry
             roll);
     }
 
-    /// <summary>The angle of the line between the outer corners of the eyes: 0 when it is level, clockwise on screen when the head tilts.</summary>
+    /// <summary>How far the head is tilted, read across the face from its right to its left: 0 when level, clockwise on screen when the head tilts.</summary>
     public static float Roll(ReadOnlySpan<float> points)
     {
-        var right = FaceRegions.RightEyeOuter * 3;
-        var left = FaceRegions.LeftEyeOuter * 3;
-        return MathF.Atan2(points[left + 1] - points[right + 1], points[left] - points[right]);
+        var acrossX = 0f;
+        var acrossY = 0f;
+        foreach (var (right, left) in s_mirrored)
+        {
+            acrossX += points[left * 3] - points[right * 3];
+            acrossY += points[left * 3 + 1] - points[right * 3 + 1];
+        }
+
+        return MathF.Atan2(acrossY, acrossX);
+    }
+
+    /// <summary>
+    /// The middle of the parts of the face that hold their shape (the forehead, the temples, the corners of the eyes and the
+    /// top of the nose), so a blink or a word doesn't move it and one point's wobble barely does.
+    /// </summary>
+    public static Vector2 Middle(ReadOnlySpan<float> points)
+    {
+        var x = 0f;
+        var y = 0f;
+        foreach (var i in s_rigid)
+        {
+            x += points[i * 3];
+            y += points[i * 3 + 1];
+        }
+
+        return new Vector2(x, y) / s_rigid.Length;
+    }
+
+    // Points that mirror each other across the face: every pair round the outline, and the corners of the eyes. The tilt
+    // is read from all of them at once, longer pairs counting for more, so the wobble of any one point (the model's answer
+    // is a pixel or two out in every look) barely turns it; read from the two eye corners alone, that wobble rocked the
+    // whole look.
+    private static readonly (int Right, int Left)[] s_mirrored = BuildMirrored();
+
+    private static readonly int[] s_rigid = BuildRigid();
+
+    private static (int Right, int Left)[] BuildMirrored()
+    {
+        // The outline starts at the top of the forehead and goes round, so point i mirrors point Length - i.
+        var oval = FaceRegions.Oval;
+        var pairs = new List<(int, int)>
+        {
+            (FaceRegions.RightEyeOuter, FaceRegions.LeftEyeOuter),
+            (FaceRegions.RightEyeInner, FaceRegions.LeftEyeInner),
+        };
+        for (var i = 1; i < oval.Length / 2; i++)
+        {
+            pairs.Add((oval[oval.Length - i], oval[i]));
+        }
+
+        return [.. pairs];
+    }
+
+    private static int[] BuildRigid()
+    {
+        // The outline from ear to ear over the top of the head.
+        var oval = FaceRegions.Oval;
+        var points = new List<int>
+        {
+            FaceRegions.RightEyeOuter, FaceRegions.RightEyeInner, FaceRegions.LeftEyeInner, FaceRegions.LeftEyeOuter,
+            FaceRegions.NoseBridge,
+        };
+        var ear = oval.IndexOf(FaceRegions.LeftEdge);
+        for (var i = 0; i <= ear; i++)
+        {
+            points.Add(oval[i]);
+            if (i > 0)
+            {
+                points.Add(oval[oval.Length - i]);
+            }
+        }
+
+        return [.. points];
     }
 
     /// <summary>The box round every point.</summary>

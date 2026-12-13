@@ -277,6 +277,23 @@ public sealed class FaceUniformsTests
     }
 
     [Fact]
+    public void A_new_cell_that_moved_while_the_face_held_still_is_not_glided_over()
+    {
+        var uniforms = new FaceUniforms();
+        var floats = Room();
+        var still = new Vector2(480f, 270f);
+        uniforms.Build(Frame(1.00, 1, Face(1) with { Anchor = still }), 1.00, floats);
+        uniforms.Build(Frame(1.00, 1, Face(1) with { Anchor = still }), 1.02, floats);
+
+        // The noisy edge of the face pushed the cell six pixels over, but the face itself didn't move, so its masks are
+        // drawn six pixels across the new cell and must land where they are at once, not glide in from six pixels away.
+        var next = Frame(1.03, 1, Face(1, x: 486f) with { Anchor = still });
+        uniforms.Build(next, 1.04, floats);
+
+        Assert.Equal(0.5f - 6f / 140f, InCell(floats, 0, 480f * 2f, 540f).U, 0.0005f);
+    }
+
+    [Fact]
     public void A_quickly_moving_face_catches_up_to_a_new_prediction_without_the_still_glide()
     {
         var uniforms = new FaceUniforms();

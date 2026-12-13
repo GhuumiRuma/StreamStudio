@@ -636,6 +636,30 @@ public sealed class FaceAnalyserTests
     }
 
     [Fact]
+    public void A_still_head_whose_mesh_wobbles_a_pixel_or_two_is_not_predicted_to_move_or_tilt()
+    {
+        var rig = new Rig("lips");
+        rig.Scene.Add(480f, 270f, 200f);
+        rig.Run(3);
+        rig.Scene.Wobble = 1.5f;
+
+        var squaredSpeed = 0f;
+        var squaredSpin = 0f;
+        const int Pictures = 60;
+        for (var i = 0; i < Pictures; i++)
+        {
+            var face = Assert.Single(rig.Step().Faces);
+            squaredSpeed += face.Velocity.LengthSquared();
+            squaredSpin += face.Spin * face.Spin;
+        }
+
+        // Read from the two eye corners, this wobble came out as about half a radian a second of tilt, which rocked the
+        // whole look back and forth.
+        Assert.True(MathF.Sqrt(squaredSpin / Pictures) < 0.02f, $"spin {MathF.Sqrt(squaredSpin / Pictures)} radians a second");
+        Assert.True(MathF.Sqrt(squaredSpeed / Pictures) < 2f, $"speed {MathF.Sqrt(squaredSpeed / Pictures)} pixels a second");
+    }
+
+    [Fact]
     public void A_head_that_only_trembles_is_not_predicted_to_move()
     {
         var rig = new Rig("lips");
