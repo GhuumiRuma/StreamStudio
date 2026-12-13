@@ -23,6 +23,9 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
     // Two looks closer together than this say nothing about speed.
     private const double ShortestGap = 0.005;
 
+    // Motion prediction must catch a start, stop or change of direction within a look, even at a low look rate.
+    private const double MotionSettleTime = 0.020;
+
     // No face moves faster than this many of its own widths a second.
     private const float FastestFaceWidths = 3;
 
@@ -80,11 +83,11 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
         var kept = 0;
         foreach (var face in faces)
         {
-            // Whatever is known about a face is kept while the tracking still holds it, even for the looks it is too
-            // faint to draw on, so it doesn't start again from nothing when it comes back.
+            // Keep the skin colour while tracking holds a hidden face, but don't carry motion across the gap.
             var memory = Remember(face.Id);
             if (face.Visible <= Faintest)
             {
+                memory.HasCentre = false;
                 continue;
             }
 
@@ -111,7 +114,7 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
                 luma = memory.Luma;
             }
 
-            var (velocity, spin) = Follow(memory, cell, capturedAt);
+            var (velocity, spin) = Follow(memory, face.Roi, cell.FaceWidth, capturedAt);
             atlas.Write(kept, _masks, settings.Needs);
             _entries[kept] = new FaceEntry(face.Id, kept, cell, face.Visible, skin, luma, velocity, spin);
             kept++;
@@ -189,16 +192,17 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
 
     // How fast the middle of the face is moving, in pixels of the small picture a second, and how fast the head is
     // tilting, in radians a second, both a little smoothed.
-    private static (Vector2 Velocity, float Spin) Follow(Memory memory, FaceCell cell, double now)
+    private static (Vector2 Velocity, float Spin) Follow(Memory memory, FaceRoi roi, float faceWidth, double now)
     {
-        var centre = new Vector2(cell.CentreX, cell.CentreY);
+        // Use the model's pose, not the steadied mesh: smoothing it twice delays stops and changes of direction.
+        var centre = new Vector2(roi.CentreX, roi.CentreY);
         if (!memory.HasCentre || now - memory.CentreAt > LongestGap)
         {
             memory.HasCentre = true;
             memory.Velocity = Vector2.Zero;
             memory.Spin = 0f;
             memory.Centre = centre;
-            memory.Roll = cell.Roll;
+            memory.Roll = roi.Roll;
             memory.CentreAt = now;
             return (Vector2.Zero, 0f);
         }
@@ -207,8 +211,9 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
         if (gap >= ShortestGap)
         {
             var seen = (centre - memory.Centre) / (float)gap;
-            var velocity = memory.Velocity * 0.6f + seen * 0.4f;
-            var most = FastestFaceWidths * cell.FaceWidth;
+            var share = (float)(1 - Math.Exp(-gap / MotionSettleTime));
+            var velocity = Vector2.Lerp(memory.Velocity, seen, share);
+            var most = FastestFaceWidths * faceWidth;
             var speed = velocity.Length();
             if (speed > most)
             {
@@ -216,11 +221,11 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
             }
 
             // The shortest way round, so a head that goes past straight up in the picture isn't taken to spin.
-            var turned = MathF.IEEERemainder(cell.Roll - memory.Roll, MathF.Tau) / (float)gap;
-            memory.Spin = Math.Clamp(memory.Spin * 0.6f + turned * 0.4f, -FastestSpin, FastestSpin);
+            var turned = MathF.IEEERemainder(roi.Roll - memory.Roll, MathF.Tau) / (float)gap;
+            memory.Spin = Math.Clamp(memory.Spin + (turned - memory.Spin) * share, -FastestSpin, FastestSpin);
             memory.Velocity = velocity;
             memory.Centre = centre;
-            memory.Roll = cell.Roll;
+            memory.Roll = roi.Roll;
             memory.CentreAt = now;
         }
 

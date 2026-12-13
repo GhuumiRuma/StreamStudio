@@ -1273,7 +1273,8 @@ never tries to work out who anyone is.
   up better when you move around a lot). Blinks, small moves of your eyes, brows and lips and the
   start of a head movement are followed closely even with **Keep it steady** turned right up, and the
   eyes most closely of all. When your head tilts, the makeup tilts with it between one look and the
-  next.
+  next, and responds quickly when you start, stop or change direction. If your PC is busy, it uses
+  a recent picture rather than working through old ones.
 - **My looks:** **Save this look…** keeps your settings under a name (up to 100 looks). Click one to
   use it, or use its menu to **Rename…** or **Delete** it. **Save this look to a file…** and **Open a
   look from a file…** share a look as a small `.json` file.
@@ -1282,7 +1283,8 @@ never tries to work out who anyone is.
 
 Good to know:
 
-- Nothing shows while your face can't be found, so keep it in view and well lit. It's made for faces
+- Makeup disappears as soon as a look at the picture can't find your face; it doesn't stay at your
+  last position. Keep your face in view and well lit. It's made for faces
   that are fairly close to the camera, like yours at your desk. A small, far-away face may not be
   found.
 - It doesn't know what's in front of your face, so a cup, a hand or a microphone over your lips can

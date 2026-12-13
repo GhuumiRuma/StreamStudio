@@ -198,8 +198,8 @@ internal sealed unsafe class MakeupInstance : IDisposable
 
         _now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         _schedule.Picture(_now);
-        ReadTap(settings);
         TakeFaces();
+        ReadTap(settings);
 
         var frame = _latest;
         if (frame.SourceWidth != _width || frame.SourceHeight != _height || _now - frame.CapturedAt > Stale)
@@ -214,7 +214,7 @@ internal sealed unsafe class MakeupInstance : IDisposable
             _schedule.Restart();
         }
 
-        _lookDue = !_staged && _schedule.IsDue;
+        _lookDue = _schedule.ShouldCapture(_staged, _worker.Busy);
         return _count > 0 || _lookDue;
     }
 
@@ -231,7 +231,7 @@ internal sealed unsafe class MakeupInstance : IDisposable
         {
             if (_lookDue)
             {
-                TakeTap(settings);
+                TakeTap();
             }
 
             // libobs forgets every uniform and picture the moment a technique finishes, the tap's included, so the look is set after it.
@@ -275,10 +275,8 @@ internal sealed unsafe class MakeupInstance : IDisposable
     }
 
     // Draws the picture, as it is before the look goes on, into the small one that the face thread is given.
-    private void TakeTap(MakeupSettings settings)
+    private void TakeTap()
     {
-        _schedule.Took(_latest.Faces.Count > 0 ? settings.Interval : IdleInterval);
-
         Obs.gs_texrender_reset(_texrender);
         if (!Obs.gs_texrender_begin_with_color_space(_texrender, (uint)_tapWidth, (uint)_tapHeight, GsColorSpace.Srgb))
         {
@@ -358,6 +356,7 @@ internal sealed unsafe class MakeupInstance : IDisposable
 
         _staged = false;
         _worker.Submit(settings, _stagedAt, _stagedSourceWidth, _stagedSourceHeight);
+        _schedule.Took(_latest.Faces.Count > 0 ? settings.Interval : IdleInterval);
     }
 
     // Picks up the newest look from the face thread, and puts its masks on the graphics card.

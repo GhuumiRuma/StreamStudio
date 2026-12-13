@@ -205,9 +205,10 @@ public sealed class MakeupWorkerTests
         flaky.FailOnce();
         Look(worker, 1 + 1.0 / 24);
 
-        // Nothing new comes out of it, and the worker is free and still going.
-        Assert.False(reader.Take(out var stale));
-        Assert.Same(first, stale);
+        // A failed look must take off the previous makeup, not leave it floating over an old position.
+        Assert.True(reader.Take(out var cleared));
+        Assert.Same(FaceFrame.Empty, cleared);
+        Assert.False(HasLips(reader.Atlas));
         Assert.False(worker.Failed);
 
         Look(worker, 1 + 2.0 / 24);
