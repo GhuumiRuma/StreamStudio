@@ -334,6 +334,27 @@ public sealed class FaceMasksTests
     }
 
     [Fact]
+    public void The_shadow_on_the_lid_fades_out_toward_the_crease_instead_of_ending_in_a_line()
+    {
+        var face = new Placed();
+        var nearLashes = face.At(MaskPlanes.Lid, Vector2.Lerp(face.Of(159), face.Of(223), 0.2f));
+        var nearCrease = face.At(MaskPlanes.Lid, Vector2.Lerp(face.Of(159), face.Of(223), 0.9f));
+
+        Assert.True(nearCrease < nearLashes - 0.2f, $"{nearCrease} near the crease against {nearLashes} near the lashes");
+    }
+
+    [Fact]
+    public void A_brow_is_lighter_at_its_head_by_the_nose_than_along_its_middle()
+    {
+        var face = new Placed();
+        var head = face.At(MaskPlanes.Brows, face.Mid(107, 55));
+        var middle = face.At(MaskPlanes.Brows, face.Mid(105, 52));
+
+        Assert.True(middle > 0.8f, $"middle {middle}");
+        Assert.True(head < middle - 0.3f, $"{head} at the head against {middle} along the middle");
+    }
+
+    [Fact]
     public void The_liner_wing_flicks_up_and_out_from_the_corner_of_the_eye()
     {
         var look = new FaceLook();

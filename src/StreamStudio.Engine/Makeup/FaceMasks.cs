@@ -40,6 +40,9 @@ internal sealed class FaceMasks
 
     private static readonly MaskPlanes[] s_cheekParts = [MaskPlanes.Blush, MaskPlanes.Contour, MaskPlanes.Highlight];
 
+    // How far up toward the crease each band of lid shadow reaches, and how strong it is.
+    private static readonly (float ReachUp, float Strength)[] s_lidBands = [(1f, 0.4f), (0.85f, 0.6f), (0.7f, 0.8f), (0.55f, 1f)];
+
     // Each thread that draws has its own scratch.
     [ThreadStatic]
     private static MaskRaster? t_raster;
@@ -803,14 +806,21 @@ internal sealed class FaceMasks
 
         if (Has(build, MaskPlanes.Lid))
         {
-            Span<Vector2> lid = stackalloc Vector2[upper.Length + count];
-            upper.CopyTo(lid);
-            for (var j = 0; j < count; j++)
+            // Full at the lashes and fading out as it nears the crease, the way shadow is blended up, so its top never
+            // ends in a hard line: bands reaching further up are drawn fainter, and softening smooths the steps away.
+            var lid = Plane(MaskPlanes.Lid);
+            Span<Vector2> band = stackalloc Vector2[upper.Length + count];
+            upper.CopyTo(band);
+            foreach (var (reachUp, strength) in s_lidBands)
             {
-                lid[upper.Length + j] = crease[count - 1 - j];
-            }
+                for (var j = 0; j < count; j++)
+                {
+                    var lash = Along(upper, (count - 1 - j) / (float)(count - 1));
+                    band[upper.Length + j] = lash + (crease[count - 1 - j] - lash) * reachUp;
+                }
 
-            Fill(Plane(MaskPlanes.Lid), lid, MaskBlend.Strongest);
+                Fill(lid, band, MaskBlend.Strongest, strength);
+            }
         }
 
         if (Has(build, MaskPlanes.Crease))
@@ -1041,40 +1051,50 @@ internal sealed class FaceMasks
         }
     }
 
+    // Each brow is a stroke along the middle of the hairs, as wide as they are: tapering to a point at the tail, and at the
+    // head next to the nose lighter and a little narrower, as a filled-in brow is, so it never ends in a hard, square edge.
     private void DrawBrows(float thickness)
     {
         var brows = Plane(MaskPlanes.Brows);
         var grow = 0.7f + 0.9f * thickness;
         var count = FaceRegions.RightEye.BrowUpper.Length;
-        var smooth = (count - 1) * 4 + 1;
-        Span<Vector2> top = stackalloc Vector2[count];
-        Span<Vector2> bottom = stackalloc Vector2[count];
-        Span<Vector2> smoothTop = stackalloc Vector2[smooth];
-        Span<Vector2> smoothBottom = stackalloc Vector2[smooth];
-        Span<Vector2> outline = stackalloc Vector2[smooth * 2];
+        var smooth = (count - 1) * 8 + 1;
+        Span<Vector2> middle = stackalloc Vector2[count];
+        Span<float> width = stackalloc float[count];
+        Span<Vector2> line = stackalloc Vector2[smooth];
+        Span<Vector2> piece = stackalloc Vector2[3];
+        Span<float> half = stackalloc float[3];
+        Span<Vector2> outline = stackalloc Vector2[6];
         foreach (var eye in FaceRegions.Eyes)
         {
             for (var i = 0; i < count; i++)
             {
                 var upper = At(eye.BrowUpper[i]);
                 var lower = At(eye.BrowLower[i]);
-                var middle = (upper + lower) * 0.5f;
-                top[i] = middle + (upper - middle) * grow;
-                bottom[i] = middle + (lower - middle) * grow;
+                middle[i] = (upper + lower) * 0.5f;
+                width[i] = Vector2.Distance(upper, lower) * 0.5f * grow;
             }
 
-            var n = Subdivide(top, 3, smoothTop);
-            Subdivide(bottom, 3, smoothBottom);
-            smoothTop[..n].CopyTo(outline);
-            for (var i = 0; i < n; i++)
+            // From the tail (0) to the head (1).
+            var n = Subdivide(middle, 7, line);
+            for (var j = 0; j + 2 < n; j++)
             {
-                outline[n + i] = smoothBottom[n - 1 - i];
-            }
+                for (var c = 0; c < 3; c++)
+                {
+                    var share = (j + c) / (float)(n - 1);
+                    var taper = 0.25f + 0.75f * SmoothStep(0f, 0.35f, share);
+                    var head = 1f - 0.35f * SmoothStep(0.75f, 1f, share);
+                    piece[c] = line[j + c];
+                    half[c] = Along(width, share) * taper * head;
+                }
 
-            Fill(brows, outline, MaskBlend.Strongest);
+                var along = (j + 1) / (float)(n - 1);
+                Ribbon(piece, half, outline);
+                Fill(brows, outline, MaskBlend.Strongest, 1f - 0.8f * SmoothStep(0.6f, 1f, along));
+            }
         }
 
-        Soften(brows, 0.004f);
+        Soften(brows, 0.006f);
     }
 
     // Outward is -1 on the left of the picture and 1 on the right.

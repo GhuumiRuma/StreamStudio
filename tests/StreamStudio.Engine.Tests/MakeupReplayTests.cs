@@ -155,6 +155,38 @@ public sealed class MakeupReplayTests(ITestOutputHelper output)
         File.WriteAllText(Path.ChangeExtension(video, ".profile.txt"), line);
     }
 
+    [Fact]
+    public void Draw_the_masks_of_one_picture()
+    {
+        var video = Environment.GetEnvironmentVariable(VideoVariable);
+        var at = Environment.GetEnvironmentVariable("STREAMSTUDIO_REPLAY_DUMP");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(at) && File.Exists(video), "Set STREAMSTUDIO_REPLAY_DUMP to a picture number and the replay variables.");
+
+        var truth = ReadTruth(Path.ChangeExtension(video, ".truth.bin"));
+        var points = truth[int.Parse(at, CultureInfo.InvariantCulture)]!;
+        var look = new FaceLook();
+        foreach (var feature in FaceLookSchema.Features)
+        {
+            look.SetOn(feature.Key, true);
+        }
+
+        var settings = new MakeupSettings(look, 0.5, 30);
+        var masks = new FaceMasks();
+        Assert.True(masks.Build(points, FaceCell.Around(points), settings.Needs, settings.Shape));
+        foreach (var plane in (ReadOnlySpan<MaskPlanes>)[MaskPlanes.Lid, MaskPlanes.Crease, MaskPlanes.Brows, MaskPlanes.BrowSide, MaskPlanes.Liner, MaskPlanes.Skin])
+        {
+            var values = masks.Plane(plane);
+            var bytes = new byte[values.Length];
+            for (var i = 0; i < values.Length; i++)
+            {
+                bytes[i] = (byte)Math.Clamp((int)(values[i] * 255f), 0, 255);
+            }
+
+            var header = Encoding.ASCII.GetBytes($"P5\n{masks.Size} {masks.Size}\n255\n");
+            File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(video)!, $"mask-{plane}.pgm"), [.. header, .. bytes]);
+        }
+    }
+
     // The model's own answer for every picture, followed from one to the next as the tracker does.
     private static void MakeTruth(string video, string ffmpeg, FaceModels models, string path)
     {
