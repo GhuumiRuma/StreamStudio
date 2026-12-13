@@ -93,12 +93,12 @@ internal sealed class FaceModels : IDisposable
         }
     }
 
-    // One thread per run and no idle spinning: tracking should cost a sliver of one core, not a busy pool.
+    // Two threads for a look, never idle-spinning: the answer comes sooner, and between looks they cost nothing.
     private static SessionOptions Options()
     {
         var options = new SessionOptions
         {
-            IntraOpNumThreads = 1,
+            IntraOpNumThreads = 2,
             InterOpNumThreads = 1,
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,

@@ -27,6 +27,15 @@ internal sealed class FaceMasks
     private readonly Vector2[] _texels = new Vector2[MaxOutline];
     private FaceCell _cell;
 
+    // Turned the face's cheek away: which side (the sign of the side's Outward, 0 when facing) and how much of its makeup is left.
+    private float _farSide;
+    private float _farKeep = 1f;
+
+    /// <summary>Where the head has turned so far that the cheek on the far side is hidden, the makeup on it is gone (radians).</summary>
+    internal const float FarCheekFadeStart = 15f * MathF.PI / 180f;
+
+    internal const float FarCheekFadeEnd = 35f * MathF.PI / 180f;
+
     /// <param name="size">How many pixels each mask is wide and tall.</param>
     public FaceMasks(int size = 256)
     {
@@ -88,6 +97,7 @@ internal sealed class FaceMasks
         }
 
         _cell = cell;
+        SeeFarCheek(points);
         for (var i = 0; i < FaceLandmarkLayout.Points; i++)
         {
             _aligned[i] = cell.Align(points[i * 3], points[i * 3 + 1]);
@@ -144,6 +154,32 @@ internal sealed class FaceMasks
     }
 
     private static bool Has(MaskPlanes planes, MaskPlanes any) => (planes & any) != 0;
+
+    // The nose slides toward the ear that is turning away, and the mesh guesses that cheek: its points can land on the nose.
+    private void SeeFarCheek(ReadOnlySpan<float> points)
+    {
+        _farSide = 0f;
+        _farKeep = 1f;
+        var roll = FaceGeometry.Roll(points);
+        var yaw = FaceGeometry.Yaw(points, roll);
+        var keep = 1f - SmoothStep(FarCheekFadeStart, FarCheekFadeEnd, yaw);
+        if (keep >= 1f)
+        {
+            return;
+        }
+
+        var (sin, cos) = MathF.SinCos(roll);
+        var right = FaceRegions.RightEdge * 3;
+        var left = FaceRegions.LeftEdge * 3;
+        var nose = FaceRegions.NoseTip * 3;
+        var offset = (points[nose] - (points[left] + points[right]) * 0.5f) * cos
+            + (points[nose + 1] - (points[left + 1] + points[right + 1]) * 0.5f) * sin;
+        _farSide = offset >= 0f ? 1f : -1f;
+        _farKeep = keep;
+    }
+
+    // How much of the makeup on a side of the face is drawn: all of it, unless that cheek is turned away.
+    private float Keep(float outward) => outward == _farSide ? _farKeep : 1f;
 
     private float FaceWidth => _cell.FaceWidth;
 
@@ -762,7 +798,7 @@ internal sealed class FaceMasks
 
         if (Has(build, MaskPlanes.Liner))
         {
-            DrawLiner(eye, shape, lid, up);
+            DrawLiner(eye, build, shape, lid, up);
         }
 
         if (Has(build, MaskPlanes.Lashes))
@@ -819,7 +855,42 @@ internal sealed class FaceMasks
         }
     }
 
-    private void DrawLiner(EyeLandmarks eye, in FaceShape shape, ReadOnlySpan<Vector2> lid, ReadOnlySpan<Vector2> up)
+    // How far past the outer corner, along the flick, the eyeshadow reaches (0 when there is none), so the wing can end on its colour.
+    private float ShadowReach(EyeLandmarks eye, MaskPlanes build, float spread, ReadOnlySpan<Vector2> lid, Vector2 outer, Vector2 flick)
+    {
+        var farthest = 0f;
+        var corner = At(eye.Outer);
+        if (Has(build, MaskPlanes.Lid | MaskPlanes.Crease))
+        {
+            var reach = 0.6f + 1.0f * spread;
+            var count = eye.Crease.Length;
+            for (var j = 0; j < count; j++)
+            {
+                var lash = Along(lid, j / (float)(count - 1));
+                var point = lash + (At(eye.Crease[j]) - lash) * reach;
+                farthest = Math.Max(farthest, Vector2.Dot(point - outer, flick));
+            }
+
+            if (Has(build, MaskPlanes.Crease))
+            {
+                var crease = Along(lid, 1f / (count - 1));
+                crease += (At(eye.Crease[1]) - crease) * reach;
+                var wing = Math.Max(0.55f * Vector2.Distance(corner, crease), 0.015f * FaceWidth);
+                farthest = Math.Max(farthest, Vector2.Dot(Vector2.Lerp(corner, crease, 0.45f) - outer, flick) + 0.7f * wing);
+            }
+        }
+
+        if (Has(build, MaskPlanes.OuterCorner))
+        {
+            var toOuter = Direction(At(eye.Inner), corner);
+            var centre = corner + toOuter * (0.05f * FaceWidth) + s_up * (0.06f * FaceWidth);
+            farthest = Math.Max(farthest, Vector2.Dot(centre - outer, flick) + 0.1f * FaceWidth);
+        }
+
+        return Math.Min(farthest, 0.14f * FaceWidth);
+    }
+
+    private void DrawLiner(EyeLandmarks eye, MaskPlanes build, in FaceShape shape, ReadOnlySpan<Vector2> lid, ReadOnlySpan<Vector2> up)
     {
         const int extra = 8;
         var n = lid.Length;
@@ -852,6 +923,12 @@ internal sealed class FaceMasks
         var flick = Direction(Vector2.Zero, along * MathF.Cos(flickAngle) + lift * MathF.Sin(flickAngle));
         var tangent = Direction(lid[Math.Min(3, n - 1)], lid[0]);
         var length = (0.012f + 0.12f * shape.LinerWing) * FaceWidth;
+        var shadow = ShadowReach(eye, build, shape.ShadowSpread, lid, outer, flick);
+        if (shadow > 0f)
+        {
+            // Out to the edge of the colour, and the setting carries it on beyond.
+            length = 0.9f * shadow + 0.8f * length;
+        }
         var root = half[extra];
         var position = centre[extra];
         for (var k = 1; k <= extra; k++)
@@ -986,6 +1063,7 @@ internal sealed class FaceMasks
             var eyeCorner = At(side.Eye.Outer);
             var mouth = At(side.Mouth);
             var ear = At(side.Ear);
+            var keep = Keep(side.Outward);
 
             if (blush is not null)
             {
@@ -994,7 +1072,7 @@ internal sealed class FaceMasks
                 centre += (ear - centre) * 0.25f;
                 var tall = (0.085f + 0.075f * shape.BlushSize) * fw;
                 var tilt = 25f * MathF.PI / 180f;
-                Blob(blush, centre, new Vector2(side.Outward * MathF.Cos(tilt), -MathF.Sin(tilt)), 1.3f * tall, tall, 1f);
+                Blob(blush, centre, new Vector2(side.Outward * MathF.Cos(tilt), -MathF.Sin(tilt)), 1.3f * tall, tall, keep);
             }
 
             if (contour is not null)
@@ -1003,7 +1081,7 @@ internal sealed class FaceMasks
                 var start = Vector2.Lerp(ear, mouth, 0.1f);
                 var end = Vector2.Lerp(ear, mouth, 0.62f);
                 Span<Vector2> hollow = [start, (start + end) * 0.5f + s_up * (0.025f * fw), end];
-                Stripe(contour, hollow, 0.05f * fw, 0.9f);
+                Stripe(contour, hollow, 0.05f * fw, 0.9f * keep);
 
                 // The side of the nose, from the inner end of the brow down toward the nostril, as wide apart as the eyes' inner corners.
                 var bridgeTop = At(FaceRegions.NoseBridge);
@@ -1021,7 +1099,7 @@ internal sealed class FaceMasks
                         bridgeTop + axis * (0.5f * axisLength) + lateral * 0.9f,
                         bridgeTop + axis * (0.85f * axisLength) + lateral * 1.0f,
                     ];
-                    Stripe(contour, sideOfNose, 0.02f * fw, 0.9f);
+                    Stripe(contour, sideOfNose, 0.02f * fw, 0.9f * keep);
                 }
 
                 // The jaw, from the ear to the chin, a little inside the edge.
@@ -1036,12 +1114,12 @@ internal sealed class FaceMasks
                 }
 
                 Ribbon(jaw, jawHalf, jawOutline);
-                Fill(contour, jawOutline, MaskBlend.Strongest, 0.9f);
+                Fill(contour, jawOutline, MaskBlend.Strongest, 0.9f * keep);
 
                 // The temple.
                 var temple = (At(side.TempleUpper) + At(side.TempleLower)) * 0.5f;
                 temple += Direction(temple, face) * (0.05f * fw);
-                Blob(contour, temple, Vector2.UnitX, 0.07f * fw, 0.1f * fw, 0.7f);
+                Blob(contour, temple, Vector2.UnitX, 0.07f * fw, 0.1f * fw, 0.7f * keep);
             }
 
             if (highlight is not null)
@@ -1050,7 +1128,7 @@ internal sealed class FaceMasks
                 var grow = 1f + 0.8f * soft;
                 var bone = eyeCorner + (ear - eyeCorner) * 0.55f + new Vector2(0f, 0.06f * fw);
                 var tilt = 15f * MathF.PI / 180f;
-                Blob(highlight, bone, new Vector2(side.Outward * MathF.Cos(tilt), -MathF.Sin(tilt)), 0.09f * fw * grow, 0.045f * fw * grow, 1f);
+                Blob(highlight, bone, new Vector2(side.Outward * MathF.Cos(tilt), -MathF.Sin(tilt)), 0.09f * fw * grow, 0.045f * fw * grow, keep);
             }
         }
 

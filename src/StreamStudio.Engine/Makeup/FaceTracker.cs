@@ -75,8 +75,8 @@ internal sealed class FaceTracker(IFaceDetector detector, IFaceLandmarker landma
 
     // The furthest the steadied mesh may trail the model's answer, in face widths: a little at the quick end of the
     // steadiness setting, more at the calm end. Without it a blink or a glance is smoothed away before it is seen.
-    private const float TrailLeast = 0.003f;
-    private const float TrailMost = 0.012f;
+    private const float TrailLeast = 0.002f;
+    private const float TrailMost = 0.009f;
 
     private readonly List<TrackedFace> _faces = [];
     private readonly List<FaceDetection> _candidates = [];

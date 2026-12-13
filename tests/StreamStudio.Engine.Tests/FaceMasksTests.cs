@@ -346,6 +346,52 @@ public sealed class FaceMasksTests
         Assert.True(tip.Y < corner.Y - 0.005f * FaceWidth, $"the wing points up, not down: {tip} against {corner}");
     }
 
+    [Theory]
+    [InlineData(0.7f)]
+    [InlineData(-0.7f)]
+    public void A_head_turned_well_round_loses_the_blush_and_contour_on_the_cheek_turned_away(float yaw)
+    {
+        var turned = new Placed(yaw: yaw);
+        var facing = new Placed();
+
+        foreach (var plane in new[] { MaskPlanes.Blush, MaskPlanes.Contour })
+        {
+            var left = EyeTotal(turned, plane, true);
+            var right = EyeTotal(turned, plane, false);
+            Assert.True(Math.Min(left, right) < 0.35f * Math.Max(left, right), $"{plane}: {left} against {right}");
+
+            var frontLeft = EyeTotal(facing, plane, true);
+            var frontRight = EyeTotal(facing, plane, false);
+            Assert.True(Math.Min(frontLeft, frontRight) > 0.5f * Math.Max(frontLeft, frontRight), $"{plane} facing: {frontLeft} against {frontRight}");
+        }
+
+        // The highlight on each cheekbone, between the corner of the eye and the ear.
+        float Bone(EyeLandmarks eye, int ear, Placed face) =>
+            face.At(MaskPlanes.Highlight, Vector2.Lerp(face.Of(eye.Outer), face.Of(ear), 0.55f) + new Vector2(0f, 0.06f * FaceWidth));
+
+        var bones = new[]
+        {
+            Bone(FaceRegions.RightEye, FaceRegions.RightEdge, turned),
+            Bone(FaceRegions.LeftEye, FaceRegions.LeftEdge, turned),
+        };
+        Assert.True(bones.Min() < 0.05f, $"the cheekbone turned away still shines: {bones[0]} and {bones[1]}");
+        Assert.True(bones.Max() > 0.2f, $"the cheekbone turned toward you doesn't: {bones[0]} and {bones[1]}");
+    }
+
+    [Fact]
+    public void The_liner_wing_reaches_the_outer_edge_of_the_eyeshadow_even_when_it_is_set_short()
+    {
+        var look = new FaceLook();
+        look.SetNumber("eyeliner", "wing", 0d);
+        var face = new Placed(shape: FaceShape.From(look));
+        var corner = face.Of(FaceRegions.RightEye.Outer);
+        var tip = face.LeftmostPoint(MaskPlanes.Liner);
+        var shadow = face.LeftmostPoint(MaskPlanes.OuterCorner);
+
+        Assert.True(tip.X < corner.X - 0.025f * FaceWidth, $"the wing carries on past the corner: {tip} against {corner}");
+        Assert.True(tip.X <= shadow.X + 0.04f * FaceWidth, $"the wing reaches the shadow's edge: {tip} against {shadow}");
+    }
+
     [Fact]
     public void The_liner_runs_along_the_top_lash_line_and_the_lashes_fan_up_from_it()
     {
