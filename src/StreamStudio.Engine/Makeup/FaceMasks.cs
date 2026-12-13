@@ -421,7 +421,7 @@ internal sealed class FaceMasks
             var band = Plane(MaskPlanes.LipFull);
             Fill(band, wider, MaskBlend.Strongest);
             Fill(band, outer, MaskBlend.Cut);
-            Soften(band, 0.004f);
+            Soften(band, 0.007f);
         }
 
         var lips = Plane(MaskPlanes.Lips);
@@ -429,7 +429,7 @@ internal sealed class FaceMasks
         {
             Fill(lips, outer, MaskBlend.Strongest);
             Fill(lips, inner, MaskBlend.Cut);
-            Soften(lips, 0.004f);
+            Soften(lips, 0.008f);
         }
 
         if (Has(build, MaskPlanes.Teeth))
@@ -601,17 +601,17 @@ internal sealed class FaceMasks
 
         if (Has(build, MaskPlanes.Crease))
         {
-            Soften(Plane(MaskPlanes.Crease), 0.012f);
+            Soften(Plane(MaskPlanes.Crease), 0.022f);
         }
 
         if (Has(build, MaskPlanes.InnerCorner))
         {
-            Soften(Plane(MaskPlanes.InnerCorner), 0.008f);
+            Soften(Plane(MaskPlanes.InnerCorner), 0.012f);
         }
 
         if (Has(build, MaskPlanes.OuterCorner))
         {
-            Soften(Plane(MaskPlanes.OuterCorner), 0.01f);
+            Soften(Plane(MaskPlanes.OuterCorner), 0.018f);
         }
     }
 
@@ -713,13 +713,18 @@ internal sealed class FaceMasks
 
             if (shape.LinerWing > 0.01f)
             {
-                var tangent = Direction(lid[Math.Min(3, n - 1)], lid[0]);
-                var flick = Direction(Vector2.Zero, tangent + s_up * 0.45f);
+                // The wing leaves the outer corner outward along the eye and always up toward the tail of the brow. The lid
+                // itself curves down there, so its own direction can't be used.
+                var across = At(eye.Outer).X - At(eye.Inner).X;
+                var flick = Direction(Vector2.Zero, new Vector2(MathF.Sign(across) * 0.9f, -0.5f));
                 var a = outline[0];
                 var b = outline[2 * n - 1];
-                Span<Vector2> wing = [a, (a + b) * 0.5f + flick * (shape.LinerWing * 0.14f * FaceWidth), b];
+                var length = shape.LinerWing * 0.18f * FaceWidth;
+                Span<Vector2> wing = [a, (a + b) * 0.5f + flick * length, b];
                 Fill(liner, wing, MaskBlend.Strongest);
             }
+
+            Soften(liner, 0.0015f);
         }
 
         if (Has(build, MaskPlanes.Lashes))
@@ -871,12 +876,13 @@ internal sealed class FaceMasks
 
         if (blush is not null)
         {
+            Soften(blush, 0.035f);
             CutToSkin(blush);
         }
 
         if (contour is not null)
         {
-            Soften(contour, 0.02f);
+            Soften(contour, 0.035f);
             CutToSkin(contour);
         }
 

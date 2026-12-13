@@ -239,9 +239,24 @@ float3 ApplyFace(float3 colour, float2 uv, float2 px, int index)
 	float3 sheen = lerp(L_highlight_color, meanColour + (1.0 - meanColour) * 0.45, deep * 0.8 * (1.0 - saturate(tint * 3.0)));
 	// Foundation evens the skin colour toward its own but keeps nearly all of each pixel's lightness, so it never turns deep or pale skin ashy.
 	float3 base = WithLuma(L_foundation_color, lerp(Luma(colour), Luma(L_foundation_color), 0.12));
+	// Makeup shapes ease in and out at their edges, so they melt into the skin instead of ending in a visible rim.
+	blush = smoothstep(0.0, 1.0, blush);
+	contour = smoothstep(0.0, 1.0, contour);
+	highlight = smoothstep(0.0, 1.0, highlight);
+	lid = smoothstep(0.0, 1.0, lid);
+	crease = smoothstep(0.0, 1.0, crease);
+	innerCorner = smoothstep(0.0, 1.0, innerCorner);
+	outerCorner = smoothstep(0.0, 1.0, outerCorner);
+
 	colour = lerp(colour, base, saturate(L_foundation_coverage * skin));
-	colour = Paint(colour, L_contour_color, L_contour_opacity * contour, 0.85);
-	colour = Paint(colour, L_blush_color, L_blush_opacity * blush, 0.35 + 0.4 * deep);
+	// Shading is mixed a little toward this face's own skin, darkened, so contour and blush read as shadow and flush
+	// in the skin's own tone rather than as a separate colour laid on top.
+	float3 shadeInk = lerp(L_contour_color, meanColour * 0.62, 0.3);
+	float3 flushInk = lerp(L_blush_color, WithLuma(meanColour * float3(1.12, 0.92, 0.9), Luma(L_blush_color)), 0.2);
+	// Blush and contour share the cheek, so the contour gives way where the blush is strongest.
+	float shading = contour * (1.0 - 0.5 * blush);
+	colour = Paint(colour, shadeInk, L_contour_opacity * shading, 0.7);
+	colour = Paint(colour, flushInk, L_blush_opacity * blush, 0.2 + 0.3 * deep);
 	colour = Screen(colour, sheen, L_highlight_opacity * highlight * 0.9);
 	colour = Paint(colour, L_browSides_color, L_browSides_opacity * browSide, 0.5);
 

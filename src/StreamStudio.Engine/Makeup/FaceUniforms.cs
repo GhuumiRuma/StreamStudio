@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace StreamStudio.Engine.Makeup;
 
 /// <summary>
@@ -28,6 +30,13 @@ internal sealed class FaceUniforms
 
     // A look is only turned on by this much, in radians (about nine degrees), however fast the head was tilting.
     private const float FarthestTurn = 0.15f;
+
+    // Seconds for a face to glide onto the place a new look puts it, after being drawn somewhere a little different.
+    private const float GlideTime = 0.045f;
+
+    // A difference bigger than this (a share of the face's width, or radians) is a real jump, not a hop to smooth over.
+    private const float LargestHop = 0.2f;
+    private const float LargestTwist = 0.25f;
 
     // Too faint to be worth drawing.
     private const float Faintest = 0.001f;
@@ -78,6 +87,7 @@ internal sealed class FaceUniforms
                 }
 
                 var turn = Math.Clamp(face.Spin * age, -FarthestTurn, FarthestTurn);
+                SettleIn(fade, frame, face, ref move, ref turn, (float)step);
                 var at = floats.Slice(count * FloatsPerFace, FloatsPerFace);
                 face.Cell.WriteRows(at, scaleX, scaleY, move.X, move.Y, fade.Value, turn);
                 var place = MaskAtlas.RectOf(frame.AtlasColumns, face.Slot);
@@ -123,9 +133,53 @@ internal sealed class FaceUniforms
             ? Math.Min(target, value + step / FadeInTime)
             : Math.Max(target, value - step / FadeOutTime);
 
+    // When a new look arrives the face's predicted place rarely matches where it was drawn a moment ago, and drawing the
+    // new place at once makes the makeup hop. Instead the face starts from where it was last drawn and eases onto the
+    // new place, so the makeup glides from look to look. `move` and `turn` are replaced by the place to draw now.
+    private static void SettleIn(Fade fade, FaceFrame frame, in FaceEntry face, ref Vector2 move, ref float turn, float step)
+    {
+        var target = new Vector2(face.Cell.CentreX, face.Cell.CentreY) + move;
+        var targetRoll = face.Cell.Roll + turn;
+        if (!ReferenceEquals(fade.Frame, frame))
+        {
+            fade.Offset = Vector2.Zero;
+            fade.OffsetTurn = 0f;
+            if (fade.HasShown)
+            {
+                var hop = fade.Shown - target;
+                var twist = MathF.IEEERemainder(fade.ShownRoll - targetRoll, MathF.Tau);
+                if (hop.Length() <= LargestHop * face.Cell.FaceWidth && MathF.Abs(twist) <= LargestTwist)
+                {
+                    fade.Offset = hop;
+                    fade.OffsetTurn = twist;
+                }
+            }
+
+            fade.Frame = frame;
+        }
+        else
+        {
+            var keep = MathF.Exp(-step / GlideTime);
+            fade.Offset *= keep;
+            fade.OffsetTurn *= keep;
+        }
+
+        move += fade.Offset;
+        turn += fade.OffsetTurn;
+        fade.Shown = target + fade.Offset;
+        fade.ShownRoll = targetRoll + fade.OffsetTurn;
+        fade.HasShown = true;
+    }
+
     private sealed class Fade
     {
         public float Value;
         public int Stamp;
+        public FaceFrame? Frame;
+        public bool HasShown;
+        public Vector2 Shown;
+        public float ShownRoll;
+        public Vector2 Offset;
+        public float OffsetTurn;
     }
 }

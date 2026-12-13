@@ -236,6 +236,29 @@ public sealed class FaceUniformsTests
     }
 
     [Fact]
+    public void A_new_look_that_puts_the_face_a_little_elsewhere_is_glided_onto_and_not_hopped_to()
+    {
+        var uniforms = new FaceUniforms();
+        var floats = Room();
+        uniforms.Build(Frame(1.00, 1, Face(1, x: 480f, y: 270f)), 1.00, floats);
+        uniforms.Build(Frame(1.00, 1, Face(1, x: 480f, y: 270f)), 1.02, floats);
+
+        var next = Frame(1.03, 1, Face(1, x: 490f, y: 270f));
+        uniforms.Build(next, 1.04, floats);
+
+        // The first draw of the new look is still where the face was drawn before.
+        Assert.Equal(0.5f, InCell(floats, 0, 480f * 2f, 540f).U, 0.01f);
+
+        for (var step = 1; step <= 10; step++)
+        {
+            uniforms.Build(next, 1.04 + step * 0.02, floats);
+        }
+
+        // And a moment later it has settled on the new place.
+        Assert.Equal(0.5f, InCell(floats, 0, 490f * 2f, 540f).U, 0.01f);
+    }
+
+    [Fact]
     public void A_look_that_is_very_old_only_moves_the_face_as_far_as_a_short_while_would()
     {
         var uniforms = new FaceUniforms();
