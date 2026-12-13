@@ -86,6 +86,7 @@ public sealed class MaskNeedsTests
         look.SetNumber("eyeshadow", "spread", 0.33d);
         look.SetNumber("eyeliner", "thickness", 0.44d);
         look.SetNumber("eyeliner", "wing", 0.55d);
+        look.SetNumber("eyeliner", "wingAngle", 0.45d);
         look.SetNumber("lashes", "length", 0.66d);
         look.SetNumber("brows", "thickness", 0.77d);
         look.SetNumber("highlight", "softness", 0.88d);
@@ -97,6 +98,7 @@ public sealed class MaskNeedsTests
         Assert.Equal(0.33f, shape.ShadowSpread, 0.0001f);
         Assert.Equal(0.44f, shape.LinerThickness, 0.0001f);
         Assert.Equal(0.55f, shape.LinerWing, 0.0001f);
+        Assert.Equal(0.45f, shape.LinerWingAngle, 0.0001f);
         Assert.Equal(0.66f, shape.LashLength, 0.0001f);
         Assert.Equal(0.77f, shape.BrowThickness, 0.0001f);
         Assert.Equal(0.88f, shape.HighlightSoftness, 0.0001f);

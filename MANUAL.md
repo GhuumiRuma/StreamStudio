@@ -1265,7 +1265,7 @@ never tries to work out who anyone is.
   **Metallic**, then **Shine**, **Lip liner** with its own **Lip liner colour**, and **Fuller lips**), **Eyeshadow** (**Lid colour**, **Crease colour**,
   **Strength**, **Sparkle**, **Reach**, plus **Inner corner** and **Outer corner** with their own colours),
   **Eyeliner** (**Colour**, **Strength**, **Thickness**,
-  **Wing**), **Lashes** (**Colour**, **Strength**, **Length**) and **Eyebrows** (**Colour**,
+  **Wing** and **Wing angle**), **Lashes** (**Colour**, **Strength**, **Length**) and **Eyebrows** (**Colour**,
   **Strength**, **Thickness**).
 - **Following your face** (a part you open) has **Keep it steady** (higher stops the makeup wobbling
   when you hold still, lower follows quick head movements more closely) and **How often it looks for
@@ -1287,8 +1287,8 @@ Good to know:
   last position. Keep your face in view and well lit. It's made for faces
   that are fairly close to the camera, like yours at your desk. A small, far-away face may not be
   found.
-- It doesn't know what's in front of your face, so a cup, a hand or a microphone over your lips can
-  pick up lipstick colour.
+- Makeup is hidden wherever a hand, a cup or a microphone covers your face. It checks about four times a
+  second, so makeup can show on a very quick hand for a moment. Hair and glasses over your face don't hide it.
 - It works on ordinary (SDR) pictures.
 - It looks at the picture before it draws, so makeup can trail a little behind a very quick move, like a
   fast head turn or a blink.

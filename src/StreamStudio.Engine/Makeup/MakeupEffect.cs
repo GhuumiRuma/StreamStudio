@@ -54,6 +54,7 @@ uniform texture2d maskC;
 uniform texture2d maskD;
 uniform texture2d maskE;
 uniform texture2d maskF;
+uniform texture2d occluder;
 
 sampler_state textureSampler {
 	Filter    = Linear;
@@ -311,7 +312,9 @@ float3 ApplyFace(float3 colour, float2 uv, float2 px, int index)
 	float shine = saturate(lipGloss * L_lips_gloss * glossy * lipPower);
 	colour = lerp(colour, colour + (1.0 - colour) * 0.7, shine);
 
-	return saturate(colour);
+	// Whatever is in front of the face (a hand, a mug) keeps its own colour.
+	float hidden = occluder.SampleLevel(textureSampler, uv, 0).r;
+	return lerp(saturate(colour), original, saturate(hidden));
 }
 
 float4 PSDraw(VertInOut vert_in) : TARGET

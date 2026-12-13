@@ -82,7 +82,7 @@ public sealed class MeshMotionTests
     {
         var ahead = Lead(Run(5000f), Vector2.Zero, 0.12f);
 
-        Assert.True(ahead[Moving * FaceLandmarkLayout.Stride + 1] - 100f <= 0.045f * Width + 0.001f);
+        Assert.True(ahead[Moving * FaceLandmarkLayout.Stride + 1] - 100f <= 0.06f * Width + 0.001f);
     }
 
     [Fact]

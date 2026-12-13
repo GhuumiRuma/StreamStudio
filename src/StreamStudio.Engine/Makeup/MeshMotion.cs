@@ -11,7 +11,7 @@ namespace StreamStudio.Engine.Makeup;
 internal sealed class MeshMotion
 {
     // Seconds for the speed of a point to settle on a new reading. Short, so a blink is noticed as it starts.
-    private const double SettleTime = 0.022;
+    private const double SettleTime = 0.016;
 
     // A face that hasn't been seen for longer than this starts again with no idea how fast its points move.
     private const double LongestGap = 0.5;
@@ -23,7 +23,7 @@ internal sealed class MeshMotion
     private const float Gate = 0.10f;
 
     // No point is moved on by more than this share of the face's width.
-    private const float Farthest = 0.045f;
+    private const float Farthest = 0.06f;
 
     private readonly float[] _previous = new float[FaceLandmarkLayout.Points * 2];
     private readonly Vector2[] _speed = new Vector2[FaceLandmarkLayout.Points];
@@ -40,7 +40,7 @@ internal sealed class MeshMotion
         var gain = new float[FaceLandmarkLayout.Points];
         for (var i = 0; i < gain.Length; i++)
         {
-            gain[i] = 1f + (FaceTightness.PerValue[i * FaceLandmarkLayout.Stride] - 1f) * 0.9f;
+            gain[i] = 1f + Math.Max(FaceTightness.PerValue[i * FaceLandmarkLayout.Stride] - 1f, 0f) * 1.3f;
         }
 
         return gain;

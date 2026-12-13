@@ -75,6 +75,7 @@ loads OBS's libobs.
 | Microsoft.ML.OnnxRuntime (runs the face models for Makeup and touch-up on the CPU, inside the video engine) | 1.32.0 | MIT | Microsoft Corporation | https://github.com/microsoft/onnxruntime |
 | MediaPipe Face Landmarker, 478 points (`face_landmarker_Nx3x256x256.onnx`, see Face models below) | float16 weights from `face_landmarker.task` | Apache-2.0 (below) | The MediaPipe Authors (Google) | https://github.com/google-ai-edge/mediapipe, https://github.com/yakhyo/mediapipe-face-mesh-onnx |
 | MediaPipe BlazeFace short-range face detector (`face_detection_short_range.onnx`, see Face models below) | float16 weights from MediaPipe 0.10.14 | Apache-2.0 (below) | The MediaPipe Authors (Google) | https://github.com/google-ai-edge/mediapipe, https://github.com/yakhyo/mediapipe-face-mesh-onnx |
+| MediaPipe Selfie Multiclass segmenter (`selfie_multiclass_256x256.onnx`, see Face models below) | ONNX conversion of `selfie_multiclass_256x256.tflite` | Apache-2.0 (below) | The MediaPipe Authors (Google) | https://github.com/google-ai-edge/mediapipe, https://huggingface.co/senty-au/selfie_multiclass_256x256-ONNX |
 
 ### Embedded ReelForge editor
 
@@ -89,7 +90,7 @@ owner's use, not a grant to redistribute the owner's editor.
 
 ### Face models and ONNX Runtime (Makeup and touch-up)
 
-Makeup and touch-up finds faces with two small models that run on your PC's processor, through Microsoft's
+Makeup and touch-up uses three small models that run on your PC's processor, through Microsoft's
 [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.32.0 (MIT). The models are inside the video engine
 (`StreamStudio.Engine.exe`), so nothing is downloaded for them, and the engine checks each one against its SHA-256
 fingerprint before it loads it:
@@ -98,8 +99,12 @@ fingerprint before it loads it:
   `2f2689b040becf555706d2cb978d2f0e3296ea82413734fba9a856c66c5f2b17`).
 - Face Landmarker, 478 points including the irises: `face_landmarker_Nx3x256x256.onnx` (4,864,717 bytes, SHA-256
   `111795f8703cdeb6d0c68a9f3cc966a0f23f8786bb00f4577a11f461fc4276ac`).
+- Cover finder, MediaPipe Selfie Multiclass: `selfie_multiclass_256x256.onnx` (16,454,560 bytes, SHA-256
+  `35ec1ecd9ee7f85073c99c00020b7f6751b69506eeacf683bc8665f6117f85b0`). It tells hands and objects from the face so
+  makeup isn't drawn over them. Google's `selfie_multiclass_256x256.tflite` converted to ONNX, unchanged otherwise, as
+  published at https://huggingface.co/senty-au/selfie_multiclass_256x256-ONNX (Apache-2.0).
 
-Both are Google's MediaPipe models (Apache License 2.0, text below), taken as ONNX files from the `weights` release of
+The first two are Google's MediaPipe models (Apache License 2.0, text below), taken as ONNX files from the `weights` release of
 https://github.com/yakhyo/mediapipe-face-mesh-onnx (also Apache-2.0). That project rebuilds each network and loads it
 with Google's weights: the Face Landmarker's from Google's `face_landmarker.task`, BlazeFace's from the model bundled in
 MediaPipe 0.10.14. Google stores those weights as float16; the project reads them as float32 and adds no quantisation.

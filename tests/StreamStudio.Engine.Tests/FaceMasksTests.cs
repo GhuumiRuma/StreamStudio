@@ -379,17 +379,22 @@ public sealed class FaceMasksTests
     }
 
     [Fact]
-    public void The_liner_wing_reaches_the_outer_edge_of_the_eyeshadow_even_when_it_is_set_short()
+    public void A_higher_wing_angle_lifts_the_flick_steeper_without_making_it_longer()
     {
-        var look = new FaceLook();
-        look.SetNumber("eyeliner", "wing", 0d);
-        var face = new Placed(shape: FaceShape.From(look));
-        var corner = face.Of(FaceRegions.RightEye.Outer);
-        var tip = face.LeftmostPoint(MaskPlanes.Liner);
-        var shadow = face.LeftmostPoint(MaskPlanes.OuterCorner);
+        Vector2 Tip(double angle)
+        {
+            var look = new FaceLook();
+            look.SetNumber("eyeliner", "wing", 0.6d);
+            look.SetNumber("eyeliner", "wingAngle", angle);
+            var face = new Placed(shape: FaceShape.From(look));
+            return face.LeftmostPoint(MaskPlanes.Liner) - face.Of(FaceRegions.RightEye.Outer);
+        }
 
-        Assert.True(tip.X < corner.X - 0.025f * FaceWidth, $"the wing carries on past the corner: {tip} against {corner}");
-        Assert.True(tip.X <= shadow.X + 0.04f * FaceWidth, $"the wing reaches the shadow's edge: {tip} against {shadow}");
+        var flat = Tip(0d);
+        var steep = Tip(1d);
+
+        Assert.True(steep.Y < flat.Y - 0.02f * FaceWidth, $"the steeper wing sits higher: {steep} against {flat}");
+        Assert.True(steep.Length() < flat.Length() * 1.2f, $"and is not any longer: {steep} against {flat}");
     }
 
     [Fact]
@@ -672,6 +677,7 @@ public sealed class FaceMasksTests
         ["eyeshadow.spread"] = new(face => face.Total(MaskPlanes.Lid), (low, high) => high > low * 1.5f, "shadow that reaches further up the lid"),
         ["eyeliner.thickness"] = new(face => face.Total(MaskPlanes.Liner), (low, high) => high > low * 1.5f, "a thicker line"),
         ["eyeliner.wing"] = new(face => face.Leftmost(MaskPlanes.Liner), (low, high) => high < low - 0.05f * FaceWidth, "a flick that reaches further past the corner of the eye"),
+        ["eyeliner.wingAngle"] = new(face => face.LeftmostPoint(MaskPlanes.Liner).Y, (low, high) => high < low - 0.005f * FaceWidth, "a flick that points higher up"),
         ["lashes.length"] = new(face => face.Total(MaskPlanes.Lashes), (low, high) => high > low * 1.5f, "longer lashes"),
         ["lashes.style"] = new(face => face.Total(MaskPlanes.Lashes), (low, high) => high > low * 1.3f, "fuller lashes", ["natural", "volume"]),
         ["lowerLashes.length"] = new(face => face.Total(MaskPlanes.LowerLashes), (low, high) => high > low * 1.5f, "longer lower lashes"),

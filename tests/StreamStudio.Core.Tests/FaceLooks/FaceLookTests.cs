@@ -27,7 +27,7 @@ public sealed class FaceLookTests
         "makeup.browSides: color opacity",
         "makeup.lips: color opacity finish gloss liner linerColor fullness",
         "makeup.eyeshadow: color color2 opacity shimmer spread innerColor innerAmount cornerColor cornerAmount",
-        "makeup.eyeliner: color opacity thickness wing",
+        "makeup.eyeliner: color opacity thickness wing wingAngle",
         "makeup.waterline: color opacity length",
         "makeup.lashes: color opacity length style",
         "makeup.lowerLashes: color opacity length",
@@ -280,7 +280,7 @@ public sealed class FaceLookTests
         string[] unscaled =
         [
             "smoothing.texture", "blush.size", "blush.lift", "eyeshadow.spread",
-            "eyeliner.thickness", "eyeliner.wing", "lashes.length", "brows.thickness", "highlight.softness",
+            "eyeliner.thickness", "eyeliner.wing", "eyeliner.wingAngle", "lashes.length", "brows.thickness", "highlight.softness",
             "waterline.length", "lowerLashes.length",
         ];
 

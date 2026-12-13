@@ -798,7 +798,7 @@ internal sealed class FaceMasks
 
         if (Has(build, MaskPlanes.Liner))
         {
-            DrawLiner(eye, build, shape, lid, up);
+            DrawLiner(eye, shape, lid, up);
         }
 
         if (Has(build, MaskPlanes.Lashes))
@@ -855,42 +855,7 @@ internal sealed class FaceMasks
         }
     }
 
-    // How far past the outer corner, along the flick, the eyeshadow reaches (0 when there is none), so the wing can end on its colour.
-    private float ShadowReach(EyeLandmarks eye, MaskPlanes build, float spread, ReadOnlySpan<Vector2> lid, Vector2 outer, Vector2 flick)
-    {
-        var farthest = 0f;
-        var corner = At(eye.Outer);
-        if (Has(build, MaskPlanes.Lid | MaskPlanes.Crease))
-        {
-            var reach = 0.6f + 1.0f * spread;
-            var count = eye.Crease.Length;
-            for (var j = 0; j < count; j++)
-            {
-                var lash = Along(lid, j / (float)(count - 1));
-                var point = lash + (At(eye.Crease[j]) - lash) * reach;
-                farthest = Math.Max(farthest, Vector2.Dot(point - outer, flick));
-            }
-
-            if (Has(build, MaskPlanes.Crease))
-            {
-                var crease = Along(lid, 1f / (count - 1));
-                crease += (At(eye.Crease[1]) - crease) * reach;
-                var wing = Math.Max(0.55f * Vector2.Distance(corner, crease), 0.015f * FaceWidth);
-                farthest = Math.Max(farthest, Vector2.Dot(Vector2.Lerp(corner, crease, 0.45f) - outer, flick) + 0.7f * wing);
-            }
-        }
-
-        if (Has(build, MaskPlanes.OuterCorner))
-        {
-            var toOuter = Direction(At(eye.Inner), corner);
-            var centre = corner + toOuter * (0.05f * FaceWidth) + s_up * (0.06f * FaceWidth);
-            farthest = Math.Max(farthest, Vector2.Dot(centre - outer, flick) + 0.1f * FaceWidth);
-        }
-
-        return Math.Min(farthest, 0.14f * FaceWidth);
-    }
-
-    private void DrawLiner(EyeLandmarks eye, MaskPlanes build, in FaceShape shape, ReadOnlySpan<Vector2> lid, ReadOnlySpan<Vector2> up)
+    private void DrawLiner(EyeLandmarks eye, in FaceShape shape, ReadOnlySpan<Vector2> lid, ReadOnlySpan<Vector2> up)
     {
         const int extra = 8;
         var n = lid.Length;
@@ -919,16 +884,11 @@ internal sealed class FaceMasks
             lift = -lift;
         }
 
-        const float flickAngle = 0.44f;
+        // From a low sweep outward (about 11 degrees) to a steep one up toward the end of the eyeshadow (about 70).
+        var flickAngle = float.Lerp(0.2f, 1.2f, Math.Clamp(shape.LinerWingAngle, 0f, 1f));
         var flick = Direction(Vector2.Zero, along * MathF.Cos(flickAngle) + lift * MathF.Sin(flickAngle));
         var tangent = Direction(lid[Math.Min(3, n - 1)], lid[0]);
         var length = (0.012f + 0.12f * shape.LinerWing) * FaceWidth;
-        var shadow = ShadowReach(eye, build, shape.ShadowSpread, lid, outer, flick);
-        if (shadow > 0f)
-        {
-            // Out to the edge of the colour, and the setting carries it on beyond.
-            length = 0.9f * shadow + 0.8f * length;
-        }
         var root = half[extra];
         var position = centre[extra];
         for (var k = 1; k <= extra; k++)

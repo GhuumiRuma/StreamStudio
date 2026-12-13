@@ -9,10 +9,13 @@ namespace StreamStudio.Engine.Makeup;
 internal static class FaceTightness
 {
     /// <summary>The lids, the eye corners and the iris.</summary>
-    public const float Eyes = 2f;
+    public const float Eyes = 2.6f;
 
     /// <summary>The lips, the brows and the skin round the eyes.</summary>
-    public const float Features = 1.4f;
+    public const float Features = 1.5f;
+
+    /// <summary>The cheeks, jaw, forehead and nose: held a little stiller, as the contour and blush drawn from them show every wobble.</summary>
+    public const float Rest = 0.7f;
 
     /// <summary>The depth of every point.</summary>
     public const float Depth = 0.5f;
@@ -23,7 +26,7 @@ internal static class FaceTightness
     private static float[] Build()
     {
         var points = new float[FaceLandmarkLayout.Points];
-        Array.Fill(points, 1f);
+        Array.Fill(points, Rest);
 
         Mark(points, Features, FaceRegions.LipsOuter);
         Mark(points, Features, FaceRegions.LipsInner);

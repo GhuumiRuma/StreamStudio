@@ -236,6 +236,7 @@ public static class FaceLookSchema
                 Strength("opacity", "Strength", "How dark the liner is.", 0.7),
                 Amount("thickness", "Thickness", "How thick the line is.", 0.4),
                 Amount("wing", "Wing", "How long the flick at the outer corner is.", 0.3),
+                Amount("wingAngle", "Wing angle", "How steeply the flick points up: low sweeps out flat, high lifts it toward the end of your eyeshadow.", 0.25),
             ]),
             ("waterline", "Waterline", "A line of colour along the inner edge of your lower lid.", FaceLookGroup.Makeup,
             [

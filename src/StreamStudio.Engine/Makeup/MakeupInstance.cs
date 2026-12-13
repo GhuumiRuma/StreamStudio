@@ -32,6 +32,9 @@ internal sealed unsafe class MakeupInstance : IDisposable
     // How often to look for faces when none has been seen, in seconds.
     private const double IdleInterval = 0.25;
 
+    // A picture of what is in front of the face that is older than this has been left behind by a hand that has moved on.
+    private const double CoverStale = 1.0;
+
     private readonly nint _filter;
     private readonly MakeupWorker _worker;
     private readonly FaceUniforms _faceUniforms = new();
@@ -51,6 +54,8 @@ internal sealed unsafe class MakeupInstance : IDisposable
     private nint _paramFaces;
     private nint _paramFrameInfo;
     private nint _paramMisc;
+    private nint _paramOccluder;
+    private nint _occTexture;
     private nint _texrender;
     private nint _surface;
     private int _surfaceWidth;
@@ -63,6 +68,12 @@ internal sealed unsafe class MakeupInstance : IDisposable
     private FaceFrame _latest = FaceFrame.Empty;
     private bool _staged;
     private double _stagedAt;
+
+    // What is in front of the face: the newest picture of it, when it was taken, and whether anything of it is on the card.
+    private readonly byte[] _occBuffer = new byte[OcclusionMap.Size * OcclusionMap.Size];
+    private int _occSeen;
+    private double _occAt;
+    private bool _occShown;
     private int _stagedWidth;
     private int _stagedHeight;
     private int _stagedSourceWidth;
@@ -135,7 +146,7 @@ internal sealed unsafe class MakeupInstance : IDisposable
         }
 
         _worker.Dispose();
-        if (_effect == 0 && _texrender == 0 && _surface == 0 && _maskTextures[0] == 0)
+        if (_effect == 0 && _texrender == 0 && _surface == 0 && _maskTextures[0] == 0 && _occTexture == 0)
         {
             return;
         }
@@ -159,6 +170,12 @@ internal sealed unsafe class MakeupInstance : IDisposable
             {
                 Obs.gs_stagesurface_destroy(_surface);
                 _surface = 0;
+            }
+
+            if (_occTexture != 0)
+            {
+                Obs.gs_texture_destroy(_occTexture);
+                _occTexture = 0;
             }
 
             DestroyMasks();
@@ -265,6 +282,8 @@ internal sealed unsafe class MakeupInstance : IDisposable
         {
             Obs.gs_effect_set_texture(_maskParams[i], _maskTextures[i]);
         }
+
+        Obs.gs_effect_set_texture(_paramOccluder, _occTexture);
     }
 
     // How many faces there are, the time, and the size of the small picture: the one thing the tap's own pass reads.
@@ -368,6 +387,40 @@ internal sealed unsafe class MakeupInstance : IDisposable
         {
             UploadMasks(frame.Planes);
         }
+
+        TakeCover();
+    }
+
+    // Puts the newest picture of what is in front of the face on the card, and takes it away again once nothing has
+    // refreshed it, so a hand that has gone doesn't leave a hole in the makeup.
+    private void TakeCover()
+    {
+        var cover = _worker.Cover;
+        if (cover is null || _occTexture == 0)
+        {
+            return;
+        }
+
+        if (cover.Take(ref _occSeen, _occBuffer, out _))
+        {
+            _occAt = _now;
+            UploadCover();
+            _occShown = true;
+        }
+        else if (_occShown && _now - _occAt > CoverStale)
+        {
+            Array.Clear(_occBuffer);
+            UploadCover();
+            _occShown = false;
+        }
+    }
+
+    private void UploadCover()
+    {
+        fixed (byte* pixels = _occBuffer)
+        {
+            Obs.gs_texture_set_image(_occTexture, pixels, OcclusionMap.Size, false);
+        }
     }
 
     // Only the mask pictures somebody reads are sent, and one that was read until now is sent once more, empty.
@@ -401,6 +454,13 @@ internal sealed unsafe class MakeupInstance : IDisposable
         _latest = FaceFrame.Empty;
         _faceUniforms.Reset();
         _staged = false;
+        if (_occShown && _occTexture != 0)
+        {
+            Array.Clear(_occBuffer);
+            UploadCover();
+        }
+
+        _occShown = false;
     }
 
     // When something is wrong, or there's nothing to draw, the source is drawn as it is.
@@ -451,7 +511,8 @@ internal sealed unsafe class MakeupInstance : IDisposable
         _paramFaces = Obs.gs_effect_get_param_by_name(effect, "faces");
         _paramFrameInfo = Obs.gs_effect_get_param_by_name(effect, "frameInfo");
         _paramMisc = Obs.gs_effect_get_param_by_name(effect, "misc");
-        var missing = _paramLook == 0 || _paramFaces == 0 || _paramFrameInfo == 0 || _paramMisc == 0;
+        _paramOccluder = Obs.gs_effect_get_param_by_name(effect, "occluder");
+        var missing = _paramLook == 0 || _paramFaces == 0 || _paramFrameInfo == 0 || _paramMisc == 0 || _paramOccluder == 0;
         for (var i = 0; i < MaskAtlas.Pictures; i++)
         {
             _maskParams[i] = Obs.gs_effect_get_param_by_name(effect, "mask" + (char)('A' + i));
@@ -468,6 +529,18 @@ internal sealed unsafe class MakeupInstance : IDisposable
         _effect = effect;
         var milliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         EngineLog.Current.Info(Category, $"The video effect compiled in {milliseconds:0} ms.");
+
+        // Nothing is in front of the face until the first look says so.
+        _occTexture = Obs.gs_texture_create(OcclusionMap.Size, OcclusionMap.Size, GsColorFormat.R8, 1, null, ObsConst.GsDynamic);
+        if (_occTexture == 0)
+        {
+            Fail("The makeup filter couldn't make the picture of what is in front of the face.");
+            return false;
+        }
+
+        Array.Clear(_occBuffer);
+        UploadCover();
+        _occShown = false;
 
         // The masks start out empty, so the effect never reads whatever the graphics card had lying about.
         Array.Fill(_filled, true);

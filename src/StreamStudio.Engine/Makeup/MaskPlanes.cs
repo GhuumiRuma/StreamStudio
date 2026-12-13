@@ -109,7 +109,8 @@ internal readonly record struct FaceShape(
     float HighlightSoftness,
     LashStyle LashStyle = LashStyle.Natural,
     float LowerLashLength = 0.4f,
-    float WaterlineLength = 1f)
+    float WaterlineLength = 1f,
+    float LinerWingAngle = 0.25f)
 {
     public static FaceShape From(FaceLook look) => new(
         (float)look.Number("blush", "size"),
@@ -122,7 +123,8 @@ internal readonly record struct FaceShape(
         (float)look.Number("highlight", "softness"),
         LashStyles.Parse(look.Text("lashes", "style")),
         (float)look.Number("lowerLashes", "length"),
-        (float)look.Number("waterline", "length"));
+        (float)look.Number("waterline", "length"),
+        (float)look.Number("eyeliner", "wingAngle"));
 }
 
 /// <summary>The kinds of false lash you can buy, which each shape the upper lashes their own way.</summary>

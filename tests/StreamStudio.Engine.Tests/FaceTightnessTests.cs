@@ -11,7 +11,8 @@ public sealed class FaceTightnessTests
     {
         Assert.Equal(FaceLandmarkLayout.Length, FaceTightness.PerValue.Length);
         Assert.True(FaceTightness.Eyes > FaceTightness.Features);
-        Assert.True(FaceTightness.Features > 1f);
+        Assert.True(Math.Min(FaceTightness.Features, FaceTightness.Eyes) > 1f);
+        Assert.True(FaceTightness.Rest < 1f);
     }
 
     [Fact]
@@ -30,13 +31,13 @@ public sealed class FaceTightnessTests
     }
 
     [Fact]
-    public void The_lips_are_held_at_the_feature_weight_and_the_rest_of_the_face_plain()
+    public void The_lips_are_held_at_the_feature_weight_and_the_rest_of_the_face_a_little_stiller()
     {
         foreach (var point in FaceRegions.LipsOuter.ToArray().Concat(FaceRegions.LipsInner.ToArray()))
             Assert.True(Weight(point) == FaceTightness.Features, $"point {point} is {Weight(point)}");
 
         foreach (var point in new[] { FaceRegions.NoseTip, FaceRegions.NoseBridge, FaceRegions.Chin, FaceRegions.Forehead, FaceRegions.RightEdge, FaceRegions.LeftEdge })
-            Assert.True(Weight(point) == 1f, $"point {point} is {Weight(point)}");
+            Assert.True(Weight(point) == FaceTightness.Rest, $"point {point} is {Weight(point)}");
     }
 
     [Fact]
