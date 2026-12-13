@@ -636,6 +636,22 @@ public sealed class FaceAnalyserTests
     }
 
     [Fact]
+    public void A_head_that_only_trembles_is_not_predicted_to_move()
+    {
+        var rig = new Rig("lips");
+        var person = rig.Scene.Add(100f, 230f, 200f);
+        var frame = rig.Run(3);
+
+        for (var i = 0; i < 20; i++)
+        {
+            person.X += i % 2 == 0 ? 0.5f : -0.5f;
+            frame = rig.Step();
+        }
+
+        Assert.Equal(Vector2.Zero, Assert.Single(frame.Faces).Velocity);
+    }
+
+    [Fact]
     public void Tilt_prediction_picks_up_a_move_within_one_look_and_settles_on_its_rate()
     {
         var rig = new Rig("lips");

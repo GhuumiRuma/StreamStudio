@@ -32,7 +32,7 @@ internal sealed class FaceUniforms
     private const float FarthestTurn = 0.15f;
 
     // Seconds for a face to glide onto the place a new look puts it, after being drawn somewhere a little different.
-    private const float GlideTime = 0.045f;
+    private const float GlideTime = 0.07f;
     private const float MovingGlideTime = 0.012f;
 
     // Let go of the glide as movement grows, measured in face widths per second. Tilt is measured at half a face width.
