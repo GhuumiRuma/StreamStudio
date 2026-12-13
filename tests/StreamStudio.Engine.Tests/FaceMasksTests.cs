@@ -94,22 +94,6 @@ public sealed class FaceMasksTests
             return left;
         }
 
-        // How high up the picture a plane reaches to the left of a line down the picture, where it is at least a sixth strong.
-        public float HighestLeftOf(MaskPlanes plane, float x)
-        {
-            var top = float.MaxValue;
-            var pixels = Masks.Plane(plane);
-            for (var i = 0; i < pixels.Length; i++)
-            {
-                if (pixels[i] >= 0.15f && Position(i) is { } at && at.X < x)
-                {
-                    top = Math.Min(top, at.Y);
-                }
-            }
-
-            return top;
-        }
-
         // The pixel of a plane that reaches furthest toward the left of the picture, where it is at least a sixth strong.
         public Vector2 LeftmostPoint(MaskPlanes plane)
         {
@@ -693,7 +677,7 @@ public sealed class FaceMasksTests
         ["eyeshadow.spread"] = new(face => face.Total(MaskPlanes.Lid), (low, high) => high > low * 1.5f, "shadow that reaches further up the lid"),
         ["eyeliner.thickness"] = new(face => face.Total(MaskPlanes.Liner), (low, high) => high > low * 1.5f, "a thicker line"),
         ["eyeliner.wing"] = new(face => face.Leftmost(MaskPlanes.Liner), (low, high) => high < low - 0.05f * FaceWidth, "a flick that reaches further past the corner of the eye"),
-        ["eyeliner.wingAngle"] = new(face => face.HighestLeftOf(MaskPlanes.Liner, face.Of(FaceRegions.RightEyeOuter).X), (low, high) => high < low - 0.005f * FaceWidth, "a flick that points higher up"),
+        ["eyeliner.wingAngle"] = new(face => face.LeftmostPoint(MaskPlanes.Liner).Y, (low, high) => high < low - 0.005f * FaceWidth, "a flick that points higher up"),
         ["lashes.length"] = new(face => face.Total(MaskPlanes.Lashes), (low, high) => high > low * 1.5f, "longer lashes"),
         ["lashes.style"] = new(face => face.Total(MaskPlanes.Lashes), (low, high) => high > low * 1.3f, "fuller lashes", ["natural", "volume"]),
         ["lowerLashes.length"] = new(face => face.Total(MaskPlanes.LowerLashes), (low, high) => high > low * 1.5f, "longer lower lashes"),

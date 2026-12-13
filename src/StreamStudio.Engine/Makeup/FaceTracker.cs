@@ -28,9 +28,6 @@ internal sealed class TrackedFace(int id)
     public double LastSeen { get; internal set; }
 
     internal FaceRoi Roi;
-
-    // The middle of the steady parts of the model's own answer, which how fast the head moves is measured from.
-    internal System.Numerics.Vector2 Middle;
     internal int Misses;
     internal OneEuroFilter Filter { get; } = new(FaceLandmarkLayout.Length, FaceTightness.PerValue, FaceTightness.Quickness);
 
@@ -160,7 +157,6 @@ internal sealed class FaceTracker(IFaceDetector detector, IFaceLandmarker landma
     {
         // The next search follows the model's own answer, not the steadied copy, so a quick move isn't left behind.
         face.Roi = FaceGeometry.NextRoi(_raw);
-        face.Middle = FaceGeometry.Middle(_raw);
 
         var seconds = (float)(now - face.LastSeen);
         if (seconds > 0.5f)

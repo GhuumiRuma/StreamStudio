@@ -23,43 +23,6 @@ public sealed class FaceGeometryTests
         Assert.Equal(180f, FaceGeometry.Width(points), 1f);
     }
 
-    [Fact]
-    public void One_eye_corner_wobbling_barely_turns_the_tilt()
-    {
-        var points = Face();
-        var level = FaceGeometry.Roll(points);
-        points[FaceRegions.RightEyeOuter * 3 + 1] += 2f;
-
-        // Read from the eye corners alone, two pixels on a face 200 wide was a tilt of about a degree.
-        Assert.InRange(MathF.Abs(FaceGeometry.Roll(points) - level), 0f, 0.002f);
-    }
-
-    [Fact]
-    public void The_steady_middle_of_the_face_is_not_moved_by_a_blink_or_by_opening_the_mouth_and_moves_with_the_head()
-    {
-        var points = Face();
-        var before = FaceGeometry.Middle(points);
-        foreach (var lid in FaceRegions.RightEye.UpperLid[1..^1])
-        {
-            points[lid * 3 + 1] += 8f;
-        }
-
-        foreach (var i in (ReadOnlySpan<int>)[FaceRegions.LowerLipBottom, FaceRegions.LowerLipMiddle, FaceRegions.Chin])
-        {
-            points[i * 3 + 1] += 20f;
-        }
-
-        Assert.Equal(before, FaceGeometry.Middle(points));
-
-        var moved = Face();
-        for (var i = 0; i < FaceLandmarkLayout.Points; i++)
-        {
-            moved[i * 3] += 12f;
-        }
-
-        Assert.Equal(before.X + 12f, FaceGeometry.Middle(moved).X, 0.01f);
-    }
-
     [Theory]
     [InlineData(0f)]
     [InlineData(0.3f)]

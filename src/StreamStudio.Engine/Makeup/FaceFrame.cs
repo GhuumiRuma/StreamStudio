@@ -12,16 +12,7 @@ namespace StreamStudio.Engine.Makeup;
 /// <param name="Velocity">How fast the face is moving, in pixels of the small picture a second.</param>
 /// <param name="Spin">How fast the head is tilting, in radians a second, positive when it tilts clockwise on screen.</param>
 /// <param name="LastSeen">When a temporarily missing face was last seen, or null for a current observation.</param>
-/// <param name="Anchor">
-/// The middle of the steady parts of the face, in pixels of the small picture, or null to use the middle of the cell. How
-/// far it moves from one look to the next is how far the face really moved, whereas the cell's own middle is pushed about
-/// by the noisy points at its edge.
-/// </param>
-internal readonly record struct FaceEntry(int Id, int Slot, FaceCell Cell, float Visible, Vector3 Skin, float Luma, Vector2 Velocity, float Spin = 0f, double? LastSeen = null, Vector2? Anchor = null)
-{
-    /// <summary>Where the face is, for measuring how far it moved between two looks.</summary>
-    public Vector2 Place => Anchor ?? new Vector2(Cell.CentreX, Cell.CentreY);
-}
+internal readonly record struct FaceEntry(int Id, int Slot, FaceCell Cell, float Visible, Vector3 Skin, float Luma, Vector2 Velocity, float Spin = 0f, double? LastSeen = null);
 
 /// <summary>
 /// One look at the picture, as the face thread hands it to the graphics thread: where the faces were, and which cell of

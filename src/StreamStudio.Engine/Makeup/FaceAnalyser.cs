@@ -117,7 +117,7 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
             var width = Math.Max(FaceGeometry.Width(face.Points), 1f);
             var (velocity, spin) = missing
                 ? (memory.Velocity, memory.Spin)
-                : Follow(memory, face.Middle, face.Roi.Roll, width, capturedAt);
+                : Follow(memory, face.Roi, width, capturedAt);
 
             // Put each point where it is heading by the time this look is on screen, so the lips and lids follow their
             // own movement; the face as a whole is carried on by the video effect.
@@ -164,7 +164,7 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
 
             atlas.Write(kept, _masks, settings.Needs);
             _entries[kept] = new FaceEntry(face.Id, kept, cell, missing ? memory.Visible : face.Visible,
-                skin, luma, velocity, spin, missing ? face.LastSeen : null, FaceGeometry.Middle(face.Points));
+                skin, luma, velocity, spin, missing ? face.LastSeen : null);
             kept++;
         }
 
@@ -238,18 +238,19 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
         memory.SkinAt = now;
     }
 
-    // How fast the steady middle of the face is moving, in pixels of the small picture a second, and how fast the head is
+    // How fast the middle of the face is moving, in pixels of the small picture a second, and how fast the head is
     // tilting, in radians a second, both a little smoothed.
-    private static (Vector2 Velocity, float Spin) Follow(Memory memory, Vector2 centre, float roll, float faceWidth, double now)
+    private static (Vector2 Velocity, float Spin) Follow(Memory memory, FaceRoi roi, float faceWidth, double now)
     {
-        // Use the model's own answer, not the steadied mesh: smoothing it twice delays stops and changes of direction.
+        // Use the model's pose, not the steadied mesh: smoothing it twice delays stops and changes of direction.
+        var centre = new Vector2(roi.CentreX, roi.CentreY);
         if (!memory.HasCentre || now - memory.CentreAt > LongestGap)
         {
             memory.HasCentre = true;
             memory.Velocity = Vector2.Zero;
             memory.Spin = 0f;
             memory.Centre = centre;
-            memory.Roll = roll;
+            memory.Roll = roi.Roll;
             memory.CentreAt = now;
             return (Vector2.Zero, 0f);
         }
@@ -268,11 +269,11 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
             }
 
             // The shortest way round, so a head that goes past straight up in the picture isn't taken to spin.
-            var turned = MathF.IEEERemainder(roll - memory.Roll, MathF.Tau) / (float)gap;
+            var turned = MathF.IEEERemainder(roi.Roll - memory.Roll, MathF.Tau) / (float)gap;
             memory.Spin = Math.Clamp(memory.Spin + (turned - memory.Spin) * share, -FastestSpin, FastestSpin);
             memory.Velocity = velocity;
             memory.Centre = centre;
-            memory.Roll = roll;
+            memory.Roll = roi.Roll;
             memory.CentreAt = now;
         }
 
