@@ -82,7 +82,7 @@ public sealed class MeshMotionTests
     {
         var ahead = Lead(Run(5000f), Vector2.Zero, 0.12f);
 
-        Assert.True(ahead[Moving * FaceLandmarkLayout.Stride + 1] - 100f <= 0.02f * Width + 0.001f);
+        Assert.True(ahead[Moving * FaceLandmarkLayout.Stride + 1] - 100f <= 0.03f * Width + 0.001f);
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class MeshMotionTests
     [Fact]
     public void An_eyelid_is_never_moved_on_so_a_blink_cannot_push_the_lids_through_each_other()
     {
-        var lid = FaceRegions.Eyes[0].UpperLid[0];
+        var lid = FaceRegions.Eyes[0].UpperLid[4];
         const int cheek = 300;
         var motion = new MeshMotion();
         for (var i = 0; i < 12; i++)
@@ -120,6 +120,30 @@ public sealed class MeshMotionTests
 
         Assert.Equal(100f, ahead[lid * FaceLandmarkLayout.Stride + 1], 3);
         Assert.True(ahead[cheek * FaceLandmarkLayout.Stride + 1] > 100f + 1f);
+    }
+
+    [Fact]
+    public void An_eye_whose_corners_move_is_moved_on_as_one_piece()
+    {
+        var eye = FaceRegions.Eyes[0];
+        var motion = new MeshMotion();
+        for (var i = 0; i < 12; i++)
+        {
+            var mesh = Mesh();
+            foreach (var point in new[] { eye.Outer, eye.Inner, eye.UpperLid[3], eye.LowerLid[3] })
+            {
+                mesh[point * FaceLandmarkLayout.Stride + 1] += 600f * 0.03f * i;
+            }
+
+            motion.Update(mesh, i * 0.03);
+        }
+
+        var ahead = Lead(motion, Vector2.Zero, 0.12f);
+        var lid = ahead[eye.UpperLid[3] * FaceLandmarkLayout.Stride + 1] - 100f;
+        var corner = ahead[eye.Outer * FaceLandmarkLayout.Stride + 1] - 100f;
+
+        Assert.True(corner > 1f);
+        Assert.Equal(corner, lid, 3);
     }
 
     [Fact]

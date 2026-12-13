@@ -24,18 +24,26 @@ internal sealed class MeshMotion
     private const float Gate = 0.5f;
 
     // No point is moved on by more than this share of the face's width.
-    private const float Farthest = 0.02f;
+    private const float Farthest = 0.03f;
+
+    // An eye as a whole is steadier to read than a point, so it is led from a lower speed and a little further.
+    private const float EyeGate = 0.3f;
+    private const float EyeFarthest = 0.04f;
 
     private readonly float[] _previous = new float[FaceLandmarkLayout.Points * 2];
     private readonly Vector2[] _speed = new Vector2[FaceLandmarkLayout.Points];
 
-    // The eyes are not moved on at all. A blink closes in one or two looks and opens again as fast, so a lid's speed
-    // says where it has been, not where it is going, and moving it on shoots the lids through each other. Replaying a
-    // recording of a face, the lead also made the eyes no more accurate; the steadying already follows them closely.
+    // The eyes' own points are not moved on one by one. A blink closes in one or two looks and opens again as fast, so a
+    // lid's speed says where it has been, not where it is going, and moving it on shoots the lids through each other.
+    // Instead each eye is moved on as one piece, by how its two corners move, which a blink leaves alone but a nod or a
+    // turn of the head carries along.
     private static readonly float[] s_gain = BuildGain();
+    private static readonly EyeGroup[] s_eyes = BuildEyes();
 
     private double _at;
     private bool _started;
+
+    private readonly record struct EyeGroup(int Outer, int Inner, int[] Points);
 
     private static float[] BuildGain()
     {
@@ -46,6 +54,23 @@ internal sealed class MeshMotion
         }
 
         return gain;
+    }
+
+    private static EyeGroup[] BuildEyes()
+    {
+        var groups = new List<EyeGroup>();
+        foreach (var eye in FaceRegions.Eyes)
+        {
+            var points = new SortedSet<int> { eye.Outer, eye.Inner, eye.Iris };
+            points.UnionWith(eye.Opening.ToArray());
+            points.UnionWith(eye.UpperLid.ToArray());
+            points.UnionWith(eye.LowerLid.ToArray());
+            points.UnionWith(eye.Lid.ToArray());
+            points.UnionWith(eye.IrisRing.ToArray());
+            groups.Add(new EyeGroup(eye.Outer, eye.Inner, [.. points]));
+        }
+
+        return [.. groups];
     }
 
     /// <summary>Forgets how the points were moving.</summary>
@@ -100,23 +125,36 @@ internal sealed class MeshMotion
         var farthest = Farthest * faceWidth;
         for (var i = 0; i < FaceLandmarkLayout.Points; i++)
         {
-            var relative = _speed[i] - faceSpeed;
-            var speed = relative.Length();
-            if (speed <= gate)
-            {
-                continue;
-            }
-
-            var move = relative * ((speed - gate) / speed * lead * s_gain[i]);
-            var length = move.Length();
-            if (length > farthest)
-            {
-                move *= farthest / length;
-            }
-
-            ahead[i * FaceLandmarkLayout.Stride] += move.X;
-            ahead[i * FaceLandmarkLayout.Stride + 1] += move.Y;
+            Move(points, ahead, i, _speed[i] - faceSpeed, lead * s_gain[i], gate, farthest);
         }
+
+        foreach (var eye in s_eyes)
+        {
+            var corners = (_speed[eye.Outer] + _speed[eye.Inner]) * 0.5f - faceSpeed;
+            foreach (var i in eye.Points)
+            {
+                Move(points, ahead, i, corners, lead, EyeGate * faceWidth, EyeFarthest * faceWidth);
+            }
+        }
+    }
+
+    private static void Move(ReadOnlySpan<float> points, Span<float> ahead, int i, Vector2 relative, float lead, float gate, float farthest)
+    {
+        var speed = relative.Length();
+        if (speed <= gate || lead <= 0f)
+        {
+            return;
+        }
+
+        var move = relative * ((speed - gate) / speed * lead);
+        var length = move.Length();
+        if (length > farthest)
+        {
+            move *= farthest / length;
+        }
+
+        ahead[i * FaceLandmarkLayout.Stride] = points[i * FaceLandmarkLayout.Stride] + move.X;
+        ahead[i * FaceLandmarkLayout.Stride + 1] = points[i * FaceLandmarkLayout.Stride + 1] + move.Y;
     }
 
     private void Store(ReadOnlySpan<float> raw, double now)
