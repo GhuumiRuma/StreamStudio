@@ -19,7 +19,7 @@ public static class MakeupFilterSettings
     public const string RateKey = "rate";
 
     public const double DefaultSteadiness = 0.5;
-    public const double DefaultRate = 20;
+    public const double DefaultRate = 30;
 
     /// <summary>The fewest and most times a second the faces can be looked at.</summary>
     public const double SlowestRate = 4;

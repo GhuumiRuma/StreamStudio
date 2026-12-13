@@ -93,6 +93,22 @@ public sealed class FaceMasksTests
 
             return left;
         }
+
+        // The pixel of a plane that reaches furthest toward the left of the picture, where it is at least a sixth strong.
+        public Vector2 LeftmostPoint(MaskPlanes plane)
+        {
+            var found = new Vector2(float.MaxValue, 0f);
+            var pixels = Masks.Plane(plane);
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                if (pixels[i] >= 0.15f && Position(i).X < found.X)
+                {
+                    found = Position(i);
+                }
+            }
+
+            return found;
+        }
     }
 
     // Drops the lower lip, so the mouth opens on the teeth.
@@ -262,6 +278,19 @@ public sealed class FaceMasksTests
         Assert.True(face.At(MaskPlanes.Lid, face.Of(145)) < 0.02f, "lower lid");
         Assert.True(face.At(MaskPlanes.Crease, face.Of(223)) > 0.15f, $"crease {face.At(MaskPlanes.Crease, face.Of(223))}");
         Assert.True(face.At(MaskPlanes.Crease, face.Of(468)) < 0.02f, "crease on the iris");
+    }
+
+    [Fact]
+    public void The_liner_wing_flicks_up_and_out_from_the_corner_of_the_eye()
+    {
+        var look = new FaceLook();
+        look.SetNumber("eyeliner", "wing", 1d);
+        var face = new Placed(shape: FaceShape.From(look));
+        var corner = face.Of(FaceRegions.RightEye.Outer);
+        var tip = face.LeftmostPoint(MaskPlanes.Liner);
+
+        Assert.True(tip.X < corner.X - 0.03f * FaceWidth, $"the wing reaches past the corner of the eye: {tip} against {corner}");
+        Assert.True(tip.Y < corner.Y - 0.005f * FaceWidth, $"the wing points up, not down: {tip} against {corner}");
     }
 
     [Fact]

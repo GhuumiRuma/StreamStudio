@@ -6,7 +6,7 @@
 
 <FluentDesignTheme Mode="@ThemeMode" OfficeColor="OfficeColor.Default" CustomColor="#8B5CF6" />
 <div class="app-shell mirror-shell @ThemeClass">
-    <main class="mirror-body" id="main-content">
+    <main class="mirror-body" id="main-content" tabindex="0">
         <HistoryButtons />
         <header class="mirror-head">
             <div>
@@ -59,7 +59,7 @@
         {
             <div class="@("mirror-editor" + (_mirrored ? " is-mirrored" : null))">
                 <FaceLookEditor @key="@(_camera + "/" + filter.Name)" SourceName="@_camera" FilterName="@filter.Name"
-                                Settings="@filter.Settings" Enabled="@filter.Enabled" PictureWidth="960" />
+                                Settings="@filter.Settings" Enabled="@filter.Enabled" PictureWidth="960" PictureFps="6" />
             </div>
         }
 

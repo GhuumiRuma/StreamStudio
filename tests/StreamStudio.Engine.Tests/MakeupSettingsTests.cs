@@ -120,10 +120,10 @@ public sealed class MakeupSettingsTests
     [InlineData(12.0, 12.0)]
     [InlineData(1.0, 4.0)]
     [InlineData(100.0, 30.0)]
-    [InlineData(0.0, 20.0)]
-    [InlineData(-5.0, 20.0)]
-    [InlineData(double.NaN, 20.0)]
-    [InlineData(double.PositiveInfinity, 20.0)]
+    [InlineData(0.0, 30.0)]
+    [InlineData(-5.0, 30.0)]
+    [InlineData(double.NaN, 30.0)]
+    [InlineData(double.PositiveInfinity, 30.0)]
     public void The_faces_are_looked_at_between_the_slowest_and_the_fastest_rate_and_a_missing_rate_is_the_usual_one(double given, double expected)
     {
         var settings = new MakeupSettings(Look("lips"), 0.5, given);

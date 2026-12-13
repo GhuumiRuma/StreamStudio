@@ -194,6 +194,9 @@
     /// <summary>How wide the picture is drawn, in pixels (the Magic Mirror asks for a larger one).</summary>
     [Parameter] public int PictureWidth { get; set; } = 640;
 
+    /// <summary>The requested picture rate; the preview service may slow it down to protect the stream.</summary>
+    [Parameter] public double PictureFps { get; set; } = 4;
+
     private FaceLookEditorState S => _snapshot;
 
     protected override void OnInitialized()
@@ -204,7 +207,7 @@
         _model.SettingsChanged = settings => { if (!IsDisposed) _ = InvokeAsync(() => SettingsChanged?.Invoke(settings)); };
         _model.EnabledChanged = enabled => { if (!IsDisposed) _ = InvokeAsync(() => EnabledChanged?.Invoke(enabled)); };
         Watch(_model);
-        _feed = Preview.OpenFeed(new ObsPreviewOptions(SourceName, Width: PictureWidth, Fps: 4, Quality: 75));
+        _feed = Preview.OpenFeed(new ObsPreviewOptions(SourceName, Width: PictureWidth, Fps: PictureFps, Quality: 75));
     }
 
     protected override void OnParametersSet()

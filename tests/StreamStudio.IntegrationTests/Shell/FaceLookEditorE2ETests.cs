@@ -484,6 +484,21 @@ public sealed class FaceLookEditorE2ETests : StudioAppTestBase
         Assert.Equal(1, await mirror.EvaluateAsync<int>("() => document.querySelectorAll('.look-layout').length"));
         Assert.DoesNotContain("OBS", await mirror.EvaluateAsync<string>("() => document.body.innerText"), StringComparison.Ordinal);
 
+        await mirror.Mouse.MoveAsync(300, 300);
+        await mirror.Mouse.WheelAsync(0, 600);
+        await mirror.WaitForFunctionAsync("() => document.querySelector('.mirror-body').scrollTop > 0", null, new PageWaitForFunctionOptions { Timeout = 10000 });
+        await mirror.EvaluateAsync("() => { const body = document.querySelector('.mirror-body'); body.scrollTop = 0; body.focus(); }");
+        await mirror.Keyboard.PressAsync("End");
+        await mirror.WaitForFunctionAsync("""
+            () => {
+                const body = document.querySelector('.mirror-body');
+                const footer = document.querySelector('.look-footer').getBoundingClientRect();
+                const bounds = body.getBoundingClientRect();
+                return body.scrollTop > 0 && footer.bottom <= bounds.bottom + 1;
+            }
+            """, null, new PageWaitForFunctionOptions { Timeout = 10000 });
+        await mirror.EvaluateAsync("() => { document.querySelector('.mirror-body').scrollTop = 0; }");
+
         // The test's camera is a stand-in, so the engine has no real picture to show: either a picture or the plain waiting note is right.
         await mirror.WaitForFunctionAsync("() => !!document.querySelector('.look-preview img.live-picture-img, .look-preview .live-picture-placeholder')", null, new PageWaitForFunctionOptions { Timeout = 60000 });
         Directory.CreateDirectory(ShotsDirectory);
