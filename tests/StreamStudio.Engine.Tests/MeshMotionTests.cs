@@ -103,7 +103,7 @@ public sealed class MeshMotionTests
     }
 
     [Fact]
-    public void An_eyelid_is_never_moved_on_so_a_blink_cannot_push_the_lids_through_each_other()
+    public void An_eyelid_that_moves_alone_is_led_only_a_little_so_a_blink_cannot_push_the_lids_through_each_other()
     {
         var lid = FaceRegions.Eyes[0].UpperLid[4];
         const int cheek = 300;
@@ -118,7 +118,8 @@ public sealed class MeshMotionTests
 
         var ahead = Lead(motion, Vector2.Zero, 0.12f);
 
-        Assert.Equal(100f, ahead[lid * FaceLandmarkLayout.Stride + 1], 3);
+        var lidLead = ahead[lid * FaceLandmarkLayout.Stride + 1] - 100f;
+        Assert.InRange(lidLead, 0f, 0.012f * Width + 0.01f);
         Assert.True(ahead[cheek * FaceLandmarkLayout.Stride + 1] > 100f + 1f);
     }
 

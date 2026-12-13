@@ -809,19 +809,31 @@ internal sealed class FaceMasks
     }
 
     // One lash style: how many strands, how wide at the root, how the length varies from the outer corner (0) to the nose (1),
-    // and how far they lean toward the outer corner.
-    private readonly record struct Strands(int Count, float HalfBase, float Lean, Func<int, float, float> Length);
+    // and how far they lean toward the outer corner. Fan is how many fine hairs grow from each strand's root, like a lash
+    // extension, and Splay is the angle between them.
+    private readonly record struct Strands(int Count, float HalfBase, float Lean, Func<int, float, float> Length, int Fan = 1, float Splay = 0.14f);
 
     private static Strands StrandsFor(LashStyle style) => style switch
     {
         LashStyle.Wispy => new Strands(14, 0.0026f, 1.0f, (k, share) => (k % 3 == 0 ? 1f : k % 3 == 1 ? 0.55f : 0.8f) * (0.8f + 0.2f * Bump(share))),
-        LashStyle.Doll => new Strands(20, 0.0034f, 0.4f, (_, share) => 0.5f + 0.5f * Bump(share)),
-        LashStyle.CatEye => new Strands(18, 0.0033f, 1.5f, (_, share) => 1.05f - 0.65f * share),
-        LashStyle.Volume => new Strands(26, 0.0040f, 0.9f, (_, share) => 0.75f + 0.25f * Bump(share)),
+        LashStyle.Doll => new Strands(13, 0.0026f, 0.4f, (k, share) => (0.5f + 0.5f * Bump(share)) * (0.8f + 0.2f * Scatter(k)), 2, 0.16f),
+        LashStyle.CatEye => new Strands(12, 0.0026f, 1.5f, (k, share) => (1.05f - 0.65f * share) * (0.85f + 0.15f * Scatter(k)), 2, 0.12f),
+        LashStyle.Volume => new Strands(24, 0.0030f, 0.9f, (k, share) => VolumeTaper(share) * (0.75f + 0.25f * Scatter(k)), 3, 0.15f),
         _ => new Strands(16, 0.0033f, 0.9f, (_, share) => 0.7f + 0.3f * Bump(share)),
     };
 
     private static float Bump(float share) => MathF.Sin(MathF.PI * Math.Clamp(share, 0f, 1f));
+
+    // Longest a little in from the outer corner, then shortening steadily to the short hairs at the nose end.
+    private static float VolumeTaper(float share) =>
+        share < 0.25f ? 0.8f + 0.2f * (share / 0.25f) : 1f - 0.6f * SmoothStep(0.25f, 1f, share);
+
+    // A steady 0 to 1 that looks random from one strand to the next, so the strands are not all one length.
+    private static float Scatter(int k)
+    {
+        var x = MathF.Sin(k * 12.9898f) * 43758.5453f;
+        return x - MathF.Floor(x);
+    }
 
     private static float SmoothStep(float edge0, float edge1, float x)
     {
@@ -829,29 +841,47 @@ internal sealed class FaceMasks
         return t * t * (3f - 2f * t);
     }
 
-    // Separate hairs along a lid, each a thin curved blade that leans toward the outer corner and curls at its tip.
+    // Separate hairs along a lid, each a fine curved blade that leans toward the outer corner, curls at its tip and tapers to
+    // a point. A strand with a fan is a little cluster of hairs from nearly the same root that spread apart, the middle one
+    // longest, with their lengths and angles varied so no two look alike.
     // `normals` point away from the eye; `reach` is how much of the lid they cover, from the outer corner.
     private void DrawStrands(float[] plane, ReadOnlySpan<Vector2> lid, ReadOnlySpan<Vector2> normals, in Strands strands, float longest, float reach)
     {
-        Span<Vector2> blade = stackalloc Vector2[5];
+        const int steps = 6;
+        Span<Vector2> centre = stackalloc Vector2[steps];
+        Span<float> half = stackalloc float[steps];
+        Span<Vector2> outline = stackalloc Vector2[steps * 2];
+        var tipHalf = 0.0001f * FaceWidth;
         for (var k = 0; k < strands.Count; k++)
         {
             var share = (k + 0.5f) / strands.Count * reach;
-            var root = Along(lid, share);
-            var normal = Direction(Vector2.Zero, Along(normals, share));
-            var outward = Direction(Along(lid, Math.Min(share + 0.03f, 1f)), Along(lid, Math.Max(share - 0.03f, 0f)));
-            var direction = Direction(Vector2.Zero, normal + outward * (strands.Lean * (1f - share) * (1f - share)));
-            var length = longest * strands.Length(k, share);
-            var side = new Vector2(-direction.Y, direction.X);
-            var half = strands.HalfBase * FaceWidth;
-            var curl = Direction(Vector2.Zero, normal - outward * 0.4f);
-            var mid = root + direction * (length * 0.5f) + curl * (length * 0.06f);
-            blade[0] = root - side * half;
-            blade[1] = mid - side * (half * 0.65f);
-            blade[2] = root + direction * length + curl * (length * 0.2f);
-            blade[3] = mid + side * (half * 0.65f);
-            blade[4] = root + side * half;
-            Fill(plane, blade, MaskBlend.Strongest);
+            for (var f = 0; f < strands.Fan; f++)
+            {
+                var offset = f - (strands.Fan - 1) / 2f;
+                var jitter = Scatter(k * 7 + f * 3 + 1) - 0.5f;
+                var at = Math.Clamp(share + offset * 0.3f / strands.Count * reach, 0f, 1f);
+                var root = Along(lid, at);
+                var normal = Direction(Vector2.Zero, Along(normals, at));
+                var outward = Direction(Along(lid, Math.Min(at + 0.03f, 1f)), Along(lid, Math.Max(at - 0.03f, 0f)));
+                var lean = Direction(Vector2.Zero, normal + outward * (strands.Lean * (1f - at) * (1f - at)));
+
+                // Fan the hairs out around the strand's own direction, with a little wobble.
+                var turn = offset * strands.Splay + jitter * 0.1f;
+                var (sin, cos) = MathF.SinCos(turn);
+                var direction = new Vector2(lean.X * cos - lean.Y * sin, lean.X * sin + lean.Y * cos);
+                var length = longest * strands.Length(k, share) * (1f - 0.14f * MathF.Abs(offset)) * (1f + 0.2f * jitter);
+                var curl = Direction(Vector2.Zero, normal - outward * 0.4f);
+                var width = strands.HalfBase * FaceWidth;
+                for (var j = 0; j < steps; j++)
+                {
+                    var t = j / (steps - 1f);
+                    centre[j] = root + direction * (length * t) + curl * (length * 0.2f * t * t);
+                    half[j] = width * (1f - MathF.Pow(t, 1.3f)) + tipHalf;
+                }
+
+                Ribbon(centre, half, outline);
+                Fill(plane, outline, MaskBlend.Strongest);
+            }
         }
     }
 

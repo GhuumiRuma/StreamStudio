@@ -29,7 +29,7 @@ internal sealed class TrackedFace(int id)
 
     internal FaceRoi Roi;
     internal int Misses;
-    internal OneEuroFilter Filter { get; } = new(FaceLandmarkLayout.Length, FaceTightness.PerValue);
+    internal OneEuroFilter Filter { get; } = new(FaceLandmarkLayout.Length, FaceTightness.PerValue, FaceTightness.Quickness);
 
     /// <summary>How fast each point of the mesh is moving, from the model's own answers.</summary>
     internal MeshMotion Motion { get; } = new();

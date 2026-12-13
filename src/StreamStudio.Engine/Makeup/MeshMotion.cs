@@ -26,19 +26,31 @@ internal sealed class MeshMotion
     // No point is moved on by more than this share of the face's width.
     private const float Farthest = 0.03f;
 
-    // An eye as a whole is steadier to read than a point, so it is led from a lower speed and a little further.
-    private const float EyeGate = 0.3f;
-    private const float EyeFarthest = 0.04f;
+    // An eye as a whole is steadier to read than a point, so it is led from a lower speed, a little further and by more
+    // than the rest; and its speed settles in about a look, as averaging over its points already takes the noise out.
+    private const double QuickSettleTime = 0.035;
+    private const float EyeGate = 0.25f;
+    private const float EyeFarthest = 0.05f;
+    private const float EyeGain = 1.2f;
+
+    // A lid on its own, against the rest of its eye, is led only a little: a blink is over in a few looks and a full lead
+    // sends the lids through each other.
+    private const float LidGate = 0.5f;
+    private const float LidFarthest = 0.012f;
+    private const float LidGain = 0.4f;
 
     private readonly float[] _previous = new float[FaceLandmarkLayout.Points * 2];
     private readonly Vector2[] _speed = new Vector2[FaceLandmarkLayout.Points];
+    private readonly Vector2[] _quick = new Vector2[FaceLandmarkLayout.Points];
 
-    // The eyes' own points are not moved on one by one. A blink closes in one or two looks and opens again as fast, so a
-    // lid's speed says where it has been, not where it is going, and moving it on shoots the lids through each other.
-    // Instead each eye is moved on as one piece, by how its two corners move, which a blink leaves alone but a nod or a
-    // turn of the head carries along.
+    // The eyes' own points are not moved on one by one at the pace of the rest. Moving each lid at its own full speed
+    // shoots the lids through each other on a blink, so the eye is moved on as one piece, which a blink leaves alone but
+    // a nod or a turn of the head carries along, and each lid only a little on top.
     private static readonly float[] s_gain = BuildGain();
     private static readonly EyeGroup[] s_eyes = BuildEyes();
+
+    // The edge of a turning face is the noisiest part of the mesh, so it is led only half as far.
+    private const float EdgeGain = 0.5f;
 
     private double _at;
     private bool _started;
@@ -50,7 +62,9 @@ internal sealed class MeshMotion
         var gain = new float[FaceLandmarkLayout.Points];
         for (var i = 0; i < gain.Length; i++)
         {
-            gain[i] = FaceTightness.PerValue[i * FaceLandmarkLayout.Stride] >= FaceTightness.Eyes ? 0f : 1f;
+            gain[i] = FaceTightness.PerValue[i * FaceLandmarkLayout.Stride] >= FaceTightness.Eyes ? 0f
+                : FaceTightness.IsEdge(i) ? EdgeGain
+                : 1f;
         }
 
         return gain;
@@ -83,6 +97,7 @@ internal sealed class MeshMotion
         if (!_started || gap > LongestGap)
         {
             Array.Clear(_speed);
+            Array.Clear(_quick);
             Store(raw, now);
             _started = true;
             return;
@@ -94,6 +109,7 @@ internal sealed class MeshMotion
         }
 
         var share = (float)(1 - Math.Exp(-gap / SettleTime));
+        var quickShare = (float)(1 - Math.Exp(-gap / QuickSettleTime));
         var perSecond = (float)(1 / gap);
         for (var i = 0; i < FaceLandmarkLayout.Points; i++)
         {
@@ -101,6 +117,7 @@ internal sealed class MeshMotion
                 (raw[i * FaceLandmarkLayout.Stride] - _previous[i * 2]) * perSecond,
                 (raw[i * FaceLandmarkLayout.Stride + 1] - _previous[i * 2 + 1]) * perSecond);
             _speed[i] = Vector2.Lerp(_speed[i], seen, share);
+            _quick[i] = Vector2.Lerp(_quick[i], seen, quickShare);
         }
 
         Store(raw, now);
@@ -125,20 +142,34 @@ internal sealed class MeshMotion
         var farthest = Farthest * faceWidth;
         for (var i = 0; i < FaceLandmarkLayout.Points; i++)
         {
-            Move(points, ahead, i, _speed[i] - faceSpeed, lead * s_gain[i], gate, farthest);
+            Move(ahead, i, _speed[i] - faceSpeed, lead * s_gain[i], gate, farthest);
         }
 
         foreach (var eye in s_eyes)
         {
-            var corners = (_speed[eye.Outer] + _speed[eye.Inner]) * 0.5f - faceSpeed;
+            // The eye as a whole follows the head quickly: averaged over its points the noise mostly cancels, and a
+            // blink (the lids going opposite ways) cancels out of it too.
+            var whole = Vector2.Zero;
             foreach (var i in eye.Points)
             {
-                Move(points, ahead, i, corners, lead, EyeGate * faceWidth, EyeFarthest * faceWidth);
+                whole += _quick[i];
+            }
+
+            whole /= eye.Points.Length;
+            var carried = whole - faceSpeed;
+            var wholeGate = EyeGate * faceWidth;
+            var wholeFarthest = EyeFarthest * faceWidth;
+            var lidGate = LidGate * faceWidth;
+            var lidFarthest = LidFarthest * faceWidth;
+            foreach (var i in eye.Points)
+            {
+                Move(ahead, i, carried, lead * EyeGain, wholeGate, wholeFarthest);
+                Move(ahead, i, _quick[i] - whole, lead * LidGain, lidGate, lidFarthest);
             }
         }
     }
 
-    private static void Move(ReadOnlySpan<float> points, Span<float> ahead, int i, Vector2 relative, float lead, float gate, float farthest)
+    private static void Move(Span<float> ahead, int i, Vector2 relative, float lead, float gate, float farthest)
     {
         var speed = relative.Length();
         if (speed <= gate || lead <= 0f)
@@ -153,8 +184,8 @@ internal sealed class MeshMotion
             move *= farthest / length;
         }
 
-        ahead[i * FaceLandmarkLayout.Stride] = points[i * FaceLandmarkLayout.Stride] + move.X;
-        ahead[i * FaceLandmarkLayout.Stride + 1] = points[i * FaceLandmarkLayout.Stride + 1] + move.Y;
+        ahead[i * FaceLandmarkLayout.Stride] += move.X;
+        ahead[i * FaceLandmarkLayout.Stride + 1] += move.Y;
     }
 
     private void Store(ReadOnlySpan<float> raw, double now)

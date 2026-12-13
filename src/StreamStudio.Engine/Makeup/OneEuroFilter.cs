@@ -16,6 +16,7 @@ internal sealed class OneEuroFilter
     private readonly float[] _value;
     private readonly float[] _speed;
     private readonly float[]? _tightness;
+    private readonly float[]? _quickness;
     private bool _started;
 
     /// <param name="length">How many numbers there are.</param>
@@ -23,15 +24,23 @@ internal sealed class OneEuroFilter
     /// Optional, one for each number: how much more closely than the setting that number follows. 2 holds it half as still
     /// and lets it trail half as far; 0.5 the other way round. Leave out to treat them all the same.
     /// </param>
-    public OneEuroFilter(int length, float[]? tightness = null)
+    /// <param name="quickness">
+    /// Optional, one for each number: how much of the setting's beta it lets go with as it speeds up. 0.5 lets it go half
+    /// as readily, so a number that is noisy while it moves (the edge of a turning face) isn't passed on as a shake.
+    /// </param>
+    public OneEuroFilter(int length, float[]? tightness = null, float[]? quickness = null)
     {
         if (tightness is not null && tightness.Length != length)
             throw new ArgumentException("There must be one weight for each number.", nameof(tightness));
+
+        if (quickness is not null && quickness.Length != length)
+            throw new ArgumentException("There must be one weight for each number.", nameof(quickness));
 
         _length = length;
         _value = new float[length];
         _speed = new float[length];
         _tightness = tightness;
+        _quickness = quickness;
     }
 
     /// <summary>Forgets everything, so the next picture's numbers are taken as they are.</summary>
@@ -65,10 +74,11 @@ internal sealed class OneEuroFilter
         for (var i = 0; i < _length; i++)
         {
             var weight = _tightness is null ? 1f : _tightness[i];
+            var quick = _quickness is null ? 1f : _quickness[i];
             var raw = values[i];
             var rate = (raw - _value[i]) * perSecond;
             _speed[i] += speedGain * (rate - _speed[i]);
-            var cutoff = minCutoff * weight + beta * MathF.Max(0f, MathF.Abs(_speed[i]) - gate);
+            var cutoff = minCutoff * weight + beta * quick * MathF.Max(0f, MathF.Abs(_speed[i]) - gate);
             var next = _value[i] + Gain(cutoff, seconds) * (raw - _value[i]);
             if (trail > 0f)
             {
