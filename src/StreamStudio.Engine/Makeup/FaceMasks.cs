@@ -758,7 +758,7 @@ internal sealed class FaceMasks
         if (Has(build, MaskPlanes.Liner))
         {
             // Thickest at the outer corner, thinning toward the nose, sitting just above the lash line.
-            var width = (0.004f + 0.012f * shape.LinerThickness) * FaceWidth;
+            var width = (0.008f + 0.014f * shape.LinerThickness) * FaceWidth;
             Span<float> half = stackalloc float[n];
             Span<Vector2> centre = stackalloc Vector2[n];
             for (var i = 0; i < n; i++)
@@ -779,20 +779,35 @@ internal sealed class FaceMasks
                 // itself curves down there, so its own direction can't be used.
                 var across = At(eye.Outer).X - At(eye.Inner).X;
                 var flick = Direction(Vector2.Zero, new Vector2(MathF.Sign(across) * 0.9f, -0.5f));
-                var a = outline[0];
-                var b = outline[2 * n - 1];
-                var length = shape.LinerWing * 0.18f * FaceWidth;
-                Span<Vector2> wing = [a, (a + b) * 0.5f + flick * length, b];
+                var below = new Vector2(-flick.Y, flick.X);
+                if (below.Y < 0f)
+                {
+                    below = -below;
+                }
+
+                // A blade as thick as the line at its root, swept out and up to a point, so it stays solid where the
+                // line itself is thin. A bare triangle on the line's own thin end vanished in the soft edges.
+                var corner = (outline[0] + outline[2 * n - 1]) * 0.5f;
+                var root = 0.5f * width * 1.5f + 0.004f * FaceWidth;
+                var length = (0.05f + 0.2f * shape.LinerWing) * FaceWidth;
+                Span<Vector2> wing =
+                [
+                    corner + below * (root * 0.8f),
+                    corner - below * root,
+                    corner + flick * (length * 0.55f) - below * (root * 0.6f),
+                    corner + flick * length,
+                    corner + flick * (length * 0.5f) + below * (root * 0.2f),
+                ];
                 Fill(liner, wing, MaskBlend.Strongest);
             }
         }
 
         if (Has(build, MaskPlanes.Lashes))
         {
-            const int count = 20;
+            const int count = 26;
             var lashes = Plane(MaskPlanes.Lashes);
             var longest = (0.02f + 0.06f * shape.LashLength) * FaceWidth * (0.35f + 0.65f * EyeOpening(eye));
-            var halfBase = 0.004f * FaceWidth;
+            var halfBase = 0.0065f * FaceWidth;
             Span<Vector2> blade = stackalloc Vector2[3];
             for (var k = 0; k < count; k++)
             {
@@ -890,7 +905,26 @@ internal sealed class FaceMasks
                 var start = Vector2.Lerp(ear, mouth, 0.1f);
                 var end = Vector2.Lerp(ear, mouth, 0.62f);
                 Span<Vector2> hollow = [start, (start + end) * 0.5f + s_up * (0.025f * fw), end];
-                Stripe(contour, hollow, 0.0375f * fw, 0.9f);
+                Stripe(contour, hollow, 0.05f * fw, 0.9f);
+
+                // The side of the nose, from the inner end of the brow down toward the nostril, as wide apart as the eyes' inner corners.
+                var bridgeTop = At(FaceRegions.NoseBridge);
+                var noseTip = At(FaceRegions.NoseTip);
+                var axis = noseTip - bridgeTop;
+                var axisLength = axis.Length();
+                if (axisLength > 1e-4f)
+                {
+                    axis /= axisLength;
+                    var inner = At(side.Eye.Inner) - bridgeTop;
+                    var lateral = inner - axis * Vector2.Dot(inner, axis);
+                    Span<Vector2> sideOfNose =
+                    [
+                        bridgeTop + axis * (0.05f * axisLength) + lateral * 0.95f,
+                        bridgeTop + axis * (0.5f * axisLength) + lateral * 0.9f,
+                        bridgeTop + axis * (0.85f * axisLength) + lateral * 1.0f,
+                    ];
+                    Stripe(contour, sideOfNose, 0.02f * fw, 0.9f);
+                }
 
                 // The jaw, from the ear to the chin, a little inside the edge.
                 var face = At(FaceRegions.NoseBridge);
@@ -900,7 +934,7 @@ internal sealed class FaceMasks
                     var edge = At(jawPoints[i]);
                     jaw[i] = edge + Direction(edge, face) * (0.03f * fw);
                     var along = i / (float)(jawPoints.Length - 1);
-                    jawHalf[i] = 0.025f * fw * (1f - 0.8f * along * along);
+                    jawHalf[i] = 0.035f * fw * (1f - 0.8f * along * along);
                 }
 
                 Ribbon(jaw, jawHalf, jawOutline);
@@ -942,8 +976,9 @@ internal sealed class FaceMasks
 
         if (contour is not null)
         {
-            Soften(contour, 0.035f);
-            CutToSkin(contour);
+            // A wide blur melts the edges into the skin; the gain keeps the middle as dark as before.
+            Soften(contour, 0.06f);
+            CutToSkin(contour, 1.5f);
         }
 
         if (highlight is not null)

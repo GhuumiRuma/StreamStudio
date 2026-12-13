@@ -270,8 +270,9 @@ float3 ApplyFace(float3 colour, float2 uv, float2 px, int index)
 	float glitter = step(0.93, speck) * twinkle;
 	colour += (L_eyeshadow_color * 0.18 + glitter * 0.55) * (lid * L_eyeshadow_shimmer * shadow);
 
-	colour = lerp(colour, L_eyeliner_color, saturate(L_eyeliner_opacity * liner));
-	colour = lerp(colour, L_lashes_color, saturate(L_lashes_opacity * lashes));
+	// The masks are soft at their edges, so thin shapes never reach full strength; a boost makes liner and lashes solid inside.
+	colour = lerp(colour, L_eyeliner_color, saturate(L_eyeliner_opacity * saturate(liner * 1.8)));
+	colour = lerp(colour, L_lashes_color, saturate(L_lashes_opacity * saturate(lashes * 2.0)));
 	colour = Paint(colour, L_brows_color, L_brows_opacity * brows, 0.5);
 
 	int finish = (int)(L_lips_finish + 0.5);
