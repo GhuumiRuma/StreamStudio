@@ -16,7 +16,7 @@ namespace StreamStudio.Engine.Makeup;
 internal sealed class MaskAtlas
 {
     /// <summary>How many pictures the planes are packed into.</summary>
-    public const int Pictures = MaskNeeds.Count / 4;
+    public const int Pictures = (MaskNeeds.Count + 3) / 4;
 
     // Two columns of two rows hold the most faces the video effect works on.
     private const int MostColumns = 2;

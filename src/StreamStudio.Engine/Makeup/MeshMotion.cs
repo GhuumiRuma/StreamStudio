@@ -27,8 +27,24 @@ internal sealed class MeshMotion
 
     private readonly float[] _previous = new float[FaceLandmarkLayout.Points * 2];
     private readonly Vector2[] _speed = new Vector2[FaceLandmarkLayout.Points];
+
+    // How much further than the plain lead each point is moved on. The eyes, lips and brows are small and quick, and
+    // they are where being a few frames behind shows most, so they get more; the cap below still holds.
+    private static readonly float[] s_gain = BuildGain();
+
     private double _at;
     private bool _started;
+
+    private static float[] BuildGain()
+    {
+        var gain = new float[FaceLandmarkLayout.Points];
+        for (var i = 0; i < gain.Length; i++)
+        {
+            gain[i] = 1f + (FaceTightness.PerValue[i * FaceLandmarkLayout.Stride] - 1f) * 0.5f;
+        }
+
+        return gain;
+    }
 
     /// <summary>Forgets how the points were moving.</summary>
     public void Reset() => _started = false;
@@ -89,7 +105,7 @@ internal sealed class MeshMotion
                 continue;
             }
 
-            var move = relative * ((speed - gate) / speed * lead);
+            var move = relative * ((speed - gate) / speed * lead * s_gain[i]);
             var length = move.Length();
             if (length > farthest)
             {

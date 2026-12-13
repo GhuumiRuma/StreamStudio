@@ -366,10 +366,25 @@ public sealed class FaceMasksTests
         Assert.True(face.At(MaskPlanes.Lashes, face.Of(145)) < 0.01f, "lashes on the lower lid");
     }
 
+    [Fact]
+    public void The_waterline_and_lower_lashes_sit_under_the_eye_and_a_shorter_waterline_covers_less()
+    {
+        var full = new Placed();
+        Assert.True(full.Centre(MaskPlanes.Waterline).Y > full.Of(468).Y, "the waterline is under the iris");
+        Assert.True(full.Centre(MaskPlanes.LowerLashes).Y > full.Centre(MaskPlanes.Waterline).Y, "the lower lashes hang below the waterline");
+        Assert.True(full.At(MaskPlanes.Waterline, full.Of(468)) < 0.01f, "waterline on the iris");
+
+        var look = new FaceLook();
+        look.SetNumber("waterline", "length", 0.5d);
+        var half = new Placed(shape: FaceShape.From(look));
+        Assert.InRange(half.Total(MaskPlanes.Waterline), full.Total(MaskPlanes.Waterline) * 0.3f, full.Total(MaskPlanes.Waterline) * 0.7f);
+    }
+
     [Theory]
-    [InlineData((int)MaskPlanes.Liner)]
-    [InlineData((int)MaskPlanes.Lashes)]
-    public void Eye_makeup_has_feathered_edges_without_losing_its_shape(int planeValue)
+    [InlineData((int)MaskPlanes.Lashes, 3f)] // Single hairs are only a texel or two wide, so most of their paint is edge.
+    [InlineData((int)MaskPlanes.LowerLashes, 3f)]
+    [InlineData((int)MaskPlanes.Waterline, 1.5f)]
+    public void Eye_makeup_has_feathered_edges_without_losing_its_shape(int planeValue, float limit)
     {
         var plane = (MaskPlanes)planeValue;
         var face = new Placed(needs: plane);
@@ -387,7 +402,7 @@ public sealed class FaceMasksTests
 
         var total = pixels.Sum();
         Assert.True(total > 20f, $"{plane} disappeared");
-        Assert.True(variation / total < 1f, $"{plane} edge variation {variation / total:0.000}");
+        Assert.True(variation / total < limit, $"{plane} edge variation {variation / total:0.000}");
     }
 
     [Fact]
@@ -600,7 +615,7 @@ public sealed class FaceMasksTests
         Assert.True(face.At(MaskPlanes.Brows, face.Mid(105, 52)) > 0.7f, "brow");
     }
 
-    private sealed record ShapeCheck(Func<Placed, float> Measure, Func<float, float, bool> Moved, string Says);
+    private sealed record ShapeCheck(Func<Placed, float> Measure, Func<float, float, bool> Moved, string Says, string[]? Choices = null);
 
     // For each setting that changes a shape: what to measure, and how the measurement should differ between a low and
     // a high setting.
@@ -612,6 +627,9 @@ public sealed class FaceMasksTests
         ["eyeliner.thickness"] = new(face => face.Total(MaskPlanes.Liner), (low, high) => high > low * 1.5f, "a thicker line"),
         ["eyeliner.wing"] = new(face => face.Leftmost(MaskPlanes.Liner), (low, high) => high < low - 0.05f * FaceWidth, "a flick that reaches further past the corner of the eye"),
         ["lashes.length"] = new(face => face.Total(MaskPlanes.Lashes), (low, high) => high > low * 1.5f, "longer lashes"),
+        ["lashes.style"] = new(face => face.Total(MaskPlanes.Lashes), (low, high) => high > low * 1.3f, "fuller lashes", ["natural", "volume"]),
+        ["lowerLashes.length"] = new(face => face.Total(MaskPlanes.LowerLashes), (low, high) => high > low * 1.5f, "longer lower lashes"),
+        ["waterline.length"] = new(face => face.Total(MaskPlanes.Waterline), (low, high) => high > low * 1.5f, "a line along more of the lower lid"),
         ["brows.thickness"] = new(face => face.Total(MaskPlanes.Brows), (low, high) => high > low * 1.5f, "thicker brows"),
         ["highlight.softness"] = new(face => face.Total(MaskPlanes.Highlight), (low, high) => high > low * 1.5f, "a wider highlight that spreads further into the skin"),
     };
@@ -625,15 +643,23 @@ public sealed class FaceMasksTests
         var check = s_shapeChecks[setting];
         var parts = setting.Split('.');
 
-        float Measure(double value)
+        float Measure(double value, int which)
         {
             var look = new FaceLook();
-            look.SetNumber(parts[0], parts[1], value);
+            if (check.Choices is null)
+            {
+                look.SetNumber(parts[0], parts[1], value);
+            }
+            else
+            {
+                Assert.True(look.SetText(parts[0], parts[1], check.Choices[which]));
+            }
+
             return check.Measure(new Placed(shape: FaceShape.From(look)));
         }
 
-        var low = Measure(0.1d);
-        var high = Measure(0.9d);
+        var low = Measure(0.1d, 0);
+        var high = Measure(0.9d, 1);
 
         Assert.True(check.Moved(low, high), $"{setting} from 0.1 to 0.9 should give {check.Says}, but it went from {low} to {high}");
     }

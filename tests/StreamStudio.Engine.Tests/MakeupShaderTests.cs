@@ -32,8 +32,8 @@ public sealed unsafe partial class MakeupShaderTests
     /// </summary>
     public static readonly string[] ShapeSettings =
     [
-        "blush.size", "blush.lift", "eyeshadow.spread", "eyeliner.thickness", "eyeliner.wing", "lashes.length", "brows.thickness",
-        "highlight.softness",
+        "blush.size", "blush.lift", "eyeshadow.spread", "eyeliner.thickness", "eyeliner.wing", "lashes.length", "lashes.style",
+        "lowerLashes.length", "waterline.length", "brows.thickness", "highlight.softness",
     ];
 
     [Fact]

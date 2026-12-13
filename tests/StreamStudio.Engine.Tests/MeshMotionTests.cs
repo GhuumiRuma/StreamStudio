@@ -103,6 +103,27 @@ public sealed class MeshMotionTests
     }
 
     [Fact]
+    public void An_eyelid_is_moved_on_further_than_a_point_on_the_cheek()
+    {
+        var lid = FaceRegions.Eyes[0].UpperLid[0];
+        const int cheek = 300;
+        var motion = new MeshMotion();
+        for (var i = 0; i < 12; i++)
+        {
+            var mesh = Mesh();
+            mesh[lid * FaceLandmarkLayout.Stride + 1] += 100f * 0.03f * i;
+            mesh[cheek * FaceLandmarkLayout.Stride + 1] += 100f * 0.03f * i;
+            motion.Update(mesh, i * 0.03);
+        }
+
+        var ahead = Lead(motion, Vector2.Zero, 0.05f);
+        var lidMove = ahead[lid * FaceLandmarkLayout.Stride + 1] - 100f;
+        var cheekMove = ahead[cheek * FaceLandmarkLayout.Stride + 1] - 100f;
+
+        Assert.True(lidMove > cheekMove * 1.2f, $"lid {lidMove} against cheek {cheekMove}");
+    }
+
+    [Fact]
     public void Reset_forgets_the_speed()
     {
         var motion = Run(200f);

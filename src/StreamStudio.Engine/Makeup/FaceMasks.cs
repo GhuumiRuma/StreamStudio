@@ -491,7 +491,7 @@ internal sealed class FaceMasks
 
     private void DrawEyes(MaskPlanes build, in FaceShape shape)
     {
-        var any = Has(build, MaskPlanes.EyeWhites | MaskPlanes.EyeZone | MaskPlanes.UnderEye | MaskPlanes.Lid | MaskPlanes.Crease | MaskPlanes.Liner | MaskPlanes.Lashes | MaskPlanes.InnerCorner | MaskPlanes.OuterCorner);
+        var any = Has(build, MaskPlanes.EyeWhites | MaskPlanes.EyeZone | MaskPlanes.UnderEye | MaskPlanes.Lid | MaskPlanes.Crease | MaskPlanes.Liner | MaskPlanes.Lashes | MaskPlanes.LowerLashes | MaskPlanes.Waterline | MaskPlanes.InnerCorner | MaskPlanes.OuterCorner);
         if (!any)
         {
             return;
@@ -576,6 +576,11 @@ internal sealed class FaceMasks
             {
                 DrawLashLine(eye, build, shape);
             }
+
+            if (Has(build, MaskPlanes.LowerLashes | MaskPlanes.Waterline))
+            {
+                DrawLowerEye(eye, build, shape);
+            }
         }
 
         if (Has(build, MaskPlanes.EyeWhites))
@@ -610,9 +615,9 @@ internal sealed class FaceMasks
             Soften(Plane(MaskPlanes.Liner), 0.003f);
         }
 
-        if (Has(build, MaskPlanes.Lashes))
+        if (Has(build, MaskPlanes.Waterline))
         {
-            Soften(Plane(MaskPlanes.Lashes), 0.003f);
+            Soften(Plane(MaskPlanes.Waterline), 0.002f);
         }
 
         if (Has(build, MaskPlanes.InnerCorner))
@@ -757,72 +762,165 @@ internal sealed class FaceMasks
 
         if (Has(build, MaskPlanes.Liner))
         {
-            // Thickest at the outer corner, thinning toward the nose, sitting just above the lash line.
-            var width = (0.008f + 0.014f * shape.LinerThickness) * FaceWidth;
-            Span<float> half = stackalloc float[n];
-            Span<Vector2> centre = stackalloc Vector2[n];
-            for (var i = 0; i < n; i++)
-            {
-                var share = i / (float)(n - 1);
-                half[i] = 0.5f * width * (0.55f + 0.9f * MathF.Pow(1f - share, 1.2f));
-                centre[i] = lid[i] + up[i] * half[i];
-            }
-
-            Span<Vector2> outline = stackalloc Vector2[n * 2];
-            Ribbon(centre, half, outline);
-            var liner = Plane(MaskPlanes.Liner);
-            Fill(liner, outline, MaskBlend.Strongest);
-
-            if (shape.LinerWing > 0.01f)
-            {
-                // The wing leaves the outer corner outward along the eye and always up toward the tail of the brow. The lid
-                // itself curves down there, so its own direction can't be used.
-                var across = At(eye.Outer).X - At(eye.Inner).X;
-                var flick = Direction(Vector2.Zero, new Vector2(MathF.Sign(across) * 0.9f, -0.5f));
-                var below = new Vector2(-flick.Y, flick.X);
-                if (below.Y < 0f)
-                {
-                    below = -below;
-                }
-
-                // A blade as thick as the line at its root, swept out and up to a point, so it stays solid where the
-                // line itself is thin. A bare triangle on the line's own thin end vanished in the soft edges.
-                var corner = (outline[0] + outline[2 * n - 1]) * 0.5f;
-                var root = 0.5f * width * 1.5f + 0.004f * FaceWidth;
-                var length = (0.05f + 0.2f * shape.LinerWing) * FaceWidth;
-                Span<Vector2> wing =
-                [
-                    corner + below * (root * 0.8f),
-                    corner - below * root,
-                    corner + flick * (length * 0.55f) - below * (root * 0.6f),
-                    corner + flick * length,
-                    corner + flick * (length * 0.5f) + below * (root * 0.2f),
-                ];
-                Fill(liner, wing, MaskBlend.Strongest);
-            }
+            DrawLiner(eye, shape, lid, up);
         }
 
         if (Has(build, MaskPlanes.Lashes))
         {
-            const int count = 26;
-            var lashes = Plane(MaskPlanes.Lashes);
-            var longest = (0.02f + 0.06f * shape.LashLength) * FaceWidth * (0.35f + 0.65f * EyeOpening(eye));
-            var halfBase = 0.0065f * FaceWidth;
-            Span<Vector2> blade = stackalloc Vector2[3];
-            for (var k = 0; k < count; k++)
+            var open = 0.35f + 0.65f * EyeOpening(eye);
+            DrawStrands(Plane(MaskPlanes.Lashes), lid, up, StrandsFor(shape.LashStyle), (0.025f + 0.07f * shape.LashLength) * FaceWidth * open, 1f);
+        }
+    }
+
+    // One lash style: how many strands, how wide at the root, how the length varies from the outer corner (0) to the nose (1),
+    // and how far they lean toward the outer corner.
+    private readonly record struct Strands(int Count, float HalfBase, float Lean, Func<int, float, float> Length);
+
+    private static Strands StrandsFor(LashStyle style) => style switch
+    {
+        LashStyle.Wispy => new Strands(14, 0.0026f, 1.0f, (k, share) => (k % 3 == 0 ? 1f : k % 3 == 1 ? 0.55f : 0.8f) * (0.8f + 0.2f * Bump(share))),
+        LashStyle.Doll => new Strands(20, 0.0034f, 0.4f, (_, share) => 0.5f + 0.5f * Bump(share)),
+        LashStyle.CatEye => new Strands(18, 0.0033f, 1.5f, (_, share) => 1.05f - 0.65f * share),
+        LashStyle.Volume => new Strands(26, 0.0040f, 0.9f, (_, share) => 0.75f + 0.25f * Bump(share)),
+        _ => new Strands(16, 0.0033f, 0.9f, (_, share) => 0.7f + 0.3f * Bump(share)),
+    };
+
+    private static float Bump(float share) => MathF.Sin(MathF.PI * Math.Clamp(share, 0f, 1f));
+
+    private static float SmoothStep(float edge0, float edge1, float x)
+    {
+        var t = Math.Clamp((x - edge0) / (edge1 - edge0), 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
+    // Separate hairs along a lid, each a thin curved blade that leans toward the outer corner and curls at its tip.
+    // `normals` point away from the eye; `reach` is how much of the lid they cover, from the outer corner.
+    private void DrawStrands(float[] plane, ReadOnlySpan<Vector2> lid, ReadOnlySpan<Vector2> normals, in Strands strands, float longest, float reach)
+    {
+        Span<Vector2> blade = stackalloc Vector2[5];
+        for (var k = 0; k < strands.Count; k++)
+        {
+            var share = (k + 0.5f) / strands.Count * reach;
+            var root = Along(lid, share);
+            var normal = Direction(Vector2.Zero, Along(normals, share));
+            var outward = Direction(Along(lid, Math.Min(share + 0.03f, 1f)), Along(lid, Math.Max(share - 0.03f, 0f)));
+            var direction = Direction(Vector2.Zero, normal + outward * (strands.Lean * (1f - share) * (1f - share)));
+            var length = longest * strands.Length(k, share);
+            var side = new Vector2(-direction.Y, direction.X);
+            var half = strands.HalfBase * FaceWidth;
+            var curl = Direction(Vector2.Zero, normal - outward * 0.4f);
+            var mid = root + direction * (length * 0.5f) + curl * (length * 0.06f);
+            blade[0] = root - side * half;
+            blade[1] = mid - side * (half * 0.65f);
+            blade[2] = root + direction * length + curl * (length * 0.2f);
+            blade[3] = mid + side * (half * 0.65f);
+            blade[4] = root + side * half;
+            Fill(plane, blade, MaskBlend.Strongest);
+        }
+    }
+
+    private void DrawLiner(EyeLandmarks eye, in FaceShape shape, ReadOnlySpan<Vector2> lid, ReadOnlySpan<Vector2> up)
+    {
+        const int extra = 8;
+        var n = lid.Length;
+        var m = n + extra;
+
+        // Thickest near the outer corner, thinning out smoothly to nothing at the nose, sitting just above the lash line.
+        var width = (0.008f + 0.014f * shape.LinerThickness) * FaceWidth;
+        Span<Vector2> centre = stackalloc Vector2[m];
+        Span<float> half = stackalloc float[m];
+        for (var i = 0; i < n; i++)
+        {
+            var share = i / (float)(n - 1);
+            var thick = 0.55f + 0.9f * MathF.Pow(1f - share, 1.2f);
+            var fade = 1f - SmoothStep(0.3f, 1f, share);
+            half[extra + i] = 0.5f * width * thick * (0.04f + 0.96f * fade);
+            centre[extra + i] = lid[i] + up[i] * (0.5f * width * thick * (0.3f + 0.7f * fade));
+        }
+
+        // The wing carries on from the line itself: it leaves along the lid's own direction, then swings round to a
+        // flick that is always up toward the tail of the brow, and tapers to a point.
+        var outer = At(eye.Outer);
+        var along = Direction(At(eye.Inner), outer);
+        var lift = new Vector2(-along.Y, along.X);
+        if (lift.Y > 0f)
+        {
+            lift = -lift;
+        }
+
+        const float flickAngle = 0.44f;
+        var flick = Direction(Vector2.Zero, along * MathF.Cos(flickAngle) + lift * MathF.Sin(flickAngle));
+        var tangent = Direction(lid[Math.Min(3, n - 1)], lid[0]);
+        var length = (0.012f + 0.12f * shape.LinerWing) * FaceWidth;
+        var root = half[extra];
+        var position = centre[extra];
+        for (var k = 1; k <= extra; k++)
+        {
+            var t = k / (float)extra;
+            var direction = Direction(Vector2.Zero, Vector2.Lerp(tangent, flick, 0.3f + 0.7f * t));
+            position += direction * (length / extra);
+            centre[extra - k] = position;
+            half[extra - k] = Math.Max(root * (1f - MathF.Pow(t, 1.5f)), 0.0002f * FaceWidth);
+        }
+
+        Span<Vector2> outline = stackalloc Vector2[m * 2];
+        Ribbon(centre, half, outline);
+        Fill(Plane(MaskPlanes.Liner), outline, MaskBlend.Strongest);
+    }
+
+    // The coloured line on the inner edge of the lower lid, and the lashes below it.
+    private void DrawLowerEye(EyeLandmarks eye, MaskPlanes build, in FaceShape shape)
+    {
+        Span<Vector2> opening = stackalloc Vector2[eye.Opening.Length];
+        GatherOpening(eye, opening);
+        var lower = opening[..eye.LowerLid.Length];
+        Span<Vector2> line = stackalloc Vector2[(lower.Length - 1) * 4 + 1];
+        var n = Subdivide(lower, 3, line);
+        var lid = line[..n];
+        Span<Vector2> up = stackalloc Vector2[n];
+        UpwardNormals(lid, up);
+        var open = EyeOpening(eye);
+
+        if (Has(build, MaskPlanes.Waterline) && shape.WaterlineLength > 0.05f && open > 0.02f)
+        {
+            // Along the lid, from the outer corner. A line that stops short fades out over the last stretch rather than
+            // ending in a hard edge, and the shorter it is the longer that fade.
+            var reach = Math.Clamp(shape.WaterlineLength, 0f, 1f);
+            var fade = reach * float.Lerp(0.12f, 0.55f, Math.Clamp((1f - reach) * 10f, 0f, 1f));
+            var halfWidth = 0.0055f * FaceWidth;
+            var show = Math.Clamp(open * 2f, 0f, 1f);
+            var waterline = Plane(MaskPlanes.Waterline);
+            Span<Vector2> centre = stackalloc Vector2[3];
+            Span<float> half = [halfWidth, halfWidth, halfWidth];
+            Span<Vector2> outline = stackalloc Vector2[6];
+            for (var j = 0; j + 2 < n; j++)
             {
-                var share = (k + 0.5f) / count;
-                var root = Along(lid, share);
-                var normal = Direction(Vector2.Zero, Along(up, share));
-                var outward = Direction(Along(lid, Math.Min(share + 0.03f, 1f)), Along(lid, Math.Max(share - 0.03f, 0f)));
-                var direction = Direction(Vector2.Zero, normal + outward * (0.9f * (1f - share) * (1f - share)));
-                var length = longest * (0.55f + 0.45f * MathF.Sin(MathF.PI * (0.5f + 0.55f * (0.25f - share))));
-                var side = new Vector2(-direction.Y, direction.X) * halfBase;
-                blade[0] = root - side;
-                blade[1] = root + direction * length;
-                blade[2] = root + side;
-                Fill(lashes, blade, MaskBlend.Strongest);
+                var strength = show * (1f - SmoothStep(reach - fade, reach, (j + 1f) / (n - 1)));
+                if (strength < 0.01f)
+                {
+                    continue;
+                }
+
+                for (var c = 0; c < 3; c++)
+                {
+                    centre[c] = lid[j + c] + up[j + c] * (halfWidth * 0.9f);
+                }
+
+                Ribbon(centre, half, outline);
+                Fill(waterline, outline, MaskBlend.Strongest, strength);
             }
+        }
+
+        if (Has(build, MaskPlanes.LowerLashes))
+        {
+            for (var i = 0; i < n; i++)
+            {
+                up[i] = -up[i];
+            }
+
+            var longest = (0.012f + 0.035f * shape.LowerLashLength) * FaceWidth * (0.2f + 0.8f * open);
+            var sparse = new Strands(11, 0.0028f, 0.5f, (k, share) => (k % 2 == 0 ? 1f : 0.7f) * (0.75f + 0.25f * Bump(share)));
+            DrawStrands(Plane(MaskPlanes.LowerLashes), lid, up, sparse, longest, 0.85f);
         }
     }
 

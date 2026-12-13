@@ -7,7 +7,7 @@ public sealed record FaceLookPreset(string Name, string Description, FaceLook Lo
 
 /// <summary>
 /// The looks both apps ship. A preset replaces the whole look; anything it doesn't list is off with its defaults.
-/// The figures match ReelForge's presets exactly.
+/// The figures match ReelForge's presets, apart from the lash styles, lower lashes and waterline, which only this app has.
 /// </summary>
 public static class FaceLookPresets
 {
@@ -29,7 +29,8 @@ public static class FaceLookPresets
             "smoothing amount=0.55 texture=0.45; tone amount=0.4; glow amount=0.3; underEyes brighten=0.4 smooth=0.5; eyes brighten=0.3 sharpen=0.3",
             "foundation coverage=0.35; blush color=#E37A86 opacity=0.4; contour opacity=0.3; highlight opacity=0.35; "
             + "eyeshadow color=#9A6B5F color2=#E5C3A5 opacity=0.5 shimmer=0.5 spread=0.6; eyeliner opacity=0.75 thickness=0.45 wing=0.5; "
-            + "lashes opacity=0.6 length=0.6; brows opacity=0.5 thickness=0.55; browSides opacity=0.2; lips color=#B83A55 opacity=0.65 finish=gloss gloss=0.5"),
+            + "lashes opacity=0.6 length=0.6 style=volume; lowerLashes opacity=0.45 length=0.4; waterline opacity=0.5 length=0.8; "
+            + "brows opacity=0.5 thickness=0.55; browSides opacity=0.2; lips color=#B83A55 opacity=0.65 finish=gloss gloss=0.5"),
         Preset("Bold lip", "A strong red lip on clean skin.",
             "smoothing amount=0.3 texture=0.6; tone amount=0.25",
             "eyeliner opacity=0.6 thickness=0.3 wing=0.2; lashes opacity=0.4 length=0.4; brows opacity=0.4; lips color=#B5122E opacity=0.85 finish=matte liner=0.4 linerColor=#7F0D20"),
@@ -37,7 +38,7 @@ public static class FaceLookPresets
             "smoothing amount=0.4 texture=0.5; tone amount=0.3; glow amount=0.2",
             "blush color=#B85A6B opacity=0.25; contour opacity=0.35; highlight opacity=0.4; "
             + "eyeshadow color=#3B2F3F color2=#7A5C6E opacity=0.65 shimmer=0.45 spread=0.7; eyeliner color=#120E12 opacity=0.85 thickness=0.6 wing=0.6; "
-            + "lashes opacity=0.65 length=0.7; lips color=#7A1F3D opacity=0.7"),
+            + "lashes opacity=0.65 length=0.7 style=cat; lowerLashes opacity=0.5 length=0.4; waterline opacity=0.7; lips color=#7A1F3D opacity=0.7"),
         Preset("Matte & clean", "Shine-free skin and a soft matte lip.",
             "smoothing amount=0.35 texture=0.65; tone amount=0.35; shine amount=0.7",
             "foundation coverage=0.25; blush color=#D9958A opacity=0.2; lips color=#B87C74 opacity=0.45 finish=matte"),

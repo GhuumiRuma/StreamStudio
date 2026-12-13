@@ -5,6 +5,7 @@ namespace StreamStudio.Engine.Makeup;
 /// <summary>
 /// The parts of a face the video effect can work on. Each is one channel of one of four mask pictures, and a plane's
 /// bit number is its channel number: the first four are the red, green, blue and alpha of the first picture, and so on.
+/// The last picture has only two planes in it.
 /// </summary>
 [Flags]
 internal enum MaskPlanes : uint
@@ -30,13 +31,15 @@ internal enum MaskPlanes : uint
     InnerCorner = 1 << 17,
     OuterCorner = 1 << 18,
     LipFull = 1 << 19,
-    All = (1 << 20) - 1,
+    LowerLashes = 1 << 20,
+    Waterline = 1 << 21,
+    All = (1 << 22) - 1,
 }
 
 internal static class MaskNeeds
 {
     /// <summary>How many planes there are, and so how many channels the four mask pictures hold.</summary>
-    public const int Count = 20;
+    public const int Count = 22;
 
     /// <summary>Which parts of the face a look needs, so only those are worked out.</summary>
     public static MaskPlanes For(FaceLook look)
@@ -73,6 +76,8 @@ internal static class MaskNeeds
         "browSides" => MaskPlanes.BrowSide,
         "eyeliner" => MaskPlanes.Liner,
         "lashes" => MaskPlanes.Lashes,
+        "lowerLashes" => MaskPlanes.LowerLashes,
+        "waterline" => MaskPlanes.Waterline,
         "brows" => MaskPlanes.Brows,
         _ => MaskPlanes.None,
     };
@@ -101,7 +106,10 @@ internal readonly record struct FaceShape(
     float LinerWing,
     float LashLength,
     float BrowThickness,
-    float HighlightSoftness)
+    float HighlightSoftness,
+    LashStyle LashStyle = LashStyle.Natural,
+    float LowerLashLength = 0.4f,
+    float WaterlineLength = 1f)
 {
     public static FaceShape From(FaceLook look) => new(
         (float)look.Number("blush", "size"),
@@ -111,5 +119,30 @@ internal readonly record struct FaceShape(
         (float)look.Number("eyeliner", "wing"),
         (float)look.Number("lashes", "length"),
         (float)look.Number("brows", "thickness"),
-        (float)look.Number("highlight", "softness"));
+        (float)look.Number("highlight", "softness"),
+        LashStyles.Parse(look.Text("lashes", "style")),
+        (float)look.Number("lowerLashes", "length"),
+        (float)look.Number("waterline", "length"));
+}
+
+/// <summary>The kinds of false lash you can buy, which each shape the upper lashes their own way.</summary>
+internal enum LashStyle
+{
+    Natural,
+    Wispy,
+    Doll,
+    CatEye,
+    Volume,
+}
+
+internal static class LashStyles
+{
+    public static LashStyle Parse(string key) => key switch
+    {
+        "wispy" => LashStyle.Wispy,
+        "doll" => LashStyle.Doll,
+        "cat" => LashStyle.CatEye,
+        "volume" => LashStyle.Volume,
+        _ => LashStyle.Natural,
+    };
 }
