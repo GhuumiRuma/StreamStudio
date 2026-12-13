@@ -28,12 +28,6 @@ internal static class FaceRegions
     public const int UpperLipMiddle = 13;
     public const int LowerLipMiddle = 14;
 
-    // The two points either side of each temple, the part of the forehead's edge between the brow and the hairline.
-    public const int RightTempleUpper = 162;
-    public const int RightTempleLower = 21;
-    public const int LeftTempleUpper = 389;
-    public const int LeftTempleLower = 251;
-
     /// <summary>The line round the whole face, clockwise on screen from the top of the forehead.</summary>
     public static ReadOnlySpan<int> Oval =>
         [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
@@ -45,6 +39,14 @@ internal static class FaceRegions
     /// <summary>The jaw from the ear down to the chin on the person's left, which is the right of the picture.</summary>
     public static ReadOnlySpan<int> JawLeft =>
         [454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152];
+
+    /// <summary>The edge of the face from the ear up past the temple toward the hairline on the person's right.</summary>
+    public static ReadOnlySpan<int> TempleEdgeRight =>
+        [234, 127, 162, 21, 54, 103, 67];
+
+    /// <summary>The edge of the face from the ear up past the temple toward the hairline on the person's left.</summary>
+    public static ReadOnlySpan<int> TempleEdgeLeft =>
+        [454, 356, 389, 251, 284, 332, 297];
 
     public static ReadOnlySpan<int> LipsOuter =>
         [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146];

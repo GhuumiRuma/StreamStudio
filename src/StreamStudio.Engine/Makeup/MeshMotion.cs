@@ -10,8 +10,9 @@ namespace StreamStudio.Engine.Makeup;
 /// <remarks>Face thread only.</remarks>
 internal sealed class MeshMotion
 {
-    // Seconds for the speed of a point to settle on a new reading. Short, so a blink is noticed as it starts.
-    private const double SettleTime = 0.016;
+    // Seconds for the speed of a point to settle on a new reading. The model's answer is a few pixels out in every look,
+    // and the speed is that difference over 30 or 40 ms, so a short time here turns the wobble into a rush of speed.
+    private const double SettleTime = 0.10;
 
     // A face that hasn't been seen for longer than this starts again with no idea how fast its points move.
     private const double LongestGap = 0.5;
@@ -20,16 +21,17 @@ internal sealed class MeshMotion
     private const double ShortestGap = 0.005;
 
     // Slower than this, in face widths a second, is the model's own wobble and is left alone, as the steadying does.
-    private const float Gate = 0.10f;
+    private const float Gate = 0.5f;
 
     // No point is moved on by more than this share of the face's width.
-    private const float Farthest = 0.06f;
+    private const float Farthest = 0.02f;
 
     private readonly float[] _previous = new float[FaceLandmarkLayout.Points * 2];
     private readonly Vector2[] _speed = new Vector2[FaceLandmarkLayout.Points];
 
-    // How much further than the plain lead each point is moved on. The eyes, lips and brows are small and quick, and
-    // they are where being a few frames behind shows most, so they get more; the cap below still holds.
+    // The eyes are not moved on at all. A blink closes in one or two looks and opens again as fast, so a lid's speed
+    // says where it has been, not where it is going, and moving it on shoots the lids through each other. Replaying a
+    // recording of a face, the lead also made the eyes no more accurate; the steadying already follows them closely.
     private static readonly float[] s_gain = BuildGain();
 
     private double _at;
@@ -40,7 +42,7 @@ internal sealed class MeshMotion
         var gain = new float[FaceLandmarkLayout.Points];
         for (var i = 0; i < gain.Length; i++)
         {
-            gain[i] = 1f + Math.Max(FaceTightness.PerValue[i * FaceLandmarkLayout.Stride] - 1f, 0f) * 1.3f;
+            gain[i] = FaceTightness.PerValue[i * FaceLandmarkLayout.Stride] >= FaceTightness.Eyes ? 0f : 1f;
         }
 
         return gain;

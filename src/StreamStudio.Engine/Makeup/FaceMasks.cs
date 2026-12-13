@@ -998,12 +998,12 @@ internal sealed class FaceMasks
     }
 
     // Outward is -1 on the left of the picture and 1 on the right.
-    private readonly record struct Side(EyeLandmarks Eye, int Mouth, int Ear, int TempleUpper, int TempleLower, float Outward);
+    private readonly record struct Side(EyeLandmarks Eye, int Mouth, int Ear, float Outward);
 
     private static readonly Side[] s_sides =
     [
-        new(FaceRegions.RightEye, FaceRegions.MouthRight, FaceRegions.RightEdge, FaceRegions.RightTempleUpper, FaceRegions.RightTempleLower, -1f),
-        new(FaceRegions.LeftEye, FaceRegions.MouthLeft, FaceRegions.LeftEdge, FaceRegions.LeftTempleUpper, FaceRegions.LeftTempleLower, 1f),
+        new(FaceRegions.RightEye, FaceRegions.MouthRight, FaceRegions.RightEdge, -1f),
+        new(FaceRegions.LeftEye, FaceRegions.MouthLeft, FaceRegions.LeftEdge, 1f),
     ];
 
     private void DrawCheeksAndContours(MaskPlanes build, in FaceShape shape)
@@ -1017,6 +1017,10 @@ internal sealed class FaceMasks
         Span<Vector2> jaw = stackalloc Vector2[jawLength];
         Span<float> jawHalf = stackalloc float[jawLength];
         Span<Vector2> jawOutline = stackalloc Vector2[jawLength * 2];
+        var templeLength = FaceRegions.TempleEdgeRight.Length;
+        Span<Vector2> temple = stackalloc Vector2[templeLength];
+        Span<float> templeWidth = stackalloc float[templeLength];
+        Span<Vector2> templeShape = stackalloc Vector2[templeLength * 2];
 
         foreach (var side in s_sides)
         {
@@ -1062,24 +1066,35 @@ internal sealed class FaceMasks
                     Stripe(contour, sideOfNose, 0.02f * fw, 0.9f * keep);
                 }
 
-                // The jaw, from the ear to the chin, a little inside the edge.
+                // The jaw, from the ear to the chin, hugging the edge so the face is framed.
                 var face = At(FaceRegions.NoseBridge);
                 var jawPoints = side.Outward < 0f ? FaceRegions.JawRight : FaceRegions.JawLeft;
                 for (var i = 0; i < jawPoints.Length; i++)
                 {
                     var edge = At(jawPoints[i]);
-                    jaw[i] = edge + Direction(edge, face) * (0.03f * fw);
+                    jaw[i] = edge + Direction(edge, face) * (0.018f * fw);
                     var along = i / (float)(jawPoints.Length - 1);
-                    jawHalf[i] = 0.035f * fw * (1f - 0.8f * along * along);
+                    jawHalf[i] = 0.04f * fw * (1f - 0.75f * along * along);
                 }
 
                 Ribbon(jaw, jawHalf, jawOutline);
                 Fill(contour, jawOutline, MaskBlend.Strongest, 0.9f * keep);
 
-                // The temple.
-                var temple = (At(side.TempleUpper) + At(side.TempleLower)) * 0.5f;
-                temple += Direction(temple, face) * (0.05f * fw);
-                Blob(contour, temple, Vector2.UnitX, 0.07f * fw, 0.1f * fw, 0.7f * keep);
+                // The edge of the face from the ear up the temple toward the hairline, thinning as it climbs.
+                var templePoints = side.Outward < 0f ? FaceRegions.TempleEdgeRight : FaceRegions.TempleEdgeLeft;
+                Span<Vector2> templeLine = temple[..templePoints.Length];
+                Span<float> templeHalf = templeWidth[..templePoints.Length];
+                Span<Vector2> templeOutline = templeShape[..(templePoints.Length * 2)];
+                for (var i = 0; i < templePoints.Length; i++)
+                {
+                    var edge = At(templePoints[i]);
+                    templeLine[i] = edge + Direction(edge, face) * (0.018f * fw);
+                    var along = i / (float)(templePoints.Length - 1);
+                    templeHalf[i] = 0.04f * fw * (1f - 0.7f * along);
+                }
+
+                Ribbon(templeLine, templeHalf, templeOutline);
+                Fill(contour, templeOutline, MaskBlend.Strongest, 0.8f * keep);
             }
 
             if (highlight is not null)

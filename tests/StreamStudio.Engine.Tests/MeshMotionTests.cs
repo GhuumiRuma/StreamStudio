@@ -45,7 +45,7 @@ public sealed class MeshMotionTests
     [Fact]
     public void A_point_moving_against_the_face_is_moved_on()
     {
-        var ahead = Lead(Run(200f), Vector2.Zero, 0.05f);
+        var ahead = Lead(Run(600f), Vector2.Zero, 0.05f);
 
         Assert.True(ahead[Moving * FaceLandmarkLayout.Stride + 1] > 100f + 1f);
         Assert.Equal(100f + Moving, ahead[Moving * FaceLandmarkLayout.Stride], 3);
@@ -55,7 +55,7 @@ public sealed class MeshMotionTests
     public void Points_that_do_not_move_stay_where_they_are()
     {
         var steadied = Mesh();
-        var ahead = Lead(Run(200f), Vector2.Zero, 0.05f);
+        var ahead = Lead(Run(600f), Vector2.Zero, 0.05f);
 
         Assert.Equal(steadied[0], ahead[0]);
         Assert.Equal(steadied[1], ahead[1]);
@@ -64,7 +64,7 @@ public sealed class MeshMotionTests
     [Fact]
     public void Movement_the_whole_face_is_already_carrying_is_not_added_again()
     {
-        var ahead = Lead(Run(200f), new Vector2(0f, 200f), 0.05f);
+        var ahead = Lead(Run(600f), new Vector2(0f, 600f), 0.05f);
 
         Assert.Equal(100f, ahead[Moving * FaceLandmarkLayout.Stride + 1], 1);
     }
@@ -72,7 +72,7 @@ public sealed class MeshMotionTests
     [Fact]
     public void Wobble_below_the_gate_is_left_alone()
     {
-        var ahead = Lead(Run(0.1f * Width), Vector2.Zero, 0.05f);
+        var ahead = Lead(Run(0.4f * Width), Vector2.Zero, 0.05f);
 
         Assert.Equal(100f, ahead[Moving * FaceLandmarkLayout.Stride + 1], 3);
     }
@@ -82,7 +82,7 @@ public sealed class MeshMotionTests
     {
         var ahead = Lead(Run(5000f), Vector2.Zero, 0.12f);
 
-        Assert.True(ahead[Moving * FaceLandmarkLayout.Stride + 1] - 100f <= 0.06f * Width + 0.001f);
+        Assert.True(ahead[Moving * FaceLandmarkLayout.Stride + 1] - 100f <= 0.02f * Width + 0.001f);
     }
 
     [Fact]
@@ -90,20 +90,20 @@ public sealed class MeshMotionTests
     {
         var steadied = Mesh();
 
-        Assert.Equal(steadied, Lead(Run(200f), Vector2.Zero, 0f));
+        Assert.Equal(steadied, Lead(Run(600f), Vector2.Zero, 0f));
     }
 
     [Fact]
     public void A_long_gap_forgets_the_speed()
     {
-        var motion = Run(200f);
+        var motion = Run(600f);
         motion.Update(Mesh(y: 500f), 10.0);
 
         Assert.Equal(100f, Lead(motion, Vector2.Zero, 0.05f)[Moving * FaceLandmarkLayout.Stride + 1], 3);
     }
 
     [Fact]
-    public void An_eyelid_is_moved_on_further_than_a_point_on_the_cheek()
+    public void An_eyelid_is_never_moved_on_so_a_blink_cannot_push_the_lids_through_each_other()
     {
         var lid = FaceRegions.Eyes[0].UpperLid[0];
         const int cheek = 300;
@@ -111,22 +111,21 @@ public sealed class MeshMotionTests
         for (var i = 0; i < 12; i++)
         {
             var mesh = Mesh();
-            mesh[lid * FaceLandmarkLayout.Stride + 1] += 100f * 0.03f * i;
-            mesh[cheek * FaceLandmarkLayout.Stride + 1] += 100f * 0.03f * i;
+            mesh[lid * FaceLandmarkLayout.Stride + 1] += 600f * 0.03f * i;
+            mesh[cheek * FaceLandmarkLayout.Stride + 1] += 600f * 0.03f * i;
             motion.Update(mesh, i * 0.03);
         }
 
-        var ahead = Lead(motion, Vector2.Zero, 0.05f);
-        var lidMove = ahead[lid * FaceLandmarkLayout.Stride + 1] - 100f;
-        var cheekMove = ahead[cheek * FaceLandmarkLayout.Stride + 1] - 100f;
+        var ahead = Lead(motion, Vector2.Zero, 0.12f);
 
-        Assert.True(lidMove > cheekMove * 1.2f, $"lid {lidMove} against cheek {cheekMove}");
+        Assert.Equal(100f, ahead[lid * FaceLandmarkLayout.Stride + 1], 3);
+        Assert.True(ahead[cheek * FaceLandmarkLayout.Stride + 1] > 100f + 1f);
     }
 
     [Fact]
     public void Reset_forgets_the_speed()
     {
-        var motion = Run(200f);
+        var motion = Run(600f);
         motion.Reset();
 
         Assert.Equal(100f, Lead(motion, Vector2.Zero, 0.05f)[Moving * FaceLandmarkLayout.Stride + 1], 3);
