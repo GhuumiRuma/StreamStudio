@@ -304,11 +304,13 @@ public sealed class MakeupReplayTests(ITestOutputHelper output)
 
         var samples = new List<Sample>();
         var latest = new Look(FaceFrame.Empty, 0, []);
-        Look? pending = null;
+        var pending = new List<Look>();
         var staged = false;
         var stagedAt = 0d;
         var stagedPicture = 0;
         var busyUntil = 0d;
+        var lastPicture = -1;
+        var pictureAt = 0d;
         looks = 0;
         analysing = 0;
         for (var draw = 0; ; draw++)
@@ -326,11 +328,20 @@ public sealed class MakeupReplayTests(ITestOutputHelper output)
                 decoded++;
             }
 
-            schedule.Picture(now);
-            if (pending is not null && pending.Ready <= now)
+            var fresh = picture != lastPicture;
+            lastPicture = picture;
+            if (fresh)
             {
-                latest = pending;
-                pending = null;
+                pictureAt = now;
+                schedule.Picture(now);
+
+                // The newest look that has come back by now, as the hand-off between the threads keeps it.
+                var ready = pending.FindLastIndex(p => p.Ready <= now);
+                if (ready >= 0)
+                {
+                    latest = pending[ready];
+                    pending.RemoveRange(0, ready + 1);
+                }
             }
 
             if (staged)
@@ -350,7 +361,7 @@ public sealed class MakeupReplayTests(ITestOutputHelper output)
                     looks++;
                     var points = frame.Faces.Count == 0 ? [] : (float[])tracker.Faces[0].Points.Clone();
                     var ready = now + s_lookTime;
-                    pending = new Look(frame, ready, points);
+                    pending.Add(new Look(frame, ready, points));
                     busyUntil = ready;
                     schedule.Took(frame.Faces.Count > 0 ? settings.Interval : 0.25);
                     staged = false;
@@ -363,14 +374,14 @@ public sealed class MakeupReplayTests(ITestOutputHelper output)
                 shown = FaceFrame.Empty;
             }
 
-            var count = uniforms.Build(shown, now, floats);
+            var count = uniforms.Build(shown, pictureAt, floats);
             if (count == 1 && shown.Faces.Count == 1 && latest.Points.Length > 0 && truth.Count > picture + 1 && picture > 0
                 && truth[picture] is { } real && truth[picture - 1] is { } before && truth[picture + 1] is { } after)
             {
                 samples.Add(Measure(draw, picture, shown.Faces[0].Cell, latest.Points, floats, real, before, after));
             }
 
-            if (schedule.ShouldCapture(staged, now < busyUntil))
+            if (fresh && schedule.ShouldCapture(staged, now < busyUntil))
             {
                 staged = true;
                 stagedAt = now;

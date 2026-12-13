@@ -89,6 +89,15 @@ internal sealed unsafe class MakeupInstance : IDisposable
     private bool _lookDue;
     private double _now;
 
+    // A camera hands over its pictures at its own pace, often half as often as they are drawn, and each is drawn until the
+    // next comes. Counting them (libobs passes each new one to the filter just before it is drawn) lets the look change only
+    // with the picture: placed where the face is in the picture shown, never moved on over a picture that stays still, and
+    // never looked at twice. A source that doesn't hand over pictures counts every draw as a new picture.
+    private int _pictures;
+    private int _picturesSeen;
+    private bool _ownPictures;
+    private double _pictureAt;
+
     public MakeupInstance(nint filter, MakeupWorker? worker = null)
     {
         _filter = filter;
@@ -111,6 +120,13 @@ internal sealed unsafe class MakeupInstance : IDisposable
         {
             Volatile.Write(ref _forceLook, 1);
         }
+    }
+
+    /// <summary>Notes that the source has a new picture to show, which libobs says just before it is drawn.</summary>
+    public void NewPicture()
+    {
+        Volatile.Write(ref _ownPictures, true);
+        Interlocked.Increment(ref _pictures);
     }
 
     /// <summary>Draws the source with the look on it, or, when there is nothing to do, just draws the source.</summary>
@@ -214,8 +230,16 @@ internal sealed unsafe class MakeupInstance : IDisposable
         }
 
         _now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
-        _schedule.Picture(_now);
-        TakeFaces();
+        var pictures = Volatile.Read(ref _pictures);
+        var fresh = !Volatile.Read(ref _ownPictures) || pictures != _picturesSeen;
+        if (fresh)
+        {
+            _picturesSeen = pictures;
+            _pictureAt = _now;
+            _schedule.Picture(_now);
+            TakeFaces();
+        }
+
         ReadTap(settings);
 
         var frame = _latest;
@@ -224,14 +248,14 @@ internal sealed unsafe class MakeupInstance : IDisposable
             frame = FaceFrame.Empty;
         }
 
-        _count = _faceUniforms.Build(frame, _now, _faceFloats);
+        _count = _faceUniforms.Build(frame, _pictureAt, _faceFloats);
 
         if (Interlocked.Exchange(ref _forceLook, 0) != 0)
         {
             _schedule.Restart();
         }
 
-        _lookDue = _schedule.ShouldCapture(_staged, _worker.Busy);
+        _lookDue = fresh && _schedule.ShouldCapture(_staged, _worker.Busy);
         return _count > 0 || _lookDue;
     }
 

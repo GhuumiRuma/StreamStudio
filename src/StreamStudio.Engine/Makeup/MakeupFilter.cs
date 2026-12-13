@@ -45,6 +45,7 @@ internal static unsafe class MakeupFilter
                 GetDefaults = (nint)(delegate* unmanaged<nint, void>)&OnGetDefaults,
                 Update = (nint)(delegate* unmanaged<nint, nint, void>)&OnUpdate,
                 VideoRender = (nint)(delegate* unmanaged<nint, nint, void>)&OnVideoRender,
+                FilterVideo = (nint)(delegate* unmanaged<nint, nint, nint>)&OnFilterVideo,
             };
             Obs.obs_register_source_s(&info, (nuint)sizeof(ObsSourceInfo));
             s_registered = true;
@@ -145,6 +146,26 @@ internal static unsafe class MakeupFilter
                 EngineLog.Current.Error(Category, "The makeup filter failed while drawing.", ex);
             }
         }
+    }
+
+    // libobs hands a camera's (or any other source that makes its own pictures) newest picture to each filter on it once, on
+    // the graphics thread, just before it is first drawn. The picture is passed on untouched; the filter only counts it.
+    [UnmanagedCallersOnly]
+    private static nint OnFilterVideo(nint data, nint frame)
+    {
+        try
+        {
+            Instance(data)?.NewPicture();
+        }
+        catch (Exception ex)
+        {
+            if (Interlocked.Increment(ref s_failures) % 1000 == 1)
+            {
+                EngineLog.Current.Error(Category, "The makeup filter failed while taking a new picture.", ex);
+            }
+        }
+
+        return frame;
     }
 
     private static MakeupInstance? Instance(nint data) =>
