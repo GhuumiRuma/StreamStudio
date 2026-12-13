@@ -142,6 +142,59 @@ public sealed class FaceMasksTests
         }
     }
 
+    private static void Blink(float[] points, EyeLandmarks eye, float opening)
+    {
+        for (var i = 1; i < eye.UpperLid.Length - 1; i++)
+        {
+            var upper = eye.UpperLid[i] * 3;
+            var lower = eye.LowerLid[i] * 3;
+            for (var axis = 0; axis < 2; axis++)
+            {
+                points[upper + axis] = points[lower + axis] + (points[upper + axis] - points[lower + axis]) * opening;
+            }
+        }
+    }
+
+    private static float EyeTotal(Placed face, MaskPlanes plane, bool leftHalf)
+    {
+        var pixels = face.Masks.Plane(plane);
+        var size = face.Masks.Size;
+        var total = 0f;
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            if ((i % size < size / 2) == leftHalf)
+            {
+                total += pixels[i];
+            }
+        }
+
+        return total;
+    }
+
+    [Theory]
+    [InlineData(true, 0f)]
+    [InlineData(false, 0f)]
+    [InlineData(true, 0.3f)]
+    [InlineData(false, -0.3f)]
+    public void A_blink_shortens_lashes_and_crossed_lids_do_not_reopen_the_eye(bool rightEye, float roll)
+    {
+        var eye = rightEye ? FaceRegions.RightEye : FaceRegions.LeftEye;
+        var open = new Placed(roll: roll);
+        var nearlyShut = new Placed(roll: roll, bend: p => Blink(p, eye, 0.2f));
+        var shut = new Placed(roll: roll, bend: p => Blink(p, eye, 0f));
+        var crossed = new Placed(roll: roll, bend: p => Blink(p, eye, -0.5f));
+        var reopened = new Placed(roll: roll, bend: p => Blink(p, eye, 1f));
+
+        Assert.True(EyeTotal(nearlyShut, MaskPlanes.Lashes, rightEye) < EyeTotal(open, MaskPlanes.Lashes, rightEye));
+        Assert.True(EyeTotal(nearlyShut, MaskPlanes.Lashes, rightEye) > EyeTotal(shut, MaskPlanes.Lashes, rightEye));
+        Assert.True(EyeTotal(shut, MaskPlanes.Lashes, rightEye) < EyeTotal(open, MaskPlanes.Lashes, rightEye) * 0.6f);
+        Assert.True(EyeTotal(shut, MaskPlanes.Liner, rightEye) > 10f);
+        Assert.InRange(EyeTotal(crossed, MaskPlanes.EyeWhites, rightEye), 0f, 0.01f);
+        Assert.InRange(EyeTotal(crossed, MaskPlanes.EyeZone, rightEye), 0f, 0.01f);
+        Assert.Equal(EyeTotal(open, MaskPlanes.Lashes, !rightEye), EyeTotal(shut, MaskPlanes.Lashes, !rightEye), 0.01f);
+        Assert.Equal(EyeTotal(open, MaskPlanes.Lashes, rightEye), EyeTotal(reopened, MaskPlanes.Lashes, rightEye), 0.01f);
+    }
+
     [Fact]
     public void The_lips_are_on_the_lips_and_nowhere_else()
     {
@@ -311,6 +364,30 @@ public sealed class FaceMasksTests
         Assert.True(face.Centre(MaskPlanes.Lashes).Y < face.Of(468).Y - 0.01f * FaceWidth, "the lashes are above the middle of the eye");
         Assert.True(face.At(MaskPlanes.Lashes, face.Of(468)) < 0.01f, "lashes on the iris");
         Assert.True(face.At(MaskPlanes.Lashes, face.Of(145)) < 0.01f, "lashes on the lower lid");
+    }
+
+    [Theory]
+    [InlineData((int)MaskPlanes.Liner)]
+    [InlineData((int)MaskPlanes.Lashes)]
+    public void Eye_makeup_has_feathered_edges_without_losing_its_shape(int planeValue)
+    {
+        var plane = (MaskPlanes)planeValue;
+        var face = new Placed(needs: plane);
+        var pixels = face.Masks.Plane(plane);
+        var size = face.Masks.Size;
+        var variation = 0f;
+        for (var y = 1; y < size; y++)
+        {
+            for (var x = 1; x < size; x++)
+            {
+                var at = y * size + x;
+                variation += MathF.Abs(pixels[at] - pixels[at - 1]) + MathF.Abs(pixels[at] - pixels[at - size]);
+            }
+        }
+
+        var total = pixels.Sum();
+        Assert.True(total > 20f, $"{plane} disappeared");
+        Assert.True(variation / total < 1f, $"{plane} edge variation {variation / total:0.000}");
     }
 
     [Fact]

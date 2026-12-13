@@ -34,6 +34,9 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
 
     private const float Faintest = 0.001f;
 
+    // Bridge at most one missed landmark result, and never keep it on screen beyond this age.
+    internal const double MissingGrace = 0.1;
+
     // What the video effect is given for a skin colour when the look doesn't read it.
     private static readonly Vector3 s_unusedSkin = new(0.8f, 0.6f, 0.5f);
 
@@ -83,9 +86,10 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
         var kept = 0;
         foreach (var face in faces)
         {
-            // Keep the skin colour while tracking holds a hidden face, but don't carry motion across the gap.
             var memory = Remember(face.Id);
-            if (face.Visible <= Faintest)
+            var missing = face.Misses == 1 && memory.HasCentre &&
+                capturedAt >= face.LastSeen && capturedAt - face.LastSeen <= MissingGrace;
+            if (face.Visible <= Faintest && !missing)
             {
                 memory.HasCentre = false;
                 continue;
@@ -101,7 +105,7 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
             var luma = 0.6f;
             if (needsSkinColour)
             {
-                if (SkinColour.Estimate(_masks, tap, out var reading, out var light))
+                if (!missing && SkinColour.Estimate(_masks, tap, out var reading, out var light))
                 {
                     SettleSkin(memory, reading, light, capturedAt);
                 }
@@ -114,9 +118,21 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
                 luma = memory.Luma;
             }
 
-            var (velocity, spin) = Follow(memory, face.Roi, cell.FaceWidth, capturedAt);
+            var (velocity, spin) = missing
+                ? (memory.Velocity, memory.Spin)
+                : Follow(memory, face.Roi, cell.FaceWidth, capturedAt);
+            if (missing)
+            {
+                memory.HasCentre = false;
+            }
+            else
+            {
+                memory.Visible = face.Visible;
+            }
+
             atlas.Write(kept, _masks, settings.Needs);
-            _entries[kept] = new FaceEntry(face.Id, kept, cell, face.Visible, skin, luma, velocity, spin);
+            _entries[kept] = new FaceEntry(face.Id, kept, cell, missing ? memory.Visible : face.Visible,
+                skin, luma, velocity, spin, missing ? face.LastSeen : null);
             kept++;
         }
 
@@ -264,5 +280,6 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
         public double CentreAt;
         public Vector2 Velocity;
         public float Spin;
+        public float Visible;
     }
 }

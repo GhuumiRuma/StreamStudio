@@ -33,6 +33,11 @@ internal sealed class FaceUniforms
 
     // Seconds for a face to glide onto the place a new look puts it, after being drawn somewhere a little different.
     private const float GlideTime = 0.045f;
+    private const float MovingGlideTime = 0.012f;
+
+    // Let go of the glide as movement grows, measured in face widths per second. Tilt is measured at half a face width.
+    private const float StillMotion = 0.2f;
+    private const float FastMotion = 1f;
 
     // A difference bigger than this (a share of the face's width, or radians) is a real jump, not a hop to smooth over.
     private const float LargestHop = 0.2f;
@@ -62,9 +67,13 @@ internal sealed class FaceUniforms
         {
             var scaleX = (float)frame.SourceWidth / frame.TapWidth;
             var scaleY = (float)frame.SourceHeight / frame.TapHeight;
-            var age = (float)Math.Clamp(now - frame.CapturedAt, 0, LongestMove);
             foreach (var face in frame.Faces)
             {
+                if (face.LastSeen is double seen && now - seen > FaceAnalyser.MissingGrace)
+                {
+                    continue;
+                }
+
                 if (!_fades.TryGetValue(face.Id, out var fade))
                 {
                     fade = new Fade();
@@ -78,16 +87,8 @@ internal sealed class FaceUniforms
                     continue;
                 }
 
-                var move = face.Velocity * age;
-                var farthest = FarthestMove * face.Cell.FaceWidth;
-                var length = move.Length();
-                if (length > farthest)
-                {
-                    move *= farthest / length;
-                }
-
-                var turn = Math.Clamp(face.Spin * age, -FarthestTurn, FarthestTurn);
-                SettleIn(fade, frame, face, ref move, ref turn, (float)step);
+                var (move, turn) = Predict(frame, face, now);
+                SettleIn(fade, frame, face, now, ref move, ref turn, (float)step);
                 var at = floats.Slice(count * FloatsPerFace, FloatsPerFace);
                 face.Cell.WriteRows(at, scaleX, scaleY, move.X, move.Y, fade.Value, turn);
                 var place = MaskAtlas.RectOf(frame.AtlasColumns, face.Slot);
@@ -133,42 +134,58 @@ internal sealed class FaceUniforms
             ? Math.Min(target, value + step / FadeInTime)
             : Math.Max(target, value - step / FadeOutTime);
 
-    // When a new look arrives the face's predicted place rarely matches where it was drawn a moment ago, and drawing the
-    // new place at once makes the makeup hop. Instead the face starts from where it was last drawn and eases onto the
-    // new place, so the makeup glides from look to look. `move` and `turn` are replaced by the place to draw now.
-    private static void SettleIn(Fade fade, FaceFrame frame, in FaceEntry face, ref Vector2 move, ref float turn, float step)
+    private static (Vector2 Move, float Turn) Predict(FaceFrame frame, in FaceEntry face, double now)
+    {
+        var age = (float)Math.Clamp(now - (face.LastSeen ?? frame.CapturedAt), 0, LongestMove);
+        var move = face.Velocity * age;
+        var farthest = FarthestMove * face.Cell.FaceWidth;
+        var length = move.Length();
+        if (length > farthest)
+        {
+            move *= farthest / length;
+        }
+
+        return (move, Math.Clamp(face.Spin * age, -FarthestTurn, FarthestTurn));
+    }
+
+    // Smooth only the disagreement between the old and new predictions at this draw, not the movement since the last draw.
+    private static void SettleIn(Fade fade, FaceFrame frame, in FaceEntry face, double now, ref Vector2 move, ref float turn, float step)
     {
         var target = new Vector2(face.Cell.CentreX, face.Cell.CentreY) + move;
         var targetRoll = face.Cell.Roll + turn;
         if (!ReferenceEquals(fade.Frame, frame))
         {
-            fade.Offset = Vector2.Zero;
-            fade.OffsetTurn = 0f;
-            if (fade.HasShown)
+            if (fade.Frame is { } previous)
             {
-                var hop = fade.Shown - target;
-                var twist = MathF.IEEERemainder(fade.ShownRoll - targetRoll, MathF.Tau);
+                var (previousMove, previousTurn) = Predict(previous, fade.Face, now);
+                var previousTarget = new Vector2(fade.Face.Cell.CentreX, fade.Face.Cell.CentreY) + previousMove;
+                var hop = previousTarget + fade.Offset - target;
+                var twist = MathF.IEEERemainder(fade.Face.Cell.Roll + previousTurn + fade.OffsetTurn - targetRoll, MathF.Tau);
                 if (hop.Length() <= LargestHop * face.Cell.FaceWidth && MathF.Abs(twist) <= LargestTwist)
                 {
                     fade.Offset = hop;
                     fade.OffsetTurn = twist;
                 }
+                else
+                {
+                    fade.Offset = Vector2.Zero;
+                    fade.OffsetTurn = 0f;
+                }
             }
 
             fade.Frame = frame;
+            fade.Face = face;
         }
-        else
-        {
-            var keep = MathF.Exp(-step / GlideTime);
-            fade.Offset *= keep;
-            fade.OffsetTurn *= keep;
-        }
+
+        var motion = Math.Max(face.Velocity.Length() / Math.Max(face.Cell.FaceWidth, 1f), MathF.Abs(face.Spin) * 0.5f);
+        var moving = Math.Clamp((motion - StillMotion) / (FastMotion - StillMotion), 0f, 1f);
+        var glide = GlideTime + (MovingGlideTime - GlideTime) * moving;
+        var keep = MathF.Exp(-step / glide);
+        fade.Offset *= keep;
+        fade.OffsetTurn *= keep;
 
         move += fade.Offset;
         turn += fade.OffsetTurn;
-        fade.Shown = target + fade.Offset;
-        fade.ShownRoll = targetRoll + fade.OffsetTurn;
-        fade.HasShown = true;
     }
 
     private sealed class Fade
@@ -176,9 +193,7 @@ internal sealed class FaceUniforms
         public float Value;
         public int Stamp;
         public FaceFrame? Frame;
-        public bool HasShown;
-        public Vector2 Shown;
-        public float ShownRoll;
+        public FaceEntry Face;
         public Vector2 Offset;
         public float OffsetTurn;
     }

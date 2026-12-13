@@ -379,7 +379,8 @@ internal sealed class FaceMasks
         Span<Vector2> hole = stackalloc Vector2[32];
         foreach (var eye in FaceRegions.Eyes)
         {
-            var n = Gather(eye.Opening, hole);
+            var n = eye.Opening.Length;
+            GatherOpening(eye, hole[..n]);
             Stretch(hole[..n], Direction(At(eye.Inner), At(eye.Outer)), 1.2f, 1.7f);
             Fill(skin, hole[..n], MaskBlend.Cut);
 
@@ -503,7 +504,7 @@ internal sealed class FaceMasks
         {
             if (Has(build, MaskPlanes.EyeWhites))
             {
-                Gather(eye.Opening, opening);
+                GatherOpening(eye, opening);
                 Stretch(opening, Vector2.UnitX, 0.97f, 0.97f);
                 var whites = Plane(MaskPlanes.EyeWhites);
                 Fill(whites, opening, MaskBlend.Strongest);
@@ -528,7 +529,7 @@ internal sealed class FaceMasks
 
             if (Has(build, MaskPlanes.EyeZone))
             {
-                Gather(eye.Opening, opening);
+                GatherOpening(eye, opening);
                 Stretch(opening, Direction(At(eye.Inner), At(eye.Outer)), 1.45f, 2.3f);
                 Fill(Plane(MaskPlanes.EyeZone), opening, MaskBlend.Strongest);
             }
@@ -604,6 +605,16 @@ internal sealed class FaceMasks
             Soften(Plane(MaskPlanes.Crease), 0.022f);
         }
 
+        if (Has(build, MaskPlanes.Liner))
+        {
+            Soften(Plane(MaskPlanes.Liner), 0.003f);
+        }
+
+        if (Has(build, MaskPlanes.Lashes))
+        {
+            Soften(Plane(MaskPlanes.Lashes), 0.003f);
+        }
+
         if (Has(build, MaskPlanes.InnerCorner))
         {
             Soften(Plane(MaskPlanes.InnerCorner), 0.012f);
@@ -613,6 +624,57 @@ internal sealed class FaceMasks
         {
             Soften(Plane(MaskPlanes.OuterCorner), 0.018f);
         }
+    }
+
+    // Crossed lid points can otherwise reopen a closed eye as a self-intersecting mask.
+    private void GatherOpening(EyeLandmarks eye, Span<Vector2> opening)
+    {
+        opening[0] = At(eye.Outer);
+        opening[eye.LowerLid.Length - 1] = At(eye.Inner);
+        var down = EyeDown(eye);
+        for (var i = 1; i < eye.LowerLid.Length - 1; i++)
+        {
+            var lower = At(eye.LowerLid[i]);
+            var upper = At(eye.UpperLid[i]);
+            if (Vector2.Dot(lower - upper, down) < 0f)
+            {
+                lower = upper = (lower + upper) * 0.5f;
+            }
+
+            opening[i] = lower;
+            opening[opening.Length - i] = upper;
+        }
+    }
+
+    private Vector2 EyeDown(EyeLandmarks eye)
+    {
+        var across = Direction(At(eye.Outer), At(eye.Inner));
+        var down = new Vector2(-across.Y, across.X);
+        return down.Y < 0f ? -down : down;
+    }
+
+    private void GatherUpperLid(EyeLandmarks eye, Span<Vector2> upper)
+    {
+        Span<Vector2> opening = stackalloc Vector2[eye.Opening.Length];
+        GatherOpening(eye, opening);
+        upper[0] = opening[0];
+        for (var i = 1; i < upper.Length; i++)
+        {
+            upper[i] = opening[opening.Length - i];
+        }
+    }
+
+    private float EyeOpening(EyeLandmarks eye)
+    {
+        var down = EyeDown(eye);
+        var gap = 0f;
+        for (var i = 1; i < eye.LowerLid.Length - 1; i++)
+        {
+            gap += Vector2.Dot(At(eye.LowerLid[i]) - At(eye.UpperLid[i]), down);
+        }
+
+        var width = Vector2.Distance(At(eye.Outer), At(eye.Inner));
+        return Math.Clamp(gap / ((eye.LowerLid.Length - 2) * Math.Max(width, 0.001f) * 0.06f), 0f, 1f);
     }
 
     // The skin just outside the ear end of each eyebrow, where face tints often go.
@@ -634,7 +696,7 @@ internal sealed class FaceMasks
     private void DrawShadow(EyeLandmarks eye, MaskPlanes build, float spread)
     {
         Span<Vector2> upper = stackalloc Vector2[eye.UpperLid.Length];
-        Gather(eye.UpperLid, upper);
+        GatherUpperLid(eye, upper);
 
         // The crease line, pulled in or pushed out from the lash line by how far the shadow should reach.
         var reach = 0.6f + 1.0f * spread;
@@ -686,7 +748,7 @@ internal sealed class FaceMasks
     private void DrawLashLine(EyeLandmarks eye, MaskPlanes build, in FaceShape shape)
     {
         Span<Vector2> upper = stackalloc Vector2[eye.UpperLid.Length];
-        Gather(eye.UpperLid, upper);
+        GatherUpperLid(eye, upper);
         Span<Vector2> line = stackalloc Vector2[(upper.Length - 1) * 4 + 1];
         var n = Subdivide(upper, 3, line);
         var lid = line[..n];
@@ -723,15 +785,13 @@ internal sealed class FaceMasks
                 Span<Vector2> wing = [a, (a + b) * 0.5f + flick * length, b];
                 Fill(liner, wing, MaskBlend.Strongest);
             }
-
-            Soften(liner, 0.0015f);
         }
 
         if (Has(build, MaskPlanes.Lashes))
         {
             const int count = 20;
             var lashes = Plane(MaskPlanes.Lashes);
-            var longest = (0.02f + 0.06f * shape.LashLength) * FaceWidth;
+            var longest = (0.02f + 0.06f * shape.LashLength) * FaceWidth * (0.35f + 0.65f * EyeOpening(eye));
             var halfBase = 0.004f * FaceWidth;
             Span<Vector2> blade = stackalloc Vector2[3];
             for (var k = 0; k < count; k++)

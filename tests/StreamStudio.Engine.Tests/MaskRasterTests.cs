@@ -213,4 +213,52 @@ public sealed class MaskRasterTests
         Assert.True(soft[20 * Size + 32] > 0.1f);
         Assert.Equal(Total(sharp), Total(soft), Total(sharp) * 0.002f);
     }
+
+    [Theory]
+    [InlineData(64, 1f, 2f, 1, 2)]
+    [InlineData(67, 1f, 2f, 1, 2)]
+    [InlineData(67, 0.2f, 1f, 0, 1)]
+    [InlineData(67, 1f, 0.2f, 1, 0)]
+    public void Softening_matches_a_two_pass_box_filter_at_edges_and_between_vector_widths(
+        int size, float sigmaX, float sigmaY, int radiusX, int radiusY)
+    {
+        var random = new Random(7);
+        var actual = Enumerable.Range(0, size * size).Select(_ => (float)random.NextDouble()).ToArray();
+        var expected = (float[])actual.Clone();
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var next = new float[expected.Length];
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    var sum = 0f;
+                    for (var dy = -radiusY; dy <= radiusY; dy++)
+                    {
+                        for (var dx = -radiusX; dx <= radiusX; dx++)
+                        {
+                            var sx = x + dx;
+                            var sy = y + dy;
+                            if (sx >= 0 && sx < size && sy >= 0 && sy < size)
+                            {
+                                sum += expected[sy * size + sx];
+                            }
+                        }
+                    }
+
+                    next[y * size + x] = sum / ((2 * radiusX + 1) * (2 * radiusY + 1));
+                }
+            }
+
+            expected = next;
+        }
+
+        new MaskRaster(size).Soften(actual, sigmaX, sigmaY);
+
+        for (var i = 0; i < actual.Length; i++)
+        {
+            Assert.Equal(expected[i], actual[i], 0.00001f);
+        }
+    }
 }
