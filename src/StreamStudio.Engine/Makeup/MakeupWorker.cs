@@ -21,6 +21,8 @@ internal sealed class MakeupWorker : IDisposable
     private const string Category = "makeup";
     private const int JoinMilliseconds = 2000;
 
+    // How much of each look's delay goes into the lead the next one is moved on by.
+    private const double LeadSettle = 0.3;
     private readonly Func<FaceAnalyser?> _createAnalyser;
     private readonly SemaphoreSlim _signal = new(0);
     private readonly Lock _gate = new();
@@ -144,8 +146,11 @@ internal sealed class MakeupWorker : IDisposable
                     var started = Stopwatch.GetTimestamp();
                     var frame = analyser.Analyse(Input, _capturedAt, _sourceWidth, _sourceHeight, _settings, writing);
                     writing = Handoff.Publish(frame, writing);
-                    stats.Add(frame.Faces.Count, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-                        Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - _capturedAt);
+                    var delay = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - _capturedAt;
+                    stats.Add(frame.Faces.Count, Stopwatch.GetElapsedTime(started).TotalMilliseconds, delay);
+
+                    // The next look will take about as long to get here as this one did.
+                    analyser.Lead += (delay - analyser.Lead) * LeadSettle;
                 }
                 catch (Exception ex)
                 {

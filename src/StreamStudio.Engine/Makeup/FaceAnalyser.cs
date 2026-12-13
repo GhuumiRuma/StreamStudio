@@ -45,11 +45,25 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
     private readonly Dictionary<int, Memory> _memory = [];
     private readonly List<int> _forget = [];
     private readonly FaceEntry[] _entries = new FaceEntry[FaceTracker.Limit];
+    private readonly float[] _ahead = new float[FaceLandmarkLayout.Length];
     private int _cycle;
     private int _columns = 1;
     private double _fewerSince = double.NaN;
     private int _tapWidth;
     private int _tapHeight;
+    private double _lead;
+    /// <summary>
+    /// How many seconds a look takes to get on screen once it is taken, which the points of each face are moved on by.
+    /// 0 (the start) leaves them where they were seen. It is clamped to <see cref="LongestLead"/>.
+    /// </summary>
+    public double Lead
+    {
+        get => _lead;
+        set => _lead = Math.Clamp(value, 0, LongestLead);
+    }
+
+    /// <summary>The longest <see cref="Lead"/>, in seconds.</summary>
+    internal const double LongestLead = 0.12;
 
     /// <summary>
     /// Finds the faces in a picture and draws the masks the look needs into <paramref name="atlas"/>, which is emptied
@@ -95,9 +109,24 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
                 continue;
             }
 
-            var cell = FaceCell.Around(face.Points);
-            if (!cell.IsUsable || !_masks.Build(face.Points, cell, settings.Needs, settings.Shape))
+            var width = Math.Max(FaceGeometry.Width(face.Points), 1f);
+            var (velocity, spin) = missing
+                ? (memory.Velocity, memory.Spin)
+                : Follow(memory, face.Roi, width, capturedAt);
+
+            // Put each point where it is heading by the time this look is on screen, so the lips and lids follow their
+            // own movement; the face as a whole is carried on by the video effect.
+            ReadOnlySpan<float> points = face.Points;
+            if (!missing && Lead > 0)
             {
+                face.Motion.Lead(face.Points, _ahead, velocity, (float)Lead, width);
+                points = _ahead;
+            }
+
+            var cell = FaceCell.Around(points);
+            if (!cell.IsUsable || !_masks.Build(points, cell, settings.Needs, settings.Shape))
+            {
+                memory.HasCentre = false;
                 continue;
             }
 
@@ -111,6 +140,7 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
                 }
                 else if (!memory.HasSkin)
                 {
+                    memory.HasCentre = false;
                     continue;
                 }
 
@@ -118,9 +148,6 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
                 luma = memory.Luma;
             }
 
-            var (velocity, spin) = missing
-                ? (memory.Velocity, memory.Spin)
-                : Follow(memory, face.Roi, cell.FaceWidth, capturedAt);
             if (missing)
             {
                 memory.HasCentre = false;
