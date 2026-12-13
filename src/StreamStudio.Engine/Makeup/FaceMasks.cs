@@ -21,10 +21,34 @@ internal sealed class FaceMasks
 
     private static readonly Vector2 s_up = new(0f, -1f);
 
-    private readonly MaskRaster _raster;
+    // The parts of a face are drawn at once on a few threads, each into planes of its own, after the skin they are cut
+    // to. A look is only as late as its slowest part this way, and every millisecond of it is makeup trailing the face.
+    private static readonly ParallelOptions s_parallel = new() { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 6) };
+
+    // The eyes and cheeks have the most to draw, so their planes are split between several parts.
+    private static readonly MaskPlanes[] s_eyeParts =
+    [
+        MaskPlanes.EyeWhites,
+        MaskPlanes.EyeZone,
+        MaskPlanes.UnderEye,
+        MaskPlanes.InnerCorner | MaskPlanes.OuterCorner,
+        MaskPlanes.Lid | MaskPlanes.Crease,
+        MaskPlanes.Liner,
+        MaskPlanes.Lashes,
+        MaskPlanes.LowerLashes | MaskPlanes.Waterline,
+    ];
+
+    private static readonly MaskPlanes[] s_cheekParts = [MaskPlanes.Blush, MaskPlanes.Contour, MaskPlanes.Highlight];
+
+    // Each thread that draws has its own scratch.
+    [ThreadStatic]
+    private static MaskRaster? t_raster;
+
+    [ThreadStatic]
+    private static Vector2[]? t_texels;
+
     private readonly float[]?[] _planes = new float[]?[MaskNeeds.Count];
     private readonly Vector2[] _aligned = new Vector2[FaceLandmarkLayout.Points];
-    private readonly Vector2[] _texels = new Vector2[MaxOutline];
     private FaceCell _cell;
 
     // Turned the face's cheek away: which side (the sign of the side's Outward, 0 when facing) and how much of its makeup is left.
@@ -39,9 +63,11 @@ internal sealed class FaceMasks
     /// <param name="size">How many pixels each mask is wide and tall.</param>
     public FaceMasks(int size = 256)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(size, 8);
         Size = size;
-        _raster = new MaskRaster(size);
     }
+
+    private MaskRaster Raster => t_raster is { } raster && raster.Size == Size ? raster : t_raster = new MaskRaster(Size);
 
     /// <summary>The width and height of each mask, in pixels.</summary>
     public int Size { get; }
@@ -127,26 +153,49 @@ internal sealed class FaceMasks
             DrawSkin();
         }
 
-        DrawEyes(build, shape);
+        // From here each part draws only planes of its own and reads no plane but the skin.
+        var look = shape;
+        var parts = new List<Action>(10);
+        foreach (var planes in s_eyeParts)
+        {
+            var part = build & planes;
+            if (part != MaskPlanes.None)
+            {
+                parts.Add(() => DrawEyes(part, look));
+            }
+        }
 
         if (Has(build, MaskPlanes.Brows))
         {
-            DrawBrows(shape.BrowThickness);
+            parts.Add(() => DrawBrows(look.BrowThickness));
         }
 
         if (Has(build, MaskPlanes.BrowSide))
         {
-            DrawBrowSides();
+            parts.Add(DrawBrowSides);
         }
 
         if (Has(build, MaskPlanes.Lips | MaskPlanes.Teeth | MaskPlanes.LipLiner | MaskPlanes.LipGloss | MaskPlanes.LipFull))
         {
-            DrawMouth(build);
+            parts.Add(() => DrawMouth(build));
         }
 
-        if (Has(build, MaskPlanes.Blush | MaskPlanes.Contour | MaskPlanes.Highlight))
+        foreach (var planes in s_cheekParts)
         {
-            DrawCheeksAndContours(build, shape);
+            var part = build & planes;
+            if (part != MaskPlanes.None)
+            {
+                parts.Add(() => DrawCheeksAndContours(part, look));
+            }
+        }
+
+        if (parts.Count == 1)
+        {
+            parts[0]();
+        }
+        else if (parts.Count > 1)
+        {
+            Parallel.Invoke(s_parallel, [.. parts]);
         }
 
         Built = build;
@@ -205,19 +254,20 @@ internal sealed class FaceMasks
 
         var toX = Size / _cell.Width;
         var toY = Size / _cell.Height;
+        var texels = t_texels ??= new Vector2[MaxOutline];
         for (var i = 0; i < outline.Length; i++)
         {
-            _texels[i] = new Vector2(outline[i].X * toX + Size * 0.5f, outline[i].Y * toY + Size * 0.5f);
+            texels[i] = new Vector2(outline[i].X * toX + Size * 0.5f, outline[i].Y * toY + Size * 0.5f);
         }
 
-        _raster.Fill(_texels.AsSpan(0, outline.Length), plane, blend, strength);
+        Raster.Fill(texels.AsSpan(0, outline.Length), plane, blend, strength);
     }
 
     // Softens by a share of the face's width, which is the same distance across and down whatever the cell's shape.
     private void Soften(float[] plane, float share)
     {
         var distance = share * FaceWidth;
-        _raster.Soften(plane, distance * Size / _cell.Width, distance * Size / _cell.Height);
+        Raster.Soften(plane, distance * Size / _cell.Width, distance * Size / _cell.Height);
     }
 
     // A soft oval: full strength at the middle, easing to nothing at its edge.

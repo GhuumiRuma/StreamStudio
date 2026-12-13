@@ -30,9 +30,6 @@ internal sealed class TrackedFace(int id)
     internal FaceRoi Roi;
     internal int Misses;
     internal OneEuroFilter Filter { get; } = new(FaceLandmarkLayout.Length, FaceTightness.PerValue, FaceTightness.Quickness);
-
-    /// <summary>How fast each point of the mesh is moving, from the model's own answers.</summary>
-    internal MeshMotion Motion { get; } = new();
 }
 
 /// <summary>
@@ -161,7 +158,6 @@ internal sealed class FaceTracker(IFaceDetector detector, IFaceLandmarker landma
         var seconds = (float)(now - face.LastSeen);
         if (seconds > 0.5f)
             face.Filter.Reset();
-        face.Motion.Update(_raw, now);
         face.Filter.Apply(_raw, seconds, MinCutoff, Beta, Math.Max(FaceGeometry.Width(_raw), 1f), StillSpeed, Trail);
         _raw.CopyTo(face.Points, 0);
 
@@ -353,7 +349,6 @@ internal sealed class FaceTracker(IFaceDetector detector, IFaceLandmarker landma
         face.Presence = presence;
         face.Misses = 0;
         face.Filter.Reset();
-        face.Motion.Reset();
         Accept(face, now);
     }
 

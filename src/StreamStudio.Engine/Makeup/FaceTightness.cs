@@ -31,9 +31,6 @@ internal static class FaceTightness
     /// <summary>How readily each number of the mesh lets go as it speeds up, where 1 is the plain setting.</summary>
     public static float[] Quickness { get; } = BuildQuickness();
 
-    /// <summary>Whether a point is on the edge of the face: the jaw, the chin and the temples.</summary>
-    public static bool IsEdge(int point) => s_edge[point];
-
     private static bool[] BuildEdge()
     {
         var edge = new bool[FaceLandmarkLayout.Points];
