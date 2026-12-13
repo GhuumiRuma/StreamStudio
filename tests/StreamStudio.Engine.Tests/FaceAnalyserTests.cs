@@ -426,7 +426,7 @@ public sealed class FaceAnalyserTests
     }
 
     [Fact]
-    public void The_first_missing_face_picture_clears_its_masks_and_a_return_starts_without_old_motion()
+    public void One_missing_picture_keeps_the_last_face_briefly_and_a_return_starts_without_old_motion()
     {
         var rig = new Rig("lips");
         var person = rig.Scene.Add(240f, 230f, 200f);
@@ -436,8 +436,11 @@ public sealed class FaceAnalyserTests
         Assert.True(moving.Velocity.X > 100f);
 
         person.Here = false;
-        Assert.Empty(rig.Step().Faces);
-        Assert.True(IsEmpty(rig.Atlas));
+        var held = Assert.Single(rig.Step().Faces);
+        Assert.Equal(moving.Id, held.Id);
+        Assert.Equal(moving.Velocity, held.Velocity);
+        Assert.Equal(rig.Now - Picture, held.LastSeen!.Value, 1e-9);
+        Assert.True(Lit(rig.Atlas, 0, MaskPlanes.Lips) > 0);
         person.Here = true;
 
         var back = Assert.Single(rig.Step().Faces);
@@ -445,6 +448,62 @@ public sealed class FaceAnalyserTests
         Assert.Equal(Vector2.Zero, back.Velocity);
         Assert.Equal(0f, back.Spin);
         Assert.True(Lit(rig.Atlas, 0, MaskPlanes.Lips) > 0);
+    }
+
+    [Fact]
+    public void A_missing_face_is_not_held_for_two_pictures_or_across_a_long_gap()
+    {
+        var rig = new Rig("lips");
+        var person = rig.Scene.Add(240f, 230f, 200f);
+        rig.Run(3);
+
+        person.Here = false;
+        Assert.Single(rig.Step().Faces);
+        Assert.Empty(rig.Step().Faces);
+        Assert.True(IsEmpty(rig.Atlas));
+
+        person.Here = true;
+        Assert.Single(rig.Step().Faces);
+        person.Here = false;
+        Assert.Empty(rig.Step(0.11).Faces);
+        Assert.True(IsEmpty(rig.Atlas));
+    }
+
+    [Fact]
+    public void A_missing_face_does_not_read_skin_from_the_new_picture()
+    {
+        var rig = new Rig("tone");
+        var person = rig.Scene.Add(240f, 230f, 200f);
+        var seen = Assert.Single(rig.Run(3).Faces);
+        person.Here = false;
+        rig.Paint(Blue);
+
+        var held = Assert.Single(rig.Step().Faces);
+
+        Assert.NotNull(held.LastSeen);
+        AssertColour(seen.Skin, held.Skin);
+        Assert.Equal(seen.Luma, held.Luma);
+    }
+
+    [Fact]
+    public void A_missing_face_keeps_its_own_cell_not_another_faces()
+    {
+        var rig = new Rig("lips");
+        var first = rig.Scene.Add(240f, 230f, 200f);
+        rig.Scene.Add(700f, 230f, 180f);
+        var initial = rig.Run(3).Faces.ToArray();
+
+        first.Here = false;
+        var held = rig.Step();
+        Assert.Equal(initial.Select(face => face.Id), held.Faces.Select(face => face.Id));
+        Assert.NotNull(held.Faces[0].LastSeen);
+        Assert.Null(held.Faces[1].LastSeen);
+        Assert.True(Lit(rig.Atlas, held.Faces[0].Slot, MaskPlanes.Lips) > 0);
+        Assert.True(Lit(rig.Atlas, held.Faces[1].Slot, MaskPlanes.Lips) > 0);
+
+        var gone = rig.Step();
+        Assert.Equal(initial[1].Id, Assert.Single(gone.Faces).Id);
+        Assert.Equal(0, Lit(rig.Atlas, 1, MaskPlanes.Lips));
     }
 
     [Fact]

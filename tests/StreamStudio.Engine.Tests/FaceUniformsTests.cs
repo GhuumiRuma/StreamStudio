@@ -11,8 +11,8 @@ public sealed class FaceUniformsTests
     private const int TapHeight = 540;
     private const int PerFace = 16;
 
-    private static FaceEntry Face(int id, int slot = 0, float visible = 1f, float x = 480f, float y = 270f, Vector2 velocity = default, float faceWidth = 100f, float spin = 0f) =>
-        new(id, slot, new FaceCell(x, y, 0f, faceWidth * 1.4f, faceWidth * 1.9f, faceWidth), visible, new Vector3(0.8f, 0.6f, 0.5f), 0.65f, velocity, spin);
+    private static FaceEntry Face(int id, int slot = 0, float visible = 1f, float x = 480f, float y = 270f, Vector2 velocity = default, float faceWidth = 100f, float spin = 0f, float roll = 0f) =>
+        new(id, slot, new FaceCell(x, y, roll, faceWidth * 1.4f, faceWidth * 1.9f, faceWidth), visible, new Vector3(0.8f, 0.6f, 0.5f), 0.65f, velocity, spin);
 
     private static FaceFrame Frame(double at, int columns, params FaceEntry[] faces) =>
         new(at, SourceWidth, SourceHeight, TapWidth, TapHeight, columns, MaskPlanes.Lips, faces);
@@ -236,6 +236,23 @@ public sealed class FaceUniformsTests
     }
 
     [Fact]
+    public void A_briefly_missing_face_is_predicted_from_when_it_was_seen_and_expires_even_if_no_new_frame_arrives()
+    {
+        var uniforms = new FaceUniforms();
+        var floats = Room();
+        var face = Face(1, velocity: new Vector2(60f, 0f)) with { LastSeen = 1.0 };
+        var frame = Frame(1.04, 1, face);
+        uniforms.Build(frame, 1.04, floats);
+
+        Assert.Equal(1, uniforms.Build(frame, 1.08, floats));
+        var (u, _) = InCell(floats, 0, (480f + 60f * 0.08f) * 2f, 270f * 2f);
+        Assert.Equal(0.5f, u, 0.001f);
+
+        Assert.Equal(0, uniforms.Build(frame, 1.101, floats));
+        Assert.All(floats, number => Assert.Equal(0f, number));
+    }
+
+    [Fact]
     public void A_new_look_that_puts_the_face_a_little_elsewhere_is_glided_onto_and_not_hopped_to()
     {
         var uniforms = new FaceUniforms();
@@ -246,8 +263,9 @@ public sealed class FaceUniformsTests
         var next = Frame(1.03, 1, Face(1, x: 490f, y: 270f));
         uniforms.Build(next, 1.04, floats);
 
-        // The first draw of the new look is still where the face was drawn before.
-        Assert.Equal(0.5f, InCell(floats, 0, 480f * 2f, 540f).U, 0.01f);
+        // The first draw moves toward the new place without jumping straight to it.
+        var oldPlace = InCell(floats, 0, 480f * 2f, 540f).U;
+        Assert.InRange(oldPlace, 0.5f - 10f / 140f, 0.499f);
 
         for (var step = 1; step <= 10; step++)
         {
@@ -256,6 +274,118 @@ public sealed class FaceUniformsTests
 
         // And a moment later it has settled on the new place.
         Assert.Equal(0.5f, InCell(floats, 0, 490f * 2f, 540f).U, 0.01f);
+    }
+
+    [Fact]
+    public void A_quickly_moving_face_catches_up_to_a_new_prediction_without_the_still_glide()
+    {
+        var uniforms = new FaceUniforms();
+        var floats = Room();
+        var before = Frame(1.00, 1, Face(1));
+        uniforms.Build(before, 1.00, floats);
+        uniforms.Build(before, 1.02, floats);
+
+        var next = Frame(1.03, 1, Face(1, x: 490f, velocity: new Vector2(100f, 0)));
+        uniforms.Build(next, 1.04, floats);
+
+        // The new prediction is at 491; the old still-face glide would leave it over seven pixels behind.
+        var (u, _) = InCell(floats, 0, 491f * 2f, 540f);
+        Assert.InRange((u - 0.5f) * 140f, 0.01f, 2.5f);
+    }
+
+    [Fact]
+    public void A_quick_head_tilt_catches_up_even_without_sideways_movement()
+    {
+        var uniforms = new FaceUniforms();
+        var floats = Room();
+        var before = Frame(1.00, 1, Face(1));
+        uniforms.Build(before, 1.00, floats);
+        uniforms.Build(before, 1.02, floats);
+
+        var next = Frame(1.03, 1, Face(1, roll: 0.1f, spin: 2f));
+        uniforms.Build(next, 1.04, floats);
+
+        var drawnRoll = MathF.Atan2(floats[1], floats[0]);
+        Assert.InRange(0.12f - drawnRoll, 0.001f, 0.03f);
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    public void Fresh_looks_on_every_draw_still_glide_to_the_face(int framesPerSecond)
+    {
+        var uniforms = new FaceUniforms();
+        var floats = Room();
+        uniforms.Build(Frame(0, 1, Face(1)), 0, floats);
+        uniforms.Build(Frame(0, 1, Face(1)), 0.1, floats);
+
+        for (var i = 1; i <= framesPerSecond / 2; i++)
+        {
+            var now = 0.1 + (double)i / framesPerSecond;
+            uniforms.Build(Frame(now, 1, Face(1, x: 490f)), now, floats);
+        }
+
+        Assert.Equal(0.5f, InCell(floats, 0, 490f * 2f, 540f).U, 0.001f);
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    public void Fresh_looks_on_every_draw_keep_up_with_movement_and_tilt(int framesPerSecond)
+    {
+        var uniforms = new FaceUniforms();
+        var floats = Room();
+        uniforms.Build(Frame(0, 1, Face(1)), 0, floats);
+        uniforms.Build(Frame(0, 1, Face(1)), 0.1, floats);
+
+        for (var i = 1; i <= framesPerSecond / 2; i++)
+        {
+            var elapsed = (float)i / framesPerSecond;
+            var now = 0.1 + (double)i / framesPerSecond;
+            uniforms.Build(Frame(now, 1, Face(1, x: 480f + 30f * elapsed, roll: 0.2f * elapsed)), now, floats);
+        }
+
+        // The current position and angle are 495 pixels and 0.1 radians; allow for a short glide.
+        var (sin, cos) = MathF.SinCos(0.1f);
+        var (u, v) = InCell(floats, 0, (495f + 30f * cos - 40f * sin) * 2f, (270f + 30f * sin + 40f * cos) * 2f);
+        Assert.Equal(0.5f + 30f / 140f, u, 0.02f);
+        Assert.Equal(0.5f + 40f / 190f, v, 0.01f);
+    }
+
+    [Theory]
+    [InlineData(30, 1)]
+    [InlineData(60, 2)]
+    [InlineData(60, 1)]
+    public void Accurate_motion_predictions_are_not_smoothed_behind_the_face(int framesPerSecond, int lookEvery)
+    {
+        const float Speed = 120f;
+        const float Spin = 0.6f;
+        const double Delay = 0.066;
+        var uniforms = new FaceUniforms();
+        var floats = Room();
+        var frame = Frame(0, 1, Face(1));
+        for (var i = 0; i <= framesPerSecond; i++)
+        {
+            var now = 1.0 + (double)i / framesPerSecond;
+            if (i % lookEvery == 0)
+            {
+                var captured = now - Delay;
+                var elapsed = (float)(captured - 1.0);
+                frame = Frame(captured, 1, Face(1, x: 480f + Speed * elapsed, velocity: new Vector2(Speed, 0), spin: Spin, roll: Spin * elapsed));
+            }
+
+            uniforms.Build(frame, now, floats);
+            if (i < framesPerSecond / 3)
+            {
+                continue;
+            }
+
+            var time = (float)(now - 1.0);
+            var (sin, cos) = MathF.SinCos(Spin * time);
+            var (u, v) = InCell(floats, 0, (480f + Speed * time + 30f * cos - 40f * sin) * 2f, (270f + 30f * sin + 40f * cos) * 2f);
+            Assert.Equal(0.5f + 30f / 140f, u, 0.003f);
+            Assert.Equal(0.5f + 40f / 190f, v, 0.003f);
+        }
     }
 
     [Fact]

@@ -29,6 +29,7 @@ internal sealed class MaskRaster
     // The sum of how every edge crosses each row, kept one pixel wider than the mask so an edge on its right-hand side has somewhere to land.
     private readonly float[] _edges;
     private readonly float[] _scratch;
+    private readonly float[] _sums;
     private readonly int _stride;
 
     public MaskRaster(int size)
@@ -38,6 +39,7 @@ internal sealed class MaskRaster
         _stride = size + 2;
         _edges = new float[_stride * size + 2];
         _scratch = new float[size * size];
+        _sums = new float[size];
     }
 
     /// <summary>The width and height of a mask in pixels.</summary>
@@ -252,19 +254,52 @@ internal sealed class MaskRaster
             }
         }
 
-        for (var x = 0; x < n; x++)
+        _scratch.AsSpan(0, n).CopyTo(_sums);
+        var lanes = Vector<float>.Count;
+        var vectorEnd = n - n % lanes;
+        for (var y = 1; y <= radiusY && y < n; y++)
         {
-            var sum = 0f;
-            for (var y = 0; y <= radiusY && y < n; y++)
+            var row = y * n;
+            var x = 0;
+            for (; x < vectorEnd; x += lanes)
             {
-                sum += _scratch[y * n + x];
+                (new Vector<float>(_sums, x) + new Vector<float>(_scratch, row + x)).CopyTo(_sums, x);
             }
 
-            for (var y = 0; y < n; y++)
+            for (; x < n; x++)
             {
-                mask[y * n + x] = Math.Max(0f, sum * scaleY);
-                var arriving = y + radiusY + 1;
-                var leaving = y - radiusY;
+                _sums[x] += _scratch[row + x];
+            }
+        }
+
+        var scale = new Vector<float>(scaleY);
+        for (var y = 0; y < n; y++)
+        {
+            var row = y * n;
+            var arriving = y + radiusY + 1;
+            var leaving = y - radiusY;
+            var x = 0;
+            for (; x < vectorEnd; x += lanes)
+            {
+                var sum = new Vector<float>(_sums, x);
+                Vector.Max(Vector<float>.Zero, sum * scale).CopyTo(mask, row + x);
+                if (arriving < n)
+                {
+                    sum += new Vector<float>(_scratch, arriving * n + x);
+                }
+
+                if (leaving >= 0)
+                {
+                    sum -= new Vector<float>(_scratch, leaving * n + x);
+                }
+
+                sum.CopyTo(_sums, x);
+            }
+
+            for (; x < n; x++)
+            {
+                var sum = _sums[x];
+                mask[row + x] = Math.Max(0f, sum * scaleY);
                 if (arriving < n)
                 {
                     sum += _scratch[arriving * n + x];
@@ -274,6 +309,8 @@ internal sealed class MaskRaster
                 {
                     sum -= _scratch[leaving * n + x];
                 }
+
+                _sums[x] = sum;
             }
         }
     }
