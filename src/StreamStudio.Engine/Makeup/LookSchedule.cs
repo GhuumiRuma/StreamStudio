@@ -28,6 +28,9 @@ internal sealed class LookSchedule
     /// <summary>Whether a look is due at the picture being drawn now.</summary>
     public bool IsDue => !_anchored || _now + _gap / 2 >= _due;
 
+    /// <summary>Keeps a due picture fresh while the face thread is busy, then leaves it alone for readback.</summary>
+    public bool ShouldCapture(bool staged, bool busy) => IsDue && (!staged || busy);
+
     /// <summary>Notes that a picture is being drawn at this time, in seconds. Call it for every picture, before anything else.</summary>
     public void Picture(double now)
     {
@@ -44,13 +47,13 @@ internal sealed class LookSchedule
         _seen = true;
     }
 
-    /// <summary>Notes that a look was taken at the picture being drawn, and that the next is due this many seconds after this one was due.</summary>
+    /// <summary>Notes that a picture was handed to the face thread; the next is due this many seconds after this one was due.</summary>
     public void Took(double interval)
     {
         _due = _anchored ? _due + interval : _now + interval;
 
         // Far behind (the face thread was busy, or nothing was drawn for a while): start again from now rather than rush to catch up.
-        if (_due < _now)
+        if (_due + _gap / 2 < _now)
         {
             _due = _now + interval;
         }

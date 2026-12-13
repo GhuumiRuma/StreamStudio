@@ -426,7 +426,29 @@ public sealed class FaceAnalyserTests
     }
 
     [Fact]
-    public void How_fast_a_face_is_moving_is_worked_out_a_little_at_a_time_and_settles_on_its_speed()
+    public void The_first_missing_face_picture_clears_its_masks_and_a_return_starts_without_old_motion()
+    {
+        var rig = new Rig("lips");
+        var person = rig.Scene.Add(240f, 230f, 200f);
+        rig.Run(3);
+        person.X += 10;
+        var moving = Assert.Single(rig.Step().Faces);
+        Assert.True(moving.Velocity.X > 100f);
+
+        person.Here = false;
+        Assert.Empty(rig.Step().Faces);
+        Assert.True(IsEmpty(rig.Atlas));
+        person.Here = true;
+
+        var back = Assert.Single(rig.Step().Faces);
+        Assert.Equal(moving.Id, back.Id);
+        Assert.Equal(Vector2.Zero, back.Velocity);
+        Assert.Equal(0f, back.Spin);
+        Assert.True(Lit(rig.Atlas, 0, MaskPlanes.Lips) > 0);
+    }
+
+    [Fact]
+    public void Motion_prediction_picks_up_a_move_within_one_look_and_settles_on_its_speed()
     {
         var rig = new Rig("lips");
         var person = rig.Scene.Add(100f, 230f, 200f);
@@ -436,7 +458,7 @@ public sealed class FaceAnalyserTests
         // Ten pixels a picture is 240 a second.
         person.X += 10f;
         var first = Assert.Single(rig.Step().Faces);
-        Assert.InRange(first.Velocity.X, 1f, 150f);
+        Assert.InRange(first.Velocity.X, 180f, 240f);
 
         var frame = FaceFrame.Empty;
         for (var i = 0; i < 40; i++)
@@ -448,6 +470,78 @@ public sealed class FaceAnalyserTests
         var settled = Assert.Single(frame.Faces).Velocity;
         Assert.Equal(240f, settled.X, 15f);
         Assert.Equal(0f, settled.Y, 5f);
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(20)]
+    [InlineData(30)]
+    public void Prediction_follows_a_stop_or_reversal_on_the_next_look(double rate)
+    {
+        var rig = new Rig("lips");
+        var person = rig.Scene.Add(240f, 230f, 200f);
+        var interval = 1 / rate;
+        const float Speed = 120f;
+        var moving = Assert.Single(rig.Step(interval).Faces);
+        for (var i = 0; i < 4; i++)
+        {
+            person.X += Speed * (float)interval;
+            moving = Assert.Single(rig.Step(interval).Faces);
+        }
+
+        Assert.Equal(Speed, moving.Velocity.X, 5f);
+        var stopped = Assert.Single(rig.Step(interval).Faces);
+        Assert.InRange(Math.Abs(stopped.Velocity.X) * 0.1f, 0f, 4f);
+
+        person.X -= Speed * (float)interval;
+        var reversed = Assert.Single(rig.Step(interval).Faces);
+        Assert.InRange(reversed.Velocity.X, -Speed - 5f, -Speed * 0.65f);
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(20)]
+    [InlineData(30)]
+    public void Tilt_prediction_follows_a_stop_or_reversal_on_the_next_look(double rate)
+    {
+        var rig = new Rig("lips");
+        var person = rig.Scene.Add(240f, 230f, 200f);
+        var interval = 1 / rate;
+        var moving = Assert.Single(rig.Step(interval).Faces);
+        for (var i = 0; i < 4; i++)
+        {
+            person.Roll += 0.5f * (float)interval;
+            moving = Assert.Single(rig.Step(interval).Faces);
+        }
+
+        Assert.Equal(0.5f, moving.Spin, 0.02f);
+        var stopped = Assert.Single(rig.Step(interval).Faces);
+        Assert.InRange(Math.Abs(stopped.Spin), 0f, 0.15f);
+
+        person.Roll -= 0.5f * (float)interval;
+        var reversed = Assert.Single(rig.Step(interval).Faces);
+        Assert.InRange(reversed.Spin, -0.52f, -0.3f);
+    }
+
+    [Fact]
+    public void Quicker_prediction_does_not_turn_small_model_wobble_into_visible_swimming()
+    {
+        var rig = new Rig("lips") { Steadiness = 1 };
+        rig.Scene.Add(480f, 270f, 300f);
+        var still = Assert.Single(rig.Run(3).Faces).Cell;
+        rig.Scene.Wobble = 0.6f;
+
+        var squared = 0f;
+        const int Pictures = 60;
+        for (var i = 0; i < Pictures; i++)
+        {
+            var face = Assert.Single(rig.Step().Faces);
+            var predicted = new Vector2(face.Cell.CentreX, face.Cell.CentreY) + face.Velocity * 0.05f;
+            squared += Vector2.DistanceSquared(new Vector2(still.CentreX, still.CentreY), predicted);
+            Assert.InRange(Math.Abs(face.Cell.Roll + face.Spin * 0.05f - still.Roll), 0f, 0.015f);
+        }
+
+        Assert.True(MathF.Sqrt(squared / Pictures) < 1f, $"predicted wobble {MathF.Sqrt(squared / Pictures)} pixels");
     }
 
     [Fact]
@@ -483,7 +577,7 @@ public sealed class FaceAnalyserTests
     }
 
     [Fact]
-    public void How_fast_a_head_is_tilting_is_worked_out_a_little_at_a_time_and_settles_on_its_rate()
+    public void Tilt_prediction_picks_up_a_move_within_one_look_and_settles_on_its_rate()
     {
         var rig = new Rig("lips");
         var person = rig.Scene.Add(100f, 230f, 200f);
@@ -493,7 +587,7 @@ public sealed class FaceAnalyserTests
         // A fiftieth of a radian a picture, 24 pictures a second: about half a radian a second, clockwise.
         person.Roll += 0.02f;
         var first = Assert.Single(rig.Step().Faces);
-        Assert.InRange(first.Spin, 0.01f, 0.4f);
+        Assert.InRange(first.Spin, 0.35f, 0.48f);
 
         var frame = FaceFrame.Empty;
         for (var i = 0; i < 40; i++)

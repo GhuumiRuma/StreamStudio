@@ -139,6 +139,7 @@ internal sealed class FaceTracker(IFaceDetector detector, IFaceLandmarker landma
         face.Presence = presence;
         if (presence < KeepPresence)
         {
+            face.Visible = 0f;
             face.Misses++;
             return false;
         }

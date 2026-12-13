@@ -110,6 +110,76 @@ public sealed class LookScheduleTests
         Assert.True(schedule.IsDue);
     }
 
+    [Theory]
+    [InlineData(30, 20)]
+    [InlineData(30, 30)]
+    [InlineData(60, 30)]
+    [InlineData(24, 4)]
+    public void Readback_keeps_the_requested_rate_when_the_worker_can_keep_up(double pictures, double asked)
+    {
+        var (looks, _) = Pipeline(pictures, asked, 0.005, 20);
+
+        Assert.Equal(asked * 20, looks, asked * 20 * 0.03);
+    }
+
+    [Theory]
+    [InlineData(30, 0.08)]
+    [InlineData(30, 0.18)]
+    [InlineData(60, 0.35)]
+    public void A_busy_worker_gets_the_previous_picture_not_one_that_waited_for_it(double pictures, double work)
+    {
+        var (looks, oldest) = Pipeline(pictures, 20, work, 5);
+
+        Assert.True(looks > 5);
+        Assert.InRange(oldest, 0, 1 / pictures + 1e-9);
+    }
+
+    [Fact]
+    public void A_staged_picture_is_not_overwritten_while_it_waits_for_readback()
+    {
+        var schedule = new LookSchedule();
+        schedule.Picture(0);
+
+        Assert.True(schedule.ShouldCapture(staged: false, busy: false));
+        Assert.False(schedule.ShouldCapture(staged: true, busy: false));
+        Assert.True(schedule.ShouldCapture(staged: true, busy: true));
+
+        schedule.Took(0.1);
+        schedule.Picture(0.01);
+        Assert.False(schedule.ShouldCapture(staged: true, busy: true));
+    }
+
+    private static (int Looks, double Oldest) Pipeline(double pictures, double asked, double work, double seconds)
+    {
+        var schedule = new LookSchedule();
+        var staged = false;
+        var capturedAt = 0d;
+        var busyUntil = 0d;
+        var looks = 0;
+        var oldest = 0d;
+        for (var i = 0; i < (int)(pictures * seconds); i++)
+        {
+            var now = i / pictures;
+            schedule.Picture(now);
+            if (staged && now - capturedAt >= 0.010 && now >= busyUntil)
+            {
+                oldest = Math.Max(oldest, now - capturedAt);
+                looks++;
+                staged = false;
+                busyUntil = now + work;
+                schedule.Took(1 / asked);
+            }
+
+            if (schedule.ShouldCapture(staged, now < busyUntil))
+            {
+                staged = true;
+                capturedAt = now;
+            }
+        }
+
+        return (looks, oldest);
+    }
+
     // The looks taken in a stretch of pictures that come at a steady rate, but each a few thousandths of a second early or
     // late as real ones are, taking a look at each picture one is due at.
     private static int Looks(double picturesPerSecond, double interval, double seconds)

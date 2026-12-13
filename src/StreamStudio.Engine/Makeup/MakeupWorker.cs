@@ -151,6 +151,8 @@ internal sealed class MakeupWorker : IDisposable
                     }
 
                     analyser.Reset();
+                    writing.Clear();
+                    writing = Handoff.Publish(FaceFrame.Empty, writing);
                 }
                 finally
                 {

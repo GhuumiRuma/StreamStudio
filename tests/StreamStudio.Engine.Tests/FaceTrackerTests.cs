@@ -90,7 +90,7 @@ public sealed class FaceTrackerTests
     }
 
     [Fact]
-    public void A_face_that_vanishes_is_held_for_one_picture_and_dropped_after_two_and_the_detector_looks_straight_away()
+    public void A_face_that_vanishes_is_hidden_at_once_and_forgotten_after_two_misses()
     {
         var rig = new Rig();
         var person = rig.Scene.Add(480f, 270f, 160f);
@@ -100,9 +100,49 @@ public sealed class FaceTrackerTests
         person.Here = false;
         var held = Assert.Single(rig.Step());
         Assert.Equal(480f, EyeMiddle(held).X, 0.5f);
+        Assert.Equal(0f, held.Visible);
         Assert.True(rig.Scene.DetectorRuns > looks);
 
         Assert.Empty(rig.Step());
+    }
+
+    [Fact]
+    public void A_face_hidden_for_one_miss_is_visible_again_without_changing_identity()
+    {
+        var rig = new Rig();
+        var person = rig.Scene.Add(480f, 270f, 160f);
+        var id = Assert.Single(rig.Step()).Id;
+
+        person.Here = false;
+        Assert.Equal(0f, Assert.Single(rig.Step()).Visible);
+        person.Here = true;
+
+        var back = Assert.Single(rig.Step());
+        Assert.Equal(id, back.Id);
+        Assert.Equal(1f, back.Visible, 0.001f);
+    }
+
+    [Fact]
+    public void The_main_face_follows_quick_moves_across_the_whole_picture_without_leaving_makeup_behind()
+    {
+        var rig = new Rig();
+        rig.Tracker.MainOnly = true;
+        var person = rig.Scene.Add(160f, 140f, 120f);
+        var id = Assert.Single(rig.Step()).Id;
+
+        foreach (var (x, y) in new[] { (800f, 140f), (800f, 420f), (160f, 420f), (480f, 270f) })
+        {
+            person.X = x;
+            person.Y = y;
+            var face = Assert.Single(rig.Step());
+            Assert.Equal(id, face.Id);
+            Assert.Equal(x, EyeMiddle(face).X, 1f);
+            Assert.Equal(y, EyeMiddle(face).Y, 1f);
+            Assert.Equal(1f, face.Visible, 0.001f);
+        }
+
+        person.Here = false;
+        Assert.Equal(0f, Assert.Single(rig.Step()).Visible);
     }
 
     [Fact]
