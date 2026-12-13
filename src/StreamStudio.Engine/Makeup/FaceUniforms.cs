@@ -89,7 +89,6 @@ internal sealed class FaceUniforms
 
                 var (move, turn) = Predict(frame, face, now);
                 SettleIn(fade, frame, face, now, ref move, ref turn, (float)step);
-
                 var at = floats.Slice(count * FloatsPerFace, FloatsPerFace);
                 face.Cell.WriteRows(at, scaleX, scaleY, move.X, move.Y, fade.Value, turn);
                 var place = MaskAtlas.RectOf(frame.AtlasColumns, face.Slot);
