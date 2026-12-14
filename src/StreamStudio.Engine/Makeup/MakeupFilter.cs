@@ -111,6 +111,7 @@ internal static unsafe class MakeupFilter
             Obs.obs_data_set_default_string(settings, MakeupFilterSettings.LookKey, new FaceLook().ToJson());
             Obs.obs_data_set_default_double(settings, MakeupFilterSettings.SteadinessKey, MakeupSettings.DefaultSteadiness);
             Obs.obs_data_set_default_double(settings, MakeupFilterSettings.RateKey, MakeupSettings.DefaultRate);
+            Obs.obs_data_set_default_bool(settings, MakeupFilterSettings.HoldBackKey, MakeupFilterSettings.DefaultHoldBack);
         }
         catch (Exception ex)
         {

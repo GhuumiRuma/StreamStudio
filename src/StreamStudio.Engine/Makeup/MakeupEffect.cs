@@ -342,12 +342,26 @@ float4 PSCapture(VertInOut vert_in) : TARGET
 	return float4(sum.rgb / max(sum.a, 0.002), 1.0);
 }
 
+float4 PSHold(VertInOut vert_in) : TARGET
+{
+	return image.Sample(textureSampler, vert_in.uv);
+}
+
 technique Draw
 {
 	pass
 	{
 		vertex_shader = VSDefault(vert_in);
 		pixel_shader  = PSDraw(vert_in);
+	}
+}
+
+technique Hold
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSHold(vert_in);
 	}
 }
 

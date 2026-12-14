@@ -22,7 +22,7 @@ internal sealed class MakeupSettings
     /// <summary>A look that changes nothing.</summary>
     public static MakeupSettings Neutral { get; } = new(new FaceLook(), DefaultSteadiness, DefaultRate);
 
-    public MakeupSettings(FaceLook look, double steadiness, double rate)
+    public MakeupSettings(FaceLook look, double steadiness, double rate, bool holdBack = MakeupFilterSettings.DefaultHoldBack)
     {
         var packed = new float[MakeupUniforms.Floats];
         MakeupUniforms.Pack(look, packed);
@@ -35,7 +35,11 @@ internal sealed class MakeupSettings
 
         // A rate that is missing reads as nothing, and nothing isn't "as slowly as it goes".
         Rate = double.IsFinite(rate) && rate > 0 ? Math.Clamp(rate, SlowestRate, FastestRate) : DefaultRate;
+        HoldBack = holdBack;
     }
+
+    /// <summary>True to show a camera's picture one picture late, with the look worked out from that very picture.</summary>
+    public bool HoldBack { get; }
 
     /// <summary>The look as the video effect reads it. Don't change it: it is shared.</summary>
     public float[] Packed { get; }

@@ -98,6 +98,24 @@ public sealed class FaceLookEditorModelTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Switching_off_holding_the_camera_back_is_shown_and_sent_and_the_look_is_kept()
+    {
+        await using var model = Open();
+        Assert.True(model.State.HoldBack);
+
+        model.ChangeHoldBack(false);
+
+        Assert.False(model.State.HoldBack);
+        await SentAsync(1);
+        lock (_sent)
+        {
+            var sent = JsonSerializer.SerializeToElement(_sent[^1]);
+            Assert.False(FaceLookFilter.HoldBackFrom(sent));
+            Assert.Equal(FaceLookFilter.StarterPreset, FaceLookFilter.LookFrom(sent).Name);
+        }
+    }
+
+    [Fact]
     public async Task A_change_is_shown_sent_to_the_engine_and_recorded_as_one_undoable_entry()
     {
         await using var model = Open();

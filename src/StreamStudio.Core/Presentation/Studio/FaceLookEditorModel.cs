@@ -24,6 +24,7 @@ public sealed record FaceLookEditorState(
     FaceLook Look,
     double Steadiness,
     double Rate,
+    bool HoldBack,
     bool Enabled,
     bool DisabledByCompare,
     IReadOnlyList<FaceLookSavedEntry> Saved,
@@ -80,6 +81,7 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
     private FaceLook _look;
     private double _steadiness;
     private double _rate;
+    private bool _holdBack;
     private bool _enabled;
     private bool _disabledByCompare;
     private bool _comparing;
@@ -132,8 +134,9 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
         _look = FaceLookFilter.LookFrom(settingsJson);
         _steadiness = FaceLookFilter.SteadinessFrom(settingsJson);
         _rate = FaceLookFilter.RateFrom(settingsJson);
+        _holdBack = FaceLookFilter.HoldBackFrom(settingsJson);
         _enabled = enabled;
-        _applied = FaceLookFilter.Settings(_look, _steadiness, _rate);
+        _applied = FaceLookFilter.Settings(_look, _steadiness, _rate, _holdBack);
         _sender = new LatestValueSender<JsonObject>(SendAsync, OnSendFailed);
         // Undo waits for the look still on its way to the engine, so it can never be put back over the undone one.
         _pendingFlush = _history.AddPendingFlush(_sender.FlushAsync);
@@ -163,6 +166,7 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
         _look.Clone(),
         _steadiness,
         _rate,
+        _holdBack,
         _enabled,
         _disabledByCompare,
         _saved,
@@ -273,7 +277,7 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
     /// <summary>Every change comes through here: it goes to the engine (the newest wins), and quietly to the list around the editor.</summary>
     private void Push()
     {
-        var settings = FaceLookFilter.Settings(_look, _steadiness, _rate);
+        var settings = FaceLookFilter.Settings(_look, _steadiness, _rate, _holdBack);
         _applied = (JsonObject)settings.DeepClone();
         _sender.Post(settings);
         _outbox.Add(() => SettingsChanged?.Invoke(settings));
@@ -323,6 +327,7 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
             _look = FaceLookFilter.LookFrom(element);
             _steadiness = FaceLookFilter.SteadinessFrom(element);
             _rate = FaceLookFilter.RateFrom(element);
+            _holdBack = FaceLookFilter.HoldBackFrom(element);
             _applied = (JsonObject)settings.DeepClone();
             _problem = null;
             _feedback = null;
@@ -389,6 +394,12 @@ public sealed class FaceLookEditorModel : PageModel<FaceLookEditorState>, IAsync
     {
         _rate = FaceLookFilter.CleanRate(perSecond);
         Edited("rate");
+    });
+
+    public void ChangeHoldBack(bool holdBack) => Run(() =>
+    {
+        _holdBack = holdBack;
+        Edited("holdBack");
     });
 
     public void ChangeWho(FaceLookWho who) => Run(() =>

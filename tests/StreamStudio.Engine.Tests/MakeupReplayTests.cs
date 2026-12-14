@@ -47,6 +47,9 @@ public sealed class MakeupReplayTests(ITestOutputHelper output)
 
     private static readonly (string Name, float Below)[] s_speeds = [("still", 0.15f), ("slow", 0.6f), ("fast", float.MaxValue)];
 
+    // As the filter does unless told not to: the picture held back one, shown with the look worked out from it.
+    private static readonly bool s_delay = Environment.GetEnvironmentVariable("STREAMSTUDIO_REPLAY_HOLDBACK") != "0";
+
     [Fact]
     public void Replay_a_recorded_face_and_measure_how_far_the_makeup_strays()
     {
@@ -311,6 +314,7 @@ public sealed class MakeupReplayTests(ITestOutputHelper output)
         var busyUntil = 0d;
         var lastPicture = -1;
         var pictureAt = 0d;
+        var arrivals = new List<double>();
         looks = 0;
         analysing = 0;
         for (var draw = 0; ; draw++)
@@ -374,11 +378,19 @@ public sealed class MakeupReplayTests(ITestOutputHelper output)
                 shown = FaceFrame.Empty;
             }
 
-            var count = uniforms.Build(shown, pictureAt, floats);
-            if (count == 1 && shown.Faces.Count == 1 && latest.Points.Length > 0 && truth.Count > picture + 1 && picture > 0
-                && truth[picture] is { } real && truth[picture - 1] is { } before && truth[picture + 1] is { } after)
+            // Held back a picture, the picture shown is the one before, at the time it first came.
+            var displayed = s_delay ? picture - 1 : picture;
+            if (fresh)
             {
-                samples.Add(Measure(draw, picture, shown.Faces[0].Cell, latest.Points, floats, real, before, after));
+                arrivals.Add(now);
+            }
+
+            var clock = s_delay ? (displayed >= 0 ? arrivals[displayed] : now) : pictureAt;
+            var count = uniforms.Build(shown, clock, floats);
+            if (count == 1 && shown.Faces.Count == 1 && latest.Points.Length > 0 && truth.Count > displayed + 1 && displayed > 0
+                && truth[displayed] is { } real && truth[displayed - 1] is { } before && truth[displayed + 1] is { } after)
+            {
+                samples.Add(Measure(draw, displayed, shown.Faces[0].Cell, latest.Points, floats, real, before, after));
             }
 
             if (fresh && schedule.ShouldCapture(staged, now < busyUntil))

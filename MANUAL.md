@@ -1274,7 +1274,11 @@ never tries to work out who anyone is.
   start of a head movement are followed closely even with **Keep it steady** turned right up, and the
   eyes most closely of all. When your head tilts, the makeup tilts with it between one look and the
   next, and responds quickly when you start, stop or change direction. If your PC is busy, it uses
-  a recent picture rather than working through old ones.
+  a recent picture rather than working through old ones. **Keep makeup on during quick moves** (on to
+  start with) shows your camera one camera picture later (about 33 ms for a 30 fps webcam), drawn with
+  the look worked out from that very picture, so the makeup stays on your face however fast you move.
+  While it's on, your microphones (and the camera's own sound) wait just as long, so your voice still
+  matches your lips; that wait is never saved, so switching it off puts everything back as it was.
 - **My looks:** **Save this look…** keeps your settings under a name (up to 100 looks). Click one to
   use it, or use its menu to **Rename…** or **Delete** it. **Save this look to a file…** and **Open a
   look from a file…** share a look as a small `.json` file.
@@ -1290,8 +1294,8 @@ Good to know:
 - Makeup is hidden wherever a hand, a cup or a microphone covers your face. It checks about four times a
   second, so makeup can show on a very quick hand for a moment. Hair and glasses over your face don't hide it.
 - It works on ordinary (SDR) pictures.
-- It looks at the picture before it draws, so makeup can trail a little behind a very quick move, like a
-  fast head turn or a blink.
+- It looks at the picture before it draws, so with **Keep makeup on during quick moves** switched off,
+  makeup can trail a little behind a very quick move, like a fast head turn or a blink.
 - It uses some of your PC's power while a face is in view (very little when there isn't one). If your
   stream or recording stutters, lower **How often it looks for your face**.
 

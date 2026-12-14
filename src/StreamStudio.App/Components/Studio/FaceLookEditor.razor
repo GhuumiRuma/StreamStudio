@@ -151,6 +151,11 @@
             <div class="look-tracking-body">
                 @Slider("steady", FaceLookWords.SteadyLabel,                 ToPercent(S.Steadiness), 0, 100, FaceLookWords.SteadyText(S.Steadiness), _model.ChangeSteadiness, hint: FaceLookWords.SteadyHint)
                                 @Slider("rate", FaceLookWords.RateLabel, (int)Math.Round(S.Rate), (int)FaceLookFilter.SlowestRate, (int)FaceLookFilter.FastestRate, FaceLookWords.RateText(S.Rate), _model.ChangeRate, hint: FaceLookWords.RateHint)
+                <label class="ss-check">
+                    <input type="checkbox" checked="@S.HoldBack" aria-describedby="@Id("hold-help")" @onchange="e => _model.ChangeHoldBack(e.Value is true)" />
+                    <span>@FaceLookWords.HoldBackLabel</span>
+                </label>
+                <p class="look-note" id="@Id("hold-help")">@FaceLookWords.HoldBackHint</p>
                 <p class="look-note">@FaceLookWords.CostNote</p>
             </div>
         </details>
