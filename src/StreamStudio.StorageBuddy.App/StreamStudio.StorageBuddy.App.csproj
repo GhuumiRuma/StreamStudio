@@ -62,6 +62,8 @@
         <PackageReference Include="Microsoft.Extensions.Logging.Debug" />
         <PackageReference Include="Microsoft.Identity.Client" />
         <PackageReference Include="CommunityToolkit.Maui" />
+        <!-- Lifts the version Microsoft.AspNetCore.Components.Forms brings in to the patched one. -->
+        <PackageReference Include="Microsoft.Extensions.Validation" />
         <ProjectReference Include="..\StreamStudio.StorageBuddy.Core\StreamStudio.StorageBuddy.Core.csproj" />
     </ItemGroup>
 
