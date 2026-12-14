@@ -79,13 +79,15 @@ loads OBS's libobs.
 ### Embedded ReelForge editor
 
 The owner's [ReelForge](https://github.com/GhuumiRuma/reelforge) is built at commit
-`ea21949a77bb3ecef5606b51d4fbea5e59953d21` and included locally, with a Stream Studio file-import bridge.
-Its dependency lockfile and dependency licence texts are included in `reelforge\licences`.
+`bf4333ae27c0bc75c84cbf17dd30eb733d36bda3` and included locally, with a Stream Studio file-import bridge.
+ReelForge's licence and third-party notices are included at `reelforge\LICENSE` and
+`reelforge\THIRD_PARTY_NOTICES.md`; its dependency lockfile and dependency licence texts are included in
+`reelforge\licences`.
 This includes React, Zustand, Immer, idb and Lucide (MIT), the editor's fonts under their packaged licences,
 and [Mediabunny](https://github.com/Vanilagy/mediabunny) 1.61.0 and its AAC encoder (MPL-2.0).
 The corresponding Mediabunny source from the locked npm packages is included beside those licence texts.
-ReelForge's own repository does not currently declare a distribution licence; this integration is for its
-owner's use, not a grant to redistribute the owner's editor.
+ReelForge itself is distributed under the ReelForge License, version 1.0, including its Commons Clause
+condition. See the included copy for the complete terms.
 
 ### Face models and ONNX Runtime (Makeup and touch-up)
 
