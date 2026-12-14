@@ -18,7 +18,7 @@ The current local behavior must remain unchanged.
 |---|---|---|
 | `GhuumiRuma/StreamStudio` | `8120fcc` | StreamStudio worktree baseline for this slice. |
 | `GhuumiRuma/reelforge` | `2a1f7788618538fcfcfca06b786e6fbcd93d9612` | Standalone/current project serializer baseline used for the compatibility fixture. |
-| `GhuumiRuma/reelforge` | `ea21949a77bb3ecef5606b51d4fbea5e59953d21` | Revision currently downloaded and bundled by `build/reelforge.ps1`. |
+| `GhuumiRuma/reelforge` | `bf4333ae27c0bc75c84cbf17dd30eb733d36bda3` | Revision currently downloaded and bundled by `build/reelforge.ps1`. |
 
 The bundled revision is the desktop compatibility baseline even if the standalone ReelForge `main` branch is newer.
 Before Slice 2, the embed pin and the new portable-project reader must be brought to the same tested ReelForge commit.

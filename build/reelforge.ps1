@@ -7,7 +7,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$revision = 'ea21949a77bb3ecef5606b51d4fbea5e59953d21'
+$revision = 'bf4333ae27c0bc75c84cbf17dd30eb733d36bda3'
 $root = Split-Path -Parent $PSScriptRoot
 $work = Join-Path $root 'artifacts\reelforge'
 $source = Join-Path $work "reelforge-$revision"
@@ -34,6 +34,19 @@ $html = Join-Path $source 'index.html'
 $original = Get-Content -Raw $html
 if ($original -notmatch '/src/(main\.tsx|streamstudioEntry\.ts)') { throw 'ReelForge entry point changed; review the integration.' }
 $original.Replace('/src/main.tsx', '/src/streamstudioEntry.ts') | Set-Content $html -Encoding utf8
+
+# Stream Studio is a local, versioned embed rather than an independently updated PWA. A WebView2 host otherwise
+# registers ReelForge's browser service worker and can keep serving assets from an older Stream Studio installation.
+$main = Join-Path $source 'src\main.tsx'
+$mainOriginal = Join-Path $source 'main.tsx.orig'
+if (-not (Test-Path -LiteralPath $mainOriginal)) { Copy-Item -LiteralPath $main -Destination $mainOriginal }
+$text = [System.IO.File]::ReadAllText($mainOriginal)
+$serviceWorkerAnchor = "// The Android app updates by installing a new APK, so it doesn't use the offline service worker.`nconst updateSW = isNativeApp()"
+$serviceWorkerGuard = "// Native and locally embedded builds update with their host app, so they don't use the offline service worker.`nconst updateSW = isNativeApp() || !!window.chrome?.webview"
+if ([regex]::Matches($text, [regex]::Escape($serviceWorkerAnchor)).Count -ne 1) {
+    throw 'ReelForge service worker registration changed; review the integration.'
+}
+[System.IO.File]::WriteAllText($main, $text.Replace($serviceWorkerAnchor, $serviceWorkerGuard), [System.Text.UTF8Encoding]::new($false))
 
 # ReelForge's auto-captions would otherwise (1) fetch the speech engine from a public CDN, with no integrity check,
 # and (2) fetch each speech model from its host's moving "main" branch. ReelForgeCaptionGuards.ts makes captions
@@ -74,6 +87,9 @@ try {
     & npm.cmd run build
     if ($LASTEXITCODE -ne 0) { throw 'Building ReelForge failed.' }
     if (-not (Test-Path 'dist\index.html')) { throw 'ReelForge did not produce an editor.' }
+    foreach ($legal in @('LICENSE', 'THIRD_PARTY_NOTICES.md')) {
+        if (-not (Test-Path (Join-Path 'dist' $legal))) { throw "ReelForge did not include $legal." }
+    }
     # Start empty so a file from an earlier build (such as a captions engine made before a patch) can't ship.
     if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $dist | Out-Null

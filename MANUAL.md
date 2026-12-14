@@ -2718,15 +2718,16 @@ dotnet run --project src/StreamStudio.App
 ```
 
 Building the app also runs `build\reelforge.ps1`: it downloads the owner's editor at pinned commit
-`ea21949a77bb3ecef5606b51d4fbea5e59953d21`, restores its lockfile (without running any package install
-scripts), adds the local-file import bridge and the captions guard, and builds the editor into
+`bf4333ae27c0bc75c84cbf17dd30eb733d36bda3`, restores its lockfile (without running any package install
+scripts), adds the local-file import bridge and captions guard, disables ReelForge's independent web
+update worker inside the local host, and builds the editor into
 `artifacts\reelforge\dist`. The guard (`build\ReelForgeCaptionGuards.ts`, tested by
 `reelforge-caption-guards.test.mjs`) keeps captions on the speech engine bundled with the editor instead of
 a public CDN, and redirects each speech model's request to one reviewed version, still stored under the
 name the engine looks for, so captions keep working offline once a model is downloaded. Later builds reuse
 the result until the pin, bridge or guard changes. Build and publish both include those assets under
-`reelforge\`; the installed app does not
-download the editor at runtime. Dependency licences and corresponding Mediabunny source are included
+`reelforge\`; the installed app does not download the editor at runtime. ReelForge's licence and
+third-party notices are included at the root of that directory. Dependency licences and corresponding Mediabunny source are included
 under `reelforge\licences`. Internet access is needed for the first build, not for ordinary editing.
 
 Recording checks are in `Core.Tests\Recording\StreamRecordingTests` and `Core.Tests\Settings\RecorderSettingsTests`.
