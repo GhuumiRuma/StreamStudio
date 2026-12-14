@@ -111,9 +111,10 @@ internal sealed unsafe class MakeupInstance : IDisposable
     private int _showSlot = -1;
     private nint _paramImage;
 
-    // How long between the camera's pictures (seconds, smoothed), and what the microphones were last told.
-    private double _pictureGap;
-    private int _reportedMilliseconds;
+    // How many pictures a second the camera sends (0 until counted), and the count under way.
+    private double _cameraRate;
+    private double _rateFrom;
+    private int _rateCount;
     private string? _camera;
 
     public MakeupInstance(nint filter, MakeupWorker? worker = null)
@@ -265,12 +266,7 @@ internal sealed unsafe class MakeupInstance : IDisposable
         var fresh = !Volatile.Read(ref _ownPictures) || pictures != _picturesSeen;
         if (fresh)
         {
-            var gap = _now - _pictureAt;
-            if (_pictureAt > 0 && gap > 0.005 && gap < 0.2)
-            {
-                _pictureGap = _pictureGap > 0 ? _pictureGap + 0.1 * (gap - _pictureGap) : gap;
-            }
-
+            CountPicture();
             _picturesSeen = pictures;
             _pictureAt = _now;
             _schedule.Picture(_now);
@@ -315,24 +311,49 @@ internal sealed unsafe class MakeupInstance : IDisposable
         return holdBack || _count > 0 || _lookDue;
     }
 
-    // Tells the microphones how long the camera is held back: one picture, to the nearest millisecond, changed only when
-    // the camera's pace really changes so a little unevenness doesn't keep nudging them.
+    // Tells the microphones how long the camera is held back: one of its pictures.
     private void ReportHold(bool holdBack)
     {
-        var milliseconds = holdBack && _pictureGap > 0 ? (int)Math.Round(_pictureGap * 1000) : 0;
-        if (milliseconds != 0 && _reportedMilliseconds != 0 && Math.Abs(milliseconds - _reportedMilliseconds) < 3)
-        {
-            milliseconds = _reportedMilliseconds;
-        }
-
+        var milliseconds = holdBack && _cameraRate > 0 ? (int)Math.Round(1000 / _cameraRate) : 0;
         if (milliseconds != 0 && _camera is null)
         {
             _camera = Utf8.ReadOrNull(Obs.obs_source_get_uuid(Obs.obs_filter_get_parent(_filter)));
         }
 
-        _reportedMilliseconds = milliseconds;
         HoldBackAudio.Report(this, _camera ?? "", milliseconds * 1_000_000L);
     }
+
+    // How many pictures a second the camera sends, counted over a couple of seconds and taken as the nearest usual rate,
+    // so a picture that comes a draw early or late doesn't keep changing how long the microphones wait.
+    private void CountPicture()
+    {
+        if (_rateFrom <= 0 || _now - _pictureAt > 0.5)
+        {
+            _rateFrom = _now;
+            _rateCount = 0;
+            return;
+        }
+
+        _rateCount++;
+        var span = _now - _rateFrom;
+        if (span < 2)
+        {
+            return;
+        }
+
+        var measured = _rateCount / span;
+        var nearest = s_usualRates.MinBy(rate => Math.Abs(rate - measured));
+        var rate = Math.Abs(nearest - measured) <= nearest * 0.15 ? nearest : Math.Round(measured);
+        if (rate > 0)
+        {
+            _cameraRate = rate;
+        }
+
+        _rateFrom = _now;
+        _rateCount = 0;
+    }
+
+    private static readonly double[] s_usualRates = [60, 50, 30, 25, 24, 20, 15, 10, 5];
 
     private void Draw(MakeupSettings settings)
     {
