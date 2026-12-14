@@ -69,6 +69,8 @@ internal sealed class OcclusionWorker : IDisposable
     private double _capturedAt;
     private double _lastAt = double.NegativeInfinity;
     private int _busy;
+    private int _resets;
+    private int _offeredAfter;
     private volatile bool _stop;
     private volatile bool _failed;
 
@@ -97,6 +99,7 @@ internal sealed class OcclusionWorker : IDisposable
         _lastAt = capturedAt;
         OcclusionMap.FillInput(image, _input);
         _capturedAt = capturedAt;
+        _offeredAfter = Volatile.Read(ref _resets);
         Volatile.Write(ref _busy, 1);
 
         lock (_gate)
@@ -122,10 +125,14 @@ internal sealed class OcclusionWorker : IDisposable
         _signal.Release();
     }
 
-    /// <summary>Forgets what was in front of the face, so the next picture starts clear.</summary>
+    /// <summary>
+    /// Forgets what was in front of the face, so the next picture starts clear. A look still running from before is
+    /// thrown away rather than handed on.
+    /// </summary>
     public void Reset()
     {
         _lastAt = double.NegativeInfinity;
+        Interlocked.Increment(ref _resets);
     }
 
     public void Dispose()
@@ -164,6 +171,7 @@ internal sealed class OcclusionWorker : IDisposable
             var timing = Stopwatch.StartNew();
             var runs = 0;
             var spent = 0d;
+            var heldSince = 0;
             while (true)
             {
                 _signal.Wait();
@@ -175,7 +183,21 @@ internal sealed class OcclusionWorker : IDisposable
                 try
                 {
                     var started = Stopwatch.GetTimestamp();
+                    var after = _offeredAfter;
+                    if (after != heldSince)
+                    {
+                        Array.Clear(_held);
+                        heldSince = after;
+                    }
+
                     segmenter.Run(_input, _logits);
+
+                    // The faces were lost while it looked, so this answer belongs to before and is dropped.
+                    if (Volatile.Read(ref _resets) != after)
+                    {
+                        continue;
+                    }
+
                     OcclusionMap.Update(_logits, _held, _map);
                     Handoff.Publish(_map, _capturedAt);
                     spent += Stopwatch.GetElapsedTime(started).TotalMilliseconds;

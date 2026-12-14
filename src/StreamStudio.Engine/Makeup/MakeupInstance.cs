@@ -35,6 +35,9 @@ internal sealed unsafe class MakeupInstance : IDisposable
     // A picture of what is in front of the face that is older than this has been left behind by a hand that has moved on.
     private const double CoverStale = 1.0;
 
+    // A gap between pictures longer than this means the camera stopped, or wasn't drawn because its scene was hidden.
+    private const double Pause = 0.5;
+
     private readonly nint _filter;
     private readonly MakeupWorker _worker;
     private readonly FaceUniforms _faceUniforms = new();
@@ -268,6 +271,7 @@ internal sealed unsafe class MakeupInstance : IDisposable
         _now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         var pictures = Volatile.Read(ref _pictures);
         var fresh = !Volatile.Read(ref _ownPictures) || pictures != _picturesSeen;
+        var paused = fresh && _now - _pictureAt > Pause;
         if (fresh)
         {
             CountPicture();
@@ -280,8 +284,9 @@ internal sealed unsafe class MakeupInstance : IDisposable
         ReadTap(settings);
 
         // Held back, every draw shows the picture before the newest, so the delay never changes while the filter is on.
+        // After a pause the held pictures are from before it, so the first new one is shown straight away instead.
         var holdBack = settings.HoldBack && Volatile.Read(ref _ownPictures);
-        if (!holdBack || _heldWidth != _width || _heldHeight != _height)
+        if (!holdBack || paused || _heldWidth != _width || _heldHeight != _height)
         {
             ForgetHeld();
             _heldWidth = _width;
@@ -337,7 +342,7 @@ internal sealed unsafe class MakeupInstance : IDisposable
     // How many pictures a second the camera sends, counted over a couple of seconds at a time and averaged.
     private void CountPicture()
     {
-        if (_rateFrom <= 0 || _now - _pictureAt > 0.5)
+        if (_rateFrom <= 0 || _now - _pictureAt > Pause)
         {
             _rateFrom = _now;
             _rateCount = 0;

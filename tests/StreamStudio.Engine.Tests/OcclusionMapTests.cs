@@ -167,12 +167,18 @@ public sealed class OcclusionWorkerTests
     private sealed class Fake : ISegmenter
     {
         public int Runs;
+        public int Started;
+        public volatile int Kind = 2;
+        public readonly ManualResetEventSlim Go = new(true);
 
         public void Run(float[] input, float[] logits)
         {
-            Interlocked.Increment(ref Runs);
+            Interlocked.Increment(ref Started);
+            Go.Wait();
+            Array.Clear(logits);
             for (var p = 0; p < logits.Length / OcclusionMap.Classes; p++)
-                logits[p * OcclusionMap.Classes + 2] = 8f;
+                logits[p * OcclusionMap.Classes + Kind] = 8f;
+            Interlocked.Increment(ref Runs);
         }
     }
 
@@ -222,5 +228,62 @@ public sealed class OcclusionWorkerTests
         worker.Offer(Picture(), 1);
         WaitUntil(() => worker.Failed);
         Assert.True(worker.Failed);
+    }
+
+    [Fact]
+    public void After_the_faces_are_lost_a_hand_that_has_gone_leaves_nothing_behind()
+    {
+        var fake = new Fake();
+        using var worker = new OcclusionWorker(() => fake);
+        var image = Picture();
+        var seen = 0;
+        var into = new byte[OcclusionMap.Size * OcclusionMap.Size];
+
+        worker.Offer(image, 100);
+        WaitUntil(() => worker.Handoff.Take(ref seen, into, out _));
+        Assert.True(into[0] > 0);
+
+        worker.Reset();
+        fake.Kind = 3;
+        OfferUntilStarted(worker, fake, image, 2);
+        WaitUntil(() => worker.Handoff.Take(ref seen, into, out _));
+        Assert.Equal(2, fake.Runs);
+        Assert.All(into, b => Assert.Equal(0, b));
+    }
+
+    [Fact]
+    public void A_look_still_running_when_the_faces_are_lost_is_thrown_away()
+    {
+        var fake = new Fake();
+        fake.Go.Reset();
+        using var worker = new OcclusionWorker(() => fake);
+        var image = Picture();
+        var seen = 0;
+        var into = new byte[OcclusionMap.Size * OcclusionMap.Size];
+
+        worker.Offer(image, 100);
+        WaitUntil(() => fake.Started == 1);
+        worker.Reset();
+        fake.Go.Set();
+        WaitUntil(() => fake.Runs == 1);
+        WaitUntil(() => false, 0.05);
+        Assert.False(worker.Handoff.Take(ref seen, into, out _));
+
+        OfferUntilStarted(worker, fake, image, 2);
+        WaitUntil(() => worker.Handoff.Take(ref seen, into, out _));
+        Assert.Equal(2, fake.Runs);
+    }
+
+    // Offers the picture (each time a little later) until the model has started that many looks, and no more: offering
+    // while waiting for the answer could start yet another look as soon as the worker is free.
+    private static void OfferUntilStarted(OcclusionWorker worker, Fake fake, TapImage image, int looks)
+    {
+        var at = 1000d;
+        WaitUntil(() =>
+        {
+            if (Volatile.Read(ref fake.Started) < looks)
+                worker.Offer(image, at += 1);
+            return Volatile.Read(ref fake.Started) >= looks;
+        });
     }
 }

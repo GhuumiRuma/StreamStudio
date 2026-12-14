@@ -6,9 +6,9 @@ namespace StreamStudio.Engine.Makeup;
 
 /// <summary>
 /// Keeps speech in step with a camera the makeup holds back: while any makeup filter shows its camera a picture late, every
-/// microphone (and the held camera's own sound) is moved later by as long. The extra is added on top of whatever the source
-/// already had and taken off again when nothing is held back, and it is never saved: a saved scene collection carries only
-/// the source's own offset, so a crash can't leave it behind.
+/// microphone is moved later by the longest such hold-back, and each held camera's own sound by as long as that camera is
+/// held back. The extra is added on top of whatever the source already had and taken off again when nothing is held back,
+/// and it is never saved: a saved scene collection carries only the source's own offset, so a crash can't leave it behind.
 /// </summary>
 /// <remarks>
 /// The filters report from the graphics thread; the sources are changed on the engine's main thread, as OBS Studio changes
@@ -128,13 +128,37 @@ internal static class HoldBackAudio
         }
     }
 
+    /// <summary>
+    /// How late the microphones go (the longest hold-back, as a microphone goes with whichever camera is shown) and how
+    /// late each held camera's own sound goes (only as long as that camera is held back).
+    /// </summary>
+    internal static (long Microphones, Dictionary<string, long> Cameras) Delays(IEnumerable<(string Camera, long Delay)> holders)
+    {
+        long microphones = 0;
+        var cameras = new Dictionary<string, long>();
+        foreach (var (camera, delay) in holders)
+        {
+            microphones = Math.Max(microphones, delay);
+            cameras[camera] = Math.Max(cameras.GetValueOrDefault(camera), delay);
+        }
+
+        return (microphones, cameras);
+    }
+
     private static void Apply()
     {
         Volatile.Write(ref s_queued, 0);
+
+        // A change queued while the engine closed can run after libobs has shut down, when there are no sources to touch.
+        if (!Obs.obs_initialized())
+        {
+            return;
+        }
+
         var now = DateTime.UtcNow.Ticks;
         Interlocked.Exchange(ref s_lastCheck, now);
         long delay;
-        HashSet<string> cameras;
+        Dictionary<string, long> cameras;
         lock (s_gate)
         {
             foreach (var stale in s_holders.Where(h => now - h.Value.Seen > StaleTicks).Select(h => h.Key).ToList())
@@ -142,8 +166,7 @@ internal static class HoldBackAudio
                 s_holders.Remove(stale);
             }
 
-            delay = s_holders.Count == 0 ? 0 : s_holders.Values.Max(h => h.Delay);
-            cameras = [.. s_holders.Values.Select(h => h.Camera)];
+            (delay, cameras) = Delays(s_holders.Values.Select(h => (h.Camera, h.Delay)));
         }
 
         try
@@ -161,7 +184,7 @@ internal static class HoldBackAudio
 
                 seen.Add(uuid);
                 var kind = Utf8.ReadOrNull(Obs.obs_source_get_unversioned_id(source)) ?? "";
-                var wanted = s_microphones.Contains(kind) || cameras.Contains(uuid) ? delay : 0;
+                var wanted = Math.Max(s_microphones.Contains(kind) ? delay : 0, cameras.GetValueOrDefault(uuid));
                 var added = s_added.GetValueOrDefault(uuid);
                 if (wanted == added)
                 {
@@ -183,7 +206,7 @@ internal static class HoldBackAudio
             if (changed > 0)
             {
                 EngineLog.Current.Info(Category, delay > 0
-                    ? $"The camera is held back {delay / 1_000_000} ms, so {changed} sound source(s) wait as long."
+                    ? $"A camera is held back up to {delay / 1_000_000} ms, so {changed} sound source(s) wait to match."
                     : $"Nothing is held back any more, so {changed} sound source(s) are back to their own timing.");
             }
 
