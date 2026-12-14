@@ -111,11 +111,15 @@ internal sealed unsafe class MakeupInstance : IDisposable
     private int _showSlot = -1;
     private nint _paramImage;
 
-    // How many pictures a second the camera sends (0 until counted), and the count under way.
+    // How many pictures a second the camera sends (0 until counted), the count under way, and what the microphones were last told.
     private double _cameraRate;
     private double _rateFrom;
     private int _rateCount;
+    private int _reportedMilliseconds;
     private string? _camera;
+
+    // Speech this far out of step with the lips can't be noticed, so smaller changes in the camera's pace are let be.
+    private const int ReTimeMilliseconds = 8;
 
     public MakeupInstance(nint filter, MakeupWorker? worker = null)
     {
@@ -311,20 +315,26 @@ internal sealed unsafe class MakeupInstance : IDisposable
         return holdBack || _count > 0 || _lookDue;
     }
 
-    // Tells the microphones how long the camera is held back: one of its pictures.
+    // Tells the microphones how long the camera is held back: one of its pictures. A webcam's pace drifts with the light, and
+    // a few milliseconds either way can't be heard, so they are only re-timed when the pace has really changed.
     private void ReportHold(bool holdBack)
     {
         var milliseconds = holdBack && _cameraRate > 0 ? (int)Math.Round(1000 / _cameraRate) : 0;
+        if (milliseconds != 0 && _reportedMilliseconds != 0 && Math.Abs(milliseconds - _reportedMilliseconds) <= ReTimeMilliseconds)
+        {
+            milliseconds = _reportedMilliseconds;
+        }
+
         if (milliseconds != 0 && _camera is null)
         {
             _camera = Utf8.ReadOrNull(Obs.obs_source_get_uuid(Obs.obs_filter_get_parent(_filter)));
         }
 
+        _reportedMilliseconds = milliseconds;
         HoldBackAudio.Report(this, _camera ?? "", milliseconds * 1_000_000L);
     }
 
-    // How many pictures a second the camera sends, counted over a couple of seconds and taken as the nearest usual rate,
-    // so a picture that comes a draw early or late doesn't keep changing how long the microphones wait.
+    // How many pictures a second the camera sends, counted over a couple of seconds at a time and averaged.
     private void CountPicture()
     {
         if (_rateFrom <= 0 || _now - _pictureAt > 0.5)
@@ -342,18 +352,10 @@ internal sealed unsafe class MakeupInstance : IDisposable
         }
 
         var measured = _rateCount / span;
-        var nearest = s_usualRates.MinBy(rate => Math.Abs(rate - measured));
-        var rate = Math.Abs(nearest - measured) <= nearest * 0.15 ? nearest : Math.Round(measured);
-        if (rate > 0)
-        {
-            _cameraRate = rate;
-        }
-
+        _cameraRate = _cameraRate > 0 ? _cameraRate + 0.3 * (measured - _cameraRate) : measured;
         _rateFrom = _now;
         _rateCount = 0;
     }
-
-    private static readonly double[] s_usualRates = [60, 50, 30, 25, 24, 20, 15, 10, 5];
 
     private void Draw(MakeupSettings settings)
     {
