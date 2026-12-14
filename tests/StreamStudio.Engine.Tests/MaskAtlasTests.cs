@@ -8,7 +8,7 @@ public sealed class MaskAtlasTests
 {
     private const int Cell = 64;
 
-    // Where each plane has to be so the video effect finds it: the picture (A to D) and the channel (red, green, blue,
+    // Where each plane has to be so the video effect finds it: the picture (A to F) and the channel (red, green, blue,
     // alpha) it reads the plane from. This is MakeupEffect's own list, not worked out from the plane numbers.
     private static readonly (MaskPlanes Plane, int Picture, int Channel)[] Contract =
     [
@@ -17,6 +17,7 @@ public sealed class MaskAtlasTests
         (MaskPlanes.Lid, 2, 0), (MaskPlanes.Crease, 2, 1), (MaskPlanes.Liner, 2, 2), (MaskPlanes.Lashes, 2, 3),
         (MaskPlanes.Brows, 3, 0), (MaskPlanes.LipLiner, 3, 1), (MaskPlanes.EyeZone, 3, 2), (MaskPlanes.LipGloss, 3, 3),
         (MaskPlanes.BrowSide, 4, 0), (MaskPlanes.InnerCorner, 4, 1), (MaskPlanes.OuterCorner, 4, 2), (MaskPlanes.LipFull, 4, 3),
+        (MaskPlanes.LowerLashes, 5, 0), (MaskPlanes.Waterline, 5, 1),
     ];
 
     // Masks drawn for the average face, of the size the atlas has cells for.
@@ -187,7 +188,7 @@ public sealed class MaskAtlasTests
                     var inX = x % Cell;
                     var inY = y % Cell;
                     var ring = inX == 0 || inY == 0 || inX == Cell - 1 || inY == Cell - 1;
-                    for (var channel = 0; channel < 4; channel++)
+                    for (var channel = 0; channel < 4 && picture * 4 + channel < MaskNeeds.Count; channel++)
                     {
                         var expected = ring ? 0 : 255;
                         var actual = ByteAt(atlas, picture, x, y, channel);

@@ -18,8 +18,15 @@ public static class MakeupFilterSettings
     /// <summary>How many times a second the faces are looked at.</summary>
     public const string RateKey = "rate";
 
+    /// <summary>
+    /// Whether a camera's picture is held back one picture, so it is shown with the look worked out from it and the makeup
+    /// stays on the face however fast it moves. The microphones are held back by as long, so speech still matches.
+    /// </summary>
+    public const string HoldBackKey = "holdBack";
+
     public const double DefaultSteadiness = 0.5;
     public const double DefaultRate = 30;
+    public const bool DefaultHoldBack = true;
 
     /// <summary>The fewest and most times a second the faces can be looked at.</summary>
     public const double SlowestRate = 4;

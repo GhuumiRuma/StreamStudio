@@ -1265,7 +1265,7 @@ never tries to work out who anyone is.
   **Metallic**, then **Shine**, **Lip liner** with its own **Lip liner colour**, and **Fuller lips**), **Eyeshadow** (**Lid colour**, **Crease colour**,
   **Strength**, **Sparkle**, **Reach**, plus **Inner corner** and **Outer corner** with their own colours),
   **Eyeliner** (**Colour**, **Strength**, **Thickness**,
-  **Wing**), **Lashes** (**Colour**, **Strength**, **Length**) and **Eyebrows** (**Colour**,
+  **Wing** and **Wing angle**), **Lashes** (**Colour**, **Strength**, **Length**) and **Eyebrows** (**Colour**,
   **Strength**, **Thickness**).
 - **Following your face** (a part you open) has **Keep it steady** (higher stops the makeup wobbling
   when you hold still, lower follows quick head movements more closely) and **How often it looks for
@@ -1274,7 +1274,11 @@ never tries to work out who anyone is.
   start of a head movement are followed closely even with **Keep it steady** turned right up, and the
   eyes most closely of all. When your head tilts, the makeup tilts with it between one look and the
   next, and responds quickly when you start, stop or change direction. If your PC is busy, it uses
-  a recent picture rather than working through old ones.
+  a recent picture rather than working through old ones. **Keep makeup on during quick moves** (on to
+  start with) shows your camera one camera picture later (about 33 ms for a 30 fps webcam), drawn with
+  the look worked out from that very picture, so the makeup stays on your face however fast you move.
+  While it's on, your microphones (and the camera's own sound) wait just as long, so your voice still
+  matches your lips; that wait is never saved, so switching it off puts everything back as it was.
 - **My looks:** **Save this look…** keeps your settings under a name (up to 100 looks). Click one to
   use it, or use its menu to **Rename…** or **Delete** it. **Save this look to a file…** and **Open a
   look from a file…** share a look as a small `.json` file.
@@ -1287,11 +1291,11 @@ Good to know:
   last position. Keep your face in view and well lit. It's made for faces
   that are fairly close to the camera, like yours at your desk. A small, far-away face may not be
   found.
-- It doesn't know what's in front of your face, so a cup, a hand or a microphone over your lips can
-  pick up lipstick colour.
+- Makeup is hidden wherever a hand, a cup or a microphone covers your face. It checks about four times a
+  second, so makeup can show on a very quick hand for a moment. Hair and glasses over your face don't hide it.
 - It works on ordinary (SDR) pictures.
-- It looks at the picture before it draws, so makeup can trail a little behind a very quick move, like a
-  fast head turn or a blink.
+- It looks at the picture before it draws, so with **Keep makeup on during quick moves** switched off,
+  makeup can trail a little behind a very quick move, like a fast head turn or a blink.
 - It uses some of your PC's power while a face is in view (very little when there isn't one). If your
   stream or recording stutters, lower **How often it looks for your face**.
 

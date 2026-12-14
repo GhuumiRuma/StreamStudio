@@ -53,6 +53,8 @@ uniform texture2d maskB;
 uniform texture2d maskC;
 uniform texture2d maskD;
 uniform texture2d maskE;
+uniform texture2d maskF;
+uniform texture2d occluder;
 
 sampler_state textureSampler {
 	Filter    = Linear;
@@ -158,6 +160,7 @@ float3 ApplyFace(float3 colour, float2 uv, float2 px, int index)
 	float4 mC = maskC.SampleLevel(textureSampler, at, 0) * rowA.w;
 	float4 mD = maskD.SampleLevel(textureSampler, at, 0) * rowA.w;
 	float4 mE = maskE.SampleLevel(textureSampler, at, 0) * rowA.w;
+	float4 mF = maskF.SampleLevel(textureSampler, at, 0) * rowA.w;
 
 	float scale = rowB.w;
 	float3 original = colour;
@@ -186,6 +189,8 @@ float3 ApplyFace(float3 colour, float2 uv, float2 px, int index)
 	float innerCorner = mE.y;
 	float outerCorner = mE.z;
 	float lipFull = mE.w;
+	float lowerLashes = mF.x;
+	float waterline = mF.y;
 
 	// One blur serves smoothing, skin tone, glow, shine, under-eyes and eye sharpening.
 	float3 soft = colour;
@@ -270,8 +275,11 @@ float3 ApplyFace(float3 colour, float2 uv, float2 px, int index)
 	float glitter = step(0.93, speck) * twinkle;
 	colour += (L_eyeshadow_color * 0.18 + glitter * 0.55) * (lid * L_eyeshadow_shimmer * shadow);
 
-	colour = lerp(colour, L_eyeliner_color, saturate(L_eyeliner_opacity * liner));
-	colour = lerp(colour, L_lashes_color, saturate(L_lashes_opacity * lashes));
+	// The masks are soft at their edges, so thin shapes never reach full strength; a boost makes liner and lashes solid inside.
+	colour = lerp(colour, L_waterline_color, saturate(L_waterline_opacity * saturate(waterline * 1.5)));
+	colour = lerp(colour, L_eyeliner_color, saturate(L_eyeliner_opacity * saturate(liner * 1.8)));
+	colour = lerp(colour, L_lashes_color, saturate(L_lashes_opacity * saturate(lashes * 2.0)));
+	colour = lerp(colour, L_lowerLashes_color, saturate(L_lowerLashes_opacity * saturate(lowerLashes * 2.0)));
 	colour = Paint(colour, L_brows_color, L_brows_opacity * brows, 0.5);
 
 	int finish = (int)(L_lips_finish + 0.5);
@@ -304,7 +312,9 @@ float3 ApplyFace(float3 colour, float2 uv, float2 px, int index)
 	float shine = saturate(lipGloss * L_lips_gloss * glossy * lipPower);
 	colour = lerp(colour, colour + (1.0 - colour) * 0.7, shine);
 
-	return saturate(colour);
+	// Whatever is in front of the face (a hand, a mug) keeps its own colour.
+	float hidden = occluder.SampleLevel(textureSampler, uv, 0).r;
+	return lerp(saturate(colour), original, saturate(hidden));
 }
 
 float4 PSDraw(VertInOut vert_in) : TARGET
@@ -332,12 +342,26 @@ float4 PSCapture(VertInOut vert_in) : TARGET
 	return float4(sum.rgb / max(sum.a, 0.002), 1.0);
 }
 
+float4 PSHold(VertInOut vert_in) : TARGET
+{
+	return image.Sample(textureSampler, vert_in.uv);
+}
+
 technique Draw
 {
 	pass
 	{
 		vertex_shader = VSDefault(vert_in);
 		pixel_shader  = PSDraw(vert_in);
+	}
+}
+
+technique Hold
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSHold(vert_in);
 	}
 }
 

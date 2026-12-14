@@ -145,6 +145,27 @@ internal static unsafe partial class Obs
     [LibraryImport(Library)]
     internal static partial void gs_effect_set_texture(nint param, nint texture);
 
+    /// <summary>Begins or advances a technique's passes; draw while it returns true. Graphics thread only.</summary>
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool gs_effect_loop(nint effect, string name);
+
+    /// <summary>Draws a texture as a rectangle at the origin; 0 for a size means the texture's own.</summary>
+    [LibraryImport(Library)]
+    internal static partial void gs_draw_sprite(nint texture, uint flip, uint width, uint height);
+
+    /// <summary>Returns what it was before.</summary>
+    [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool gs_set_linear_srgb([MarshalAs(UnmanagedType.U1)] bool linear);
+
+    [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool gs_framebuffer_srgb_enabled();
+
+    [LibraryImport(Library)]
+    internal static partial void gs_enable_framebuffer_srgb([MarshalAs(UnmanagedType.U1)] bool enable);
+
     /// <summary>Copies <paramref name="size"/> bytes into the parameter, which may be an array.</summary>
     [LibraryImport(Library)]
     internal static partial void gs_effect_set_val(nint param, void* val, nuint size);

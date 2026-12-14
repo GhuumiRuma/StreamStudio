@@ -24,11 +24,12 @@ public static class FaceLookFilter
     public const double DefaultRate = MakeupFilterSettings.DefaultRate;
     public const double SlowestRate = MakeupFilterSettings.SlowestRate;
     public const double FastestRate = MakeupFilterSettings.FastestRate;
+    public const bool DefaultHoldBack = MakeupFilterSettings.DefaultHoldBack;
 
     public static bool IsMakeup(string? kind) => string.Equals(kind, Kind, StringComparison.Ordinal);
 
     /// <summary>The settings to give the filter, with the tracking settings kept in their ranges.</summary>
-    public static JsonObject Settings(FaceLook look, double steadiness, double rate)
+    public static JsonObject Settings(FaceLook look, double steadiness, double rate, bool holdBack = DefaultHoldBack)
     {
         ArgumentNullException.ThrowIfNull(look);
         return new JsonObject
@@ -36,6 +37,7 @@ public static class FaceLookFilter
             [MakeupFilterSettings.LookKey] = look.ToJson(),
             [MakeupFilterSettings.SteadinessKey] = CleanSteadiness(steadiness),
             [MakeupFilterSettings.RateKey] = CleanRate(rate),
+            [MakeupFilterSettings.HoldBackKey] = holdBack,
         };
     }
 
@@ -52,6 +54,12 @@ public static class FaceLookFilter
 
     public static double RateFrom(JsonElement settings) =>
         CleanRate(JsonRead.Double(settings, MakeupFilterSettings.RateKey) ?? DefaultRate);
+
+    /// <summary>Whether the camera is held back a picture; a filter saved before there was a choice holds it back.</summary>
+    public static bool HoldBackFrom(JsonElement settings) =>
+        settings.ValueKind == JsonValueKind.Object && settings.TryGetProperty(MakeupFilterSettings.HoldBackKey, out var value)
+            ? value.ValueKind != JsonValueKind.False
+            : DefaultHoldBack;
 
     public static double CleanSteadiness(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : DefaultSteadiness;
 

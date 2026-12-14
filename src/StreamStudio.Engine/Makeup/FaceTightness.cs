@@ -9,10 +9,13 @@ namespace StreamStudio.Engine.Makeup;
 internal static class FaceTightness
 {
     /// <summary>The lids, the eye corners and the iris.</summary>
-    public const float Eyes = 2f;
+    public const float Eyes = 2.6f;
 
     /// <summary>The lips, the brows and the skin round the eyes.</summary>
-    public const float Features = 1.4f;
+    public const float Features = 1.5f;
+
+    /// <summary>The cheeks, jaw, forehead and nose: held a little stiller, as the contour and blush drawn from them show every wobble.</summary>
+    public const float Rest = 0.7f;
 
     /// <summary>The depth of every point.</summary>
     public const float Depth = 0.5f;
@@ -20,10 +23,43 @@ internal static class FaceTightness
     /// <summary>One weight for each number of the mesh (x, y and depth for each point, in that order), where 1 is the plain setting.</summary>
     public static float[] PerValue { get; } = Build();
 
+    /// <summary>How readily the edge of the face lets go as it speeds up: less than the rest, as it is noisy while the head turns.</summary>
+    public const float EdgeQuickness = 0.45f;
+
+    private static readonly bool[] s_edge = BuildEdge();
+
+    /// <summary>How readily each number of the mesh lets go as it speeds up, where 1 is the plain setting.</summary>
+    public static float[] Quickness { get; } = BuildQuickness();
+
+    private static bool[] BuildEdge()
+    {
+        var edge = new bool[FaceLandmarkLayout.Points];
+        foreach (var index in FaceRegions.Oval)
+            edge[index] = true;
+        foreach (var index in FaceRegions.JawRight)
+            edge[index] = true;
+        foreach (var index in FaceRegions.JawLeft)
+            edge[index] = true;
+        foreach (var index in FaceRegions.TempleEdgeRight)
+            edge[index] = true;
+        foreach (var index in FaceRegions.TempleEdgeLeft)
+            edge[index] = true;
+        return edge;
+    }
+
+    private static float[] BuildQuickness()
+    {
+        var values = new float[FaceLandmarkLayout.Length];
+        for (var i = 0; i < values.Length; i++)
+            values[i] = s_edge[i / FaceLandmarkLayout.Stride] ? EdgeQuickness : 1f;
+
+        return values;
+    }
+
     private static float[] Build()
     {
         var points = new float[FaceLandmarkLayout.Points];
-        Array.Fill(points, 1f);
+        Array.Fill(points, Rest);
 
         Mark(points, Features, FaceRegions.LipsOuter);
         Mark(points, Features, FaceRegions.LipsInner);

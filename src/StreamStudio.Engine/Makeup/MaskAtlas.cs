@@ -16,10 +16,13 @@ namespace StreamStudio.Engine.Makeup;
 internal sealed class MaskAtlas
 {
     /// <summary>How many pictures the planes are packed into.</summary>
-    public const int Pictures = MaskNeeds.Count / 4;
+    public const int Pictures = (MaskNeeds.Count + 3) / 4;
 
     // Two columns of two rows hold the most faces the video effect works on.
     private const int MostColumns = 2;
+
+    // The pictures are filled on a few threads at once, one picture each.
+    private static readonly ParallelOptions s_parallel = new() { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, Pictures) };
 
     private readonly byte[][] _pictures = new byte[Pictures][];
 
@@ -136,26 +139,45 @@ internal sealed class MaskAtlas
         var take = (int)(planes & masks.Built);
         var stride = LineSize;
         var first = (slot / Columns) * CellSize * stride + (slot % Columns) * CellSize * 4;
-        for (var plane = 0; plane < MaskNeeds.Count; plane++)
+
+        // Each picture holds four planes and is written by one thread, so no two threads write the same bytes.
+        Parallel.For(0, Pictures, s_parallel, picture =>
         {
-            if ((take & (1 << plane)) == 0)
+            var channels = new float[]?[4];
+            var any = false;
+            for (var channel = 0; channel < 4; channel++)
             {
-                continue;
+                var plane = picture * 4 + channel;
+                if (plane < MaskNeeds.Count && (take & (1 << plane)) != 0)
+                {
+                    channels[channel] = masks.Plane(plane);
+                    any = true;
+                }
             }
 
-            var values = masks.Plane(plane);
-            var picture = _pictures[plane >> 2];
-            var channel = plane & 3;
-
-            // The outermost ring is skipped, which is what keeps it empty.
-            for (var y = 1; y < CellSize - 1; y++)
+            if (any)
             {
-                var from = y * CellSize + 1;
-                var to = first + y * stride + 4 + channel;
-                for (var x = 1; x < CellSize - 1; x++, from++, to += 4)
-                {
-                    picture[to] = ToByte(values[from]);
-                }
+                WritePicture(channels, _pictures[picture], first, stride);
+            }
+        });
+    }
+
+    // All four channels of a picture's cell in one pass, a pixel at a time.
+    private void WritePicture(float[]?[] channels, byte[] picture, int first, int stride)
+    {
+        var (red, green, blue, alpha) = (channels[0], channels[1], channels[2], channels[3]);
+
+        // The outermost ring is skipped, which is what keeps it empty.
+        for (var y = 1; y < CellSize - 1; y++)
+        {
+            var from = y * CellSize + 1;
+            var to = first + y * stride + 4;
+            for (var x = 1; x < CellSize - 1; x++, from++, to += 4)
+            {
+                picture[to] = red is null ? (byte)0 : ToByte(red[from]);
+                picture[to + 1] = green is null ? (byte)0 : ToByte(green[from]);
+                picture[to + 2] = blue is null ? (byte)0 : ToByte(blue[from]);
+                picture[to + 3] = alpha is null ? (byte)0 : ToByte(alpha[from]);
             }
         }
     }

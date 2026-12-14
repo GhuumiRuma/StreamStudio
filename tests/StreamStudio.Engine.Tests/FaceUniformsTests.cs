@@ -229,8 +229,9 @@ public sealed class FaceUniformsTests
 
         uniforms.Build(frame, 1.10, floats);
 
-        // 0.1 s at 60 and -30 a second is 6 and -3 on, and the small picture is half the size of the whole.
-        var (u, v) = InCell(floats, 0, (480f + 6f) * 2f, (270f - 3f) * 2f);
+        // 0.1 s at 60 and -30 a second is 6 and -3 on (of which the share predicted), and the small picture is half the size of the whole.
+        const float Share = FaceUniforms.PredictShare;
+        var (u, v) = InCell(floats, 0, (480f + 6f * Share) * 2f, (270f - 3f * Share) * 2f);
         Assert.Equal(0.5f, u, 0.001f);
         Assert.Equal(0.5f, v, 0.001f);
     }
@@ -245,7 +246,7 @@ public sealed class FaceUniformsTests
         uniforms.Build(frame, 1.04, floats);
 
         Assert.Equal(1, uniforms.Build(frame, 1.08, floats));
-        var (u, _) = InCell(floats, 0, (480f + 60f * 0.08f) * 2f, 270f * 2f);
+        var (u, _) = InCell(floats, 0, (480f + 60f * 0.08f * FaceUniforms.PredictShare) * 2f, 270f * 2f);
         Assert.Equal(0.5f, u, 0.001f);
 
         Assert.Equal(0, uniforms.Build(frame, 1.101, floats));
@@ -380,9 +381,11 @@ public sealed class FaceUniformsTests
                 continue;
             }
 
+            // Only the share of the movement since the look was taken that is predicted, and nothing more held back.
+            var behind = (1f - FaceUniforms.PredictShare) * (float)(now - frame.CapturedAt);
             var time = (float)(now - 1.0);
-            var (sin, cos) = MathF.SinCos(Spin * time);
-            var (u, v) = InCell(floats, 0, (480f + Speed * time + 30f * cos - 40f * sin) * 2f, (270f + 30f * sin + 40f * cos) * 2f);
+            var (sin, cos) = MathF.SinCos(Spin * (time - behind));
+            var (u, v) = InCell(floats, 0, (480f + Speed * (time - behind) + 30f * cos - 40f * sin) * 2f, (270f + 30f * sin + 40f * cos) * 2f);
             Assert.Equal(0.5f + 30f / 140f, u, 0.003f);
             Assert.Equal(0.5f + 40f / 190f, v, 0.003f);
         }
@@ -398,8 +401,8 @@ public sealed class FaceUniformsTests
 
         uniforms.Build(frame, 5.1, floats);
 
-        // Far older than a tenth of a second, so it moves for 0.12 seconds and no more: 12 on.
-        var (u, _) = InCell(floats, 0, (480f + 12f) * 2f, 540f);
+        // Far older than a tenth of a second, so it moves for 0.12 seconds and no more: 12 on, of which the share predicted.
+        var (u, _) = InCell(floats, 0, (480f + 12f * FaceUniforms.PredictShare) * 2f, 540f);
         Assert.Equal(0.5f, u, 0.001f);
     }
 
@@ -437,8 +440,8 @@ public sealed class FaceUniformsTests
 
         uniforms.Build(frame, 1.10, floats);
 
-        // A tenth of a second at a radian a second is a tenth of a radian on.
-        var (u, v) = Tilted(floats, 0.1f);
+        // A tenth of a second at a radian a second is a tenth of a radian on, of which the share predicted.
+        var (u, v) = Tilted(floats, 0.1f * FaceUniforms.PredictShare);
         Assert.Equal(0.5f + 30f / 140f, u, 0.001f);
         Assert.Equal(0.5f + 40f / 190f, v, 0.001f);
     }
@@ -453,8 +456,8 @@ public sealed class FaceUniformsTests
 
         uniforms.Build(frame, 5.1, floats);
 
-        // Far older than a tenth of a second, so it turns for 0.12 seconds and no more: 0.12 of a radian.
-        var (u, v) = Tilted(floats, 0.12f);
+        // Far older than a tenth of a second, so it turns for 0.12 seconds and no more: 0.12 of a radian, of which the share predicted.
+        var (u, v) = Tilted(floats, 0.12f * FaceUniforms.PredictShare);
         Assert.Equal(0.5f + 30f / 140f, u, 0.001f);
         Assert.Equal(0.5f + 40f / 190f, v, 0.001f);
     }

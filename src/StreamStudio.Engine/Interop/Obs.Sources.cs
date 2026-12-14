@@ -73,6 +73,13 @@ internal static unsafe partial class Obs
     [LibraryImport(Library)]
     internal static partial uint obs_source_get_output_flags(nint source);
 
+    /// <summary>How far the source's sound is moved later (positive) or sooner, in nanoseconds.</summary>
+    [LibraryImport(Library)]
+    internal static partial long obs_source_get_sync_offset(nint source);
+
+    [LibraryImport(Library)]
+    internal static partial void obs_source_set_sync_offset(nint source, long offset);
+
     [LibraryImport(Library)]
     internal static partial uint obs_source_get_width(nint source);
 

@@ -26,6 +26,11 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
     // Motion prediction must catch a start, stop or change of direction within a look, even at a low look rate.
     private const double MotionSettleTime = 0.020;
 
+    // The speeds below these are measurement noise on a head held still, and are read as no movement at all. They fade
+    // in up to twice the value, in face widths a second and radians a second.
+    private const float StillSpeed = 0.15f;
+    private const float StillSpin = 0.15f;
+
     // No face moves faster than this many of its own widths a second.
     private const float FastestFaceWidths = 3;
 
@@ -95,9 +100,15 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
                 continue;
             }
 
+            var width = Math.Max(FaceGeometry.Width(face.Points), 1f);
+            var (velocity, spin) = missing
+                ? (memory.Velocity, memory.Spin)
+                : Follow(memory, face.Roi, width, capturedAt);
+
             var cell = FaceCell.Around(face.Points);
             if (!cell.IsUsable || !_masks.Build(face.Points, cell, settings.Needs, settings.Shape))
             {
+                memory.HasCentre = false;
                 continue;
             }
 
@@ -111,6 +122,7 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
                 }
                 else if (!memory.HasSkin)
                 {
+                    memory.HasCentre = false;
                     continue;
                 }
 
@@ -118,9 +130,6 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
                 luma = memory.Luma;
             }
 
-            var (velocity, spin) = missing
-                ? (memory.Velocity, memory.Spin)
-                : Follow(memory, face.Roi, cell.FaceWidth, capturedAt);
             if (missing)
             {
                 memory.HasCentre = false;
@@ -245,8 +254,16 @@ internal sealed class FaceAnalyser(IFaceDetector detector, IFaceLandmarker landm
             memory.CentreAt = now;
         }
 
-        return (memory.Velocity, memory.Spin);
+        return (WithoutNoise(memory.Velocity, StillSpeed * faceWidth), WithoutNoise(memory.Spin, StillSpin));
     }
+
+    // Fades a speed in over the noise floor, keeping its direction: nothing at or below the floor, all of it from
+    // twice the floor up, so a real movement is not weakened.
+    private static float WithoutNoise(float value, float floor) =>
+        value * Math.Clamp((MathF.Abs(value) - floor) / floor, 0f, 1f);
+
+    private static Vector2 WithoutNoise(Vector2 value, float floor) =>
+        value * Math.Clamp((value.Length() - floor) / floor, 0f, 1f);
 
     // Lets go of what was remembered about the faces the tracking no longer holds.
     private void Forget()

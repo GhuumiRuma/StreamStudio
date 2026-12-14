@@ -34,6 +34,8 @@ public static class FaceLookWords
     public const string SteadyHint = "Higher keeps makeup from wobbling when you hold still. Lower follows quick head movements more closely.";
     public const string RateLabel = "How often it looks for your face";
     public const string RateHint = "Lower goes easier on your PC. Higher keeps up better when you move around a lot.";
+    public const string HoldBackLabel = "Keep makeup on during quick moves";
+    public const string HoldBackHint = "Shows your camera a moment later (one camera picture) so the makeup lands exactly on your face, even when you move fast. Your microphone waits just as long, so your voice still matches your lips.";
     public const string CostNote = "Makeup and touch-up uses some of your PC's power. If your stream or recording stutters, lower how often it looks for your face.";
 
     public const string PresetsTitle = "Ready-made looks";

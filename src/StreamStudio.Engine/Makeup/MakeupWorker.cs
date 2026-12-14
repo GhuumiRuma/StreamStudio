@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using StreamStudio.Engine.Runtime;
 
 namespace StreamStudio.Engine.Makeup;
@@ -34,12 +35,19 @@ internal sealed class MakeupWorker : IDisposable
     private volatile bool _failed;
 
     private readonly ThreadPriority _priority;
+    private readonly OcclusionWorker? _occlusion;
 
     /// <param name="priority">Below normal, so looking at faces never takes time from the picture. Tests that time the stop use normal.</param>
     public MakeupWorker(Func<FaceAnalyser?>? createAnalyser = null, ThreadPriority priority = ThreadPriority.BelowNormal)
     {
         _createAnalyser = createAnalyser ?? CreateShared;
         _priority = priority;
+
+        // Only the real models can tell what is covering the face; a filter given its own face finder has nothing to run.
+        if (createAnalyser is null)
+        {
+            _occlusion = new OcclusionWorker(CreateSegmenter);
+        }
     }
 
     /// <summary>Where the finished looks turn up.</summary>
@@ -50,6 +58,9 @@ internal sealed class MakeupWorker : IDisposable
 
     /// <summary>True when the faces can't be found at all (the models didn't load), so nothing more will come.</summary>
     public bool Failed => _failed;
+
+    /// <summary>Where the pictures of what covers the face turn up. Null when the filter was given its own face finder.</summary>
+    public OcclusionHandoff? Cover => _occlusion?.Handoff;
 
     /// <summary>The picture to write the next one into. Only write it while <see cref="Busy"/> is false.</summary>
     public TapImage Input => _input ??= new TapImage(TapLimit, TapLimit);
@@ -101,10 +112,17 @@ internal sealed class MakeupWorker : IDisposable
         }
 
         _signal.Release();
+        _occlusion?.Dispose();
         if (thread is not null && !thread.Join(JoinMilliseconds))
         {
             EngineLog.Current.Warn(Category, "The face thread didn't stop in time; it is left to finish by itself.");
         }
+    }
+
+    private static OrtSegmenter? CreateSegmenter()
+    {
+        var segmenter = FaceModels.GetShared(out _)?.Segmenter;
+        return segmenter is null ? null : new OrtSegmenter(segmenter);
     }
 
     private static FaceAnalyser? CreateShared()
@@ -129,6 +147,7 @@ internal sealed class MakeupWorker : IDisposable
 
             var writing = new MaskAtlas();
             var failures = 0;
+            var stats = new LookStats();
             while (true)
             {
                 _signal.Wait();
@@ -139,8 +158,19 @@ internal sealed class MakeupWorker : IDisposable
 
                 try
                 {
+                    var started = Stopwatch.GetTimestamp();
                     var frame = analyser.Analyse(Input, _capturedAt, _sourceWidth, _sourceHeight, _settings, writing);
                     writing = Handoff.Publish(frame, writing);
+                    if (frame.Faces.Count > 0)
+                    {
+                        _occlusion?.Offer(Input, _capturedAt);
+                    }
+                    else
+                    {
+                        _occlusion?.Reset();
+                    }
+                    var delay = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - _capturedAt;
+                    stats.Add(frame.Faces.Count, Stopwatch.GetElapsedTime(started).TotalMilliseconds, delay);
                 }
                 catch (Exception ex)
                 {

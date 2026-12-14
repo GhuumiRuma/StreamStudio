@@ -32,6 +32,12 @@ internal sealed unsafe class MakeupInstance : IDisposable
     // How often to look for faces when none has been seen, in seconds.
     private const double IdleInterval = 0.25;
 
+    // A picture of what is in front of the face that is older than this has been left behind by a hand that has moved on.
+    private const double CoverStale = 1.0;
+
+    // A gap between pictures longer than this means the camera stopped, or wasn't drawn because its scene was hidden.
+    private const double Pause = 0.5;
+
     private readonly nint _filter;
     private readonly MakeupWorker _worker;
     private readonly FaceUniforms _faceUniforms = new();
@@ -51,6 +57,8 @@ internal sealed unsafe class MakeupInstance : IDisposable
     private nint _paramFaces;
     private nint _paramFrameInfo;
     private nint _paramMisc;
+    private nint _paramOccluder;
+    private nint _occTexture;
     private nint _texrender;
     private nint _surface;
     private int _surfaceWidth;
@@ -63,6 +71,12 @@ internal sealed unsafe class MakeupInstance : IDisposable
     private FaceFrame _latest = FaceFrame.Empty;
     private bool _staged;
     private double _stagedAt;
+
+    // What is in front of the face: the newest picture of it, when it was taken, and whether anything of it is on the card.
+    private readonly byte[] _occBuffer = new byte[OcclusionMap.Size * OcclusionMap.Size];
+    private int _occSeen;
+    private double _occAt;
+    private bool _occShown;
     private int _stagedWidth;
     private int _stagedHeight;
     private int _stagedSourceWidth;
@@ -78,6 +92,38 @@ internal sealed unsafe class MakeupInstance : IDisposable
     private bool _lookDue;
     private double _now;
 
+    // A camera hands over its pictures at its own pace, often half as often as they are drawn, and each is drawn until the
+    // next comes. Counting them (libobs passes each new one to the filter just before it is drawn) lets the look change only
+    // with the picture: placed where the face is in the picture shown, never moved on over a picture that stays still, and
+    // never looked at twice. A source that doesn't hand over pictures counts every draw as a new picture.
+    private int _pictures;
+    private int _picturesSeen;
+    private bool _ownPictures;
+    private double _pictureAt;
+
+    // Holding back: the two newest pictures kept on the card, which of them is the newest, how many have been kept since
+    // holding back began, when the newest and the one before it came, and what this draw keeps and shows (-1 for none).
+    private readonly nint[] _held = new nint[2];
+    private int _heldNewest = -1;
+    private int _heldCount;
+    private double _heldNewestAt;
+    private double _heldOlderAt;
+    private int _heldWidth;
+    private int _heldHeight;
+    private int _keepSlot = -1;
+    private int _showSlot = -1;
+    private nint _paramImage;
+
+    // How many pictures a second the camera sends (0 until counted), the count under way, and what the microphones were last told.
+    private double _cameraRate;
+    private double _rateFrom;
+    private int _rateCount;
+    private int _reportedMilliseconds;
+    private string? _camera;
+
+    // Speech this far out of step with the lips can't be noticed, so smaller changes in the camera's pace are let be.
+    private const int ReTimeMilliseconds = 8;
+
     public MakeupInstance(nint filter, MakeupWorker? worker = null)
     {
         _filter = filter;
@@ -91,7 +137,8 @@ internal sealed unsafe class MakeupInstance : IDisposable
         var next = new MakeupSettings(
             look,
             Obs.obs_data_get_double(settings, MakeupFilterSettings.SteadinessKey),
-            Obs.obs_data_get_double(settings, MakeupFilterSettings.RateKey));
+            Obs.obs_data_get_double(settings, MakeupFilterSettings.RateKey),
+            Obs.obs_data_get_bool(settings, MakeupFilterSettings.HoldBackKey));
 
         // The masks only have to be looked for again when what they hold, or how they are drawn, has changed. The rest is
         // read from the look when the picture is drawn.
@@ -100,6 +147,13 @@ internal sealed unsafe class MakeupInstance : IDisposable
         {
             Volatile.Write(ref _forceLook, 1);
         }
+    }
+
+    /// <summary>Notes that the source has a new picture to show, which libobs says just before it is drawn.</summary>
+    public void NewPicture()
+    {
+        Volatile.Write(ref _ownPictures, true);
+        Interlocked.Increment(ref _pictures);
     }
 
     /// <summary>Draws the source with the look on it, or, when there is nothing to do, just draws the source.</summary>
@@ -120,6 +174,8 @@ internal sealed unsafe class MakeupInstance : IDisposable
 
         if (!draw)
         {
+            ForgetHeld();
+            ReportHold(false);
             Skip();
             return;
         }
@@ -134,8 +190,9 @@ internal sealed unsafe class MakeupInstance : IDisposable
             return;
         }
 
+        HoldBackAudio.Report(this, "", 0);
         _worker.Dispose();
-        if (_effect == 0 && _texrender == 0 && _surface == 0 && _maskTextures[0] == 0)
+        if (_effect == 0 && _texrender == 0 && _surface == 0 && _maskTextures[0] == 0 && _occTexture == 0 && _held[0] == 0 && _held[1] == 0)
         {
             return;
         }
@@ -143,6 +200,15 @@ internal sealed unsafe class MakeupInstance : IDisposable
         Obs.obs_enter_graphics();
         try
         {
+            for (var i = 0; i < _held.Length; i++)
+            {
+                if (_held[i] != 0)
+                {
+                    Obs.gs_texrender_destroy(_held[i]);
+                    _held[i] = 0;
+                }
+            }
+
             if (_effect != 0)
             {
                 Obs.gs_effect_destroy(_effect);
@@ -159,6 +225,12 @@ internal sealed unsafe class MakeupInstance : IDisposable
             {
                 Obs.gs_stagesurface_destroy(_surface);
                 _surface = 0;
+            }
+
+            if (_occTexture != 0)
+            {
+                Obs.gs_texture_destroy(_occTexture);
+                _occTexture = 0;
             }
 
             DestroyMasks();
@@ -197,9 +269,38 @@ internal sealed unsafe class MakeupInstance : IDisposable
         }
 
         _now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
-        _schedule.Picture(_now);
-        TakeFaces();
+        var pictures = Volatile.Read(ref _pictures);
+        var fresh = !Volatile.Read(ref _ownPictures) || pictures != _picturesSeen;
+        var paused = fresh && _now - _pictureAt > Pause;
+        if (fresh)
+        {
+            CountPicture();
+            _picturesSeen = pictures;
+            _pictureAt = _now;
+            _schedule.Picture(_now);
+            TakeFaces();
+        }
+
         ReadTap(settings);
+
+        // Held back, every draw shows the picture before the newest, so the delay never changes while the filter is on.
+        // After a pause the held pictures are from before it, so the first new one is shown straight away instead.
+        var holdBack = settings.HoldBack && Volatile.Read(ref _ownPictures);
+        if (!holdBack || paused || _heldWidth != _width || _heldHeight != _height)
+        {
+            ForgetHeld();
+            _heldWidth = _width;
+            _heldHeight = _height;
+        }
+
+        _keepSlot = holdBack && fresh ? (_heldNewest < 0 ? 0 : 1 - _heldNewest) : -1;
+        _showSlot = !holdBack ? -1
+            : fresh ? (_heldCount >= 1 ? _heldNewest : -1)
+            : (_heldCount >= 2 ? 1 - _heldNewest : -1);
+
+        // The look comes back before the next picture does, so a picture held back is usually shown with the look worked
+        // out from it, placed for the moment it came.
+        var shownAt = _showSlot < 0 ? _pictureAt : fresh ? _heldNewestAt : _heldOlderAt;
 
         var frame = _latest;
         if (frame.SourceWidth != _width || frame.SourceHeight != _height || _now - frame.CapturedAt > Stale)
@@ -207,15 +308,58 @@ internal sealed unsafe class MakeupInstance : IDisposable
             frame = FaceFrame.Empty;
         }
 
-        _count = _faceUniforms.Build(frame, _now, _faceFloats);
+        _count = _faceUniforms.Build(frame, shownAt, _faceFloats);
 
         if (Interlocked.Exchange(ref _forceLook, 0) != 0)
         {
             _schedule.Restart();
         }
 
-        _lookDue = _schedule.ShouldCapture(_staged, _worker.Busy);
-        return _count > 0 || _lookDue;
+        _lookDue = fresh && _schedule.ShouldCapture(_staged, _worker.Busy);
+        ReportHold(holdBack);
+        return holdBack || _count > 0 || _lookDue;
+    }
+
+    // Tells the microphones how long the camera is held back: one of its pictures. A webcam's pace drifts with the light, and
+    // a few milliseconds either way can't be heard, so they are only re-timed when the pace has really changed.
+    private void ReportHold(bool holdBack)
+    {
+        var milliseconds = holdBack && _cameraRate > 0 ? (int)Math.Round(1000 / _cameraRate) : 0;
+        if (milliseconds != 0 && _reportedMilliseconds != 0 && Math.Abs(milliseconds - _reportedMilliseconds) <= ReTimeMilliseconds)
+        {
+            milliseconds = _reportedMilliseconds;
+        }
+
+        if (milliseconds != 0 && _camera is null)
+        {
+            _camera = Utf8.ReadOrNull(Obs.obs_source_get_uuid(Obs.obs_filter_get_parent(_filter)));
+        }
+
+        _reportedMilliseconds = milliseconds;
+        HoldBackAudio.Report(this, _camera ?? "", milliseconds * 1_000_000L);
+    }
+
+    // How many pictures a second the camera sends, counted over a couple of seconds at a time and averaged.
+    private void CountPicture()
+    {
+        if (_rateFrom <= 0 || _now - _pictureAt > Pause)
+        {
+            _rateFrom = _now;
+            _rateCount = 0;
+            return;
+        }
+
+        _rateCount++;
+        var span = _now - _rateFrom;
+        if (span < 2)
+        {
+            return;
+        }
+
+        var measured = _rateCount / span;
+        _cameraRate = _cameraRate > 0 ? _cameraRate + 0.3 * (measured - _cameraRate) : measured;
+        _rateFrom = _now;
+        _rateCount = 0;
     }
 
     private void Draw(MakeupSettings settings)
@@ -227,11 +371,18 @@ internal sealed unsafe class MakeupInstance : IDisposable
         }
 
         // From here the source has to be drawn whatever happens, or it would blink out.
+        nint held = 0;
         try
         {
             if (_lookDue)
             {
                 TakeTap();
+            }
+
+            held = _showSlot >= 0 && _held[_showSlot] != 0 ? Obs.gs_texrender_get_texture(_held[_showSlot]) : 0;
+            if (_keepSlot >= 0)
+            {
+                KeepPicture(_keepSlot);
             }
 
             // libobs forgets every uniform and picture the moment a technique finishes, the tap's included, so the look is set after it.
@@ -243,7 +394,79 @@ internal sealed unsafe class MakeupInstance : IDisposable
             EngineLog.Current.Error(Category, "The makeup filter hit a problem and has switched itself off.", ex);
         }
 
-        Obs.obs_source_process_filter_tech_end(_filter, _effect, (uint)_width, (uint)_height, "Draw");
+        if (held != 0)
+        {
+            DrawHeld(held);
+        }
+        else
+        {
+            Obs.obs_source_process_filter_tech_end(_filter, _effect, (uint)_width, (uint)_height, "Draw");
+        }
+    }
+
+    // Copies the source's newest picture, as it is, into one of the two kept, and notes when it came.
+    private void KeepPicture(int slot)
+    {
+        if (_held[slot] == 0)
+        {
+            _held[slot] = Obs.gs_texrender_create(GsColorFormat.Rgba, GsZStencilFormat.None);
+            if (_held[slot] == 0)
+            {
+                return;
+            }
+        }
+
+        Obs.gs_texrender_reset(_held[slot]);
+        if (!Obs.gs_texrender_begin_with_color_space(_held[slot], (uint)_width, (uint)_height, GsColorSpace.Srgb))
+        {
+            return;
+        }
+
+        Obs.gs_ortho(0f, _width, 0f, _height, -100f, 100f);
+        Obs.gs_blend_state_push();
+        try
+        {
+            Obs.gs_blend_function(GsBlendType.One, GsBlendType.Zero);
+            Obs.obs_source_process_filter_tech_end(_filter, _effect, (uint)_width, (uint)_height, "Hold");
+        }
+        finally
+        {
+            Obs.gs_blend_state_pop();
+            Obs.gs_texrender_end(_held[slot]);
+        }
+
+        _heldOlderAt = _heldNewestAt;
+        _heldNewestAt = _pictureAt;
+        _heldNewest = slot;
+        _heldCount++;
+    }
+
+    // Draws a kept picture with the look on it, the way libobs draws a filter's own picture.
+    private void DrawHeld(nint texture)
+    {
+        var linear = Obs.gs_set_linear_srgb(false);
+        var framebuffer = Obs.gs_framebuffer_srgb_enabled();
+        Obs.gs_enable_framebuffer_srgb(false);
+        try
+        {
+            Obs.gs_effect_set_texture(_paramImage, texture);
+            while (Obs.gs_effect_loop(_effect, "Draw"))
+            {
+                Obs.gs_draw_sprite(texture, 0, (uint)_width, (uint)_height);
+            }
+        }
+        finally
+        {
+            Obs.gs_enable_framebuffer_srgb(framebuffer);
+            Obs.gs_set_linear_srgb(linear);
+        }
+    }
+
+    // Lets go of the kept pictures, so holding back starts again from the next one.
+    private void ForgetHeld()
+    {
+        _heldNewest = -1;
+        _heldCount = 0;
     }
 
     private void SetUniforms(MakeupSettings settings)
@@ -265,6 +488,8 @@ internal sealed unsafe class MakeupInstance : IDisposable
         {
             Obs.gs_effect_set_texture(_maskParams[i], _maskTextures[i]);
         }
+
+        Obs.gs_effect_set_texture(_paramOccluder, _occTexture);
     }
 
     // How many faces there are, the time, and the size of the small picture: the one thing the tap's own pass reads.
@@ -368,6 +593,40 @@ internal sealed unsafe class MakeupInstance : IDisposable
         {
             UploadMasks(frame.Planes);
         }
+
+        TakeCover();
+    }
+
+    // Puts the newest picture of what is in front of the face on the card, and takes it away again once nothing has
+    // refreshed it, so a hand that has gone doesn't leave a hole in the makeup.
+    private void TakeCover()
+    {
+        var cover = _worker.Cover;
+        if (cover is null || _occTexture == 0)
+        {
+            return;
+        }
+
+        if (cover.Take(ref _occSeen, _occBuffer, out _))
+        {
+            _occAt = _now;
+            UploadCover();
+            _occShown = true;
+        }
+        else if (_occShown && _now - _occAt > CoverStale)
+        {
+            Array.Clear(_occBuffer);
+            UploadCover();
+            _occShown = false;
+        }
+    }
+
+    private void UploadCover()
+    {
+        fixed (byte* pixels = _occBuffer)
+        {
+            Obs.gs_texture_set_image(_occTexture, pixels, OcclusionMap.Size, false);
+        }
     }
 
     // Only the mask pictures somebody reads are sent, and one that was read until now is sent once more, empty.
@@ -401,6 +660,13 @@ internal sealed unsafe class MakeupInstance : IDisposable
         _latest = FaceFrame.Empty;
         _faceUniforms.Reset();
         _staged = false;
+        if (_occShown && _occTexture != 0)
+        {
+            Array.Clear(_occBuffer);
+            UploadCover();
+        }
+
+        _occShown = false;
     }
 
     // When something is wrong, or there's nothing to draw, the source is drawn as it is.
@@ -451,7 +717,9 @@ internal sealed unsafe class MakeupInstance : IDisposable
         _paramFaces = Obs.gs_effect_get_param_by_name(effect, "faces");
         _paramFrameInfo = Obs.gs_effect_get_param_by_name(effect, "frameInfo");
         _paramMisc = Obs.gs_effect_get_param_by_name(effect, "misc");
-        var missing = _paramLook == 0 || _paramFaces == 0 || _paramFrameInfo == 0 || _paramMisc == 0;
+        _paramOccluder = Obs.gs_effect_get_param_by_name(effect, "occluder");
+        _paramImage = Obs.gs_effect_get_param_by_name(effect, "image");
+        var missing = _paramLook == 0 || _paramFaces == 0 || _paramFrameInfo == 0 || _paramMisc == 0 || _paramOccluder == 0 || _paramImage == 0;
         for (var i = 0; i < MaskAtlas.Pictures; i++)
         {
             _maskParams[i] = Obs.gs_effect_get_param_by_name(effect, "mask" + (char)('A' + i));
@@ -468,6 +736,18 @@ internal sealed unsafe class MakeupInstance : IDisposable
         _effect = effect;
         var milliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         EngineLog.Current.Info(Category, $"The video effect compiled in {milliseconds:0} ms.");
+
+        // Nothing is in front of the face until the first look says so.
+        _occTexture = Obs.gs_texture_create(OcclusionMap.Size, OcclusionMap.Size, GsColorFormat.R8, 1, null, ObsConst.GsDynamic);
+        if (_occTexture == 0)
+        {
+            Fail("The makeup filter couldn't make the picture of what is in front of the face.");
+            return false;
+        }
+
+        Array.Clear(_occBuffer);
+        UploadCover();
+        _occShown = false;
 
         // The masks start out empty, so the effect never reads whatever the graphics card had lying about.
         Array.Fill(_filled, true);

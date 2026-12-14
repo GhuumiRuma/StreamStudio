@@ -300,6 +300,7 @@ internal sealed unsafe class SceneCollection : IDisposable
 
                 audio.Add(source);
                 using var device = new DataRef(Obs.obs_save_source(source));
+                Makeup.HoldBackAudio.Unapply(device.Handle);
                 Obs.obs_data_set_obj(save, key, device);
             }
 
@@ -308,6 +309,7 @@ internal sealed unsafe class SceneCollection : IDisposable
             try
             {
                 arrays.Sources = Obs.obs_save_sources_filtered(&KeepInSources, GCHandle.ToIntPtr(handle));
+                Makeup.HoldBackAudio.UnapplyAll(arrays.Sources);
                 arrays.Groups = Obs.obs_data_array_create();
                 Obs.obs_enum_scenes(&SaveScene, GCHandle.ToIntPtr(handle));
                 Obs.obs_data_set_array(save, "sources", arrays.Sources);

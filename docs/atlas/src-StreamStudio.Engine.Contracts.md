@@ -14,7 +14,7 @@
 | File | How to read it |
 |---|---|
 | [FaceLook.cs](../../src/StreamStudio.Engine.Contracts/FaceLooks/FaceLook.cs) | A makeup and touch-up look: which effects are on and how each one is set. It reads and writes the same JSON file as ReelForge's editor ( kind "face-look", version 1), so a look made in one app works in the other. Declares FaceLookWho, FaceLook. |
-| [FaceLookPresets.cs](../../src/StreamStudio.Engine.Contracts/FaceLooks/FaceLookPresets.cs) | The looks both apps ship. A preset replaces the whole look; anything it doesn't list is off with its defaults. The figures match ReelForge's presets exactly. Declares FaceLookPreset, FaceLookPresets. |
+| [FaceLookPresets.cs](../../src/StreamStudio.Engine.Contracts/FaceLooks/FaceLookPresets.cs) | The looks both apps ship. A preset replaces the whole look; anything it doesn't list is off with its defaults. The figures match ReelForge's presets, apart from the lash styles, lower lashes and waterline, which only this app has. Declares FaceLookPreset, FaceLookPresets. |
 | [FaceLookSchema.cs](../../src/StreamStudio.Engine.Contracts/FaceLooks/FaceLookSchema.cs) | Every setting of a face look. The look file, the controls in both apps and the live video effect are all built from this one list, so a setting only has to be described here. The names are the keys of the shared JSON file. Declares FaceLookGroup, FaceLookFieldKind, FaceLookField, FaceLookFeature, FaceLookSchema. |
 | [MakeupFilterSettings.cs](../../src/StreamStudio.Engine.Contracts/FaceLooks/MakeupFilterSettings.cs) | The makeup filter's own settings in the video engine: the video-filter kind, the names of its settings and what they may be. The app writes them and the engine reads them, so both use these. Declares MakeupFilterSettings. |
 

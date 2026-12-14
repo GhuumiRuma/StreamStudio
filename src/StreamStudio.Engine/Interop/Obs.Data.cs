@@ -65,6 +65,9 @@ internal static unsafe partial class Obs
     internal static partial void obs_data_set_default_double(nint data, string name, double val);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void obs_data_set_default_bool(nint data, string name, [MarshalAs(UnmanagedType.U1)] bool val);
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial void obs_data_set_default_string(nint data, string name, string? val);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]

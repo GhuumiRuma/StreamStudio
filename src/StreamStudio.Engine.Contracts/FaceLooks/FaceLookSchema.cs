@@ -236,12 +236,27 @@ public static class FaceLookSchema
                 Strength("opacity", "Strength", "How dark the liner is.", 0.7),
                 Amount("thickness", "Thickness", "How thick the line is.", 0.4),
                 Amount("wing", "Wing", "How long the flick at the outer corner is.", 0.3),
+                Amount("wingAngle", "Wing angle", "How steeply the flick points up: low sweeps out flat, high lifts it toward the end of your eyeshadow.", 0.25),
             ]),
-            ("lashes", "Lashes", "Longer, darker lashes.", FaceLookGroup.Makeup,
+            ("waterline", "Waterline", "A line of colour along the inner edge of your lower lid.", FaceLookGroup.Makeup,
+            [
+                Colour("color", "Colour", "The colour of the line.", "#2B2022"),
+                Strength("opacity", "Strength", "How strong the line is.", 0.6),
+                Amount("length", "Length", "How much of the lower lid it covers, from the outer corner. Short lines fade away at the end.", 1),
+            ]),
+            ("lashes", "Lashes", "Longer, darker upper lashes.", FaceLookGroup.Makeup,
             [
                 Colour("color", "Colour", "The colour of the lashes.", "#121010"),
                 Strength("opacity", "Strength", "How dark the lashes are.", 0.5),
                 Amount("length", "Length", "How long the lashes are.", 0.4),
+                Choice("style", "Style", "The kind of lashes, like the ones you can buy.", "natural",
+                    ["natural", "wispy", "doll", "cat", "volume"], ["Natural", "Wispy", "Doll", "Cat eye", "Volume"]),
+            ]),
+            ("lowerLashes", "Lower lashes", "Lashes along the bottom lid.", FaceLookGroup.Makeup,
+            [
+                Colour("color", "Colour", "The colour of the lower lashes.", "#121010"),
+                Strength("opacity", "Strength", "How dark the lower lashes are.", 0.45),
+                Amount("length", "Length", "How long the lower lashes are.", 0.4),
             ]),
             ("brows", "Eyebrows", "Fuller, darker eyebrows.", FaceLookGroup.Makeup,
             [

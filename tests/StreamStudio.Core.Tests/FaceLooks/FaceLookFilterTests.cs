@@ -11,15 +11,32 @@ public sealed class FaceLookFilterTests
     private static JsonElement Json(JsonNode node) => JsonDocument.Parse(node.ToJsonString()).RootElement.Clone();
 
     [Fact]
-    public void The_settings_hold_the_look_as_text_and_the_two_tracking_numbers()
+    public void The_settings_hold_the_look_as_text_the_two_tracking_numbers_and_whether_the_camera_is_held_back()
     {
         var settings = Json(FaceLookFilter.Settings(FaceLookPresets.Create("Glam")!, 0.8, 12));
 
-        Assert.Equal(["look", "steadiness", "rate"], settings.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["look", "steadiness", "rate", "holdBack"], settings.EnumerateObject().Select(p => p.Name));
         Assert.Equal(JsonValueKind.String, settings.GetProperty("look").ValueKind);
         Assert.Equal(JsonValueKind.Number, settings.GetProperty("steadiness").ValueKind);
         Assert.Equal(JsonValueKind.Number, settings.GetProperty("rate").ValueKind);
+        Assert.Equal(JsonValueKind.True, settings.GetProperty("holdBack").ValueKind);
         Assert.True(FaceLook.TryParse(settings.GetProperty("look").GetString(), out _));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Holding_the_camera_back_is_read_back_as_given(bool holdBack)
+    {
+        var settings = Json(FaceLookFilter.Settings(new FaceLook(), 0.5, 30, holdBack));
+
+        Assert.Equal(holdBack, FaceLookFilter.HoldBackFrom(settings));
+    }
+
+    [Fact]
+    public void A_filter_saved_before_there_was_a_choice_holds_the_camera_back()
+    {
+        Assert.True(FaceLookFilter.HoldBackFrom(Json(new JsonObject { ["look"] = "{}", ["steadiness"] = 0.5, ["rate"] = 30 })));
     }
 
     [Fact]

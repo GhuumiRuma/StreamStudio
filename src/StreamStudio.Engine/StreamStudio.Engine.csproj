@@ -35,12 +35,14 @@
     <ProjectReference Include="..\StreamStudio.Engine.Contracts\StreamStudio.Engine.Contracts.csproj" />
   </ItemGroup>
 
-  <!-- The face models behind makeup and touch-up (Google's MediaPipe BlazeFace detector and Face Landmarker, as
-       ONNX files from yakhyo/mediapipe-face-mesh-onnx, Apache-2.0). They sit inside the engine, so a look needs
+  <!-- The models behind makeup and touch-up (Google's MediaPipe BlazeFace detector and Face Landmarker, as
+       ONNX files from yakhyo/mediapipe-face-mesh-onnx, and MediaPipe's multi-class selfie segmenter as ONNX from
+       senty-au/selfie_multiclass_256x256-ONNX; all Apache-2.0). They sit inside the engine, so a look needs
        nothing downloaded. FaceModelFiles checks each one's SHA-256 before it is loaded. -->
   <ItemGroup>
     <EmbeddedResource Include="Makeup\Models\face_detection_short_range.onnx" LogicalName="face_detection_short_range.onnx" />
     <EmbeddedResource Include="Makeup\Models\face_landmarker_Nx3x256x256.onnx" LogicalName="face_landmarker_Nx3x256x256.onnx" />
+    <EmbeddedResource Include="Makeup\Models\selfie_multiclass_256x256.onnx" LogicalName="selfie_multiclass_256x256.onnx" />
   </ItemGroup>
 
   <!-- ONNX Runtime isn't built for trimming, and reaches its own types through native callbacks. -->

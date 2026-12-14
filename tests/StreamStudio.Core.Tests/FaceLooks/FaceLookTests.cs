@@ -27,8 +27,10 @@ public sealed class FaceLookTests
         "makeup.browSides: color opacity",
         "makeup.lips: color opacity finish gloss liner linerColor fullness",
         "makeup.eyeshadow: color color2 opacity shimmer spread innerColor innerAmount cornerColor cornerAmount",
-        "makeup.eyeliner: color opacity thickness wing",
-        "makeup.lashes: color opacity length",
+        "makeup.eyeliner: color opacity thickness wing wingAngle",
+        "makeup.waterline: color opacity length",
+        "makeup.lashes: color opacity length style",
+        "makeup.lowerLashes: color opacity length",
         "makeup.brows: color opacity thickness",
     ];
 
@@ -278,7 +280,8 @@ public sealed class FaceLookTests
         string[] unscaled =
         [
             "smoothing.texture", "blush.size", "blush.lift", "eyeshadow.spread",
-            "eyeliner.thickness", "eyeliner.wing", "lashes.length", "brows.thickness", "highlight.softness",
+            "eyeliner.thickness", "eyeliner.wing", "eyeliner.wingAngle", "lashes.length", "brows.thickness", "highlight.softness",
+            "waterline.length", "lowerLashes.length",
         ];
 
         var plain = FaceLookSchema.Features
@@ -509,7 +512,7 @@ public sealed class FaceLookTests
     public void Every_setting_is_described_consistently()
     {
         Assert.Equal(8, FaceLookSchema.In(FaceLookGroup.TouchUp).Count());
-        Assert.Equal(10, FaceLookSchema.In(FaceLookGroup.Makeup).Count());
+        Assert.Equal(12, FaceLookSchema.In(FaceLookGroup.Makeup).Count());
         Assert.Equal(FaceLookSchema.FieldCount, FaceLookSchema.Features.SelectMany(f => f.Fields).Select(f => f.Index).Distinct().Count());
         Assert.Equal(Enumerable.Range(0, FaceLookSchema.FieldCount), FaceLookSchema.Features.SelectMany(f => f.Fields).Select(f => f.Index));
         Assert.Equal(FaceLookSchema.Features.Count, FaceLookSchema.Features.Select(f => f.Key).Distinct().Count());
