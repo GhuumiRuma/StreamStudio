@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.App.Shell.Windows;
 using StreamStudio.Core.Hotkeys;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Sounds;
 using StreamStudio.Core.Studio;
@@ -13,10 +14,11 @@ namespace StreamStudio.App.Shell;
 /// when it closes.
 /// </summary>
 internal sealed class WpfSoundboardWindowHost(
-    IStudioStateProvider studio,
+    IStudioService studio,
     IStudioEvents events,
     ISettingsService settings,
     ISoundKeys keys,
+    IOfflineRecording recording,
     TimeProvider time,
     ILoggerFactory loggers)
     : ReconcilingWindowHost<GameSoundboardWindow, bool>(loggers.CreateLogger<WpfSoundboardWindowHost>(), "soundboard window"), ISoundboardWindowHost
@@ -28,7 +30,7 @@ internal sealed class WpfSoundboardWindowHost(
 
     protected override GameSoundboardWindow Create(bool state)
     {
-        _model = new SoundboardWindowModel(studio, events, settings, keys, time, loggers.CreateLogger<SoundboardWindowModel>());
+        _model = new SoundboardWindowModel(studio, events, settings, keys, recording, time, loggers.CreateLogger<SoundboardWindowModel>());
         return new GameSoundboardWindow(_model, settings, loggers.CreateLogger<GameSoundboardWindow>());
     }
 

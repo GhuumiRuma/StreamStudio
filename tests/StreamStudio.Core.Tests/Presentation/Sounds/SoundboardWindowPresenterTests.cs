@@ -1,6 +1,7 @@
 using System.Globalization;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Presentation.Sounds;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Tests.Presentation.Sounds;
@@ -34,6 +35,33 @@ public sealed class SoundboardWindowPresenterTests
         var removed = SoundboardWindowPresenter.View(state, "b1", SoundKeysState.Off, Now);
         Assert.Null(removed.Sounds[0].GroupId);
         Assert.Equal("#7C3AED", removed.Sounds[0].Color);
+    }
+
+    [Fact]
+    public void Recording_follows_the_local_video_recorder_and_only_redraws_for_visible_state()
+    {
+        var idle = SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now, new OfflineRecordingStatus());
+        var recording = SoundboardWindowPresenter.View(
+            HerBoards(),
+            "b1",
+            SoundKeysState.Off,
+            Now,
+            new OfflineRecordingStatus(StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(17), Paused: false));
+        var paused = SoundboardWindowPresenter.RecordingView(
+            new OfflineRecordingStatus(StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(17), Paused: true));
+        var failed = SoundboardWindowPresenter.RecordingView(
+            new OfflineRecordingStatus(StreamRecordingPhase.Failed, Problem: "Check the video engine, then try again."));
+
+        Assert.Equal(new SoundboardRecordingView("Record", "Start video recording", null, false, false, false), idle.Recording);
+        Assert.Equal(
+            new SoundboardRecordingView("Stop 0:17", "Stop video recording", "Recording · 0:17", true, false, false),
+            recording.Recording);
+        Assert.Equal("Paused · 0:17", paused.Detail);
+        Assert.Equal(("Try again", "Check the video engine, then try again.", true), (failed.Label, failed.Detail, failed.IsProblem));
+        Assert.NotEqual(idle, recording);
+        Assert.NotEqual(
+            SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now, new OfflineRecordingStatus(StreamRecordingPhase.Starting)),
+            recording);
     }
 
     [Fact]
@@ -151,6 +179,7 @@ public sealed class SoundboardWindowPresenterTests
         Assert.True(first == again);
         Assert.Equal(first.GetHashCode(), again.GetHashCode());
         Assert.Equal(first, unseen);
+        Assert.Equal(first.GetHashCode(), unseen.GetHashCode());
     }
 
     [Fact]

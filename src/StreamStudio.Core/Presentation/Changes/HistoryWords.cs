@@ -49,6 +49,7 @@ public static class HistoryWords
     public const string RenamedSound = "Renamed a sound";
     public const string ChangedSoundEmoji = "Changed a sound’s emoji";
     public const string MovedSoundToAnotherGroup = "Moved a sound to another group";
+    public const string ReorderedSound = "Changed a sound's place";
     public const string ChangedSoundColour = "Changed a sound’s colour";
     public const string ChangedSoundVolume = "Changed a sound’s volume";
     public const string ChangedSoundShortcut = "Changed a sound’s shortcut";

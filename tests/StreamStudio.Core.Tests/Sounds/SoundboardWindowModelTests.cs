@@ -2,7 +2,9 @@ using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Hotkeys;
+using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Presentation.Sounds;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Storage;
@@ -19,6 +21,7 @@ public sealed class SoundboardWindowModelTests
     private readonly FakeEvents _events = new();
     private readonly InMemorySettings _settings = new();
     private readonly FakeKeys _keys = new();
+    private readonly FakeRecording _recording = new();
     private readonly FakeTimeProvider _time = new(DateTimeOffset.Parse("2026-10-23T19:30:00-07:00", CultureInfo.InvariantCulture));
 
     [Fact]
@@ -112,6 +115,68 @@ public sealed class SoundboardWindowModelTests
 
         Assert.Equal(1, _events.StopAlls);
         Assert.Empty(_events.Played);
+    }
+
+    [Fact]
+    public void A_sound_can_be_dragged_to_another_group_and_put_before_a_sound()
+    {
+        _studio.Update(StudioAreas.Soundboards, state =>
+        {
+            var board = state.Soundboards[0];
+            board.Groups.Add(new SoundGroup { Id = "g1", Name = "One" });
+            board.Groups.Add(new SoundGroup { Id = "g2", Name = "Two" });
+            board.Sounds[0].GroupId = "g1";
+            board.Sounds[1].GroupId = "g2";
+        });
+        using var model = NewModel();
+        var updates = _studio.Updates;
+
+        Assert.True(model.MoveSound("s1", "g2", "s2"));
+
+        var board = model.View;
+        Assert.Equal("g2", board.Sounds[0].GroupId);
+        Assert.Equal(["s1", "s2"], model.View.Sounds.Where(s => s.GroupId == "g2").Select(s => s.Id).ToArray());
+        Assert.Equal(HistoryWords.MovedSoundToAnotherGroup, Assert.Single(_studio.Descriptions.Skip(updates)));
+        Assert.Equal(updates + 1, _studio.Updates);
+    }
+
+    [Fact]
+    public void A_sound_can_be_reordered_without_becoming_part_of_another_group()
+    {
+        _studio.Update(StudioAreas.Soundboards, state =>
+        {
+            var board = state.Soundboards[0];
+            board.Groups.Add(new SoundGroup { Id = "g", Name = "Funny" });
+            board.Sounds[0].GroupId = "g";
+            board.Sounds[1].GroupId = "g";
+        });
+        using var model = NewModel();
+        var updates = _studio.Updates;
+
+        Assert.True(model.MoveSound("s2", "g", "s1"));
+
+        Assert.Equal(["s2", "s1"], model.View.Sounds.Select(s => s.Id).ToArray());
+        Assert.Equal(HistoryWords.ReorderedSound, Assert.Single(_studio.Descriptions.Skip(updates)));
+        Assert.False(model.MoveSound("s2", "g", "s2"));
+        Assert.False(model.MoveSound("s2", "missing", null));
+        Assert.Equal(updates + 1, _studio.Updates);
+    }
+
+    [Fact]
+    public async Task Its_record_button_starts_or_stops_the_local_video_recording()
+    {
+        using var model = NewModel();
+        var changes = 0;
+        model.Changed += (_, _) => changes++;
+
+        await model.ToggleRecordingAsync();
+        Assert.Equal(1, _recording.Toggles);
+
+        _recording.Set(new OfflineRecordingStatus(StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(17)));
+
+        Assert.Equal(("Stop 0:17", "Recording · 0:17"), (model.View.Recording.Label, model.View.Recording.Detail));
+        Assert.True(model.View.Recording.Active);
+        Assert.Equal(1, changes);
     }
 
     [Fact]
@@ -282,7 +347,7 @@ public sealed class SoundboardWindowModelTests
     }
 
     [Fact]
-    public void Once_it_is_closed_it_stops_listening_and_never_redraws()
+    public async Task Once_it_is_closed_it_stops_listening_and_never_redraws()
     {
         var model = NewModel();
         var changes = 0;
@@ -292,9 +357,12 @@ public sealed class SoundboardWindowModelTests
 
         Assert.False(_studio.HasListeners);
         Assert.False(_keys.HasListeners);
+        Assert.False(_recording.HasListeners);
         _studio.Current.Soundboards[0].Sounds[0].Name = "Big air horn";
         Assert.False(model.Refresh());
         model.SelectBoard("b2");
+        await model.ToggleRecordingAsync();
+        Assert.Equal(0, _recording.Toggles);
         Assert.Equal(0, changes);
         Assert.Equal(0, _settings.Updates);
         Assert.Equal("b1", model.View.BoardId);
@@ -305,15 +373,16 @@ public sealed class SoundboardWindowModelTests
     {
         var log = NullLogger.Instance;
 
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(null!, _events, _settings, _keys, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, null!, _settings, _keys, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, null!, _keys, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, null!, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, null!, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, _time, null!));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(null!, _events, _settings, _keys, _recording, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, null!, _settings, _keys, _recording, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, null!, _keys, _recording, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, null!, _recording, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, null!, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, _recording, null!, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, _recording, _time, null!));
     }
 
-    private SoundboardWindowModel NewModel() => new(_studio, _events, _settings, _keys, _time, NullLogger.Instance);
+    private SoundboardWindowModel NewModel() => new(_studio, _events, _settings, _keys, _recording, _time, NullLogger.Instance);
 
     private static StudioState ThreeBoards() => new()
     {
@@ -374,5 +443,36 @@ public sealed class SoundboardWindowModelTests
         public void StartTest() => Starts++;
 
         public void StopTest() => Stops++;
+    }
+
+    private sealed class FakeRecording : IOfflineRecording
+    {
+        public OfflineRecordingStatus Status { get; private set; } = new();
+
+        public int Toggles { get; private set; }
+
+        public bool HasListeners => Changed is not null;
+
+        public event EventHandler? Changed;
+
+        public void Set(OfflineRecordingStatus status)
+        {
+            Status = status;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task ToggleAsync(CancellationToken cancellationToken = default)
+        {
+            Toggles++;
+            return Task.CompletedTask;
+        }
+
+        public Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<TimeSpan?> MarkAsync(CancellationToken cancellationToken = default) => Task.FromResult<TimeSpan?>(null);
     }
 }
