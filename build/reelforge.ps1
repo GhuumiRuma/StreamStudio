@@ -22,7 +22,7 @@ if ((Test-Path (Join-Path $dist 'index.html')) -and (Test-Path $stamp) -and (Get
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 if (-not (Test-Path (Join-Path $source 'package.json'))) {
     $zip = Join-Path $work "$revision.zip"
-    Invoke-WebRequest "https://codeload.github.com/GhuumiRuma/reelforge/zip/$revision" -OutFile $zip
+    Invoke-WebRequest "https://codeload.github.com/ghuumi/reelforge/zip/$revision" -OutFile $zip
     Expand-Archive -LiteralPath $zip -DestinationPath $work -Force
     Remove-Item -LiteralPath $zip -Force
 }
@@ -51,7 +51,7 @@ if ([regex]::Matches($text, [regex]::Escape($serviceWorkerAnchor)).Count -ne 1) 
 # ReelForge's auto-captions would otherwise (1) fetch the speech engine from a public CDN, with no integrity check,
 # and (2) fetch each speech model from its host's moving "main" branch. ReelForgeCaptionGuards.ts makes captions
 # use the engine already bundled with the editor and fetch only the reviewed version of each model. Anything
-# unexpected stops the build so the change gets looked at. The lasting fix belongs upstream in GhuumiRuma/reelforge.
+# unexpected stops the build so the change gets looked at. The lasting fix belongs upstream in ghuumi/reelforge.
 $captions = Join-Path $source 'src\engine\captions.worker.ts'
 $captionsOriginal = Join-Path $source 'captions.worker.ts.orig'
 if (-not (Test-Path -LiteralPath $captionsOriginal)) {

@@ -43,7 +43,7 @@ public static class TwitchLinks
     /// Stream Studio's privacy notice (PRIVACY.md in its GitHub project, on the default branch). Twitch asks every app to keep
     /// a public one. A fork points this at its own copy.
     /// </summary>
-    public const string PrivacyNotice = "https://github.com/GhuumiRuma/StreamStudio/blob/HEAD/PRIVACY.md";
+    public const string PrivacyNotice = "https://github.com/ghuumi/StreamStudio/blob/HEAD/PRIVACY.md";
 
     /// <summary>
     /// The address where she approves the sign-in, only when it's an https address on twitch.tv or www.twitch.tv

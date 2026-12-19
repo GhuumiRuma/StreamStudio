@@ -9,16 +9,16 @@ Produce one versioned, app-neutral manifest that can describe:
 - a ReelForge project with all source-media dependencies; and
 - a conflict base so project saves cannot silently overwrite one another.
 
-Slice 0 does not sign in, upload, register Azure resources, change privacy claims in a shipped build, or add cloud UI. (Later slices on the `ghuumiruma-cloud-library-uploads` branch add the broker, upload client, sync engine, sign-in, the Cloud library page and the privacy notice.)
+Slice 0 does not sign in, upload, register Azure resources, change privacy claims in a shipped build, or add cloud UI. (Later slices on the `ghuumi-cloud-library-uploads` branch add the broker, upload client, sync engine, sign-in, the Cloud library page and the privacy notice.)
 The current local behavior must remain unchanged.
 
 ## Pinned baselines
 
 | Repository | Revision | Meaning |
 |---|---|---|
-| `GhuumiRuma/StreamStudio` | `8120fcc` | StreamStudio worktree baseline for this slice. |
-| `GhuumiRuma/reelforge` | `2a1f7788618538fcfcfca06b786e6fbcd93d9612` | Standalone/current project serializer baseline used for the compatibility fixture. |
-| `GhuumiRuma/reelforge` | `bf4333ae27c0bc75c84cbf17dd30eb733d36bda3` | Revision currently downloaded and bundled by `build/reelforge.ps1`. |
+| `ghuumi/StreamStudio` | `8120fcc` | StreamStudio worktree baseline for this slice. |
+| `ghuumi/reelforge` | `2a1f7788618538fcfcfca06b786e6fbcd93d9612` | Standalone/current project serializer baseline used for the compatibility fixture. |
+| `ghuumi/reelforge` | `bf4333ae27c0bc75c84cbf17dd30eb733d36bda3` | Revision currently downloaded and bundled by `build/reelforge.ps1`. |
 
 The bundled revision is the desktop compatibility baseline even if the standalone ReelForge `main` branch is newer.
 Before Slice 2, the embed pin and the new portable-project reader must be brought to the same tested ReelForge commit.

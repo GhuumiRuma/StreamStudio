@@ -79,7 +79,7 @@ loads OBS's libobs.
 
 ### Embedded ReelForge editor
 
-The owner's [ReelForge](https://github.com/GhuumiRuma/reelforge) is built at commit
+The owner's [ReelForge](https://github.com/ghuumi/reelforge) is built at commit
 `bf4333ae27c0bc75c84cbf17dd30eb733d36bda3` and included locally, with a Stream Studio file-import bridge.
 ReelForge's licence and third-party notices are included at `reelforge\LICENSE` and
 `reelforge\THIRD_PARTY_NOTICES.md`; its dependency lockfile and dependency licence texts are included in

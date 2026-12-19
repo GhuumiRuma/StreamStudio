@@ -25,7 +25,7 @@
     Needs the GitHub CLI (gh), signed in as the repository's owner (gh auth login).
 
 .PARAMETER Repo
-    owner/name of the repository. Defaults to GhuumiRuma/StreamStudio.
+    owner/name of the repository. Defaults to ghuumi/StreamStudio.
 
 .PARAMETER Apply
     Switch on what's missing. Add -WhatIf to see exactly what would be sent to GitHub, without changing anything.
@@ -39,7 +39,7 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [ValidatePattern('^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')]
-    [string]$Repo = 'GhuumiRuma/StreamStudio',
+    [string]$Repo = 'ghuumi/StreamStudio',
     [switch]$Apply
 )
 

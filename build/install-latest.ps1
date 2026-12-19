@@ -32,7 +32,7 @@ param(
     [string]$Release = 'latest',
 
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$')]
-    [string]$Repository = 'GhuumiRuma/StreamStudio',
+    [string]$Repository = 'ghuumi/StreamStudio',
 
     [switch]$Force
 )
