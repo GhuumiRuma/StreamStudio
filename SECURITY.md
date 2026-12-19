@@ -70,7 +70,7 @@ To check a file you downloaded, for example `StreamStudio-win-Setup.exe`, open *
 2. **Check GitHub's record** (stronger: it proves this repository built the file, not just that the file wasn't damaged). You need the free [GitHub CLI](https://cli.github.com):
 
    ```powershell
-   gh attestation verify .\StreamStudio-win-Setup.exe --repo GhuumiRuma/StreamStudio
+   gh attestation verify .\StreamStudio-win-Setup.exe --repo ghuumi/StreamStudio
    ```
 
    It should say the verification succeeded. If either check fails, **don't run the file**, and [tell us privately](#found-a-security-problem-tell-us-privately).

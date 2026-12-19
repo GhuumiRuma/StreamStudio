@@ -699,7 +699,7 @@ its decoder, filter, and encoder pools are each limited to two threads and it ca
 streaming. Your full recording is never trimmed or replaced.
 
 Open **Editing** in the sidebar, then **Edit in ReelForge**. The real
-[ReelForge editor](https://github.com/GhuumiRuma/reelforge) is included in Stream Studio and opens in its
+[ReelForge editor](https://github.com/ghuumi/reelforge) is included in Stream Studio and opens in its
 own in-app window, with the selected recording already on its timeline. Trim, split, add captions, text
 and music, change the canvas shape, and export there. Editing is offered after streaming so it does not
 compete with the live picture. **Open ReelForge** opens its project library; **Open a recording or clip**
@@ -3536,7 +3536,7 @@ to set up its **release** approval (it also switches on the repository's other G
 
 A GitHub-hosted Actions runner cannot install software on your PC. The **Install Stream Studio**
 workflow is available as an organization/enterprise deployment pattern, but a self-hosted runner is
-not currently an approved default for this repository. `GhuumiRuma/StreamStudio` is a user-owned public
+not currently an approved default for this repository. `ghuumi/StreamStudio` is a user-owned public
 repository, where GitHub runner groups are unavailable. A label such as `streamstudio-deploy` is only
 job routing: it does **not** authorize which repository workflows can run as the PC's user. Do not
 register a repository-level runner or run this workflow against one here.

@@ -222,5 +222,5 @@ public sealed class CloudAccountStore : ICloudAccountStore
 
 public static class CloudLibraryLinks
 {
-    public const string SetupGuide = "https://github.com/GhuumiRuma/StreamStudio/blob/HEAD/MANUAL.md#keep-a-private-copy-in-your-own-cloud-library";
+    public const string SetupGuide = "https://github.com/ghuumi/StreamStudio/blob/HEAD/MANUAL.md#keep-a-private-copy-in-your-own-cloud-library";
 }
