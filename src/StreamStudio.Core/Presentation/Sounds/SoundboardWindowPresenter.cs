@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using StreamStudio.Core.Hotkeys;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Presentation.Sounds;
@@ -14,6 +15,9 @@ public sealed record SoundGroupView(string Id, string Name, string Color);
 
 /// <summary>One of her boards, to switch to.</summary>
 public sealed record SoundboardTabView(string Id, string Name, bool Selected);
+
+/// <summary>The pop-out soundboard's compact start/stop control for a local video recording.</summary>
+public sealed record SoundboardRecordingView(string Label, string Name, string? Detail, bool Active, bool Busy, bool IsProblem);
 
 /// <summary>
 /// Everything the pop-out soundboard shows. Two views are equal when the window would look the same, so it only
@@ -35,19 +39,26 @@ public sealed record SoundboardWindowView(
 {
     public IReadOnlyList<SoundGroupView> Groups { get; init; } = [];
 
+    public SoundboardRecordingView Recording { get; init; } =
+        new("Record", "Start video recording", null, false, false, false);
+
     public bool Equals(SoundboardWindowView? other) =>
         other is not null
         && Boards.SequenceEqual(other.Boards)
         && BoardId == other.BoardId
         && Sounds.SequenceEqual(other.Sounds)
         && Groups.SequenceEqual(other.Groups)
+        && Recording == other.Recording
         && Empty == other.Empty
         && KeysStatus == other.KeysStatus
         && ShowsTest == other.ShowsTest
         && TestLabel == other.TestLabel
         && Testing == other.Testing;
 
-    public override int GetHashCode() => HashCode.Combine(Boards.Count, BoardId, Sounds.Count, Empty, KeysStatus, ShowsTest, TestLabel, Testing);
+    public override int GetHashCode() => HashCode.Combine(
+        HashCode.Combine(Boards.Count, BoardId, Sounds.Count, Empty, KeysStatus, ShowsTest, TestLabel, Testing),
+        Groups.Count,
+        Recording);
 }
 
 /// <summary>The words and buttons of the pop-out soundboard (0.10.0).</summary>
@@ -93,7 +104,12 @@ public static class SoundboardWindowPresenter
 
     /// <summary>Everything the window shows right now.</summary>
     /// <param name="savedBoardId">The board she picked in the window, or null.</param>
-    public static SoundboardWindowView View(StudioState state, string? savedBoardId, SoundKeysState keys, DateTimeOffset now)
+    public static SoundboardWindowView View(
+        StudioState state,
+        string? savedBoardId,
+        SoundKeysState keys,
+        DateTimeOffset now,
+        OfflineRecordingStatus? recording = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(keys);
@@ -119,7 +135,44 @@ public static class SoundboardWindowPresenter
             SoundKeysPresenter.ShortStatus(keys, now, hasKeys),
             SoundKeysPresenter.ShowsTest(keys, hasKeys),
             SoundKeysPresenter.TestButtonLabel(keys),
-            keys.Testing) { Groups = groups };
+            keys.Testing)
+        {
+            Groups = groups,
+            Recording = RecordingView(recording ?? new OfflineRecordingStatus()),
+        };
+    }
+
+    /// <summary>A recording control that follows the recorder whether it was started here, on Record, or with a key.</summary>
+    public static SoundboardRecordingView RecordingView(OfflineRecordingStatus status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        var clock = DurationText.Clock(status.Elapsed);
+        return status.Phase switch
+        {
+            StreamRecordingPhase.Starting => new("Starting…", "Starting video recording", "Starting your recording…", true, true, false),
+            StreamRecordingPhase.Recording => new(
+                $"Stop {clock}",
+                "Stop video recording",
+                $"{(status.Paused ? "Paused" : "Recording")} · {clock}" + (status.Problem is null ? "" : $" · {status.Problem}"),
+                true,
+                false,
+                status.Problem is not null),
+            StreamRecordingPhase.Finishing => new("Saving…", "Saving video recording", "Saving your video…", true, true, false),
+            StreamRecordingPhase.Failed => new(
+                "Try again",
+                "Try starting video recording again",
+                status.Problem ?? "Recording needs attention.",
+                false,
+                false,
+                true),
+            _ => new(
+                "Record",
+                "Start video recording",
+                status.FilePath is null ? null : $"Video saved · {clock}",
+                false,
+                false,
+                false),
+        };
     }
 
     /// <summary>A sound's key in words, or "Not set". A key that can't be read shows as she typed it.</summary>

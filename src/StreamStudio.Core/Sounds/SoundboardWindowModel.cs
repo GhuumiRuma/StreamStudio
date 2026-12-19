@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
 using StreamStudio.Core.Hotkeys;
+using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Presentation.Sounds;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Studio;
 
@@ -9,15 +11,16 @@ namespace StreamStudio.Core.Sounds;
 
 /// <summary>
 /// What the open pop-out soundboard shows and does. It works out what to show again only when something it shows
-/// changed (her sounds, or whether her keys are on), and says so only when the result is different, so the window only
-/// redraws then. While she's testing her keys, the window calls <see cref="Refresh"/> once a second for the countdown.
+/// changed (her sounds, sound keys, or local video recording), and says so only when the result is different, so the
+/// window only redraws then. While she's testing her keys, the window calls <see cref="Refresh"/> once a second.
 /// </summary>
 public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
 {
-    private readonly IStudioStateProvider _studio;
+    private readonly IStudioService _studio;
     private readonly IStudioEvents _events;
     private readonly ISettingsService _settings;
     private readonly ISoundKeys _keys;
+    private readonly IOfflineRecording _recording;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
@@ -25,24 +28,34 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
     private string? _boardId;
     private bool _disposed;
 
-    public SoundboardWindowModel(IStudioStateProvider studio, IStudioEvents events, ISettingsService settings, ISoundKeys keys, TimeProvider time, ILogger logger)
+    public SoundboardWindowModel(
+        IStudioService studio,
+        IStudioEvents events,
+        ISettingsService settings,
+        ISoundKeys keys,
+        IOfflineRecording recording,
+        TimeProvider time,
+        ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(studio);
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(keys);
+        ArgumentNullException.ThrowIfNull(recording);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
         _studio = studio;
         _events = events;
         _settings = settings;
         _keys = keys;
+        _recording = recording;
         _time = time;
         _logger = logger;
         _boardId = settings.Current.SoundboardWindow.BoardId;
         _view = Build();
         studio.Changed += OnStudioChanged;
         keys.Changed += OnKeysChanged;
+        recording.Changed += OnRecordingChanged;
     }
 
     public SoundboardWindowView View { get { lock (_gate) return _view; } }
@@ -62,6 +75,42 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
     }
 
     public void StopAll() => _events.StopAllSounds();
+
+    /// <summary>Moves a sound in the board showing in the pop-out, in one undoable studio change.</summary>
+    public bool MoveSound(string soundId, string? groupId, string? beforeSoundId = null)
+    {
+        string? boardId;
+        lock (_gate)
+        {
+            if (_disposed) return false;
+            boardId = _view.BoardId;
+        }
+
+        if (boardId is null || !StudioActions.SoundMoveWouldChange(_studio.Current, boardId, soundId, groupId, beforeSoundId))
+        {
+            return false;
+        }
+
+        var sound = _studio.Current.Soundboards.First(b => b.Id == boardId).Sounds.First(s => s.Id == soundId);
+        var description = sound.GroupId == groupId ? HistoryWords.ReorderedSound : HistoryWords.MovedSoundToAnotherGroup;
+        var moved = false;
+        _studio.Update(StudioAreas.Soundboards, state =>
+        {
+            moved = StudioActions.MoveSound(state, boardId, soundId, groupId, beforeSoundId);
+        }, description);
+        return moved;
+    }
+
+    /// <summary>Starts the local video recording, or stops the one already running.</summary>
+    public Task ToggleRecordingAsync()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return Task.CompletedTask;
+        }
+
+        return _recording.ToggleAsync();
+    }
 
     /// <summary>She picked another board: it shows now, and next time the window opens.</summary>
     public void SelectBoard(string boardId)
@@ -115,7 +164,7 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         return true;
     }
 
-    private SoundboardWindowView Build() => SoundboardWindowPresenter.View(_studio.Current, _boardId, _keys.State, _time.GetUtcNow());
+    private SoundboardWindowView Build() => SoundboardWindowPresenter.View(_studio.Current, _boardId, _keys.State, _time.GetUtcNow(), _recording.Status);
 
     private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
     {
@@ -124,10 +173,13 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
 
     private void OnKeysChanged(object? sender, EventArgs e) => Refresh();
 
+    private void OnRecordingChanged(object? sender, EventArgs e) => Refresh();
+
     public void Dispose()
     {
         _studio.Changed -= OnStudioChanged;
         _keys.Changed -= OnKeysChanged;
+        _recording.Changed -= OnRecordingChanged;
         lock (_gate) _disposed = true;
     }
 }

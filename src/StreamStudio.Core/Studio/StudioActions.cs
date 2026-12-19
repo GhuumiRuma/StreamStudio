@@ -6,6 +6,60 @@ namespace StreamStudio.Core.Studio;
 /// </summary>
 public static class StudioActions
 {
+    /// <summary>Whether moving a sound here would change how it is grouped or ordered.</summary>
+    public static bool SoundMoveWouldChange(StudioState state, string boardId, string soundId, string? groupId, string? beforeSoundId = null)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var board = state.Soundboards.FirstOrDefault(b => b.Id == boardId);
+        var sound = board?.Sounds.FirstOrDefault(s => s.Id == soundId);
+        if (board is null
+            || sound is null
+            || beforeSoundId == soundId
+            || groupId is not null && !board.Groups.Any(g => g.Id == groupId))
+        {
+            return false;
+        }
+
+        if (sound.GroupId != groupId)
+        {
+            return true;
+        }
+
+        var now = board.Sounds.Where(s => s.GroupId == groupId).Select(s => s.Id).ToList();
+        if (now.Count < 2) return false;
+        var after = now.Where(id => id != soundId).ToList();
+        var before = beforeSoundId is not null && beforeSoundId != soundId ? after.IndexOf(beforeSoundId) : -1;
+        after.Insert(before >= 0 ? before : after.Count, soundId);
+        return !now.SequenceEqual(after);
+    }
+
+    /// <summary>
+    /// Moves a sound to a group (or unassigned) and, when <paramref name="beforeSoundId"/> is there, puts it just
+    /// before that sound. Invalid ids are ignored. The board's flat list keeps the visible order of each group.
+    /// </summary>
+    public static bool MoveSound(StudioState state, string boardId, string soundId, string? groupId, string? beforeSoundId = null)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (!SoundMoveWouldChange(state, boardId, soundId, groupId, beforeSoundId)) return false;
+        var board = state.Soundboards.First(b => b.Id == boardId);
+        var from = board.Sounds.FindIndex(s => s.Id == soundId);
+        var sound = board.Sounds[from];
+        board.Sounds.RemoveAt(from);
+        sound.GroupId = groupId;
+
+        var to = beforeSoundId is null
+            ? -1
+            : board.Sounds.FindIndex(s => s.Id == beforeSoundId && s.GroupId == groupId);
+        if (to < 0)
+        {
+            var last = board.Sounds.FindLastIndex(s => s.GroupId == groupId);
+            to = last < 0 ? board.Sounds.Count : last + 1;
+        }
+
+        board.Sounds.Insert(to, sound);
+        return true;
+    }
+
     /// <summary>Deletes a sound group and returns an undo action that restores only its unchanged memberships.</summary>
     public static Action<StudioState>? DeleteSoundGroup(StudioState state, string boardId, string groupId)
     {

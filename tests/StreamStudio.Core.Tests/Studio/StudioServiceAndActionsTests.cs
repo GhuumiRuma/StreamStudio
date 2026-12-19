@@ -151,6 +151,43 @@ public sealed class StudioServiceTests : IDisposable
     }
 
     [Fact]
+    public void Dragging_sounds_moves_between_groups_and_orders_each_group()
+    {
+        var state = new StudioState
+        {
+            Soundboards =
+            {
+                new Soundboard
+                {
+                    Id = "board",
+                    Groups =
+                    {
+                        new SoundGroup { Id = "one" },
+                        new SoundGroup { Id = "two" },
+                    },
+                    Sounds =
+                    {
+                        new SoundItem { Id = "a", GroupId = "one" },
+                        new SoundItem { Id = "b", GroupId = "two" },
+                        new SoundItem { Id = "c", GroupId = "one" },
+                    },
+                },
+            },
+        };
+
+        Assert.True(StudioActions.MoveSound(state, "board", "a", "two", "b"));
+        Assert.Equal(["a", "b"], state.Soundboards[0].Sounds.Where(s => s.GroupId == "two").Select(s => s.Id).ToArray());
+        Assert.True(StudioActions.MoveSound(state, "board", "c", "two"));
+        Assert.True(StudioActions.MoveSound(state, "board", "b", "two", "a"));
+        Assert.Equal(["b", "a", "c"], state.Soundboards[0].Sounds.Where(s => s.GroupId == "two").Select(s => s.Id).ToArray());
+        Assert.False(StudioActions.MoveSound(state, "board", "c", "two"));
+        Assert.False(StudioActions.MoveSound(state, "board", "a", "missing"));
+        Assert.False(StudioActions.MoveSound(state, "missing", "a", null));
+        Assert.True(StudioActions.MoveSound(state, "board", "b", null));
+        Assert.Null(state.Soundboards[0].Sounds.Single(s => s.Id == "b").GroupId);
+    }
+
+    [Fact]
     public async Task A_burst_of_changes_is_saved_once_half_a_second_after_the_last_one()
     {
         var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();

@@ -26,7 +26,7 @@
     </Actions>
 </PageHeader>
 
-<div class="tools-page soundboard-page">
+<div class="tools-page soundboard-page @(_draggedSoundId is null ? null : "is-sound-dragging")">
     @if (_errors.Count > 0) { <div class="ss-problem" aria-live="polite"><span>⚠️</span><div>@foreach (var error in _errors) { <div>@error</div> }</div></div> }
 
     <section class="ss-card top-controls">
@@ -70,24 +70,39 @@
             @foreach (var group in board.Groups)
             {
                 var groupSounds = board.Sounds.Where(s => s.GroupId == group.Id).ToList();
-                <section class="sound-group" @key="group.Id" data-item-id="@group.Id" tabindex="0">
+                <section class="sound-group sound-drop-target" @key="group.Id" data-item-id="@group.Id" tabindex="0"
+                         aria-label="@($"Sound group {group.Name}")"
+                         @ondragover:preventDefault="true"
+                         @ondrop="() => DropDraggedSound(board.Id, group.Id)">
                     <details>
                         <summary style="--group-color:@SoundboardWindowPresenter.Color(group.Color)">
                             <strong>@group.Name</strong><span>@groupSounds.Count @(groupSounds.Count == 1 ? "sound" : "sounds")</span>
+                            @if (_draggedSoundId is not null) { <span class="group-drop-hint">Drop here</span> }
                         </summary>
                         <div class="group-content">
-                            @if (groupSounds.Count == 0) { <p class="ss-muted">No sounds in this group yet. Edit a sound to add it here.</p> }
-                            else { @SoundTiles(groupSounds, group.Color) }
+                            @if (groupSounds.Count == 0) { <p class="ss-muted">Drop a sound here, or edit a sound and choose this group.</p> }
+                            else { @SoundTiles(board.Id, groupSounds, group.Color, group.Id) }
                         </div>
                     </details>
                     <ItemMenu Name="@group.Name" CanRename="false" CanDuplicate="false" CanMoveUp="@ListMoves.CanMove(board.Groups, g => g.Id == group.Id, -1)" CanMoveDown="@ListMoves.CanMove(board.Groups, g => g.Id == group.Id, 1)" OnCommand="@(c => GroupCommand(board.Id, group.Id, c))" />
                     <button type="button" class="group-edit" @onclick="() => EditGroup(group.Id)" aria-label="@($"Edit group {group.Name}")">Edit group</button>
                 </section>
             }
-            @if (board.Sounds.Any(s => s.GroupId is null))
+            @if (board.Sounds.Any(s => s.GroupId is null) || board.Groups.Count > 0)
             {
-                @if (board.Groups.Count > 0) { <h2 class="ss-card-title">Unassigned</h2> }
-                @SoundTiles(board.Sounds.Where(s => s.GroupId is null), null)
+                <section class="unassigned-group sound-drop-target"
+                         aria-label="Unassigned sounds"
+                         @ondragover:preventDefault="true"
+                         @ondrop="() => DropDraggedSound(board.Id, null)">
+                    @if (board.Groups.Count > 0)
+                    {
+                        <div class="unassigned-heading">
+                            <h2 class="ss-card-title">Unassigned</h2>
+                            @if (_draggedSoundId is not null) { <span class="group-drop-hint">Drop here</span> }
+                        </div>
+                    }
+                    @SoundTiles(board.Id, board.Sounds.Where(s => s.GroupId is null), null, null)
+                </section>
             }
             @if (board.Sounds.Count == 0 && board.Groups.Count == 0)
             {
@@ -95,7 +110,7 @@
             }
             @if (board.Sounds.Count > 0)
             {
-                <p class="ss-muted sound-hint">Click a sound to play it. Use ✏️ Edit (or right-click) to change it or choose a group.</p>
+                <p class="ss-muted sound-hint">Click a sound to play it. Drag it onto a group to move it, or onto another sound to put it before that sound. Use ✏️ Edit (or right-click) for its details.</p>
             }
         }
     </div>
@@ -136,6 +151,7 @@
     private StudioItemList<SoundItem> _sounds = default!;
     private string? _editingGroupId;
     private string? _playing;
+    private string? _draggedSoundId;
     private bool _revealEditor;
     private bool _revealGroupEditor;
     private System.Threading.Timer? _countdown;
@@ -145,11 +161,17 @@
     private SoundboardModel? SelectedBoard => State.Soundboards.FirstOrDefault(b => b.Id == SelectedBoardId);
     private SoundItem? EditingSound => _sounds.SelectedItem;
 
-    private RenderFragment SoundTiles(IEnumerable<SoundItem> sounds, string? groupColor) => @<section class="sound-grid" aria-label="Sound buttons">
+    private RenderFragment SoundTiles(string boardId, IEnumerable<SoundItem> sounds, string? groupColor, string? groupId) => @<section class="sound-grid" aria-label="Sound buttons">
         @foreach (var sound in sounds)
         {
             var shades = SoundboardWindowPresenter.Shades(groupColor ?? sound.Color);
-            <div class="sound-tile-wrap" @key="sound.Id" data-item-id="@sound.Id" tabindex="0">
+            <div class="sound-tile-wrap @(_draggedSoundId == sound.Id ? "is-dragged" : null)" @key="sound.Id" data-item-id="@sound.Id" tabindex="0"
+                 draggable="true" title="Drag to move this sound"
+                 @ondragstart="() => StartSoundDrag(sound.Id)"
+                 @ondragend="EndSoundDrag"
+                 @ondragover:preventDefault="true"
+                 @ondrop:stopPropagation="true"
+                 @ondrop="() => DropDraggedSound(boardId, groupId, sound.Id)">
                 <button type="button" class="sound-tile @(_playing == sound.Id ? "playing" : null)" style="--tile-top:@shades.Top;--tile-bottom:@shades.Bottom;--tile-border:@shades.Border" @onclick="() => Play(sound.Id)" @oncontextmenu:preventDefault="true" @oncontextmenu="() => EditSound(sound.Id)">
                     <span class="sound-emoji">@(string.IsNullOrWhiteSpace(sound.Emoji) ? "🔊" : sound.Emoji)</span>
                     <strong>@sound.Name</strong><span class="ss-kbd">@HotkeyText(sound.Hotkey)</span>
@@ -203,6 +225,18 @@
     private void Play(string id) { _playing = id; Events.PlaySound(id); _ = Task.Delay(350).ContinueWith(_ => InvokeAsync(() => { if (_playing == id) _playing = null; StateHasChanged(); })); }
     private void Preview(string id) => Events.PreviewSound(id);
     private void EditSound(string id) { _sounds.SelectedId = id; _revealEditor = true; }
+    private void StartSoundDrag(string id) { _draggedSoundId = id; }
+    private void EndSoundDrag() { _draggedSoundId = null; }
+    private void DropDraggedSound(string boardId, string? groupId, string? beforeSoundId = null)
+    {
+        var soundId = _draggedSoundId;
+        EndSoundDrag();
+        if (soundId is null || !StudioActions.SoundMoveWouldChange(State, boardId, soundId, groupId, beforeSoundId)) return;
+        var sound = State.Soundboards.First(b => b.Id == boardId).Sounds.First(s => s.Id == soundId);
+        var description = sound.GroupId == groupId ? HistoryWords.ReorderedSound : HistoryWords.MovedSoundToAnotherGroup;
+        Studio.Update(StudioAreas.Soundboards, state =>
+            StudioActions.MoveSound(state, boardId, soundId, groupId, beforeSoundId), description);
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

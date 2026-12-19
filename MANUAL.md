@@ -549,8 +549,9 @@ Open **Record** in the sidebar to record the built-in engine's current scene and
 **Videos → Stream Studio** without sending it to any platform. It shows what's being recorded, your
 sound, your scenes and a recording clock.
 
-- **Start recording** / **Stop recording**. Stop recording before going live; Go Live waits until
-  you do.
+- **Start recording** / **Stop recording**, on **Record** or **Record** in the pop-out soundboard.
+  Stop recording before going live; Go Live waits until you do. The pop-out shows the recording time
+  so you can start and stop without leaving your game.
 - **Pause** and **Resume**: nothing is recorded while paused, so the video has no dead time to cut
   later (for example, while a game loads).
 - **Mark this moment** remembers a time in the video, such as a funny moment or a new topic. Marks
@@ -2092,9 +2093,11 @@ exactly what the overlay shows.
   recordings** to use one you've recorded or brought in before (see [My recordings](#my-recordings)).
   Give each sound a name, emoji, volume and a key that works while you're live (see
   [Sound keys](#sound-keys)). Use **+ New group** to make a named, coloured group on a board, then
-  **✏️ Edit** a sound and choose its **Group**. Click the group to show or hide its sounds; unassigned
-  sounds stay outside groups and keep their own colour. **Edit group** changes its name or colour;
-  deleting a group leaves its sounds unassigned and can be undone. Groups work in the pop-out too.
+  drag a sound onto that group. Drag it onto another sound to put it before that sound, or onto
+  **Unassigned** to take it out of a group. The same drag moves work in the pop-out. You can still
+  choose **Group** in **✏️ Edit**. Click a group to show or hide its sounds; unassigned sounds keep
+  their own colour. **Edit group** changes its name or colour; deleting a group leaves its sounds
+  unassigned. Dragging and group changes can be undone. Groups work in the pop-out too.
   Switch between **On stream** and **Only me** (plays in the app, not on
   stream), and use **Stop all sounds** at any time. **Pop out** puts your sound buttons in a small window
   over your game (see [Soundboard over your game](#soundboard-over-your-game)).
@@ -2301,6 +2304,12 @@ screen. To close it, click **×** in its top corner, **Close pop-out** on the **
 - Each sound is a button with its emoji, name, colour and key (**Not set** when it has none). Click it to
   play the sound, exactly like on the **Soundboard** page: on stream or only in your headphones, as
   **On stream** or **Only me** says. The button lights up for a moment.
+- Drag a sound onto another group to move it, onto another sound to put it before that sound, or onto
+  **Unassigned** to take it out of a group. The change appears on the **Soundboard** page too and can
+  be undone.
+- Click **Record** to start a local video recording, then use **Stop** when you're finished. The
+  recording state and clock stay in the pop-out while it runs. Pause, resume and mark controls stay
+  on **Record**, or use their keys from your game.
 - **Stop all** stops every sound that's playing.
 - With more than one board, a button for each board shows along the top. Click one to switch boards.
 - The line at the bottom says whether your sound keys work right now, with **Test keys** next to it (see
@@ -3146,10 +3155,13 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   Stream Studio quits. The window remembers its spot and board (`SoundboardWindowSettings`): `SettingsService`
   drops a spot or size that isn't a number on a real desktop and a board id that can't be one, and a board
   that's been deleted shows her first one. `SoundboardWindowModel` works out what to show only when her
-  sounds or her keys change, and the window redraws only when the result is different. Its only timers are
-  the drag's, the 350 ms "playing" light after a click, and a once-a-second countdown while she's testing her
-  keys. A click calls `IStudioEvents.PlaySound`, the same as the Soundboard page, so **On stream** and
-  **Only me** still apply. Sound names are `TextBlock` text and never logged.
+  sounds, keys or local video recording change, and the window redraws only when the result is different.
+  The model's `IOfflineRecording` control starts or stops a video without opening another window. WPF
+  drag-and-drop sends the same `StudioActions.MoveSound` operation used by the Blazor Soundboard page,
+  so membership and order stay identical and one Undo restores either. Its timers are the window drag's,
+  the 350 ms "playing" light after a click, and a once-a-second countdown while she's testing her keys.
+  A click calls `IStudioEvents.PlaySound`, the same as the Soundboard page, so **On stream** and **Only me**
+  still apply. Sound names are `TextBlock` text and never logged.
 - **Sound keys only while she's live or testing them (0.10).** A sound's key (`SoundItem.Hotkey`) is only
   registered while `ISoundKeys.State.On`: while she's live (`ObsStatus.Streaming`, or the relay is live: the
   same test as the go-live shortcut), for a minute after the stream stops (`SoundKeys.ReconnectGrace`, so a

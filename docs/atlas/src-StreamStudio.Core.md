@@ -448,7 +448,7 @@
 |---|---|
 | [SoundKeysPresenter.cs](../../src/StreamStudio.Core/Presentation/Sounds/SoundKeysPresenter.cs) | The words for her sounds' keys (0.10.0): when they work, her test, the warning for keys her game would lose, and the tray balloon when some can't be used. Shown on the Soundboard page, in the sound editor, on the Shortcuts page and in the pop-out soundboard. Declares SoundKeysPresenter. |
 | [SoundProblemWords.cs](../../src/StreamStudio.Core/Presentation/Sounds/SoundProblemWords.cs) | Plain words for a sound that can't play. Declares SoundProblemWords. |
-| [SoundboardWindowPresenter.cs](../../src/StreamStudio.Core/Presentation/Sounds/SoundboardWindowPresenter.cs) | The words and buttons of the pop-out soundboard (0.10.0). Declares SoundButtonView, SoundGroupView, SoundboardTabView, SoundboardWindowView, SoundboardWindowPresenter. |
+| [SoundboardWindowPresenter.cs](../../src/StreamStudio.Core/Presentation/Sounds/SoundboardWindowPresenter.cs) | The words and buttons of the pop-out soundboard (0.10.0). Declares SoundButtonView, SoundGroupView, SoundboardTabView, SoundboardRecordingView, SoundboardWindowView, SoundboardWindowPresenter. |
 
 ## src/StreamStudio.Core/Presentation/Studio
 
@@ -625,7 +625,7 @@
 | File | How to read it |
 |---|---|
 | [SoundboardWindow.cs](../../src/StreamStudio.Core/Sounds/SoundboardWindow.cs) | The pop-out soundboard (0.10.0): her sound buttons in a small window that stays on top of a game. Clicking a sound plays it the same way the Soundboard page does, without taking the keyboard from the game. INotifyChanged.Changed is raised on any thread when it opens or closes. Declares ISoundboardWindow, ISoundboardWindowHost, SoundboardWindowController. |
-| [SoundboardWindowModel.cs](../../src/StreamStudio.Core/Sounds/SoundboardWindowModel.cs) | What the open pop-out soundboard shows and does. It works out what to show again only when something it shows changed (her sounds, or whether her keys are on), and says so only when the result is different, so the window only redraws then. Declares SoundboardWindowModel. |
+| [SoundboardWindowModel.cs](../../src/StreamStudio.Core/Sounds/SoundboardWindowModel.cs) | What the open pop-out soundboard shows and does. It works out what to show again only when something it shows changed (her sounds, sound keys, or local video recording), and says so only when the result is different, so the window only redraws then. Declares SoundboardWindowModel. |
 
 ## src/StreamStudio.Core/Storage
 

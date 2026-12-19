@@ -13,11 +13,19 @@
 .sound-group details[open] summary::before { content: "▾"; }
 .sound-group summary span { color: var(--app-muted); font-size: 13px; }
 .sound-group summary:focus-visible { outline: 3px solid var(--app-accent); outline-offset: -3px; border-radius: 12px; }
+.group-drop-hint { margin-left: auto; color: var(--app-accent) !important; font-weight: 650; }
 .group-content { padding: 0 16px 16px; }
 .group-content p { margin: 0; }
 .group-edit { position: absolute; top: 10px; right: 12px; padding: 5px 9px; border: 1px solid var(--app-muted); border-radius: 6px; background: var(--app-panel-2); color: var(--app-text); font: inherit; cursor: pointer; }
 .group-edit:focus-visible { outline: 3px solid var(--app-accent); outline-offset: 2px; }
-.sound-tile-wrap { position: relative; display: grid; }
+.unassigned-group { min-height: 1px; padding: 8px; border: 1px dashed transparent; border-radius: 12px; }
+.unassigned-heading { display: flex; align-items: center; gap: 12px; min-height: 28px; margin: 0 8px 10px; }
+.unassigned-heading .ss-card-title { margin: 0; }
+.sound-drop-target { transition: border-color .15s ease, background-color .15s ease, outline-color .15s ease; }
+.is-sound-dragging .sound-drop-target { border-color: color-mix(in srgb, var(--app-accent) 55%, var(--app-border)); border-style: dashed; }
+.is-sound-dragging .sound-drop-target:hover, .is-sound-dragging .sound-drop-target:focus-within { background-color: color-mix(in srgb, var(--app-accent) 10%, var(--app-panel-2)); outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.sound-tile-wrap { position: relative; display: grid; cursor: grab; }
+.sound-tile-wrap.is-dragged { opacity: .45; cursor: grabbing; }
 .sound-tile { min-height: 128px; border: 1px solid var(--tile-border); border-radius: 18px; padding: 16px; color: white; background: linear-gradient(135deg, var(--tile-top), var(--tile-bottom)); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; box-shadow: 0 12px 28px rgba(0,0,0,.18); transform: translateY(0); transition: transform .14s ease, filter .14s ease; }
 .sound-tile:hover, .sound-tile:focus-visible { transform: translateY(-2px); }
 .sound-tile.playing { filter: brightness(1.24); transform: scale(.98); }
