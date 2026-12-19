@@ -64,6 +64,19 @@ public sealed class SoundboardWindowPresenterTests
             recording);
     }
 
+    [Theory]
+    [InlineData(false, "Recording")]
+    [InlineData(true, "Paused")]
+    public void Active_recording_shows_a_problem_and_keeps_stop_available(bool paused, string state)
+    {
+        var view = SoundboardWindowPresenter.RecordingView(new OfflineRecordingStatus(
+            StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(17), Paused: paused, Problem: "Could not stop."));
+
+        Assert.Equal(
+            new SoundboardRecordingView("Stop 0:17", "Stop video recording", $"{state} · 0:17 · Could not stop.", true, false, true),
+            view);
+    }
+
     [Fact]
     public void It_shows_the_board_she_picked_with_its_sounds_and_her_other_boards_to_switch_to()
     {

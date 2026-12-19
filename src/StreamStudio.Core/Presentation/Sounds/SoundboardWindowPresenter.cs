@@ -153,10 +153,10 @@ public static class SoundboardWindowPresenter
             StreamRecordingPhase.Recording => new(
                 $"Stop {clock}",
                 "Stop video recording",
-                $"{(status.Paused ? "Paused" : "Recording")} · {clock}",
+                $"{(status.Paused ? "Paused" : "Recording")} · {clock}" + (status.Problem is null ? "" : $" · {status.Problem}"),
                 true,
                 false,
-                false),
+                status.Problem is not null),
             StreamRecordingPhase.Finishing => new("Saving…", "Saving video recording", "Saving your video…", true, true, false),
             StreamRecordingPhase.Failed => new(
                 "Try again",
